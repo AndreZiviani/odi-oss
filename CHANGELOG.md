@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: FLASHING.md, ACCESS.md and TOOLS.md name the image tarball as the
+  releases publish it (`<version>.tar`, not `odi-oss-<version>.tar`), and
+  FLASHING.md shows how to copy it to a stick that runs the stock image,
+  which has telnet and no `scp` (#530).
+
 - Docs: the DFP-34X-2IY3 is listed as Community-reported, from two
   reports on v1.19.0 and v1.20.0-beta.1 and a hardware extract of a
   diagnostics bundle: the same flash layout, laser driver and memory as the

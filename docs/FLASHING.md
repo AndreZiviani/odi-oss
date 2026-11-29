@@ -7,7 +7,8 @@ README first if you have not already.
 ## Verifying a release
 
 Every GitHub release (`.github/workflows/release.yml`) ships beside the image
-tarball: `<version>-sources.tar`, `SHA256SUMS` (the tarball, the sources and
+tarball (`<version>.tar`, `v1.19.0.tar` for v1.19.0; a local build writes
+its own under `out/image/`): `<version>-sources.tar`, `SHA256SUMS` (the tarball, the sources and
 the SBOM), a CycloneDX SBOM (`sbom.cdx.json`, built by
 `tools/generate-sbom.sh`), and two kinds of GitHub attestation: build
 provenance (this came from this repository's `release.yml`, from this commit)
@@ -15,7 +16,7 @@ for the tarball, the sources, the SBOM and `SHA256SUMS`, and an SBOM
 attestation (this SBOM describes this tarball). Checking them needs only `gh`,
 already authenticated:
 
-    gh attestation verify odi-oss-<version>.tar -R AndreZiviani/odi-oss
+    gh attestation verify <version>.tar -R AndreZiviani/odi-oss
     gh attestation verify sbom.cdx.json -R AndreZiviani/odi-oss
     sha256sum -c SHA256SUMS
 
@@ -203,7 +204,7 @@ at a time and verify each before the next:
   3. Both partitions of the slot are byte-for-byte what you meant to write,
      by md5 against the dump or the release you took them from. For a
      release tarball, compare the member against the partition, which is
-     larger than the member: `tar -xf odi-oss-<version>.tar uImage -O | cmp - /dev/mtd6ro`
+     larger than the member: `tar -xf <version>.tar uImage -O | cmp - /dev/mtd6ro`
      says `EOF on -` when every byte of the member matches (as in the write
      check above). A dump taken with "Backing up the whole flash" compares
      whole partitions by md5.
@@ -273,13 +274,25 @@ at a time and verify each before the next:
    each member out of it with `tar -O` and needs only itself and the
    checksum file on disk beside it:
 
-       scp -O odi-oss-<version>.tar root@<stick>:/tmp/    # from this image, see docs/ACCESS.md
-       cd /tmp && tar xf odi-oss-<version>.tar fwu.sh md5.txt
-       md5sum odi-oss-<version>.tar     # compare against the value the build printed
+       scp -O <version>.tar root@<stick>:/tmp/    # from this image, see docs/ACCESS.md
+       cd /tmp && tar xf <version>.tar fwu.sh md5.txt
+       md5sum <version>.tar     # compare against the value the build printed
+
+   The stock image has telnet and no `scp`. There, have the stick listen
+   and push the tarball from the host:
+
+       nc -l -p 12345 > /tmp/<version>.tar      # on the stick, over telnet
+       nc -w 5 <stick> 12345 < <version>.tar    # on the host
+
+   The stick's `nc` does not exit when the transfer ends: stop it with
+   Ctrl+C once the host side has returned, then run the `tar` and `md5sum`
+   lines above.
+   Some stock images accept only the first telnet connection after a boot,
+   so keep that session open until the flash is done.
 
 ## Flashing
 
-    ./fwu.sh <slot> odi-oss-<version>.tar
+    ./fwu.sh <slot> <version>.tar
 
 In a safe-mode boot, acknowledge it first (`/etc/scripts/safe-mode.sh ack`,
 or the banner button): a safe-mode boot nobody acknowledged reboots by
@@ -314,7 +327,7 @@ seen, and a slot armed with
 
 Clean up afterward:
 
-    rm /tmp/odi-oss-<version>.tar /tmp/fwu.sh /tmp/md5.txt
+    rm /tmp/<version>.tar /tmp/fwu.sh /tmp/md5.txt
 
 ## Trial-booting it
 
