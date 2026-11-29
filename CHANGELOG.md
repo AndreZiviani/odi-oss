@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: the DFP-34X-2IY3 is listed as Community-reported, from two
+  reports on v1.19.0 and v1.20.0-beta.1 and a hardware extract of a
+  diagnostics bundle: the same flash layout, laser driver and memory as the
+  2C2. The HiSGMII media converter row has its first speed test above
+  1 Gbit/s (#528, #530, #532).
+
 - Docs: what the host reads from the module EEPROM depends on the board.
   A v08 board serves the module's own A0h page (1200 MBd as the module of
   an LL-XS2510 reads), the LL-XS2510's host reads a fixed board EEPROM
