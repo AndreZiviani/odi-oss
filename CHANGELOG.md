@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: FLASHING.md, ACCESS.md and TOOLS.md name the image tarball as the
+  releases publish it (`<version>.tar`, not `odi-oss-<version>.tar`), and
+  FLASHING.md shows how to copy it to a stick that runs the stock image,
+  which has telnet and no `scp` (#530).
+
 - Docs: what the host reads from the module EEPROM depends on the board.
   A v08 board serves the module's own A0h page (1200 MBd as the module of
   an LL-XS2510 reads), the LL-XS2510's host reads a fixed board EEPROM

@@ -95,13 +95,13 @@ The image ships dropbear's `scp` as `/bin/scp`, so plain scp works in both
 directions. It speaks the **legacy scp protocol only** (dropbear has no SFTP
 subsystem), and OpenSSH 9.0+ clients default to SFTP, so pass `-O`:
 
-    scp -O odi-oss-<version>.tar root@<stick>:/tmp/           # to the stick
+    scp -O <version>.tar root@<stick>:/tmp/           # to the stick
     scp -O root@<stick>:/var/log/omcid.log .                  # from the stick
 
 Without `-O` a modern client fails with "subsystem request failed". The
 older way still works too and needs nothing on the stick:
 
-    ssh root@<stick> 'cat > /tmp/x.tar' < odi-oss-<version>.tar
+    ssh root@<stick> 'cat > /tmp/x.tar' < <version>.tar
     ssh root@<stick> 'cat /var/log/omcid.log' > omcid.log
 
 **Watch the memory.** `/tmp` is ramfs (a link into `/var`), and RAM is all

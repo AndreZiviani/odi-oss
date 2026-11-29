@@ -1398,8 +1398,8 @@ what the stock image reads if the stick falls back to it.
 
 Travels inside the image tarball, not in the rootfs:
 
-    tar xf odi-oss-<version>.tar fwu.sh md5.txt
-    ./fwu.sh <slot> odi-oss-<version>.tar
+    tar xf <version>.tar fwu.sh md5.txt
+    ./fwu.sh <slot> <version>.tar
 
 Refuses the running slot, checks both members' md5 and sizes before erasing
 anything, streams them out of the tarball, and never touches the config
