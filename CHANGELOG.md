@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+**Automated dependency bump.**
+- linux 6.18.65 -> 6.18.66
+
+
 - Docs: where a community report's evidence is in a comment rather than in
   the issue's first post, the link in QUALIFICATION.md and in the README's
   board table now points at that comment (35 links, 11 issues), so a reader
