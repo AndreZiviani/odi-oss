@@ -1429,8 +1429,9 @@ both ways. HiSGMII has the same race (#477, an LL-XS2510 against a MikroTik
 RB5009): with the host port moved to 2.5G after a live switch to
 `hisgmii`, bit 17 stayed clear apart from brief flickers and no frames
 arrived until `reapply`. In HiSGMII bit 17 reads set in sync whether or not
-frames pass, so it is the sync check of the trial window only, not the
-link of the status.
+frames pass; with 0x21808 bit 8 set, as the sequence does, frames passed
+whenever it read set (#478, below), so the keeper re-latches a HiSGMII
+lane too.
 
 HiSGMII is not an IEEE 802.3 mode: SGMII signalling at 3.125 Gbaud, no
 standard to define the line or its negotiation. The host port is set to
@@ -1461,8 +1462,16 @@ with the host: 0x00260016 on a stick that linked, 0x00240016 on one that
 did not (auto-negotiation on, against the same port). `host-serdes.sh`
 reads it through `diag` for its boot watch and its `status`; it is not a
 kernel parameter, because it is an observation of one mode on one stick.
-The same bit is set on a DFP-34X-2C2 running Fiber 1G (0x00260004). HiSGMII
-has no signal known: no boot watch there, only the trial revert.
+The same bit is set on a DFP-34X-2C2 running Fiber 1G (0x00260004). In
+HiSGMII it reads 0x00260112 in sync and 0x00240112 without (#478: an
+LL-XS2510 behind an LL-25SFMC converter, v1.20.0-beta.1, about 900 reads
+once a second over five drops and restores of the converter side: bit 17
+cleared within about a second of each drop and was set again at each
+restore, the port RX counter moved in 601 of 655 reads with it set and 3 of
+257 with it clear, and a copper cable pulled behind the converter left it
+set). Without 0x21808 bit 8 it read set with no frames passing (#321), so
+it is the link of HiSGMII with this sequence only. The boot watch and the
+keeper read it in both modes, twice a second apart.
 
 `odi_switch.host_forced` (bool, default `N`, 0644), `odi_sw_host_forced_apply()`
 in `odi_switch_port.c`: written `Y`, it writes the forced value, then the

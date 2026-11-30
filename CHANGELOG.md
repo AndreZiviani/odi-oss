@@ -5,6 +5,23 @@ listed here.
 
 ## Unreleased
 
+- Host SerDes: `hisgmii` gets the boot watch and the keeper of
+  `2500basex`. Bit 17 of 0x214 is now its link: a boot in HiSGMII watches
+  the sync, falls back to Fiber 1G when there is none and starts the watch
+  again once that Fiber 1G link goes down, and a lane that loses the sync
+  later is re-latched every 5 s until it syncs. `host-serdes.sh status`
+  reads `link_source=serdes_sync` in HiSGMII instead of `none`. A sync or
+  a loss is read twice, a second apart, as in 2500BASE-X. Measured in
+  #478 on an LL-XS2510 behind an LL-25SFMC converter: over five drops and
+  restores of the converter side, bit 17 followed each within about a
+  second, the RX counter moved with it, and no read was wrong in either
+  direction. Before 0x21808 bit 8 was set the bit read set with no frames
+  passing, which is why HiSGMII had no watch until now. On
+  v1.20.0-beta.2 the watch and the keeper ran on two sticks, behind the
+  converter and in an RB5009: every drop came back by itself, and a boot
+  without sync fell back to Fiber 1G and went back to HiSGMII once the host
+  moved to 2.5G (Refs #478).
+
 - Docs: where a community report's evidence is in a comment rather than in
   the issue's first post, the link in QUALIFICATION.md and in the README's
   board table now points at that comment (35 links, 11 issues), so a reader

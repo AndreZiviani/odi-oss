@@ -13,6 +13,7 @@
 # link model run after every second and before every command: "x2500" is a
 # 2.5G host that syncs only while the stick runs 2500BASE-X with
 # auto-negotiation off (it sets bit 17 of 0x214, as a stick in sync reads),
+# "xhs" one that syncs only while the stick runs HiSGMII,
 # "f1g" one that links only in Fiber 1G (host_link 1), "none" neither, and
 # "late:<uptime>:<model>" behaves as "none" until that uptime, and
 # "latch:<uptime>" is a 2.5G host that starts to send at that uptime and
@@ -33,13 +34,13 @@
 # What is checked: the key parsing; the boot in each mode (the write
 # sequence of each, value for value and in order; the default writes
 # nothing to the port side; a bad value, a safe-mode boot, no kernel
-# parameter, sds.off); the 2500basex boot watch (sync, the fallback to
+# parameter, sds.off); the boot watch of 2500basex and hisgmii (sync, the fallback to
 # Fiber 1G, a host that comes up late, no host at all, the watch again
 # once the fallback loses its link); the trial (expiry,
 # confirm, revert, a sequence that does not read back, a state file that
 # cannot be written after the switch, every refusal); the
 # auto-negotiation handed back to host-autoneg.sh in Fiber 1G; the keeper
-# of a 2500basex link (a lost sync re-latched, its limits); reapply;
+# of a 2500basex or hisgmii link (a lost sync re-latched, its limits); reapply;
 # status; host-autoneg.sh standing down while a mode other than
 # Fiber 1G runs. The safe-mode count is test/safe_mode_test.sh.
 set -u
@@ -101,6 +102,7 @@ fo=\$(cat "$T/param/host_forced" 2>/dev/null)
 sync=0 l=0
 case \$m in
 x2500) [ "\$mode" = 22 ] && { [ "\$an" = 0 ] || [ "\$an" = N ]; } && sync=1 ;;
+xhs)   [ "\$mode" = 18 ] && sync=1 ;;
 latch:*)
 	at=\${m#latch:}; ls=\$(cat "$T/lanestart" 2>/dev/null || echo 0)
 	[ "\$up" -ge "\$at" ] && [ "\$ls" -ge "\$at" ] &&
@@ -427,12 +429,57 @@ newboot
 out=$(sh "$S" boot 2>&1)
 same "hisgmii boot: its twenty writes (PCS powered down, the 3.125G page, 0x214 mode 0x112, the RX pulse, 0x21808 last)" "$T/want-hisgmii"
 t "hisgmii boot: port forced, auto-negotiation bit on" "^1 1$" "$(p host_forced) $(p host_autoneg)"
-t "hisgmii boot: steady, no watch (no link signal)" "^hisgmii steady applied$" "$(st running) $(st phase) $(st event)"
-t "hisgmii boot: nothing spawned" "^$" "$(spawned_none)"
-t "hisgmii status: link unknown, no source" "link=unknown.*link_source=none" "$(sh "$S" status | tr '\n' ' ')"
+t "hisgmii boot: running hisgmii, phase watch" "^hisgmii watch applied$" "$(st running) $(st phase) $(st event)"
+t "hisgmii boot: the watch spawned" "^watch$" "$(spawned_with watch)"
+t "hisgmii boot: event=applied, watching the sync" "event=applied setting=hisgmii running=hisgmii .*HiSGMII \(3\.125 Gbaud\), port forced; watching the SerDes sync" "$(cat "$T/kmsg")"
 t "hisgmii boot: reads back, the label" "SerDes now HiSGMII \(3\.125 Gbaud\)" "$out"
 t "hisgmii boot: 0x21808 0x71e0" "^0x71e0$" "$(reg 0x21808)"
 cp "$T/regs" "$T/regs.hisgmii"
+echo xhs > "$T/model"
+: > "$T/spawned"
+sh "$S" watch > /dev/null 2>&1
+t "watch, HiSGMII host: in sync, no fallback" "^serdes_link 0 hisgmii steady$" "$(st event) $(st fallback) $(st running) $(st phase)"
+t "watch, HiSGMII host: logged in HiSGMII" "event=serdes_link .*in sync in HiSGMII \(3\.125 Gbaud\)" "$(cat "$T/kmsg")"
+t "watch, HiSGMII host: the keeper spawned" "^keep$" "$(spawned_with keep)"
+t "hisgmii status: link 1 from the SerDes sync" "link=1.*link_source=serdes_sync" "$(sh "$S" status | tr '\n' ' ')"
+# The keeper of a HiSGMII link: the host port set to 1G and back to 2.5G
+# later; the lane is re-latched into HiSGMII until it syncs.
+: > "$T/kmsg"
+: > "$T/sdsset"
+up=$(cut -d. -f1 "$T/uptime")
+echo "latch:$((up + 12))" > "$T/model"
+KEEP_TICKS=6 sh "$S" keep > /dev/null 2>&1
+t "keeper, hisgmii, host back later: in sync again, steady hisgmii, the key kept" \
+	"^serdes_back hisgmii steady hisgmii 0$" "$(st event) $(st running) $(st phase) $(key) $(st fallback)"
+t "keeper, hisgmii: the loss and the return logged in HiSGMII" \
+	"event=serdes_lost .*sync in HiSGMII \(3\.125 Gbaud\); re-latching.*event=serdes_back .*in sync again in HiSGMII" \
+	"$(tr '\n' ' ' < "$T/kmsg")"
+t "keeper, hisgmii: re-latched into HiSGMII (0x112 under 0xa11f), 0x21808 bit 8 kept" "^0x112 0x71e0$" \
+	"$(printf '0x%x' $(( $(reg 0x214) & 0xa11f ))) $(reg 0x21808)"
+n "  ... only 0x214 written" "set 0x(2[^1]|21[^4])" "$(cat "$T/sdsset")"
+t "  ... the port left forced, auto-negotiation on" "^1 1$" "$(p host_forced) $(p host_autoneg)"
+# A HiSGMII boot with a host that links only in Fiber 1G: the fallback,
+# and once that link stays down the watch again, from HiSGMII.
+newboot
+echo f1g > "$T/model"
+sh "$S" boot > /dev/null 2>&1
+spawned_with watch > /dev/null
+: > "$T/spawned"
+sh "$S" watch > /dev/null 2>&1
+t "watch, hisgmii key, Fiber 1G host: fallback, running fiber1g, the key kept" "^fallback 1 fiber1g hisgmii$" \
+	"$(st event) $(st fallback) $(st running) $(key)"
+t "  ... logged" "event=fallback .*no sync in HiSGMII \(3\.125 Gbaud\); the host linked in Fiber 1G" "$(cat "$T/kmsg")"
+t "  ... the keeper spawned" "^keep$" "$(spawned_with keep)"
+echo xhs > "$T/model"
+: > "$T/spawned"
+: > "$T/kmsg"
+KEEP_TICKS=3 sh "$S" keep > /dev/null 2>&1
+t "keeper, hisgmii fallback, its 1G link down three ticks: the boot watch again, from HiSGMII" \
+	"^fallback_lost watch hisgmii 0 watch" "$(st event) $(st phase) $(st running) $(st fallback) $(spawned_with watch)"
+t "  ... logged" "event=fallback_lost .*watching the HiSGMII \(3\.125 Gbaud\) sync again" "$(cat "$T/kmsg")"
+t "  ... the port forced, auto-negotiation on" "^1 1$" "$(p host_forced) $(p host_autoneg)"
+sh "$S" watch > /dev/null 2>&1
+t "  ... and the watch syncs in HiSGMII" "^serdes_link 0 hisgmii steady$" "$(st event) $(st fallback) $(st running) $(st phase)"
 # The next boot over a stick that holds HiSGMII, 0x21808 included: nothing.
 newboot; cp "$T/regs.hisgmii" "$T/regs"
 out=$(sh "$S" boot 2>&1)
@@ -614,8 +661,7 @@ up=$(cut -d. -f1 "$T/uptime")
 	no "race, no host: the window not stretched" "uptime $up"
 # HiSGMII has the same race (a host port switched to 2.5G after a live
 # switch to it, as measured on a MikroTik RB5009): the window re-latches it
-# too, back into HiSGMII. Bit 17 is the sync check of the window only; the
-# status keeps no link source for HiSGMII.
+# too, back into HiSGMII, and the status reads its link from bit 17.
 setkey ""
 newboot
 sh "$S" boot > /dev/null
@@ -630,7 +676,7 @@ t "race, hisgmii: a host at 2.5G only after the apply, the trial still syncs and
 t "race, hisgmii: said so" "no sync in HiSGMII.*re-latching the lane every 5 s" "$out"
 t "race, hisgmii: re-latched into HiSGMII (0x112 under 0xa11f), 0x21808 bit 8 kept" "^0x112 0x71e0$" \
 	"$(printf '0x%x' $(( $(reg 0x214) & 0xa11f ))) $(reg 0x21808)"
-t "race, hisgmii: the status keeps no link source" "link_source=none" "$(sh "$S" status | tr '\n' ' ')"
+t "race, hisgmii: the status reads the SerDes sync" "link=1.*link_source=serdes_sync" "$(sh "$S" status | tr '\n' ' ')"
 rm -f "$T/everyhook"
 # A Fiber 1G trial sleeps its window as before: no re-latch.
 echo none > "$T/model"
@@ -949,12 +995,12 @@ rm -f "$T/everyhook"
 t "  ... the trial ends, two ticks down after it: nothing yet" "^fallback fiber1g $" \
 	"$(st event) $(st running) $(cat "$T/sdsset")$(spawned_none)"
 rm -f "$AN_STATE"
-# A confirmed 2500basex trial spawns it; a confirmed hisgmii trial does not.
+# A confirmed 2500basex or hisgmii trial spawns it.
 for m in 2500basex hisgmii; do
 	setkey ""
 	newboot
 	sh "$S" boot > /dev/null
-	echo x2500 > "$T/model"
+	if [ "$m" = 2500basex ]; then echo x2500 > "$T/model"; else echo xhs > "$T/model"; fi
 	sh "$S" try "$m" > /dev/null
 	spawned_with trial-run > /dev/null
 	id=$(st trial_id)
@@ -962,11 +1008,7 @@ for m in 2500basex hisgmii; do
 	chmod +x "$T/hook"
 	: > "$T/spawned"
 	sh "$S" trial-run "$id" 20 > /dev/null 2>&1
-	if [ "$m" = 2500basex ]; then
-		t "keeper: spawned by the confirm of 2500basex" "^trial_confirmed keep$" "$(st event) $(spawned_with keep)"
-	else
-		t "keeper: not spawned by the confirm of hisgmii" "^trial_confirmed $" "$(st event) $(spawned_none)"
-	fi
+	t "keeper: spawned by the confirm of $m" "^trial_confirmed keep$" "$(st event) $(spawned_with keep)"
 done
 # A trial window whose lane syncs between its read and the re-latch's own
 # read: nothing written, and neither a re-latch nor a failure said. The

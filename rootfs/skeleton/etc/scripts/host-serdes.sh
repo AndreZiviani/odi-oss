@@ -33,7 +33,8 @@
 #
 #     host-serdes.sh boot          network.sh, once, before the MAC and the
 #                                  bridge: the mode of HOST_SERDES, and the
-#                                  boot watch for 2500basex (below)
+#                                  boot watch for 2500basex and hisgmii
+#                                  (below)
 #     host-serdes.sh try MODE [SECONDS]
 #                                  a trial: one second later the mode is
 #                                  applied (so this answer leaves first), in
@@ -46,25 +47,29 @@
 #     host-serdes.sh reapply       run the sequence of the running mode
 #                                  again, one second later; no trial, nothing
 #                                  stored
-#     host-serdes.sh keep          the keeper of a 2500basex link (below);
+#     host-serdes.sh keep          the keeper of a 2500basex or hisgmii
+#                                  link (below);
 #                                  spawned by the boot watch and by a
 #                                  confirm, not run by hand
 #     host-serdes.sh status        the state as key=value lines
 #
 # The link each mode can see. host_link (odi_switch) is the port link, and
 # a forced port reads it as up whatever the host does, so it means something
-# in fiber1g only. In 2500basex bit 17 of HOST_SERDES_MODE (0x214) is set
-# while the SerDes is in sync with the host and clear without it. HiSGMII
-# has no signal known. So:
+# in fiber1g only. In 2500basex and hisgmii bit 17 of HOST_SERDES_MODE
+# (0x214) is set while the SerDes is in sync with the host and clear
+# without it (in HiSGMII with 0x21808 bit 8 set, as the sequence below
+# does; docs/SWITCH.md). So, for the two 3.125 Gbaud modes, the SerDes
+# modes below:
 #     trial revert     every mode: the confirm has to arrive over the link
-#     boot watch       2500basex only. A boot in it watches the sync for
-#                      WATCH_S seconds; none: Fiber 1G for WATCH_S, watching
-#                      host_link (the fallback, logged and shown in the web
-#                      UI), then 2500basex again, and so on until one links,
-#                      for at most WATCH_MAX_S; past that it stays on Fiber
-#                      1G. The watch never changes the key.
-#     keeper           2500basex only, once the boot watch linked or a
-#                      2500basex trial was confirmed: a lane that
+#     boot watch       a SerDes mode only. A boot in it watches the sync
+#                      for WATCH_S seconds; none: Fiber 1G for WATCH_S,
+#                      watching host_link (the fallback, logged and shown
+#                      in the web UI), then the mode of the key again, and
+#                      so on until one links, for at most WATCH_MAX_S; past
+#                      that it stays on Fiber 1G. The watch never changes
+#                      the key.
+#     keeper           a SerDes mode only, once the boot watch linked or a
+#                      trial of it was confirmed: a lane that
 #                      loses the sync later (the host port set to 1G and
 #                      back, or disabled and enabled) is re-latched every
 #                      RESYNC_S seconds until it syncs again. It never
@@ -114,7 +119,7 @@ TRIAL_S=${TRIAL_S:-120}         # a trial reverts after this long unconfirmed
 TRIAL_MAX_S=${TRIAL_MAX_S:-600} # the longest trial a caller may ask for
 WATCH_S=${WATCH_S:-30}          # each phase of the boot watch
 WATCH_MAX_S=${WATCH_MAX_S:-600} # the whole boot watch
-RESYNC_S=${RESYNC_S:-5}         # re-latch a lane out of sync this often (2500BASE-X, and HiSGMII in a trial)
+RESYNC_S=${RESYNC_S:-5}         # re-latch a lane out of sync this often (2500BASE-X and HiSGMII)
 KEEP_PID=${KEEP_PID:-/var/run/host-serdes.keep}
 KEEP_TICKS=${KEEP_TICKS:-0}     # keep: RESYNC_S ticks before it ends (0: no bound)
 FB_DOWN_TICKS=${FB_DOWN_TICKS:-3} # keep: ticks in a row the Fiber 1G link of a fallback reads down before the watch again
@@ -449,23 +454,26 @@ sds_sync() {
 	if [ $(( 0x$v & 0x20000 )) -ne 0 ]; then echo 1; else echo 0; fi
 }
 
-# link MODE: 1, 0, or nothing when this mode has no signal (hisgmii) or the
-# read failed. In HiSGMII bit 17 reads set with the lane in sync whether or
-# not frames pass (without 0x21808 bit 8 they did not), so it is not the
-# link of the status; the trial window uses it only to see a lane out of
-# sync.
+# sds_mode MODE: true for the two modes whose link is bit 17, 2500basex
+# and hisgmii. In HiSGMII bit 17 reads set with the lane in sync whether or
+# not frames pass, and without 0x21808 bit 8 they did not pass; the
+# sequence sets that bit, and with it the stick RX counter moved in 601 of
+# 655 reads with bit 17 set (the rest: the copper side of the converter
+# unplugged, and the second after a sync) and in 3 of 257 with it clear,
+# the read at a drop (#478, an LL-XS2510 behind an LL-25SFMC).
+sds_mode() { case $1 in 2500basex|hisgmii) return 0 ;; esac; return 1; }
+
+# link MODE: 1, 0, or nothing when the read failed.
 link() {
 	case $1 in
-	2500basex) sds_sync ;;
-	hisgmii) ;;
+	2500basex|hisgmii) sds_sync ;;
 	*) "$TIMEOUT" "$IO_S" cat "$PARAM_DIR/host_link" 2>/dev/null | sed -n '1s/^\([01]\)$/\1/p' ;;
 	esac
 }
 
 link_source() {
 	case $1 in
-	2500basex) echo serdes_sync ;;
-	hisgmii)   echo none ;;
+	2500basex|hisgmii) echo serdes_sync ;;
 	*)         echo host_link ;;
 	esac
 }
@@ -535,16 +543,15 @@ boot() {
 	fi
 	port_for "$mode" || event apply_failed "could not write odi_switch.host_forced or host_autoneg for $(label "$mode")"
 	[ "$rc" = 0 ] || event apply_unverified "the $(label "$mode") registers did not all read back; carrying on in that mode"
+	phase=watch
+	watch_until=$(( $(uptime_s) + WATCH_MAX_S ))
 	if [ "$mode" = 2500basex ]; then
-		phase=watch
-		watch_until=$(( $(uptime_s) + WATCH_MAX_S ))
 		event applied "2500BASE-X, port forced, auto-negotiation off; watching the SerDes sync for ${WATCH_S} s"
-		boot_end
-		spawn watch
 	else
-		event applied "HiSGMII (3.125 Gbaud), port forced; this mode has no link signal, so no boot watch"
-		boot_end
+		event applied "HiSGMII (3.125 Gbaud), port forced; watching the SerDes sync for ${WATCH_S} s"
 	fi
+	boot_end
+	spawn watch
 	return 0
 }
 
@@ -553,8 +560,8 @@ boot_end() {
 	[ "$locked" = 0 ] || unlock
 }
 
-# watch: the boot watch of 2500basex (above). Each phase polls the link of
-# the mode it runs once a second.
+# watch: the boot watch of a SerDes mode (above). Each phase polls the link
+# of the mode it runs once a second.
 watch() {
 	t0=$(uptime_s)
 	lock
@@ -566,10 +573,10 @@ watch() {
 		i=0
 		while :; do
 			# Bit 17 of a lane out of sync can read set once (docs/SWITCH.md,
-			# "The re-latch"): in 2500BASE-X a sync is read again a second
-			# later.
-			if [ "$(link "$mode")" = 1 ] && { [ "$mode" != 2500basex ] ||
-				{ "$SLEEP" 1; i=$((i + 1)); [ "$(link 2500basex)" = 1 ]; }; }; then
+			# "The re-latch"): in a SerDes mode a sync is read again a
+			# second later.
+			if [ "$(link "$mode")" = 1 ] && { ! sds_mode "$mode" ||
+				{ "$SLEEP" 1; i=$((i + 1)); [ "$(link "$mode")" = 1 ]; }; }; then
 				lock
 				load
 				if [ "$phase" != watch ]; then
@@ -592,13 +599,14 @@ watch() {
 			[ "$i" -lt "$WATCH_S" ] || break
 			"$SLEEP" 1
 			i=$((i + 1))
-			# A 2.5G host that started to send after this phase started
-			# the lane: start it again, every RESYNC_S s, while out of sync.
+			# A 3.125 Gbaud host that started to send after this phase
+			# started the lane: start it again, every RESYNC_S s, while out
+			# of sync.
 			# lock_try counts with i as well, so i is kept aside around it:
 			# reset, it would restart the phase at every re-latch and
 			# Fiber 1G would never be tried.
-			if [ "$mode" = 2500basex ] && [ "$i" -lt "$WATCH_S" ] &&
-				[ $(( i % RESYNC_S )) -eq 0 ] && [ "$(link 2500basex)" = 0 ]; then
+			if sds_mode "$mode" && [ "$i" -lt "$WATCH_S" ] &&
+				[ $(( i % RESYNC_S )) -eq 0 ] && [ "$(link "$mode")" = 0 ]; then
 				w_i=$i
 				lock_try
 				w_rc=$?
@@ -609,7 +617,7 @@ watch() {
 						unlock
 						return 0
 					fi
-					sds_relatch 2500basex
+					sds_relatch "$mode"
 					[ $? != 1 ] || say "the lane could not be re-latched" >&2
 					unlock
 				fi
@@ -798,24 +806,24 @@ confirm() {
 	clear_trial
 	save
 	unlock
-	[ "$setting" != 2500basex ] || spawn keep
+	! sds_mode "$setting" || spawn keep
 	return 0
 }
 
-# keep: the keeper of a link the boot watch found. A 2500basex lane that
-# loses the sync while the stick keeps power (the host port set to 1G and
-# back to 2.5G-baseX, or disabled and enabled) did not sync again, in the
-# runs, until it was re-latched, as in a trial (docs/SWITCH.md, "The
+# keep: the keeper of a link the boot watch found. A 2500basex or hisgmii
+# lane that loses the sync while the stick keeps power (the host port set
+# to 1G and back to 2.5G, or disabled and enabled) did not sync again, in
+# the runs, until it was re-latched, as in a trial (docs/SWITCH.md, "The
 # re-latch"). Every RESYNC_S s, in phase steady, it reads bit 17; clear,
 # and clear again a second later, it re-latches the lane, and again every
 # RESYNC_S s until the bit reads set, and set again a second later. One
 # event when the sync is lost and one when it is back. A lane in sync is
 # never touched and the mode does not change. It acts under the lock and
 # skips a tick when the lock is busy, and it ends once HOST_SERDES, in
-# phase steady, is no longer 2500basex, or the running mode is neither
-# 2500basex nor the Fiber 1G of a fallback. One keeper at a
+# phase steady, is no longer a SerDes mode, or the running mode is neither
+# that mode nor the Fiber 1G of a fallback. One keeper at a
 # time, by a pid file (KEEP_PID) rather than a respawn entry: it starts
-# only once the boot watch saw a link or a 2500basex trial was
+# only once the boot watch saw a link or a trial of a SerDes mode was
 # confirmed, not with the boot, and it ends by itself.
 #
 # The fallback. A boot watch that linked in Fiber 1G (fallback=1) leaves
@@ -828,7 +836,7 @@ confirm() {
 # state) counts: the keeper may not see it up itself. Read down on
 # FB_DOWN_TICKS ticks in a row (10 s and more; a short drop of a 1G host
 # is not a move to 2.5G) and again under the lock, outside a host-autoneg.sh
-# trial, it starts the boot watch again from 2500BASE-X, with its own
+# trial, it starts the boot watch again from the mode of the key, with its own
 # WATCH_MAX_S. A working 1G link is never touched, and a fallback that
 # never linked (fallback_nolink, fb_linked empty) is left as it is, also
 # after a watch started again.
@@ -849,7 +857,7 @@ keep() {
 		fi
 		"$SLEEP" "$RESYNC_S"
 		load
-		[ "$setting" = 2500basex ] || break
+		sds_mode "$setting" || break
 		if [ "$phase" != steady ]; then
 			k_lost='' k_fd=0
 			continue
@@ -859,8 +867,8 @@ keep() {
 			continue
 		fi
 		k_fd=0
-		[ "$running" = 2500basex ] || break
-		k_l=$(link 2500basex)
+		[ "$running" = "$setting" ] || break
+		k_l=$(link "$setting")
 		# One read is not a change yet, either way: a lane out of sync
 		# reads bit 17 set for one read in fifteen to fifty (docs/SWITCH.md,
 		# "The re-latch"). A lost sync, or one back, is read again a
@@ -868,11 +876,11 @@ keep() {
 		if { [ "$k_l" = 0 ] && [ -z "$k_lost" ]; } ||
 			{ [ "$k_l" = 1 ] && [ -n "$k_lost" ]; }; then
 			"$SLEEP" 1
-			k_l=$(link 2500basex)
+			k_l=$(link "$setting")
 		fi
 		if [ "$k_l" = 1 ]; then
 			if [ -n "$k_lost" ]; then
-				keep_event serdes_back "the host SerDes is in sync again in 2500BASE-X after $(( $(uptime_s) - k_lost )) s" || continue
+				keep_event serdes_back "the host SerDes is in sync again in $(label "$setting") after $(( $(uptime_s) - k_lost )) s" || continue
 			fi
 			k_lost=''
 			continue
@@ -881,15 +889,15 @@ keep() {
 		lock_try
 		[ $? != 1 ] || continue
 		load
-		if [ "$phase" = steady ] && [ "$setting" = 2500basex ] && [ "$running" = 2500basex ]; then
+		if [ "$phase" = steady ] && sds_mode "$setting" && [ "$running" = "$setting" ]; then
 			# serdes_lost once the re-latch read bit 17 clear as well: a
 			# lane in sync by then (2) is left alone, and no loss logged.
-			sds_relatch 2500basex
+			sds_relatch "$setting"
 			k_rc=$?
 			[ "$k_rc" != 1 ] || say "the lane could not be re-latched" >&2
 			if [ "$k_rc" != 2 ] && [ -z "$k_lost" ]; then
 				k_lost=$(uptime_s)
-				event serdes_lost "the host SerDes lost the sync in 2500BASE-X; re-latching the lane every ${RESYNC_S} s until it syncs"
+				event serdes_lost "the host SerDes lost the sync in $(label "$setting"); re-latching the lane every ${RESYNC_S} s until it syncs"
 				save
 			fi
 		fi
@@ -901,8 +909,8 @@ keep() {
 
 # keep_fallback: one tick of the keeper on a Fiber 1G fallback. k_fd
 # counts the ticks in a row the link read down; at FB_DOWN_TICKS, and the
-# link still down under the lock, the boot watch starts again from
-# 2500BASE-X. A host-autoneg.sh trial or boot watch drops the link on
+# link still down under the lock, the boot watch starts again from the
+# mode of the key. A host-autoneg.sh trial or boot watch drops the link on
 # purpose: no tick of it counts. The keeper goes on: the watch spawns no
 # second one.
 an_busy() { case $(an_field phase steady) in watch|trial) return 0 ;; esac; return 1; }
@@ -917,16 +925,16 @@ keep_fallback() {
 	[ $? != 1 ] || return 0
 	load
 	k_fd=0
-	if [ "$phase" != steady ] || [ "$setting" != 2500basex ] ||
+	if [ "$phase" != steady ] || ! sds_mode "$setting" ||
 		[ "$running" != fiber1g ] || [ "$fallback" != 1 ] ||
 		[ "$fb_linked" != 1 ] || an_busy || [ "$(link fiber1g)" != 0 ]; then
 		unlock
 		return 0
 	fi
-	switch_to 2500basex || say "2500BASE-X: its $unverified" >&2
-	running=2500basex fallback=0 fb_linked="" phase=watch
+	switch_to "$setting" || say "$(label "$setting"): its $unverified" >&2
+	running=$setting fallback=0 fb_linked="" phase=watch
 	watch_until=$(( $(uptime_s) + WATCH_MAX_S ))
-	event fallback_lost "the Fiber 1G link of the fallback stayed down; watching the 2500BASE-X sync again for ${WATCH_S} s"
+	event fallback_lost "the Fiber 1G link of the fallback stayed down; watching the $(label "$setting") sync again for ${WATCH_S} s"
 	if ! save; then
 		# The file still says the fallback, and the watch would not
 		# start: the port goes back to Fiber 1G with it.
