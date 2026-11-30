@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: where a community report's evidence is in a comment rather than in
+  the issue's first post, the link in QUALIFICATION.md and in the README's
+  board table now points at that comment (35 links, 11 issues), so a reader
+  of a long thread such as #478 lands on the run the row cites. Links whose
+  evidence is the first post still point at the issue.
+
 - Docs: SETTINGS.md says how a refused PLOAM password shows in
   `/proc/odi_gpon/ploam`, that some OLTs want the line's LOID there even
   when the ISP's ONT shows the password as empty, and that an empty
