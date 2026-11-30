@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: SETTINGS.md says how a refused PLOAM password shows in
+  `/proc/odi_gpon/ploam`, that some OLTs want the line's LOID there even
+  when the ISP's ONT shows the password as empty, and that an empty
+  `GPON_PLOAM_PASSWD` answers with ten zero bytes rather than nothing. A
+  third 2IY3 report, and `hisgmii` on a UniFi Cloud Gateway Fiber whose
+  port is at 2.5G before the trial, are in QUALIFICATION.md (#535, #478).
+
 - Host SerDes: a `2500basex` boot that fell back to Fiber 1G starts its
   boot watch again, from 2500BASE-X, once that Fiber 1G link goes down
   (`event=fallback_lost`). A host that ran its port at 1G while the stick
