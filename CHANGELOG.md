@@ -5,6 +5,23 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.20.0 and metricsd v1.12.0. The web UI stores the
+  password as a salted, slow hash and asks for the current one before a
+  change, opens the default only on a safe-mode boot entered by a power
+  cycle, explains the safe mode on the sign-in page, offers *Undo* beside a
+  changed field and keeps a save's answer in the save bar. It shows why the
+  stick last restarted, the ONU state outside O5, figures that stopped
+  arriving as old, the VLAN rules omcid installed, a VLAN tagging column in
+  OMCI > Topology and the OLT's VIDs for the VLAN ID field, and it gains
+  `OMCI_GEM_US_RATE`, an optional fibre state on sign-in and the HiSGMII
+  boot watch in the host port help. After a sign-in has hashed the
+  password, an image with an older confd no longer signs in with it: use
+  the safe mode or write `confd.auth` again (odi-ui CHANGELOG). metricsd exports
+  `MemAvailable` and alerts on it, and is built with the stack protector and
+  the hardening of the tools of this repository. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS, checked by
+  `make releases`.
+
 - Host SerDes: `hisgmii` gets the boot watch and the keeper of
   `2500basex`. Bit 17 of 0x214 is now its link: a boot in HiSGMII watches
   the sync, falls back to Fiber 1G when there is none and starts the watch
