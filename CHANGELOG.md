@@ -5,6 +5,19 @@ listed here.
 
 ## Unreleased
 
+- Host SerDes: `hisgmii` gets the boot watch and the keeper of
+  `2500basex`. Bit 17 of 0x214 is now its link: a boot in HiSGMII watches
+  the sync, falls back to Fiber 1G when there is none and starts the watch
+  again once that Fiber 1G link goes down, and a lane that loses the sync
+  later is re-latched every 5 s until it syncs. `host-serdes.sh status`
+  reads `link_source=serdes_sync` in HiSGMII instead of `none`. A sync or
+  a loss is read twice, a second apart, as in 2500BASE-X. Measured in
+  #478 on an LL-XS2510 behind an LL-25SFMC converter: over five drops and
+  restores of the converter side, bit 17 followed each within about a
+  second, the RX counter moved with it, and no read was wrong in either
+  direction. Before 0x21808 bit 8 was set the bit read set with no frames
+  passing, which is why HiSGMII had no watch until now (Refs #478).
+
 - Docs: SETTINGS.md says how a refused PLOAM password shows in
   `/proc/odi_gpon/ploam`, that some OLTs want the line's LOID there even
   when the ISP's ONT shows the password as empty, and that an empty
