@@ -5,6 +5,8 @@ listed here.
 
 ## Unreleased
 
+## v1.20.0 (2026-11-30)
+
 - Releases: confd v1.20.0 and metricsd v1.12.0. The web UI stores the
   password as a salted, slow hash and asks for the current one before a
   change, opens the default only on a safe-mode boot entered by a power
