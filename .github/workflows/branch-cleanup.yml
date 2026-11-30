@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: 2026 Andre Ziviani
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: branch-cleanup
+
+# Deletes the head branch of a pull request once it is merged, so merged
+# work does not pile up as branches in this repository. A pull request from
+# a fork is left alone: its branch is not here. The branch is kept when it
+# moved after the merge (its tip is no longer the merged head, so it holds
+# commits nobody merged), when another open pull request is based on it (a
+# stacked pull request would be closed with it), when it is protected, or
+# when it is the default branch. A pull request closed without a merge
+# keeps its branch: that work may still be wanted.
+#
+# workflow_dispatch runs the same rules once over every branch here whose
+# pull request was merged, for the branches merged before this file existed.
+# It is a dry run unless dry_run is set to false: it lists what it would
+# delete and why it keeps the rest, in the run summary.
+#
+# No checkout and no third-party action: the GitHub CLI preinstalled on the
+# runner, with this run's token. A deleted branch can be restored from its
+# pull request page ("Restore branch") as long as the pull request exists.
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: only list what would be deleted
+        type: boolean
+        default: true
+
+permissions:
+  contents: write # delete a branch ref
+  pull-requests: read
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  merged:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete the merged branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          keep() { echo "kept $BRANCH: $1" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          [ "$BRANCH" != "$DEFAULT" ] || keep "the default branch"
+          enc=$(jq -rn --arg b "$BRANCH" '$b|@uri')
+          info=$(gh api "repos/$REPO/branches/$enc" 2>/dev/null) || keep "already gone"
+          [ "$(echo "$info" | jq -r .protected)" = false ] || keep "protected"
+          tip=$(echo "$info" | jq -r .commit.sha)
+          [ "$tip" = "$HEAD_SHA" ] || keep "it moved after the merge ($tip, merged $HEAD_SHA)"
+          based=$(gh pr list -R "$REPO" --state open --base "$BRANCH" --json number --jq 'map("#\(.number)")|join(" ")')
+          [ -z "$based" ] || keep "open pull requests are based on it: $based"
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$enc"
+          echo "deleted $BRANCH ($tip)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  backlog:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Delete the branches of merged pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          tmp=$RUNNER_TEMP
+          gh api --paginate "repos/$REPO/branches?per_page=100" \
+            --jq '.[] | [.name, .commit.sha, (.protected|tostring)] | @tsv' > "$tmp/branches"
+          # Every pull request whose head is a branch here, merged or open:
+          # the open ones are the bases a stacked pull request needs.
+          gh pr list -R "$REPO" --state all --limit 5000 \
+            --json number,state,headRefName,headRefOid,baseRefName,isCrossRepository \
+            > "$tmp/prs"
+          deleted=0 kept=0
+          {
+            echo "dry_run=$DRY_RUN"
+            echo
+            echo '| branch | action | why |'
+            echo '|---|---|---|'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS="$(printf '\t')" read -r name tip protected; do
+            [ "$name" != "$DEFAULT" ] || continue
+            why=$(jq -r --arg b "$name" --arg t "$tip" --arg p "$protected" '
+              (map(select(.isCrossRepository|not)) ) as $own
+              | ($own | map(select(.headRefName == $b))) as $mine
+              | ($own | map(select(.state == "OPEN" and .baseRefName == $b))) as $based
+              | if $p == "true" then "keep:protected"
+                elif ($mine | map(select(.state == "OPEN")) | length) > 0 then "keep:open pull request"
+                elif ($based | length) > 0 then "keep:base of " + ($based | map("#\(.number)") | join(" "))
+                elif ($mine | map(select(.state == "MERGED" and .headRefOid == $t)) | length) > 0
+                  then "delete:merged as #" + ($mine | map(select(.state == "MERGED" and .headRefOid == $t)) | .[0].number | tostring)
+                elif ($mine | map(select(.state == "MERGED")) | length) > 0 then "keep:moved after the merge"
+                elif ($mine | length) > 0 then "keep:closed without a merge"
+                else "keep:no pull request" end' "$tmp/prs")
+            action=${why%%:*} reason=${why#*:}
+            if [ "$action" = delete ]; then
+              if [ "$DRY_RUN" = false ]; then
+                enc=$(jq -rn --arg b "$name" '$b|@uri')
+                gh api -X DELETE "repos/$REPO/git/refs/heads/$enc" >/dev/null
+                action=deleted
+              else
+                action="would delete"
+              fi
+              deleted=$((deleted + 1))
+            else
+              kept=$((kept + 1))
+            fi
+            echo "| \`$name\` | $action | $reason |" >> "$GITHUB_STEP_SUMMARY"
+          done < "$tmp/branches"
+          echo "deleted (or would delete): $deleted, kept: $kept" | tee -a "$GITHUB_STEP_SUMMARY"

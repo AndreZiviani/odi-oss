@@ -293,6 +293,17 @@ on a pull request only when it changes what the fuzz build reads
 `test/fixtures/omci-*`, `tools/ci-apt.sh`, the workflow itself), so a
 finding in code a pull request did not touch does not turn it red.
 
+`.github/workflows/branch-cleanup.yml` deletes a pull request's head branch
+once it is merged, when the branch is in this repository (not a fork), is
+not protected or the default branch, is not the base of another open pull
+request, and still points at the merged head (a branch that moved after the
+merge keeps the commits nobody merged, so it stays). A pull request closed
+without a merge keeps its branch. A manual run (`gh workflow run
+branch-cleanup.yml`) applies the same rules once to every branch whose pull
+request was merged before the workflow existed; it is a dry run that lists
+each branch and the reason in the run summary unless `dry_run` is set to
+false. A deleted branch can be restored from its pull request page.
+
 Every job that builds one of our binaries also checks its hardening: each
 Makefile in `src/` runs `tools/check-hardening.sh` on the binary it ships
 (stack protector present and seeded, no executable stack, no writable and

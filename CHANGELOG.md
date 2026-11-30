@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- CI: a merged pull request's branch is deleted (`branch-cleanup.yml`), so
+  merged work stops piling up: 275 of the 296 branches here belonged to a
+  merged pull request. Kept: a fork's branch, the default or a protected
+  one, the base of another open pull request, one that moved after the
+  merge, and every branch of a pull request closed without a merge. A
+  manual run does the same for the branches merged before, as a dry run
+  that lists each branch and why unless `dry_run` is false.
+
 - Docs: SETTINGS.md says how a refused PLOAM password shows in
   `/proc/odi_gpon/ploam`, that some OLTs want the line's LOID there even
   when the ISP's ONT shows the password as empty, and that an empty
