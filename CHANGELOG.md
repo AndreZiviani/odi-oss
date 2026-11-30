@@ -16,7 +16,11 @@ listed here.
   restores of the converter side, bit 17 followed each within about a
   second, the RX counter moved with it, and no read was wrong in either
   direction. Before 0x21808 bit 8 was set the bit read set with no frames
-  passing, which is why HiSGMII had no watch until now (Refs #478).
+  passing, which is why HiSGMII had no watch until now. On
+  v1.20.0-beta.2 the watch and the keeper ran on two sticks, behind the
+  converter and in an RB5009: every drop came back by itself, and a boot
+  without sync fell back to Fiber 1G and went back to HiSGMII once the host
+  moved to 2.5G (Refs #478).
 
 - Docs: where a community report's evidence is in a comment rather than in
   the issue's first post, the link in QUALIFICATION.md and in the README's
