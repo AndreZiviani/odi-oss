@@ -6,9 +6,9 @@
 # source.tar.gz is the GitHub tag archive of that repo at that tag, which
 # tools/bundle-sources.sh puts in the release source bundle and checks here;
 # odi-toolchain has one line, for the uclibc tag toolchain/images.env pins.
-AndreZiviani/odi-sfp-exporter v1.11.1 metricsd 526001c53c042aa3825f0ee14c6065c4444c325798aef3762fb87517f476d969
-AndreZiviani/odi-ui v1.19.0 confd a5a47b4382038869afa0847331203431a17458c4d9e6bfdef219d8f46ac82e95
-AndreZiviani/odi-ui v1.19.0 confd-assets.tar.gz f12c4875606b045ff56a34761f9132213ba524a99024815a284702668ef45fe8
-AndreZiviani/odi-sfp-exporter v1.11.1 source.tar.gz bf6ebb954a2dcfa35d46d247d4f7c10649010cbfcc46d0a2a73425522c45e2c7
-AndreZiviani/odi-ui v1.19.0 source.tar.gz e67462c2d067df787802cec33140139e3d4a733a197c0d8ac5ed1c94ddcfb246
 AndreZiviani/odi-toolchain uclibc-v4 source.tar.gz bb2ac2db84266e30f52df8c1df5622853807338df1c938376166752719f0b275
+AndreZiviani/odi-sfp-exporter v1.12.0 metricsd 8e0017d416cdbf40f0eac1d0f501717f0c5ea9e939366e3636e18309e67be358
+AndreZiviani/odi-sfp-exporter v1.12.0 source.tar.gz a04cf760136e72ea31e48339780b5ba980e2b7a722cd200a0c3ba1adae0764d6
+AndreZiviani/odi-ui v1.20.0 confd 79a0cf633677a5e74ee14e4cd795e887e3fbfdc863c1150a0ae26841bc41a6fd
+AndreZiviani/odi-ui v1.20.0 confd-assets.tar.gz 3cadbdb3d0d30a67844db4400b4beaa630fa01ad0f2ed541c14d233e7395bf95
+AndreZiviani/odi-ui v1.20.0 source.tar.gz a0d12d9cd99f9785a0f96f0ab2d244d692a0e7df6d705b1ae8657b40a480d82a
