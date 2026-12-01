@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- New opt-in `HOST_PAUSE=1` in `odi.conf`: the host port goes back to the
+  negotiated PAUSE toward the router, as the stock image ran it, at every
+  boot and live with `apply.sh pause` (new `host-pause.sh`). Unset or any
+  other value keeps PAUSE toward the host off, as before. For a router that
+  honours flow control, where a 2.5G host link over GPON dropped frames at
+  port 0 and held upload near 800 Mbps; the risk is a host that stalls while
+  the upstream does not drain. Refs #546.
 - Docs: QUALIFICATION.md adds the v1.20.0 reports: the keeper and the
   watch after a Fiber 1G fallback on an HSGQ stick in a MikroTik hEX S 2025
   (#477), an HSGQ v08 in a MikroTik RB5009 behind a Huawei OLT (#543), and

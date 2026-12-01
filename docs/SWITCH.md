@@ -1265,7 +1265,13 @@ What is left alone:
 negotiated PAUSE, as the stock image runs; on the command line it takes
 effect with the platform settings, and written to
 `/sys/module/odi_switch/parameters/host_pause` on a running stick it is
-applied at once (both directions, idempotent).
+applied at once (both directions, idempotent). The odi-only key `HOST_PAUSE=1`
+in `/etc/config/odi.conf` ([SETTINGS.md](SETTINGS.md)) writes `Y` to it at
+every boot, after the host SerDes mode (`network.sh`, `host-pause.sh`), and
+`apply.sh pause` applies it live; unset, `0` or anything else leaves `N`.
+Nothing in `host-serdes.sh` or `host-autoneg.sh` writes the parameter, so a
+mode change keeps it. The risk is the one above: a host that honours PAUSE can
+be paused by a stick whose upstream stops draining.
 
 To see it on a stick: `register get 0x198 1` in `diag` reads
 `PORT_ABILITY(0)` (bit 6 clear: the port does not send PAUSE); the
