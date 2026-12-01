@@ -1537,7 +1537,12 @@ exercised with a multicast stream: neither of our lines carries IPTV.
   configuration (an including filter with an empty table) dropping all of
   them. So the stock stack's rows (ME 281 range to the filter table) are
   not needed for the stream to arrive, and nothing writes the 256-row table
-  (it is emptied at boot).
+  (it is emptied at boot). The opposite configuration is the odi-only key
+  `GPON_MCAST_DROP` (docs/SETTINGS.md): a user cleared bit 0 by hand on a
+  v08 stick on a line with no IPTV and all unjoined multicast stopped in the
+  GPON MAC with unicast untouched. The only writer of the word is the
+  gpon_init.bin replay inside the first gponact, so `mcast-drop.sh` clears
+  the bit after it (and from `apply.sh mcast`), by read-modify-write.
 - **Flooding.** A group no row names is a lookup miss and goes by
   `FLOOD_UNKN_MCAST_PORTS`: `0x7` on ISP1 (the module-load replay
   writes `0xf` and `odi_switch_init_modload()` takes the CPU bit out on

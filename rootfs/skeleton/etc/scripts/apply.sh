@@ -112,6 +112,13 @@
 #                        slave. Waits, bounded, for the kernel outcome;
 #                        exit 1 when it failed.
 #
+#     apply.sh mcast     LIVE. Re-reads GPON_MCAST_DROP and sets bit 0 of the
+#                        GPON multicast filter word 0x704080 to match (mcast-drop.sh
+#                        apply): 1 drops all downstream multicast in the GPON
+#                        MAC, anything else passes it. Exit 1 when the word
+#                        could not be written, or the boot replay has not
+#                        finished.
+#
 #     apply.sh ntp       SERVICE RESTART. Restarts ntpd so it re-reads
 #                        NTP_SERVER -- starting it for the first time if the
 #                        key was just set, or stopping it if just cleared
@@ -149,6 +156,7 @@ NETWORK=${NETWORK:-/etc/scripts/network.sh}
 MODULES_OFF=${MODULES_OFF:-/etc/config/modules.off}
 SERVICES_LOG=${SERVICES_LOG:-/var/log/services.log}
 SFP_HOST_DDM_SH=${SFP_HOST_DDM_SH:-/etc/scripts/sfp-host-ddm.sh}
+MCAST_DROP_SH=${MCAST_DROP_SH:-/etc/scripts/mcast-drop.sh}
 
 # How long each wait may take, in seconds.
 ACK_WAIT=${ACK_WAIT:-5}             # omcid takes the signal and starts the reload
@@ -455,6 +463,10 @@ sfp() {
 	sh "$SFP_HOST_DDM_SH" apply
 }
 
+mcast() {
+	sh "$MCAST_DROP_SH" apply
+}
+
 case "${1:-}" in
 network) network ;;
 omci)    shift; omci "" "$@" || exit $? ;;
@@ -463,6 +475,7 @@ syslog)  syslog || exit 1 ;;
 ntp)     ntp || exit 1 ;;
 igmp)    igmp || exit 1 ;;
 sfp)     sfp || exit 1 ;;
-*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|igmp|sfp" >&2; exit 1 ;;
+mcast)   mcast || exit 1 ;;
+*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|igmp|sfp|mcast" >&2; exit 1 ;;
 esac
 exit 0
