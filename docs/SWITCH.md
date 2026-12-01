@@ -522,7 +522,7 @@ chip:
 | action past the limit | `0x01c00c`, 2 bits a port | 0, forward the frame without learning it |
 | ingress meter of port p | `0x020010 + 0x400 * p`, bits 20..2, 8 kbit/s units | `0x001ffffe`: 0x7ffff, none; bit 1 is flow control |
 | egress shaper of port p | `0x02d804 + 4 * p`, bits 19..1, 8 kbit/s units | `0x000ffffe`: 0x7ffff, none |
-| second shaper register, port 0 only | `0x02d8b8`, bits 18..0 half the rate in 16 kbit/s units, bit 19 the 2.5G override | `0x0003ffff` |
+| second shaper register, port 0 only | `0x02d8b8`, bits 18..0 half the rate in 16 kbit/s units, bit 19 the 2.5G override | `0x0003ffff` (`0x000bffff` with the host SerDes in 2500BASE-X or HiSGMII) |
 
 - **cmd 53**, `{port, limit}`: the limit field of the port, a
   read-modify-write (the other port of the word is kept). A limit at or past
@@ -537,8 +537,10 @@ chip:
   meter, direction 2 the egress shaper. The shaper of port 0 only enforces
   its rate when `0x02d8b8` holds half of it (six rates from 8 kbit/s to
   20 Mbit/s all ran at line rate with the first register alone, on the other
-  implementation's board), so both are written, the override bit left as it
-  is. "No limit" is exactly the reset words. A rate below 1 Mbit/s is
+  implementation's board), so both are written, the override bit (bit 19)
+  left as it is: `host-serdes.sh` owns it, and sets it while the host
+  SerDes is in 2500BASE-X or HiSGMII (see "Host port SerDes mode"). "No
+  limit" is exactly the reset rate bits. A rate below 1 Mbit/s is
   refused and the port keeps its previous one: such a descriptor is not a
   service plan, and a limit that low would cut the host and the stick's own
   management off, so a refusal fails open. The rate unit of the driver
@@ -1372,6 +1374,17 @@ is selected and a receive pulse after it. Every mode ends with `SDS_AN_CTRL`
 HiSGMII, as the stock HSGQ kernel does in its LAN SerDes mode 4 (HiSGMII
 PHY; 0x70e0 becomes 0x71e0), clear in the other two (mode 6, 2500BaseX,
 leaves it at its reset value), so no change out of HiSGMII leaves it set.
+Just before it, the sequence sets or clears bit 19 of `0x02d8b8`, the 2.5G
+override of the second egress shaper register of the host port ("UNI
+limits"): set in 2500BASE-X and HiSGMII, clear in Fiber 1G. The register
+resets to `0x0003ffff` (bit 19 clear). Reported on an HSGQ v08 in a MikroTik
+RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
+1.8 to 2 Gbit/s bursts and the PON port logged about 48 000
+`dot1dTpPortInDiscards` over two speed tests, capping the download at about
+1.5 to 1.8 Gbit/s; with `0x000bffff` set at run time there were no drops and
+1.85 Gbit/s and more. Not measured on a stick running this sequence. Bits
+18..0 are the OMCI rate of the host port, written by the driver, which keeps
+bit 19.
 RMW is a read-modify-write of the bits named; the rest are plain writes.
 
 | step | register | Fiber 1G | 2500BASE-X | HiSGMII |
@@ -1387,13 +1400,18 @@ RMW is a read-modify-write of the bits named; the rest are plain writes.
 | 12 | 0x214 bits 15, 13, 8 and [4:0] := the mode (RMW, mask 0xa11f) | 0x4 | 0x16 | 0x112 (`PHY_SIDE_SEL` bit 8 and 0x12) |
 | 13 | `PHY_PATCH_STATUS` 0x110 `PATCH_DONE` bit 0 := 1 (RMW) | same | same | same |
 | -- | 0x21500 := 0x10, then 0x30, then 0: a receive pulse | -- | written | written |
+| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff out of reset) | 0, written only when it reads 1 | 1 | 1 |
 | -- | `SDS_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 |
 
 What the boot compares, before writing anything and after: the words of
 steps 2 to 13 under their masks (0x214 under 0xa11f, 0x21c00 under 0x800,
-0x22e4c under 0xc000, 0x21808 under 0x100, the rest whole), plus the
+0x22e4c under 0xc000, 0x21808 under 0x100, 0x02d8b8 under 0x80000, the
+rest whole), plus the
 3.125G page in 2500BASE-X and HiSGMII. A Fiber 1G stick that never ran
-HiSGMII reads bit 8 clear, so its sequence is the stock thirteen writes.
+HiSGMII reads bit 8 clear, and with bit 19 of 0x02d8b8 clear, so its
+sequence is the stock thirteen writes. The bits 18..0 of 0x02d8b8 are not
+compared: a rate the OLT set is not drift, while a mode whose bit 19 is
+wrong is, and runs the sequence.
 0x21500 is not compared: it reads 0 after its pulse. A stick that already
 holds the mode is not written; a live change (a trial, its revert, the boot
 watch, `reapply`) writes the whole sequence whatever the registers hold.
