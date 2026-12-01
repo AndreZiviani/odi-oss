@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Tests: two flaky checks made deterministic. `mcast-test.sh` derives a
+  group's join time from omcid's own clock (ONU2-G SysUpTime, which counts
+  CLOCK_MONOTONIC) rather than `/proc/uptime`, which also counts time
+  suspended, so the age check no longer fails on a host that has slept.
+  `test/safe_mode_test.sh` gives each simulated boot its own spawn file, so
+  a stub spawn landing late from one boot can no longer be read as the
+  next boot's.
+
 - Docs: QUALIFICATION.md adds the v1.20.0 reports: the keeper and the
   watch after a Fiber 1G fallback on an HSGQ stick in a MikroTik hEX S 2025
   (#477), an HSGQ v08 in a MikroTik RB5009 behind a Huawei OLT (#543), and

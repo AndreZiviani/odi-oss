@@ -493,11 +493,16 @@ check "311 CurrMcastBandwidth with no meter file: 0" \
 check "309 lost group list with no meter file: empty" \
       "$(table "$log" b30 0135 0001 0080)" ""
 # The meter file as igmpd writes it (src/igmp/meter.h): 239.1.2.3 on VLAN 10
-# joined 100 s ago (less on a fresh boot) by 192.168.1.10, flowing at 1000 bytes a second; 225.200.7.9
-# on no VLAN, lost. The join time is on the monotonic clock omcid reads too.
-# A machine up for less than 100 s (a fresh qemu) gets a shorter age: a join
-# before the boot would be a negative time, which no meter file holds.
-up=$(cut -d. -f1 /proc/uptime)
+# joined 100 s ago (less on a fresh boot) by 192.168.1.10, flowing at 1000
+# bytes a second; 225.200.7.9 on no VLAN, lost.
+# The join times are on the monotonic clock omcid reads too. Read that clock
+# from omcid itself (ONU2-G SysUpTime, 10 ms units): /proc/uptime also counts
+# time spent suspended, so on a machine that has slept the two differ and the
+# age the ONU reports back is short by the sleep. A machine up for less than
+# 100 s (a fresh qemu) gets a shorter age: a join before the boot would be a
+# negative time, which no meter file holds.
+send "$log" 03ff 49 0101 0000 "0040"
+up=$((0x$(answer "$log" 03ff | cut -c7-14) / 100))
 age=100
 [ "$up" -gt 100 ] || age=$((up > 1 ? up - 1 : 0))
 j=$((up - age))
