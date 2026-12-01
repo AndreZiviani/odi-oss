@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- Host port: `HOST_SERDES=2500basex` and `hisgmii` now set bit 19 of switch
+  register `0x02d8b8`, the 2.5G override of the host port egress shaper,
+  and `fiber1g` clears it, on every path that changes the mode (boot, a
+  trial and its revert, the boot watch and its fallback, the keeper,
+  `reapply`). It was left clear, and an HSGQ v08 in a MikroTik RB5009 at
+  2.5G dropped about 48 000 frames on the PON port over two speed tests
+  with it clear and none with it set. The rate bits of an OLT UNI
+  limit are kept, and a mode whose bit 19 is wrong now counts as not
+  applied, so the boot sequence runs again. Host-tested only; not yet run
+  on a 2.5G host with this image (Refs #545).
 - Docs: QUALIFICATION.md adds the v1.20.0 reports: the keeper and the
   watch after a Fiber 1G fallback on an HSGQ stick in a MikroTik hEX S 2025
   (#477), an HSGQ v08 in a MikroTik RB5009 behind a Huawei OLT (#543), and
