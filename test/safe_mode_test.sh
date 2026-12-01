@@ -61,7 +61,7 @@ EOF
 cat > "$T/bin/setsid" <<EOF
 #!/bin/sh
 shift 2
-echo "\$*" >> "$T/spawned"
+echo "\$*" >> "$T/spawned.\$BOOTGEN"
 EOF
 cat > "$T/bin/sleep" <<EOF
 #!/bin/sh
@@ -92,8 +92,15 @@ echo 'root:!:0:0:root:/root:/bin/sh' > "$PASSWD"
 
 key() { sed -n 's/^HOST_AUTONEG=//p' "$ODI_CONF" 2>/dev/null; }
 setkey() { "$F" set HOST_AUTONEG "$1" > /dev/null; }
+# Each boot has its own spawn file. The stub setsid records from a background
+# job, so a spawn of the previous boot can land after this boot began: writing
+# it to the previous generation's file, which nothing reads any more, keeps
+# that late write from being taken for this boot's.
+BOOTGEN=0
 newboot() {
-	rm -rf "$T/run" "$T/spawned" "$T/mounts" "$T/reboots"
+	BOOTGEN=$((BOOTGEN + 1))
+	export BOOTGEN
+	rm -rf "$T/run" "$T/spawned".* "$T/mounts" "$T/reboots"
 	mkdir -p "$T/run"
 	echo "${1:-12}.00 1.00" > "$T/uptime"
 	: > "$T/kmsg"
@@ -105,10 +112,10 @@ newboot() {
 # short fixed time on purpose.
 spawned() {
 	i=0
-	while [ ! -s "$T/spawned" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.05; i=$((i + 1)); done
-	cat "$T/spawned" 2>/dev/null
+	while [ ! -s "$T/spawned.$BOOTGEN" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.05; i=$((i + 1)); done
+	cat "$T/spawned.$BOOTGEN" 2>/dev/null
 }
-spawned_none() { /bin/sleep 0.3; cat "$T/spawned" 2>/dev/null; }
+spawned_none() { /bin/sleep 0.3; cat "$T/spawned.$BOOTGEN" 2>/dev/null; }
 count() { cat "$COUNTER" 2>/dev/null; }
 config_files() { (cd "$T/config" && ls -A | sort | tr '\n' ' '); }
 
