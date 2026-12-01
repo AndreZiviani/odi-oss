@@ -644,6 +644,14 @@ else
 	echo "network: no $HOST_SERDES_SH, the host SerDes is left as the boot loader set it" >&2
 fi
 
+# PAUSE toward the host (HOST_PAUSE, docs/SETTINGS.md): written after the
+# mode, as a mode change does not touch it. Nothing is written unless the
+# key is 1; bounded and returns at once.
+HOST_PAUSE_SH=${HOST_PAUSE_SH:-/etc/scripts/host-pause.sh}
+if [ -f "$HOST_PAUSE_SH" ]; then
+	sh "$HOST_PAUSE_SH" boot > /dev/null 2>&1 || echo "network: host-pause.sh boot failed" >&2
+fi
+
 # The MAC, before the interface comes up.
 #
 # Whatever the EEPROM holds, every interface the NIC driver creates starts
