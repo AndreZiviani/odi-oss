@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: QUALIFICATION.md adds the v1.20.0 reports: the keeper and the
+  watch after a Fiber 1G fallback on an HSGQ stick in a MikroTik hEX S 2025
+  (#477), an HSGQ v08 in a MikroTik RB5009 behind a Huawei OLT (#543), and
+  the media converter of #478 in HiSGMII.
+
 ## v1.20.0 (2026-11-30)
 
 - Releases: confd v1.20.0 and metricsd v1.12.0. The web UI stores the
