@@ -405,6 +405,19 @@ pon_step_keepdisable() {
 	fi
 }
 
+# Drop all downstream multicast in the GPON MAC (GPON_MCAST_DROP=1 in
+# odi.conf, docs/SETTINGS.md): mcast-drop.sh clears bit 0 of 0x704080 once the
+# boot replay of gpon_init.bin, the only writer of that word, has finished,
+# so it runs after gponact. Nothing is read, written or logged while the key
+# is not 1.
+MCAST_DROP_SH=${MCAST_DROP_SH:-/etc/scripts/mcast-drop.sh}
+pon_step_mcastdrop() {
+	grep -q '^GPON_MCAST_DROP=1$' "${ODI_CONF:-/etc/config/odi.conf}" 2>/dev/null || return 0
+	crumb "pon step mcast-drop: start"
+	sh "$MCAST_DROP_SH" boot > /dev/null 2>&1 || echo "rcS: mcast-drop.sh boot failed" >&2
+	crumb "pon step mcast-drop: done"
+}
+
 pon_steps_default() {
 	pon_step "i2c 1"
 	pon_step "i2cen 1"
@@ -421,4 +434,5 @@ pon_steps_default() {
 	pon_step_dyinggasp
 	pon_step_keepdisable
 	pon_step_gponact
+	pon_step_mcastdrop
 }

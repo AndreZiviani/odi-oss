@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Settings: new opt-in odi-only key `GPON_MCAST_DROP=1` drops all downstream
+  multicast in the GPON MAC, for a line with no IPTV whose OLT sends a
+  multicast stream nothing on the host joined (#547). It clears bit 0 of the
+  GPON multicast filter word, by read-modify-write, after the boot replay
+  that is the only writer of that word, and `apply.sh mcast` applies it
+  without a reboot. It drops joined groups too, so it is for lines without
+  IPTV only. Off by default, nothing changes unless it is set.
 - New opt-in `HOST_PAUSE=1` in `odi.conf`: the host port goes back to the
   negotiated PAUSE toward the router, as the stock image ran it, at every
   boot and live with `apply.sh pause` (new `host-pause.sh`). Unset or any
