@@ -772,7 +772,10 @@ speaks. `HOST_SERDES` picks another:
   it, so the host must be set to it. The sequence ends with 0x21808 bit 8
   set (0x70e0 becomes 0x71e0), in-band negotiation forced off on the host
   lane; Fiber 1G and 2500BASE-X clear it (`docs/SWITCH.md`, "Host port
-  SerDes mode"). Reported on a downstream build, A/B on two sticks: a
+  SerDes mode"). `2500basex` and `hisgmii` also set bit 19 of switch
+  register `0x02d8b8`, the 2.5G override of the host port shaper, and
+  `fiber1g` clears it (a trial, its revert and the boot fallback included);
+  the rate bits of the OLT's UNI limit are kept. Reported on a downstream build, A/B on two sticks: a
   MediaTek MT7988A host (Banana Pi BPI-R4), a MikroTik RB5009 (2026
   batch) and a media converter with no 1G mode (2026 batch) passed frames
   only with this sequence, a media converter of 2022 with it and without

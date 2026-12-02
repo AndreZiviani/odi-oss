@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- Host port: `HOST_SERDES=2500basex` and `hisgmii` now set bit 19 of switch
+  register `0x02d8b8`, the 2.5G override of the host port egress shaper,
+  and `fiber1g` clears it, on every path that changes the mode (boot, a
+  trial and its revert, the boot watch and its fallback, the keeper,
+  `reapply`). It was left clear, and an HSGQ v08 in a MikroTik RB5009 at
+  2.5G dropped about 48 000 frames on the PON port over two speed tests
+  with it clear and none with it set. The rate bits of an OLT UNI
+  limit are kept, and a mode whose bit 19 is wrong now counts as not
+  applied, so the boot sequence runs again. Host-tested only; not yet run
+  on a 2.5G host with this image (Refs #545).
+
 - Tests: two flaky checks made deterministic. `mcast-test.sh` derives a
   group's join time from omcid's own clock (ONU2-G SysUpTime, which counts
   CLOCK_MONOTONIC) rather than `/proc/uptime`, which also counts time
