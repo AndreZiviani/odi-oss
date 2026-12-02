@@ -2008,6 +2008,7 @@ that `--full` keeps the identifiers but still no secret; and that the
 | `/etc/scripts/network.sh` | host SerDes check (and fix, `host-serdes.sh boot`), MAC, `br0` over `eth0.2`, the addresses | yes: it checks before it writes, and re-running it is how a management-path problem is debugged. A re-run is a new boot to `host-serdes.sh`: in 2500BASE-X it starts the boot watch again |
 | `/etc/scripts/host-serdes.sh status` | the host SerDes mode state (above) | yes: read-only |
 | `/etc/scripts/host-autoneg.sh status` | the host-port auto-negotiation state (above) | yes: read-only |
+| `/etc/scripts/host-pause.sh boot\|apply\|status` | PAUSE toward the host (`HOST_PAUSE`, `docs/SETTINGS.md`): `apply` is `apply.sh pause` (writes `odi_switch.host_pause` `Y` for 1, `N` otherwise); `boot` is run by `network.sh` after the host SerDes mode and writes only for 1; `status` is the key and the parameter | `status` yes: read-only; `apply` yes |
 | `/etc/scripts/sfp-host-ddm.sh status\|apply` | the host-side SFP EEPROM (`SFP_HOST_DDM`, `docs/SETTINGS.md`): `status` is the key, the kernel request and its state; `apply` is `apply.sh sfp` (on or off from the key, waits up to 10 s for the kernel). The boot runs `sfp-host-ddm.sh boot` as a PON step | `status` yes: read-only; `apply` yes |
 | `/etc/scripts/safe-mode.sh status` | the safe mode: this boot, the record, the boot count | yes: read-only |
 | `/etc/scripts/network.sh addr [-n]` | only the addresses: the primary and the second one (`br0:2`), live; `-n` says what it would change | yes; this is `apply.sh network` |

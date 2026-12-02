@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- New opt-in `HOST_PAUSE=1` in `odi.conf`: the host port goes back to the
+  negotiated PAUSE toward the router, as the stock image ran it, at every
+  boot and live with `apply.sh pause` (new `host-pause.sh`). Unset or any
+  other value keeps PAUSE toward the host off, as before. For a router that
+  honours flow control, where a 2.5G host link over GPON dropped frames at
+  port 0 and held upload near 800 Mbps; the risk is a host that stalls while
+  the upstream does not drain. Refs #546.
+
 - Host port: `HOST_SERDES=2500basex` and `hisgmii` now set bit 19 of switch
   register `0x02d8b8`, the 2.5G override of the host port egress shaper,
   and `fiber1g` clears it, on every path that changes the mode (boot, a
