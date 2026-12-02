@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- NIC: the receive and transmit buffers take a 1980-byte frame. They
+  were 1600 bytes, so a longer frame was dropped on receive and trimmed on
+  transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the
+  FCS the descriptor length counts and the DMA's 2-byte prefix). The cost
+  is about 37 KB of RAM over the 96 RX buffers. Nothing else changes: until
+  an OLT sends a longer frame, every frame fits as before. First of the
+  extended message set (#552).
+
 - Tests: two flaky checks made deterministic. `mcast-test.sh` derives a
   group's join time from omcid's own clock (ONU2-G SysUpTime, which counts
   CLOCK_MONOTONIC) rather than `/proc/uptime`, which also counts time
