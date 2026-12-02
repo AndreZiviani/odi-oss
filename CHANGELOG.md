@@ -19,7 +19,11 @@ listed here.
   other value keeps PAUSE toward the host off, as before. For a router that
   honours flow control, where a 2.5G host link over GPON dropped frames at
   port 0 and held upload near 800 Mbps; the risk is a host that stalls while
-  the upstream does not drain. Refs #546.
+  the upstream does not drain. In `HOST_SERDES=hisgmii` nothing negotiates
+  PAUSE and the port stayed unable to send it, so there `HOST_PAUSE=1`
+  forces it on instead, kept across a mode change and the keeper's re-force
+  (#557); Fiber 1G and `2500basex` keep the negotiated way. Confirmed on two
+  2.5G hosts on v1.21.0-beta.1 in `2500basex` (#546, #557). Refs #546.
 
 - Host port: `HOST_SERDES=2500basex` and `hisgmii` now set bit 19 of switch
   register `0x02d8b8`, the 2.5G override of the host port egress shaper,
@@ -29,8 +33,9 @@ listed here.
   2.5G dropped about 48 000 frames on the PON port over two speed tests
   with it clear and none with it set. The rate bits of an OLT UNI
   limit are kept, and a mode whose bit 19 is wrong now counts as not
-  applied, so the boot sequence runs again. Host-tested only; not yet run
-  on a 2.5G host with this image (Refs #545).
+  applied, so the boot sequence runs again. Confirmed on v1.21.0-beta.1
+  in `2500basex` (no PON port drops in back-to-back speed tests) and in
+  `hisgmii` (Refs #545, #557).
 
 - Tests: two flaky checks made deterministic. `mcast-test.sh` derives a
   group's join time from omcid's own clock (ONU2-G SysUpTime, which counts
