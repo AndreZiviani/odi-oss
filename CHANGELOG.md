@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- NIC: the receive and transmit buffers take a 1980-byte frame. They
+  were 1600 bytes, so a longer frame was dropped on receive and trimmed on
+  transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the
+  FCS the descriptor length counts and the DMA's 2-byte prefix). The cost
+  is about 37 KB of RAM over the 96 RX buffers. Nothing else changes: until
+  an OLT sends a longer frame, every frame fits as before. First of the
+  extended message set (#552).
+
 - Settings: new opt-in odi-only key `GPON_MCAST_DROP=1` drops all downstream
   multicast in the GPON MAC, for a line with no IPTV whose OLT sends a
   multicast stream nothing on the host joined (#547). It clears bit 0 of the
