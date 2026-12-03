@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- kernel: the switch keeps tracking a pinned MAC whose static row it could
+  not remove or rewrite. A delete that failed, or a re-add that timed out
+  on a busy table engine, dropped the MAC from the pinned set, so a later
+  address sync never removed the row and a stale pin stayed on the CPU
+  port. Both are now retried by the next sync. When the set (4 MACs) is
+  full of such rows, a new MAC is refused with ENOSPC and logged as not
+  pinned, instead of writing a row nothing tracks. Refs #562.
 - NIC: the receive and transmit buffers take a 1980-byte frame. They
   were 1600 bytes, so a longer frame was dropped on receive and trimmed on
   transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the
