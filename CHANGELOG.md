@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- GPON: ONU-ID 0 is a valid ID (G.984.3 allows 0 to 253) and the driver no
+  longer treats it as "none". `/proc/odi_gpon/status` showed `onu_id -1` for
+  an ONU the OLT had given ID 0, and with `GPON_DYING_GASP=1` such an ONU sent
+  no Dying_Gasp before a reboot. The ID now reads from the state (held in O4,
+  O5 and O6, `-1` otherwise). The Dying_Gasp push also takes the driver lock
+  now, as every other upstream PLOAM push does; the wait for the queue to
+  drain stays outside it. Host test `test/odi_gpon_onuid0_test.c`. Refs #562.
+
 - NIC: the receive and transmit buffers take a 1980-byte frame. They
   were 1600 bytes, so a longer frame was dropped on receive and trimmed on
   transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the
