@@ -208,6 +208,12 @@ sh $F set SYSLOG_SERVER "$nl" >/dev/null 2>&1
 t "a newline cannot smuggle a second key"   "NTP_SERVER=pool.ntp.org:123" "$(sh $F get NTP_SERVER)"
 t "the ONU-G hardware version is an odi key too" "ONU_HW_VERSION=TEST-HW-1" "$(sh $F set ONU_HW_VERSION TEST-HW-1)"
 t "and lands in odi.conf, where omcid reads it" "1" "$(grep -c '^ONU_HW_VERSION=TEST-HW-1$' "$ODI_CONF")"
+t "the device name is an odi key too" "ODI_DEVICE_NAME=Garage 2IY3" "$(sh $F set ODI_DEVICE_NAME 'Garage 2IY3')"
+t "and lands in odi.conf, not in the stock XML" "1" "$(grep -c '^ODI_DEVICE_NAME=Garage 2IY3$' "$ODI_CONF")"
+sh $F set ODI_DEVICE_NAME 'a"b' >/dev/null 2>&1
+t "a quote in the device name is refused" "1" "$(grep -c '^ODI_DEVICE_NAME=Garage 2IY3$' "$ODI_CONF")"
+sh $F set ODI_DEVICE_NAME '' >/dev/null 2>&1
+t "an empty device name removes the key" "0" "$(grep -c '^ODI_DEVICE_NAME=' "$ODI_CONF")"
 rm -rf "$cfg"
 sh $F set SYSLOG_SERVER x >/dev/null 2>&1
 t "with no config dir a set fails rather than inventing one" "1" "$([ -e "$cfg" ] && echo 0 || echo 1)"

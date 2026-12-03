@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Web UI: an optional device name, `ODI_DEVICE_NAME` in `odi.conf`, shown in
+  the header and the browser tab title in place of the fixed `ODI DFP-34X-2C2`,
+  for a 2C3, a 2IY3 or several sticks. Up to 32 printable ASCII characters;
+  empty or absent shows the fixed text exactly as before. Only the page reads
+  it, so nothing is applied and nothing restarts. The key is on the `flash`
+  list of odi-only keys and in `docs/SETTINGS.md`; the field itself is in the
+  odi-ui release that adds it (Config, Services). Not the stock `DEVICE_NAME`
+  key, which is in `lastgood.xml`. Refs #562.
+
 - NIC: the receive and transmit buffers take a 1980-byte frame. They
   were 1600 bytes, so a longer frame was dropped on receive and trimmed on
   transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the
