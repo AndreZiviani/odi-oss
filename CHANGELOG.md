@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: which software version to report to the OLT. Some OLTs drop an
+  ONU whose version they do not expect, and the stored `OMCI_SW_VER1` can be
+  the older version of the slot this image replaced, not the one the stock
+  firmware reported (docs/SETTINGS.md); docs/TOOLS.md points there from a
+  deactivation that repeats after every O5. Refs #559.
 - NIC: the receive and transmit buffers take a 1980-byte frame. They
   were 1600 bytes, so a longer frame was dropped on receive and trimmed on
   transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the

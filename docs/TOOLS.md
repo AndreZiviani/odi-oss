@@ -2258,7 +2258,10 @@ Reading an outage:
   ISP, or a serial number this OLT does not know.
 - `event=onu_state from=O5 ... cause=deactivate_onu_id side=olt` with no LOS:
   the OLT dropped this ONU. A `mib_reset side=olt` and a provisioning burst
-  follow if it re-provisions.
+  follow if it re-provisions. When it comes back to O5 and is dropped again
+  some seconds later, every time, the OLT may not accept the identity: check
+  the software version first (`OMCI_SW_VER1`, docs/SETTINGS.md, "The OLT
+  identity keys").
 - `event=reload changed=identity ...` from omcid, then `cause=gpondeact
   side=local` and, some seconds later, the OLT ranging the ONU again and
   `event=reload_done result=ok`: `apply.sh omci` re-registered the ONU after an
