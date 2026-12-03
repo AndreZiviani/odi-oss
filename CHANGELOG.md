@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a Create or Delete of an entity the ONU creates for itself (ANI-G, the
+  UNIs, the VEIP, the IP host, the T-CONTs) no longer changes the MIB. A
+  Create of one the ONU did not have added a row a MIB upload then reported,
+  and a Delete removed the row that held what the OLT Set (a Get then read
+  defaults while the hardware kept the value). Both are now answered success
+  and ignored, as the stock firmware does for a class that lists neither
+  message: no row added or removed, MIB data sync untouched, logged as
+  ignored. The classes come from the model, not a list. A Delete of a class
+  omcid has no model for is result 4 as a Create is, or success with
+  `OMCI_UNKNOWN_ME_OK=1`; it answered success before. Refs #562.
+
 - NIC: the receive and transmit buffers take a 1980-byte frame. They
   were 1600 bytes, so a longer frame was dropped on receive and trimmed on
   transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the
