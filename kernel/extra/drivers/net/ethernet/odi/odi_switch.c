@@ -307,8 +307,13 @@ static int odi_switch_host_autoneg_param_set(const char *val, const struct kerne
 		return rc;
 	mutex_lock(&odi_switch_lock);
 	odi_sw_host_autoneg = on;
-	if (odi_switch_base)
+	if (odi_switch_base) {
 		odi_sw_host_autoneg_apply();
+		/* The PAUSE policy depends on it in a forced mode
+		 * (odi_sw_host_pause_apply()).
+		 */
+		odi_sw_host_pause_apply();
+	}
 	mutex_unlock(&odi_switch_lock);
 	return 0;
 }

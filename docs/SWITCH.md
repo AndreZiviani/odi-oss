@@ -1264,7 +1264,15 @@ What is left alone:
 
 `odi_switch.host_pause` is the escape hatch, a kernel parameter (default
 `N`). Set to `Y` it clears the select bit and the port goes back to the
-negotiated PAUSE, as the stock image runs; on the command line it takes
+negotiated PAUSE, as the stock image runs. In HiSGMII (`odi_switch.host_forced`
+and `host_autoneg` both `Y`) nothing gives the field a value: a 2IY3 behind a
+2.5G media converter read `PORT_ABILITY(0) = 0x16` with the select bit clear
+and sent no PAUSE, and `0x56` once the value was forced to 1. So there `Y`
+forces `TX_PAUSE` to 1 instead, with its select bit set; 2500BASE-X read
+`0x56` with the select bit clear on the same stick and keeps the negotiated
+way. A write of `host_autoneg` applies the policy again, so a mode change
+lands on the right one, and so does the keeper's re-force
+(`odi_sw_host_forced_apply()` applies it after). On the command line it takes
 effect with the platform settings, and written to
 `/sys/module/odi_switch/parameters/host_pause` on a running stick it is
 applied at once (both directions, idempotent). The odi-only key `HOST_PAUSE=1`

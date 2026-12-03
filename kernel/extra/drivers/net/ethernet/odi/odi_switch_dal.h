@@ -79,8 +79,9 @@ void odi_sw_port_admin_set(uint32_t port, int enable);
 extern bool odi_sw_host_pause;
 
 /* Applies odi_sw_host_pause to the host port: the forced TX_PAUSE value
- * (0), then its FORCE_SELECT bit, and logs the ability the port then runs
- * with. Idempotent; the caller holds odi_switch_lock.
+ * (0, or 1 when forced on in HiSGMII), then its FORCE_SELECT bit, and logs
+ * the ability the port then runs with. Idempotent; the caller holds
+ * odi_switch_lock.
  */
 void odi_sw_host_pause_apply(void);
 

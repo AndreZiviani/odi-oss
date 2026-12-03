@@ -116,24 +116,41 @@ void odi_sw_port_admin_set(uint32_t port, int enable)
 	odi_reg_write(ODI_SW_PORT_FORCE_SELECT(port), ODI_SW_PORT_FORCE_SELECT_LINK_SET(reg, enable ? 0U : 1U));
 }
 
+/* PAUSE toward the host on, three ways:
+ * - off (host_pause N): TX_PAUSE forced to 0.
+ * - negotiated (host_pause Y, Fiber 1G or 2500BASE-X): the select bit
+ *   clear, the value 0; the port runs on what its PCS reports.
+ * - forced on (host_pause Y in HiSGMII, that is the port forced with the
+ *   PCS auto-negotiation on): TX_PAUSE forced to 1. In HiSGMII the port
+ *   read TX_PAUSE 0 with the select bit clear (PORT_ABILITY(0) 0x16 on a
+ *   2IY3 behind a 2.5G media converter), and sent PAUSE only once forced;
+ *   2500BASE-X read 1 with the select bit clear on the same stick, so it
+ *   keeps the negotiated way.
+ */
+static bool odi_sw_host_pause_forced_on(void)
+{
+	return odi_sw_host_pause && odi_sw_host_forced && odi_sw_host_autoneg;
+}
+
 void odi_sw_host_pause_apply(void)
 {
+	bool forced_on = odi_sw_host_pause_forced_on();
 	uint32_t reg;
 
 	/* The value first, then the select, so the port never runs with a
-	 * stale forced value; the value is 0 whichever way the select goes.
+	 * stale forced value; the value is 0 unless forced on.
 	 */
 	reg = odi_reg_read(ODI_SW_PORT_FORCE_ABILITY(ODI_SW_HOST_PORT));
-	reg = ODI_SW_PORT_FORCE_ABILITY_TX_PAUSE_SET(reg, 0);
+	reg = ODI_SW_PORT_FORCE_ABILITY_TX_PAUSE_SET(reg, forced_on ? 1 : 0);
 	odi_reg_write(ODI_SW_PORT_FORCE_ABILITY(ODI_SW_HOST_PORT), reg);
 
 	reg = odi_reg_read(ODI_SW_PORT_FORCE_SELECT(ODI_SW_HOST_PORT));
-	reg = ODI_SW_PORT_FORCE_SELECT_TX_PAUSE_SET(reg, odi_sw_host_pause ? 0 : 1);
+	reg = ODI_SW_PORT_FORCE_SELECT_TX_PAUSE_SET(reg, (odi_sw_host_pause && !forced_on) ? 0 : 1);
 	odi_reg_write(ODI_SW_PORT_FORCE_SELECT(ODI_SW_HOST_PORT), reg);
 
 	reg = odi_reg_read(ODI_SW_PORT_ABILITY(ODI_SW_HOST_PORT));
 	ODI_SW_LOG("host port PAUSE toward the host %s: ability 0x%03x (link %u, tx pause %u, rx pause %u)\n",
-		   odi_sw_host_pause ? "negotiated" : "off", (unsigned int)reg,
+		   forced_on ? "forced on" : odi_sw_host_pause ? "negotiated" : "off", (unsigned int)reg,
 		   (unsigned int)ODI_SW_PORT_ABILITY_LINK_UP_GET(reg),
 		   (unsigned int)ODI_SW_PORT_ABILITY_TX_PAUSE_GET(reg),
 		   (unsigned int)ODI_SW_PORT_ABILITY_RX_PAUSE_GET(reg));
