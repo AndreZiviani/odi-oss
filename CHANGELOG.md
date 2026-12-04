@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an OLT Set of MIB data sync (ONT data, attribute 1) now sets the
+  counter, as G.988 describes it for re-aligning the audit. The value the
+  OLT wrote was kept as a stored attribute and answered by every Get and
+  by the MIB upload, while the real counter went on counting underneath, so
+  after one Set the ONU kept reporting that value for ever. A Get and the
+  upload now report the counter, the next change counts from the value set
+  (255 still wraps to 1), and the Set itself is not counted on top of it.
+  Refs #562.
+
 - OMCI: a class 171 table whose rules for priority-tagged (VID 0),
   tagged and untagged frames all leave with the same VLAN no longer sends
   that VLAN back to the router as a VID 0 tag. The downstream rules of such

@@ -1380,7 +1380,10 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 	 * other, and the alarm code reads ANI-G attributes 17..20, where the
 	 * shift count would go negative. */
 	if (r && k <= 16 && (r->written & (1u << (16 - k))) && off >= 0
-	    && off + n <= row_cap(r)) {
+	    && off + n <= row_cap(r) &&
+	    /* MIB data sync is the ONU counter: a Set of it moves the counter
+	     * (omcimsg.c), and the value below is read from there. */
+	    !(c->classId == OMCI_ME_ONT_DATA && k == 1)) {
 		for (uint16_t i = 0; i < n; i++)
 			out[i] = row_get(r, (unsigned)off + i);
 		return n;

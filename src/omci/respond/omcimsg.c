@@ -1086,7 +1086,14 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		 * resolves; a refused one changed nothing and is not counted.
 		 * Saved before the answer, as for a Create. */
 		if (done) {
-			mib_data_sync_advance();
+			/* The OLT writing MIB data sync re-aligns the audit
+			 * counter (G.988, ONT data): that value is the
+			 * counter now and the Set itself is not one more
+			 * change on top of it. */
+			if (cls == OMCI_ME_ONT_DATA && (mask & 0x8000))
+				mib_data_sync = f[10];
+			else
+				mib_data_sync_advance();
 			snapshot_save();
 		}
 		send_resp(fd, tid, f, body, failed ? 5 : 1);

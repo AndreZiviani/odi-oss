@@ -116,6 +116,19 @@ check "a Set of a set-by-create attribute fails, the writable one beside it does
 send "$log" 0031 49 0006 0101 "0400"
 check "AdminState was stored" "$(answer "$log" 0031 | cut -c1-8)" "00040001"
 
+# ------------------------------------------------ MIB data sync is set
+# ONT data (2) attribute 1 is the one the OLT writes to re-align the audit
+# counter: the ONU takes the value as the counter itself, and the next change
+# counts from it. A Get reports the counter, not a stored copy of the write.
+send "$log" 0029 48 0002 0000 "800042"
+check "a Set of MIB data sync is answered ok" "$(answer "$log" 0029 | cut -c1-2)" "00"
+check "a Get returns the value the OLT set" "$(mds "$log" 002a)" "42"
+send "$log" 002b 48 010c 0005 "80007777"
+check "the next change counts from the value set" "$(mds "$log" 002c)" "43"
+send "$log" 002d 48 0002 0000 "8000ff"
+send "$log" 002e 48 010c 0005 "80007788"
+check "and wraps past 255 to 1" "$(mds "$log" 002f)" "01"
+
 # ------------------------------------------------------ Delete and repeat
 send "$log" 0040 46 010c 0005 ""
 check "a Delete is answered ok" "$(answer "$log" 0040 | cut -c1-2)" "00"
