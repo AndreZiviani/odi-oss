@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- kernel: the switch keeps tracking a pinned MAC whose static row it could
+  not remove or rewrite. A delete that failed, or a re-add that timed out
+  on a busy table engine, dropped the MAC from the pinned set, so a later
+  address sync never removed the row and a stale pin stayed on the CPU
+  port. Both are now retried by the next sync. When the set (4 MACs) is
+  full of such rows, a new MAC is refused with ENOSPC and logged as not
+  pinned, instead of writing a row nothing tracks. The MACs pinned before
+  are rewritten before the new ones, so a new MAC listed first cannot take
+  their slot. Refs #562.
+
 - GPON: ONU-ID 0 is a valid ID (G.984.3 allows 0 to 253) and the driver no
   longer treats it as "none". `/proc/odi_gpon/status` showed `onu_id -1` for
   an ONU the OLT had given ID 0, and with `GPON_DYING_GASP=1` such an ONU sent

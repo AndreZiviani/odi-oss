@@ -681,6 +681,133 @@ static void test_pins_sync(void)
 	CHECK(odi_mock_locks_idle(), "locks idle after the pin syncs");
 }
 
+/* A row that cannot be removed or rewritten stays tracked (issue 562):
+ * - a MAC no longer wanted whose delete fails (stuck) stays in the set and
+ *   is deleted by a later sync once the engine answers;
+ * - a pinned MAC whose re-add fails (engine busy) stays in the set, so a
+ *   later sync that no longer wants it still removes its old static row;
+ * - a new MAC is not written when the set is already full, so no row is
+ *   ever in the table without being tracked.
+ */
+static void test_pins_sync_keeps_failed(void)
+{
+	static const uint8_t mac_a[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x04 };
+	static const uint8_t mac_b[6] = { 0x02, 0x00, 0x00, 0x00, 0x11, 0x04 };
+	struct odi_sw_l2_pins pinned = { 0 }, want = { 0 };
+	struct odi_sw_l2_pin_report rep;
+	uint32_t i;
+	int found = -1;
+
+	/* (a) delete fails: stuck, still tracked, removed by the next sync. */
+	model_reset(1);
+	mutex_lock(&odi_switch_lock);
+	odi_switch_l2_pins_add(&want, mac_a);
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(pinned.n == 1 && rep.failed == 0, "a: pinned");
+	memset(&want, 0, sizeof(want));
+	model_refuse = 1;
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(rep.stuck_n == 1 && rep.removed_n == 0, "a: the delete is reported stuck");
+	CHECK(pinned.n == 1 && memcmp(pinned.mac[0], mac_a, 6) == 0, "a: the stuck MAC stays tracked");
+	model_refuse = 0;
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(rep.removed_n == 1 && rep.stuck_n == 0 && pinned.n == 0, "a: the next sync removes it");
+	CHECK(odi_switch_l2_ucast_del(mac_a, &found) == 0 && found == 0, "a: and the row is gone");
+
+	/* (b) re-add fails while pinned: still tracked, removed when unwanted. */
+	model_reset(1);
+	memset(&pinned, 0, sizeof(pinned));
+	odi_switch_l2_pins_add(&want, mac_a);
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(pinned.n == 1, "b: pinned");
+	odi_mock.poll_stuck = 1;
+	set_reg(ODI_SW_TABLE_STATUS_OFF, ODI_SW_TABLE_STATUS_IN_PROGRESS);
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(rep.failed == 1U && rep.added == 0, "b: the re-add fails");
+	CHECK(pinned.n == 1 && memcmp(pinned.mac[0], mac_a, 6) == 0, "b: still tracked");
+	odi_mock.poll_stuck = 0;
+	set_reg(ODI_SW_TABLE_STATUS_OFF, 0);
+	memset(&want, 0, sizeof(want));
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(rep.removed_n == 1 && pinned.n == 0, "b: a later sync removes the old row");
+	CHECK(odi_switch_l2_ucast_del(mac_a, &found) == 0 && found == 0, "b: and the row is gone");
+
+	/* (c) a full set of stuck MACs: a new MAC is refused, nothing is
+	 * written untracked.
+	 */
+	model_reset(1);
+	memset(&pinned, 0, sizeof(pinned));
+	memset(&want, 0, sizeof(want));
+	for (i = 0; i < ODI_SW_L2_PINS_MAX; i++) {
+		uint8_t m[6] = { 0x02, 0x00, 0x00, 0x00, (uint8_t)(i + 1), 0x04 };
+
+		odi_switch_l2_pins_add(&want, m);
+	}
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(pinned.n == ODI_SW_L2_PINS_MAX && rep.failed == 0, "c: the set is full");
+	memset(&want, 0, sizeof(want));
+	odi_switch_l2_pins_add(&want, mac_b);
+	model_refuse = 1;
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	model_refuse = 0;
+	CHECK(rep.stuck_n == ODI_SW_L2_PINS_MAX && pinned.n == ODI_SW_L2_PINS_MAX,
+	      "c: every old MAC is stuck and stays tracked");
+	CHECK(rep.failed == 1U && rep.rc[0] == -28, "c: the new MAC is refused with ENOSPC");
+	CHECK(odi_switch_l2_ucast_del(mac_b, &found) == 0 && found == 0, "c: and no row was written for it");
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(rep.removed_n == ODI_SW_L2_PINS_MAX && rep.added == 1U && pinned.n == 1,
+	      "c: the next sync removes them and pins the new one");
+
+	/* (d) new MACs listed before a pinned one: pinned {A,B,C}, wanted
+	 * {D,E,C}, the deletes of A and B fail. The two stuck rows and C
+	 * already fill three slots, so only one of D and E fits; C keeps its
+	 * slot and stays tracked, and no row is written untracked.
+	 */
+	model_reset(1);
+	memset(&pinned, 0, sizeof(pinned));
+	memset(&want, 0, sizeof(want));
+	{
+		/* Each in its own bucket, so no add fails on a full bucket. */
+		static const uint8_t m_a[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x31 };
+		static const uint8_t m_b[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x42 };
+		static const uint8_t m_c[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x53 };
+		static const uint8_t m_d[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x64 };
+		static const uint8_t m_e[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x75 };
+		int has_c = 0, has_d = 0, has_e = 0;
+
+		odi_switch_l2_pins_add(&want, m_a);
+		odi_switch_l2_pins_add(&want, m_b);
+		odi_switch_l2_pins_add(&want, m_c);
+		odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+		CHECK(pinned.n == 3 && rep.failed == 0, "d: A, B and C pinned");
+		memset(&want, 0, sizeof(want));
+		odi_switch_l2_pins_add(&want, m_d);
+		odi_switch_l2_pins_add(&want, m_e);
+		odi_switch_l2_pins_add(&want, m_c);
+		model_refuse = 1;
+		odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+		model_refuse = 0;
+		for (i = 0; i < pinned.n; i++) {
+			has_c |= memcmp(pinned.mac[i], m_c, 6) == 0;
+			has_d |= memcmp(pinned.mac[i], m_d, 6) == 0;
+			has_e |= memcmp(pinned.mac[i], m_e, 6) == 0;
+		}
+		CHECK(rep.stuck_n == 2, "d: the deletes of A and B are stuck");
+		CHECK(has_c, "d: C, pinned before, stays tracked");
+		CHECK(pinned.n == ODI_SW_L2_PINS_MAX, "d: the set is full, not over");
+		CHECK(has_d && !has_e, "d: D takes the last free slot, E waits");
+		CHECK(rep.failed == 2U && rep.rc[1] == -28, "d: E is refused with ENOSPC");
+		found = -1;
+		CHECK(odi_switch_l2_ucast_del(m_e, &found) == 0 && found == 0,
+		      "d: and no row was written for E");
+		odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+		CHECK(rep.removed_n == 2 && pinned.n == 3 && rep.failed == 0,
+		      "d: the next sync removes A and B and pins E");
+	}
+	mutex_unlock(&odi_switch_lock);
+	CHECK(odi_mock_locks_idle(), "locks idle after the keep-failed syncs");
+}
+
 /* The stick's pin is a static row on the CPU port. With a model that, like
  * the hardware another implementation measured, removes a row only when
  * the whole delete word agrees, the old key-only word leaves it behind and
@@ -859,6 +986,7 @@ int main(void)
 	test_mcast_add_del();
 	test_ucast_static_encode();
 	test_pins_sync();
+	test_pins_sync_keeps_failed();
 	test_ucast_del_own_words();
 	test_clean();
 	test_clean_busy();
