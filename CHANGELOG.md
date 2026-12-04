@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- `tools/config-backup.sh` refuses a backup that was cut off. confd sends
+  `/api/backup` without a Content-Length, so curl cannot see a cut, and the
+  script kept any body that held a `<Value Name=`, a copy with the hs store
+  (the identity) missing included. It now needs both stores whole: two
+  closed `<Config>` elements and the last closing tag at the end.
+  `test/config_backup_test.sh` covers it. Refs #562.
+
 - Docs: `docs/SETTINGS.md` says what "Reset the service config" does to the
   keys omcid reads. The `OMCI_CUSTOM_ME` default (65536) has neither bit 64
   (the CTC ONU capability entity) nor bit 256 (the VEIP slot of
