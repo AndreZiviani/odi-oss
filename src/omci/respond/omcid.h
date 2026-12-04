@@ -429,6 +429,9 @@ extern uint16_t alarm_snapshot;
 #ifndef OMCID_RUN_DIR
 #define OMCID_RUN_DIR          "/var/run"
 #endif
+/* The writer lock of the config store: flash and identity.sh flock it, and so
+ * does `omcli cfgset`. */
+#define FLASH_LOCK_PATH        "/var/tmp/flash-writer.lock"
 #define SNAPSHOT_PATH          OMCID_RUN_DIR "/omcid-mib.snap"
 #define SNAPSHOT_TMP_PATH      OMCID_RUN_DIR "/omcid-mib.snap.tmp"
 #define RESUME_DECISION_PATH   OMCID_RUN_DIR "/omcid-resume-decision"

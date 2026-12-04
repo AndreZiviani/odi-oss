@@ -971,9 +971,25 @@ uint32_t cli_cfgset(void)
 	const char *path = cli_arg(1), *dir = cli_arg(2);
 	const char *key = cli_arg(3), *value = cli_arg(4);
 
+	long lock;
+	int rc;
+
 	if (!path || !dir || !key)
 		return OMCLI_EARGS;
-	if (cfg_set(path, dir, key, value ? value : "") != 0) {
+	/* The writer lock every config write takes (flash, identity.sh), so
+	 * this one cannot interleave with them. Not waited for: this is the
+	 * loop that pings the watchdog, so a held lock is an answer, not a
+	 * wait. */
+	lock = sys_create(FLASH_LOCK_PATH, O_WRONLY | O_CREAT, 0600);
+	if (lock < 0 || sys_flock((int)lock, LOCK_EX | LOCK_NB) != 0) {
+		if (lock >= 0)
+			sys_close((int)lock);
+		out("busy, a flash holds the writer lock\n");
+		return OMCLI_EFAIL;
+	}
+	rc = cfg_set(path, dir, key, value ? value : "");
+	sys_close((int)lock);            /* lets the lock go */
+	if (rc != 0) {
 		out("write failed\n");
 		return OMCLI_EARGS;
 	}

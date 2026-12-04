@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Tools: `omcli cfgset` takes the config store writer lock
+  (`/var/tmp/flash-writer.lock`, the one `flash` and `identity.sh` hold) for
+  its write, so it cannot interleave with them. It does not wait for it:
+  omcid pings the watchdog from the same loop, so a held lock is answered
+  `busy, a flash holds the writer lock`. Refs #562.
+
 - OMCI: the ANI-G Test result reports the lowest power it can hold (-65.5
   dBuW) when the module reads no light, instead of +61 dBuW. A DDM word of
   0, which is also what an unreadable module gives, is -70 dBuW, below what

@@ -824,6 +824,22 @@ check "the inserted element is well formed" "$got" "1"
 got=$($Q cli/build/omcli ident /tmp/w.xml /tmp/w_hs.xml 2>&1 | sed -n '1p')
 check "the file still parses after an insert" "$got" "serial      ODIX00000001"
 
+# The writer lock of the store (flash and identity.sh flock it): while another
+# writer holds it, cfgset says so and writes nothing; once it is free, it writes.
+( exec 9>/var/tmp/flash-writer.lock; flock -x 9; exec sleep 5 ) &
+holder=$!
+i=0
+while flock -n /var/tmp/flash-writer.lock true && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+got=$($Q cli/build/omcli cfgset /tmp/w.xml MIB_TABLE LOCKED_KEY x 2>&1 | sed -n '1p')
+check "cfgset does not write while another writer holds the lock" "$got" \
+      "busy, a flash holds the writer lock"
+got=$(grep -c 'LOCKED_KEY' /tmp/w.xml)
+check "and the file is as it was" "$got" "0"
+kill "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
+got=$($Q cli/build/omcli cfgset /tmp/w.xml MIB_TABLE LOCKED_KEY x 2>&1 | sed -n '1p')
+check "with the lock free it writes" "$got" "ok"
+
 # A Dir that is not in the file is refused, not created: a key written to the
 # wrong file is a duplicate the vendor reader never sees.
 got=$($Q cli/build/omcli cfgset /tmp/w.xml HW_MIB_TABLE GPON_SN nope 2>&1 | sed -n '1p')

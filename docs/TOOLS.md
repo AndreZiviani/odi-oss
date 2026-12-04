@@ -1065,7 +1065,10 @@ OLT Set can be the rebuild that has not run yet; one that stays is a
 command that did not reach the hardware. It ends with `N ok, M differ` (and `K skipped`), and
 says so and fails when the kernel does not publish the files.
 
-`bridge` and `cfgset` write; the rest read. A rule built with `bridge` lasts
+`bridge` and `cfgset` write; the rest read. `cfgset` takes the config store
+writer lock (`/var/tmp/flash-writer.lock`, the one `flash` and `identity.sh`
+take) for its write, without waiting, and answers `busy` when another writer
+has it. A rule built with `bridge` lasts
 until omcid next rebuilds its bridge connections, which withdraws every
 service the MIB does not call for. The file arguments of `vlan` and
 `ident` are for tests: omcid loads what they name in place of the store, and
