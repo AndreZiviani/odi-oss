@@ -757,6 +757,53 @@ static void test_pins_sync_keeps_failed(void)
 	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
 	CHECK(rep.removed_n == ODI_SW_L2_PINS_MAX && rep.added == 1U && pinned.n == 1,
 	      "c: the next sync removes them and pins the new one");
+
+	/* (d) new MACs listed before a pinned one: pinned {A,B,C}, wanted
+	 * {D,E,C}, the deletes of A and B fail. The two stuck rows and C
+	 * already fill three slots, so only one of D and E fits; C keeps its
+	 * slot and stays tracked, and no row is written untracked.
+	 */
+	model_reset(1);
+	memset(&pinned, 0, sizeof(pinned));
+	memset(&want, 0, sizeof(want));
+	{
+		/* Each in its own bucket, so no add fails on a full bucket. */
+		static const uint8_t m_a[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x31 };
+		static const uint8_t m_b[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x42 };
+		static const uint8_t m_c[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x53 };
+		static const uint8_t m_d[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x64 };
+		static const uint8_t m_e[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x75 };
+		int has_c = 0, has_d = 0, has_e = 0;
+
+		odi_switch_l2_pins_add(&want, m_a);
+		odi_switch_l2_pins_add(&want, m_b);
+		odi_switch_l2_pins_add(&want, m_c);
+		odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+		CHECK(pinned.n == 3 && rep.failed == 0, "d: A, B and C pinned");
+		memset(&want, 0, sizeof(want));
+		odi_switch_l2_pins_add(&want, m_d);
+		odi_switch_l2_pins_add(&want, m_e);
+		odi_switch_l2_pins_add(&want, m_c);
+		model_refuse = 1;
+		odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+		model_refuse = 0;
+		for (i = 0; i < pinned.n; i++) {
+			has_c |= memcmp(pinned.mac[i], m_c, 6) == 0;
+			has_d |= memcmp(pinned.mac[i], m_d, 6) == 0;
+			has_e |= memcmp(pinned.mac[i], m_e, 6) == 0;
+		}
+		CHECK(rep.stuck_n == 2, "d: the deletes of A and B are stuck");
+		CHECK(has_c, "d: C, pinned before, stays tracked");
+		CHECK(pinned.n == ODI_SW_L2_PINS_MAX, "d: the set is full, not over");
+		CHECK(has_d && !has_e, "d: D takes the last free slot, E waits");
+		CHECK(rep.failed == 2U && rep.rc[1] == -28, "d: E is refused with ENOSPC");
+		found = -1;
+		CHECK(odi_switch_l2_ucast_del(m_e, &found) == 0 && found == 0,
+		      "d: and no row was written for E");
+		odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+		CHECK(rep.removed_n == 2 && pinned.n == 3 && rep.failed == 0,
+		      "d: the next sync removes A and B and pins E");
+	}
 	mutex_unlock(&odi_switch_lock);
 	CHECK(odi_mock_locks_idle(), "locks idle after the keep-failed syncs");
 }
