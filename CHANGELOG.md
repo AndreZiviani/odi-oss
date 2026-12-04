@@ -5,6 +5,59 @@ listed here.
 
 ## Unreleased
 
+- diag: the exit status says whether a line failed: 1 when a line did not
+  parse or its command failed (a `register set` whose write did not take),
+  else 0, for stdin batches as for argv. A stdin line over 511 characters
+  is refused with `% Command too long` instead of being cut and run. The
+  output is unchanged. Refs #562.
+
+- NIC: with `odi_nic.debug` on, the RX descriptor line shows bytes 12 to 23
+  of the frame, not the first 12, which are the two MAC addresses; the
+  diagnostics bundle masks a MAC in the spellings it knows and not as eight
+  and four hex digits split by a space. Refs #562.
+
+- Management address: `mgmt-addr.sh try -s` reads leading zeros as decimal
+  (`-s 0090` failed in the arithmetic as an invalid octal number, and
+  `-s 0030` would have been a 24 second window). Refs #562.
+
+- Boot: the trace of the second `mount -a` goes to `/var/mount-a.trace`; in
+  `/tmp` (which is `/var/tmp`) it was opened before the mount of `/var/tmp`
+  and hidden by it, so the file the breadcrumbs read was always empty. In
+  the development trial-diag a section that fails no longer ends the run:
+  it is noted and the next section runs. Refs #562.
+
+- Switch: the age of a bridge table entry (ME 50) is capped at 4095 seconds
+  instead of wrapping: with a long ageing time the 12-bit field showed an
+  old entry as a young one. Refs #562.
+
+- Multicast: igmpd drops a group the moment a policy change refuses it by
+  VLAN as well as by range (a row that moves a group to another VLAN took
+  effect only when the host stopped reporting), and an allowed preview row
+  that has run its minutes takes its group out at the next tick, not only
+  at the next join. The sources of a join are not kept, so a row that changes
+  only its source is still judged at the next report. Refs #562.
+
+- Multicast: the policy file omcid writes for igmpd holds the widest valid
+  setup. Its 8192-byte bound was passed by 32 dynamic and 32 static rows
+  with every field set, their bandwidth lines and 32 allowed preview rows
+  (about 9.6 KB), and omcid then wrote nothing and said nothing, so igmpd
+  kept the last file it had. The bound is 16384 bytes in both programs, and
+  omcid logs `multicast policy too large` if it is ever passed. Refs #562.
+
+- Multicast: a join on VID 0 (a priority only IGMP tag control) is judged by
+  the group ranges alone, as for any VLAN no row names. A row with no VLAN
+  stores VID 0, so a mix of rows made every join on VID 0 look addressed to
+  a stream VLAN, and the rows of the other VLANs were skipped: the join was
+  refused although its group was allowed. Refs #562.
+
+- Network: `LAN_ROUTES` refuses a route to the network the stick is on
+  (for example `192.168.1.0/24 via 192.168.1.254` on a `192.168.1.1/24`
+  stick, or the second subnet while it is on). `ip route replace` took the
+  kernel link route over, and the flush at the end of a trial or a re-apply
+  removed it, so the LAN was unreachable until a reboot. The whole key goes
+  off with a `network: LAN_ROUTES off:` line, like any other bad entry; a
+  longer or shorter prefix is still allowed. Refs #562.
+
 - OMCI: DsMode and FwdOp are read where they were skipped. A class 171 table
   with the one add-tag shape (VID added to untagged frames, `VLAN_CFG_TYPE=0`)
   built the manual add-tag rule whatever its DsMode, so the tag came off

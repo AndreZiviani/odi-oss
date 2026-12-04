@@ -702,6 +702,38 @@ EOF2
 group=227.0.1.5"
 fi
 
+# --------------------------------------------- the widest valid setup fits
+# 32 dynamic rows and 32 static rows with every field at its widest, a
+# bandwidth line for each, and 32 allowed preview groups: about 9.6 KB, more
+# than the 8192 bytes the file was once bound to, which dropped the whole
+# export without a word. Every list is listed in full and the export says so.
+m=$(grep -c 'multicast policy written' "$log")
+send "$log" 0400 48 0135 0001 "0200c000"
+send "$log" 0401 48 0135 0001 "0100c000"
+send "$log" 0402 48 0136 0001 "0200c000"
+t=1027
+i=1
+while [ "$i" -le 32 ]; do
+	ip=$(printf 'efffff%02x' $((99 + i)))
+	for sel in 0200 0100; do
+		send "$log" "$(printf '%04x' $t)" 48 0135 0001 "$sel$(acl0 $((0x4000 + i)) 65534 4095 ffffffff $ip efffffff ffffffff)"
+		t=$((t + 1))
+	done
+	send "$log" "$(printf '%04x' $t)" 48 0135 0001 "0200$(acl1 $((0x4800 + i)) 65535 65535 65535 65535)"
+	t=$((t + 1))
+	send "$log" "$(printf '%04x' $t)" 48 0136 0001 "0200$(agrant0 $((0x4000 + i)) $Z16 4095 4095)"
+	t=$((t + 1))
+	send "$log" "$(printf '%04x' $t)" 48 0136 0001 "0200$(agrant1 $((0x4800 + i)) 000000000000000000000000$ip 65535)"
+	t=$((t + 1))
+	i=$((i + 1))
+done
+wait_for /var/run/odi-mcast.conf '^grant=239\.255\.255\.131 ' 30
+sync_send "$log"
+check "the widest setup: 32 dynamic, 32 static and 32 allowed preview rows are all listed" \
+      "$(policy | grep -c '^allow=') $(policy | grep -c '^static=') $(policy | grep -c '^grant=') $(policy | grep -c '^bw=')" "32 32 32 32"
+check "the widest setup: the file is past 8192 bytes and nothing is flagged" \
+      "$([ "$(wc -c < /var/run/odi-mcast.conf)" -gt 8192 ] && echo big) $(policy | grep -c 'overflow')" "big 0"
+
 # --------------------------------------------------------------- MIB reset
 m=$(grep -c 'multicast policy written' "$log")
 send "$log" 0070 4f 0002 0000 ""

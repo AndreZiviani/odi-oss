@@ -295,6 +295,25 @@ static int grant_covers(const struct igmp_db *db, uint32_t group)
 	return 0;
 }
 
+/* Whether the policy refuses a group this entry holds: no allowed preview
+ * row still covers it, and the lists deny a join of its group on its VLAN.
+ * The sources of the join are not kept, so they are not judged here. */
+static int entry_refused(const struct igmp_db *db, const struct igmp_entry *e)
+{
+	struct igmp_join q;
+	const struct igmp_range *row;
+
+	if (grant_covers(db, e->group))
+		return 0;
+	q.group = e->group;
+	q.uni_vid = e->vid;
+	q.has_src = q.exclude = 0;
+	q.srcs = 0;
+	q.nsrc = 0;
+	igmp_policy_ani(&db->pol, &q);
+	return igmp_policy_join(&db->pol, &q, &row) == IGMP_JOIN_DENY;
+}
+
 static struct igmp_preview *preview_find(struct igmp_db *db, uint32_t group)
 {
 	for (int i = 0; i < IGMP_PREVIEW_MAX; i++)
@@ -682,6 +701,25 @@ int igmp_db_tick(struct igmp_db *db, uint32_t now,
 		}
 	}
 
+	/* An allowed preview row that has run its minutes no longer admits the
+	 * group, whatever the host keeps reporting: the next report is refused
+	 * by the join, and the entry goes now rather than at its own expiry. */
+	if (db->pol.ngrant) {
+		for (int i = 0; i < IGMP_MAX_GROUPS; i++) {
+			struct igmp_entry *e = &db->g[i];
+
+			if (!e->in_use || e->fixed || !entry_refused(db, e))
+				continue;
+			for (int p = 0; p < IGMP_MAX_PORTS; p++)
+				if (e->ports & ((uint32_t)1 << p))
+					hist_forget(db, e->vid, e->group, (uint8_t)(p + 1));
+			n = emit(out, max, n, IGMP_CHANGE_DEL, e->vid, e->group, 0);
+			e->in_use = 0;
+			e->ports = 0;
+			preview_gone(db, e->group, now);
+		}
+	}
+
 	/* History is only worth keeping while the host could still come back
 	 * with a gap worth measuring. */
 	for (int i = 0; i < IGMP_HIST_MAX; i++)
@@ -842,8 +880,7 @@ int igmp_db_set_policy(struct igmp_db *db, const struct igmp_policy *pol,
 	for (int i = 0; i < IGMP_MAX_GROUPS; i++) {
 		struct igmp_entry *e = &db->g[i];
 
-		if (!e->in_use || e->fixed || igmp_policy_allows(pol, e->group) ||
-		    grant_covers(db, e->group))
+		if (!e->in_use || e->fixed || !entry_refused(db, e))
 			continue;
 		n = emit(out, max, n, IGMP_CHANGE_DEL, e->vid, e->group, 0);
 		e->in_use = 0;

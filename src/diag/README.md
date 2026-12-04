@@ -178,6 +178,11 @@ On stdin, each line is read after a `RTK.0> ` prompt and, when stdin is not
 a terminal, echoed after it. `exit` or end of input ends the run; at the end
 diag prints one more prompt and a newline.
 
+The exit status is 1 when any line did not parse or its command failed
+(`register set` whose write did not take, for one), else 0; the output is the
+same either way. A line longer than 511 characters is refused with
+`% Command too long` and not run, never cut and run.
+
 ## The exporter contract
 
 The Prometheus exporter (`metricsd`, the separate odi-sfp-exporter project) runs
