@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the ANI-G Test result reports the lowest power it can hold (-65.5
+  dBuW) when the module reads no light, instead of +61 dBuW. A DDM word of
+  0, which is also what an unreadable module gives, is -70 dBuW, below what
+  the signed 16-bit result field holds, and it wrapped. Refs #562.
+
 - OMCI: `omcli voip` shows the proxy and the outbound proxy from the large
   string their pointers name, never from a network address entity that
   happens to have the same id. The two pointers are to a large string; the

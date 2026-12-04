@@ -310,6 +310,14 @@ static void handle_test(int fd, uint32_t tid, const uint8_t *f, uint16_t cls,
 	 * the word minus 10 dB (5000 in these units). */
 	rxdb = db_x500_of(rx) - 5000;
 	txdb = db_x500_of(tx) - 5000;
+	/* The result field is a signed 16-bit value: no light (a word of 0,
+	 * which is also what an unreadable module reports) is 10 log10 of 0,
+	 * -70 dBuW, below what it holds, and wrapped to +61 dBuW. The lowest
+	 * value it holds, as for the optical signal level attribute. */
+	if (rxdb < -32768)
+		rxdb = -32768;
+	if (txdb < -32768)
+		txdb = -32768;
 	for (i = 0; i < OMCI_FRAME_LEN; i++)
 		frame[i] = 0;
 	frame[0] = f[0];

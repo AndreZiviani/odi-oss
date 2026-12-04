@@ -344,6 +344,10 @@ check "the pool running out is logged once" \
 send "$log" 0400 52 0107 8001 ""
 check "a Test on the ANI-G is answered ok" "$(answer "$log" 0400 | cut -c1-2)" "00"
 check "and its Test result follows" "$(grep -c '^-> test result' "$log")" "1"
+# No light (a DDM word of 0, here no driver to ask) is the lowest value the
+# field holds, not -70 dBuW wrapped round to +61.
+check "a Test result with no light reads the lowest power, not a wrapped one" \
+      "$(grep -c '^-> test result: .* rx -32768 tx -32768 ' "$log")" "1"
 for t in "0401 0006 0101 circuit-pack" "0402 0086 0000 IP-host" "0403 0100 0000 ONU-G" "0404 002f 0001 MAC-bridge-port"; do
 	set -- $t
 	send "$log" "$1" 52 "$2" "$3" ""
