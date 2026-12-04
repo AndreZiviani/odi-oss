@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- omcid: the software image entity reports image 0 active and committed
+  whichever flash slot the image runs from, as it did before 1.6.0. Since
+  1.6.0 it read the slot record, but omcid starts several seconds before the
+  boot writes it, so a slot-1 stick reported image 0 anyway after every
+  boot, and an omcid respawn later in the boot would have switched the OLT
+  to image 1 mid-session. SETTINGS.md now says the version to set is always
+  `OMCI_SW_VER1`. Refs #562.
+
 - Tools: `omcli --inject-file` skips a blank line of a file with CR LF line
   ends (a lone CR) and an indented comment, where it used to refuse the CR
   as a frame and stop, dropping every frame behind it. Refs #562.
