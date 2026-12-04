@@ -553,11 +553,14 @@ changes. The stock firmware may also rewrite `OMCI_SW_VER1/2` itself when it
 boots, so a value set here does not necessarily survive a fall-back to the
 stock slot. `omcli ident` shows what is stored and whether it is reported.
 
-Set the software version the stock firmware reported on the same line, not
-the one the store happens to hold. The stock firmware reports the version of
-the slot it runs from (`nv getenv sw_version0`, `sw_version1`), and it keeps
-running from the slot this image did not replace: with this image in slot 0,
-the stored `OMCI_SW_VER1` can be the older version slot 0 held before.
+Set the software version the stock firmware reported on the same line, not the
+one the store happens to hold, and set it in `OMCI_SW_VER1`. omcid reports
+image 0 as the active and committed image whichever flash slot this image runs
+from (image 1 only after an OLT download moves the flags, below), so the
+active version the OLT reads is `OMCI_SW_VER1` in slot 0 and in slot 1 alike.
+The stock firmware reports the version of the slot it runs from (`nv getenv
+sw_version0`, `sw_version1`), which is the slot this image did not replace, so
+the stored `OMCI_SW_VER1` can be an older version, or another slot's.
 Some OLTs drop an ONU whose version they do not expect. A ZTE OLT (odi-oss
 #559) sent Deactivate_ONU-ID about 10 s after every O5 while the stick
 reported `V1.0-220923`, and kept it in O5 once `OMCI_SW_VER1` was set to the

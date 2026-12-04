@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- omcid: the software image entity reports image 0 active and committed
+  whichever flash slot the image runs from, as it did before 1.6.0. Since
+  1.6.0 it read the slot record, but omcid starts several seconds before the
+  boot writes it, so a slot-1 stick reported image 0 anyway after every
+  boot, and an omcid respawn later in the boot would have switched the OLT
+  to image 1 mid-session. SETTINGS.md now says the version to set is always
+  `OMCI_SW_VER1`. Refs #562.
+
 - Switch: a newly pinned MAC whose table write timed out is now tracked.
   The write may have landed after the engine stopped answering, and an
   untracked row was never removed when the MAC changed. Refs #562.
