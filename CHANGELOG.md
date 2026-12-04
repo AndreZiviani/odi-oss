@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- NIC: with `odi_nic.debug` on, the RX descriptor line shows bytes 12 to 23
+  of the frame, not the first 12, which are the two MAC addresses; the
+  diagnostics bundle masks a MAC in the spellings it knows and not as eight
+  and four hex digits split by a space. Refs #562.
+
 - Management address: `mgmt-addr.sh try -s` reads leading zeros as decimal
   (`-s 0090` failed in the arithmetic as an invalid octal number, and
   `-s 0030` would have been a 24 second window). Refs #562.
