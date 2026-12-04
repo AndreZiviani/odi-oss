@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Multicast: a join on VID 0 (a priority only IGMP tag control) is judged by
+  the group ranges alone, as for any VLAN no row names. A row with no VLAN
+  stores VID 0, so a mix of rows made every join on VID 0 look addressed to
+  a stream VLAN, and the rows of the other VLANs were skipped: the join was
+  refused although its group was allowed. Refs #562.
+
 - Network: `LAN_ROUTES` refuses a route to the network the stick is on
   (for example `192.168.1.0/24 via 192.168.1.254` on a `192.168.1.1/24`
   stick, or the second subnet while it is on). `ip route replace` took the

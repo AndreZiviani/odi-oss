@@ -516,6 +516,14 @@ static void test_rules(void)
 	j.ani_vid = 420;
 	ok(igmp_policy_join(&p, &j, &row) == IGMP_JOIN_FULL,
 	   "a VLAN no row names: the ranges alone decide");
+	/* A priority only TCI is VID 0; the row with no VLAN stores 0 too. */
+	j.ani_vid = 0;
+	j.group = G(225, 1, 1, 1);
+	ok(igmp_policy_join(&p, &j, &row) == IGMP_JOIN_FULL,
+	   "VID 0 names no stream VLAN: a row with a VLAN is not skipped");
+	j.group = G(225, 2, 1, 1);
+	ok(igmp_policy_join(&p, &j, &row) == IGMP_JOIN_FULL,
+	   "VID 0: the ranges alone decide, whatever the row's VLAN");
 	j.ani_known = 0;
 	j.group = G(225, 1, 1, 1);
 	ok(igmp_policy_join(&p, &j, &row) == IGMP_JOIN_FULL, "a VLAN not known: the ranges alone decide");
