@@ -58,8 +58,9 @@ cs_value() {
 #
 # The tail of the hardware-proven re-provisioning sequence: wait for
 # whatever omcid is currently running to register with odi_omci (redirect
-# type 1), re-apply the PLOAM password from the CS file, hold until
-# <deact_hold> seconds have passed since <t0>, then reactivate (gponact).
+# type 1), re-apply the serial number and the PLOAM password from the config
+# store, hold until <deact_hold> seconds have passed since <t0>, then
+# reactivate (gponact).
 # The caller must already have written gpondeact -- this only covers the
 # part downstream of it. Its one caller is omci-respawn-reprovision.sh, the
 # automatic re-provisioning after a respawn (docs/BOOT.md, "Respawn
@@ -89,8 +90,15 @@ omci_reactivate() {
 		fi
 	done
 
-	# The PLOAM password is read here the way rcS reads it at boot (the
-	# gponpw auto step): from the CS file, hex, skipped when empty.
+	# The serial number and the PLOAM password are read here the way rcS reads
+	# them at boot (the gponsn and gponpw auto steps): the serial number from
+	# the HS file, the password from the CS file, hex, skipped when empty. The
+	# serial number is written too, not only the password: the driver holds
+	# the one it was last given, and a store that changed since (a change
+	# omcid deferred, or one saved while it was down) would otherwise range
+	# with the old serial number and the new password.
+	sn=$(store_sn)
+	[ -n "$sn" ] && { write_proc_bounded "$odi_init" "gponsn $sn" 2>/dev/null || true; }
 	pw=$(cs_value "$cs" GPON_PLOAM_PASSWD)
 	[ -n "$pw" ] && { write_proc_bounded "$odi_init" "gponpw $pw" 2>/dev/null || true; }
 

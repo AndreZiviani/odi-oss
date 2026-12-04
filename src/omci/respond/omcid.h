@@ -429,6 +429,9 @@ extern uint16_t alarm_snapshot;
 #ifndef OMCID_RUN_DIR
 #define OMCID_RUN_DIR          "/var/run"
 #endif
+/* The writer lock of the config store: flash and identity.sh flock it, and so
+ * does `omcli cfgset`. */
+#define FLASH_LOCK_PATH        "/var/tmp/flash-writer.lock"
 #define SNAPSHOT_PATH          OMCID_RUN_DIR "/omcid-mib.snap"
 #define SNAPSHOT_TMP_PATH      OMCID_RUN_DIR "/omcid-mib.snap.tmp"
 #define RESUME_DECISION_PATH   OMCID_RUN_DIR "/omcid-resume-decision"
@@ -649,6 +652,22 @@ void pm_tick(void);
 void pm_view(int current);
 int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n);
 void alarm_mib_reset(void);
+/* The alarm state a respawned omcid takes over with the MIB snapshot: the
+ * bitmaps the OLT was told, the sequence number of the next notification and
+ * the table a Get All Alarms in progress reads from. */
+#define ALARM_ENT_MAX 8
+#define ALARM_BITMAP_BYTES 28
+struct alarm_rec {
+	uint16_t cls, inst;
+	uint8_t bits[ALARM_BITMAP_BYTES];
+};
+struct alarm_state {
+	uint8_t seq;
+	uint8_t nalm, nsnap;
+	struct alarm_rec alm[ALARM_ENT_MAX], snap[ALARM_ENT_MAX];
+};
+void alarm_state_get(struct alarm_state *s);
+void alarm_state_put(const struct alarm_state *s);
 uint16_t alarm_get_all(void);
 int alarm_get_next(uint16_t seq, uint8_t *body);
 void anig_signal_thresholds(int sf, int sd);
@@ -707,7 +726,15 @@ extern long reboot_pid;
 extern volatile int reload_pending;
 extern const char *odi_init_path;
 extern long reload_o5_wait_s;
+/* What the running ONU was last told: the values a reload compares the store
+ * with, kept in RELOAD_APPLIED_PATH so a respawned omcid does not take a
+ * saved but unapplied change for what it runs. */
+#define RELOAD_APPLIED_PATH     OMCID_RUN_DIR "/omcid-applied"
+#define RELOAD_APPLIED_TMP_PATH OMCID_RUN_DIR "/omcid-applied.tmp"
 void reload_init(void);
+/* After the resume decision: an omcid that did not resume starts from the
+ * store, as the reprovision that follows applies it. */
+void reload_started(int resumed);
 void reload_on_hup(int sig);
 void reload_poll(void);
 

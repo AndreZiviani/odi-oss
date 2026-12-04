@@ -1140,6 +1140,88 @@ check "other pid: the file is taken away" "absent" \
 	"$([ -e "$CONFIRM" ] && echo present || echo absent)"
 stop_omcid
 
+# ------------------------------------------------ 2c3. a respawn
+# What the ONU runs is the baseline of a reload, not what the store held when
+# this process started. A change saved and not applied, or saved while omcid
+# was down, is still there for the next apply after a respawn that resumes:
+# apply.sh omci said "changed=none, ok" and applied nothing.
+resume_session() {   # resume_session <log> <vid>: omcid up on <vid>, a session, then killed
+	clean_state
+	store 1 "$2" 0
+	gpon /tmp/rl-gpon-isp1 5 "5 282 794 1050 1306 538"
+	start_omcid "$1" -g /tmp/rl-gpon-isp1
+	inject isp1
+	settle "$1" 1
+	kill -9 "$pid" 2>/dev/null
+	wait "$pid" 2>/dev/null
+}
+resume_omcid() {     # resume_omcid <log> [state]: a respawn, -s <state> standing for the PON state
+	start_omcid "$1" -g /tmp/rl-gpon-isp1 -s "${2:-5}"
+}
+
+# A VLAN key saved while omcid was down.
+resume_session /tmp/rl-rs-a.log 11
+store 1 20 3
+log=/tmp/rl-rs-b.log
+resume_omcid "$log"
+check_grep "respawn: resumed from the snapshot" "snapshot loaded" "$log"
+old_id=$(st id)
+kill -HUP "$pid"
+wait_done "$old_id" 15 || bad "respawn, VLAN: the reload did not finish"
+check "respawn: a VLAN key saved while omcid was down is applied" "vlan rebuild ok" \
+	"$(st changed) $(st action) $(st result)"
+stop_omcid
+
+# An identity key saved while omcid was down.
+resume_session /tmp/rl-rs-c.log 11
+hs_sn ODIT00000009
+log=/tmp/rl-rs-d.log
+resume_omcid "$log"
+check_grep "respawn: resumed again" "snapshot loaded" "$log"
+: > "$INITLOG"
+old_id=$(st id)
+kill -HUP "$pid"
+wait_count "$INITLOG" gponact 1 8 || bad "respawn, identity: no gponact"
+check "respawn: a serial number saved while omcid was down is applied" \
+	"gpondeact gponsn ODIT00000009 gponact" "$(tr '\n' ' ' < "$INITLOG" | sed 's/ $//')"
+stop_omcid
+
+# A change a reload deferred survives its own respawn, and a reload that
+# changes nothing still changes nothing.
+resume_session /tmp/rl-rs-e.log 11
+log=/tmp/rl-rs-f.log
+resume_omcid "$log"
+hs_sn ODIT00000007
+echo "confirm $pid 3" > "$CONFIRM"        # not a confirmation: apply.sh omci-live
+old_id=$(st id)
+kill -HUP "$pid"
+wait_done "$old_id" 15 || bad "respawn, deferred: the reload did not finish"
+check "respawn: the identity change is deferred first" "deferred" "$(st result)"
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+log=/tmp/rl-rs-g.log
+resume_omcid "$log"
+: > "$INITLOG"
+old_id=$(st id)
+kill -HUP "$pid"
+wait_count "$INITLOG" gponact 1 8 || bad "respawn, deferred: no gponact"
+check "respawn: the deferred serial number is applied by the next plain apply" \
+	"gpondeact gponsn ODIT00000007 gponact" "$(tr '\n' ' ' < "$INITLOG" | sed 's/ $//')"
+stop_omcid
+
+# A respawn that does not resume registers afresh and the reprovision applies
+# the store: nothing is left to apply.
+resume_session /tmp/rl-rs-h.log 11
+store 1 20 3
+log=/tmp/rl-rs-i.log
+resume_omcid "$log" 0
+check_grep "respawn: not resumed" "falling back to re-registration" "$log"
+old_id=$(st id)
+kill -HUP "$pid"
+wait_done "$old_id" 15 || bad "respawn, not resumed: the reload did not finish"
+check "respawn: without a resume the store is what runs" "none" "$(st changed)"
+stop_omcid
+
 # ------------------------------------------------ 2d. a status that cannot be written
 # The temp file a directory, as good as a full /var: the reload still runs
 # and logs, and the status of the run before is gone, not left standing.

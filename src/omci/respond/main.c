@@ -370,6 +370,7 @@ int main(int argc, char **argv)
 		else if (fd < 0 || omci_getOnuState(&st) != 0)
 			st = 0;
 		resumed = snapshot_try_resume(st, &why);
+		reload_started(resumed);
 		snapshot_write_decision(resumed);
 		if (!resumed)
 			uni_start();

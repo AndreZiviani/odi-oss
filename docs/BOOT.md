@@ -332,8 +332,9 @@ by the time it runs, init is already supervising it as a `respawn` entry,
 and killing or starting one from this script would just trigger another
 respawn -- and another run of this script. It only drives `/proc/odi_init`:
 write `gpondeact`, wait (bounded) for the omcid that is now running to
-register with `/proc/odi_omci` (redirect type 1), re-apply the PLOAM
-password from the config store, hold three seconds, then `gponact` --
+register with `/proc/odi_omci` (redirect type 1), re-apply the serial
+number and the PLOAM password from the config store, hold three seconds,
+then `gponact` --
 `rcs-lib.sh`'s `omci_reactivate`. `apply.sh omci` no longer calls it: it
 used to stop omcid and start its own beside init's respawn entry, and each
 respawn then found that omcid still running, exited 1 and ran this script's
@@ -360,8 +361,10 @@ whether or not anything is alive on the control plane).
 
 After every OMCI message that changes the MIB (Create, Set, Delete) `omcid`
 writes `/var/run/omcid-mib.snap`: every managed entity it holds, the MIB
-data sync counter, the (always zero today) alarm sequence number, and the
-bookkeeping that maps a managed entity to what is actually programmed in
+data sync counter, the alarm state (the alarm bitmaps the OLT was told, the
+sequence number of the next alarm notification and the table a Get All
+Alarms in progress reads from; written again whenever an alarm changes or
+Get All Alarms is answered), and the bookkeeping that maps a managed entity to what is actually programmed in
 the switch -- the GEM flow ids, the T-CONT map, the broadcast flow, the
 service (bridge connection) table. Written atomically, temp file then
 rename, same as `cfgstore.c`'s own config writes, with a version header and

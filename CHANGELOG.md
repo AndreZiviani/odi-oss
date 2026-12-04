@@ -5,6 +5,71 @@ listed here.
 
 ## Unreleased
 
+- Tools: `omcli --inject-file` skips a blank line of a file with CR LF line
+  ends (a lone CR) and an indented comment, where it used to refuse the CR
+  as a frame and stop, dropping every frame behind it. Refs #562.
+
+- Tools: `omcli cfgset` takes the config store writer lock
+  (`/var/tmp/flash-writer.lock`, the one `flash` and `identity.sh` hold) for
+  its write, so it cannot interleave with them. It does not wait for it:
+  omcid pings the watchdog from the same loop, so a held lock is answered
+  `busy, a flash holds the writer lock`. Refs #562.
+
+- OMCI: the ANI-G Test result reports the lowest power it can hold (-65.5
+  dBuW) when the module reads no light, instead of +61 dBuW. A DDM word of
+  0, which is also what an unreadable module gives, is -70 dBuW, below what
+  the signed 16-bit result field holds, and it wrapped. Refs #562.
+
+- OMCI: `omcli voip` shows the proxy and the outbound proxy from the large
+  string their pointers name, never from a network address entity that
+  happens to have the same id. The two pointers are to a large string; the
+  view looked for a network address of that id first, so with colliding ids
+  it showed another entity's URL, and with the TR-069 server's it put the
+  ACS URL in the view and, with `--secrets` (and so in the diagnostics
+  bundle secrets list), the ACS login as a SIP login. The registrar still
+  goes through its network address. Refs #562.
+
+- OMCI: `OMCI_FIXED_ME` per-instance entries (`CLASS:INSTANCE:ATTR:HEX`) for
+  a class omcid models itself, ONU-G for one, no longer add a second entity
+  to the MIB upload. The Get never used them (a class omcid models is not
+  overridden, as documented), but the upload listed them, so the OLT saw the
+  ME twice, with values that did not match what a Get answered. And a Get
+  of a per-instance entity whose attributes do not all fit in one answer
+  (25 bytes of values) now answers result 9 with the failed attribute mask,
+  as for omcid's own entities, not result 0 with a shorter mask. Refs #562.
+
+- OMCI: a change saved but not applied is no longer lost when omcid is
+  respawned. omcid took what it compared the store with from the store itself
+  when the process started, so after a respawn a serial number, password or
+  VLAN key that was waiting (deferred by `omci-live`, held back by the
+  re-registration guard, or saved while omcid was down) was taken as what
+  the ONU runs, and `apply.sh omci` answered `changed=none, ok` and applied
+  nothing. It now compares with what the ONU was last told, kept in
+  `/var/run/omcid-applied` and read back by a respawn that resumes its MIB; a
+  respawn that does not resume starts from the store, as before. The
+  automatic re-provisioning after such a respawn now also writes the serial
+  number (`gponsn`), as the boot does, not only the PLOAM password. Refs #562.
+
+- OMCI: a respawned omcid keeps the alarm state it had. The alarm bitmaps
+  the OLT was told, the sequence number of the next alarm notification and
+  the table of a Get All Alarms in progress are now part of the snapshot the
+  respawn resumes from. Before, they started empty: an alarm still standing
+  was declared again with sequence 1, one that cleared while omcid was down
+  was never cleared at the OLT, and a Get All Alarms Next inside the count
+  the OLT had just been given was answered with a parameter error. Attribute
+  value changes that happen while omcid is down are still not sent (the
+  values are taken as they stand when it starts), and the PM intervals
+  restart, as before. Refs #562.
+
+- OMCI: an OLT Set of MIB data sync (ONT data, attribute 1) now sets the
+  counter, as G.988 describes it for re-aligning the audit. The value the
+  OLT wrote was kept as a stored attribute and answered by every Get and
+  by the MIB upload, while the real counter went on counting underneath, so
+  after one Set the ONU kept reporting that value for ever. A Get and the
+  upload now report the counter, the next change counts from the value set
+  (255 still wraps to 1), and the Set itself is not counted on top of it.
+  Refs #562.
+
 - diag: the exit status says whether a line failed: 1 when a line did not
   parse or its command failed (a `register set` whose write did not take),
   else 0, for stdin batches as for argv. A stdin line over 511 characters

@@ -1358,7 +1358,10 @@ int fixed_me_upload(int want, uint8_t *body, uint16_t *len)
 		uint16_t n = 6, mask = 0;
 		int seen = 0, open = 0;
 
-		if (!g->attr)
+		/* A class omcid models is never overridden (the Get path does not
+		 * look at the entry either), and its own entity is in the upload
+		 * already: a second record would show the OLT the ME twice. */
+		if (!g->attr || find_class(g->cls))
 			continue;
 		for (int k = 0; k < i; k++)
 			if (fixed_me.e[k].attr && fixed_me.e[k].cls == g->cls &&

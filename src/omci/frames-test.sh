@@ -230,6 +230,18 @@ check "the newest is the last line" \
 check "oldest first" \
       "$($Q cli/build/omcli frames | head -1 | sed 's/^[0-9]*\.[0-9]* //' | cut -c1-3)" "<- "
 
+# ------------------------------------------- a file with CR LF line ends
+# A blank line of such a file is a lone CR, and an indented comment is still a
+# comment: neither ends the file.
+{ printf '%s\r\n\r\n' "$(frame 3001 49 0002 0000 8000)"
+  printf '  # a comment\r\n'
+  printf '%s\r\n' "$(frame 3002 49 0002 0000 8000)"; } > /tmp/frames-crlf
+got=$($Q cli/build/omcli --inject-file /tmp/frames-crlf 2>&1)
+check "a blank CR LF line does not end the file" "$got" "injected 2 frames"
+sync_send "$log"
+check "and the frame behind it was answered" \
+      "$(grep -c -e '^-> 3001' -e '^-> 3002' "$log")" "2"
+
 # ----------------------------------------------------------- diag bundle
 B=../../rootfs/skeleton/etc/scripts/diag-bundle.sh
 check "diag-bundle.sh asks for the pcap" \
