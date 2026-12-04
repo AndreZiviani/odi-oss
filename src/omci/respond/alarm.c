@@ -78,8 +78,8 @@
 #include "omcid.h"
 
 #define NOTIFY_PER_S     8
-#define ALM_MAX          8
-#define ALM_BYTES        28
+#define ALM_MAX          ALARM_ENT_MAX
+#define ALM_BYTES        ALARM_BITMAP_BYTES
 #define AVC_MAX          96
 #define AVC_VAL_MAX      25          /* the contents after the mask, less one */
 #define ARC_MAX          8
@@ -135,6 +135,8 @@ static unsigned avc_n;
 static struct arc arc[ARC_MAX];
 static unsigned arc_n;
 static uint8_t alarm_seq = 1;
+/* A bitmap or the sequence number moved since the snapshot was last written. */
+static int alm_dirty;
 static int was_o5;
 static unsigned sent_this_s;
 static uint8_t ntxbuf[2048];
@@ -238,6 +240,7 @@ static void bit_put(struct alm *a, unsigned n, int on)
 	else
 		a->bits[n / 8] &= (uint8_t)~m;
 	a->pending = 1;
+	alm_dirty = 1;
 }
 
 /* ------------------------------------------------------------- the inputs */
@@ -645,6 +648,66 @@ void alarm_tick(void)
 		a->pending = 0;
 		notify_send(16, a->cls, a->inst, body);
 	}
+	/* The bitmaps and the sequence number are part of what a respawned
+	 * omcid resumes (snapshot.c); written after the notification, so one
+	 * that died between the two declares the change again. */
+	if (alm_dirty) {
+		alm_dirty = 0;
+		snapshot_save();
+	}
+}
+
+/* The alarm state for the snapshot, and back from it. An entity the
+ * snapshot names that this omcid has not created yet (the multicast profile
+ * is made at the first evaluation) is added, as long as there is room. */
+void alarm_state_get(struct alarm_state *s)
+{
+	s->seq = alarm_seq;
+	s->nalm = (uint8_t)alm_n;
+	s->nsnap = (uint8_t)snap_n;
+	for (unsigned i = 0; i < alm_n; i++) {
+		s->alm[i].cls = alm[i].cls;
+		s->alm[i].inst = alm[i].inst;
+		for (unsigned b = 0; b < ALM_BYTES; b++)
+			s->alm[i].bits[b] = alm[i].bits[b];
+	}
+	for (unsigned i = 0; i < snap_n; i++) {
+		s->snap[i].cls = snap[i].cls;
+		s->snap[i].inst = snap[i].inst;
+		for (unsigned b = 0; b < ALM_BYTES; b++)
+			s->snap[i].bits[b] = snap[i].bits[b];
+	}
+}
+
+void alarm_state_put(const struct alarm_state *s)
+{
+	alarm_seq = s->seq ? s->seq : 1;
+	for (unsigned k = 0; k < s->nalm && k < ALM_MAX; k++) {
+		unsigned i;
+
+		for (i = 0; i < alm_n; i++)
+			if (alm[i].cls == s->alm[k].cls && alm[i].inst == s->alm[k].inst)
+				break;
+		if (i == alm_n) {
+			if (alm_n >= ALM_MAX)
+				continue;
+			alm_n++;
+			alm[i].cls = s->alm[k].cls;
+			alm[i].inst = s->alm[k].inst;
+		}
+		for (unsigned b = 0; b < ALM_BYTES; b++)
+			alm[i].bits[b] = s->alm[k].bits[b];
+		alm[i].pending = 0;
+	}
+	snap_n = s->nsnap < ALM_MAX ? s->nsnap : ALM_MAX;
+	for (unsigned i = 0; i < snap_n; i++) {
+		snap[i].cls = s->snap[i].cls;
+		snap[i].inst = s->snap[i].inst;
+		for (unsigned b = 0; b < ALM_BYTES; b++)
+			snap[i].bits[b] = s->snap[i].bits[b];
+	}
+	alarm_snapshot = (uint16_t)snap_n;
+	alm_dirty = 0;
 }
 
 /* Get All Alarms: the sequence number back to 1, and a snapshot of every

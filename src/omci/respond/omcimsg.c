@@ -735,6 +735,9 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		 * reset are alarm.c's (OMCI_OnGetAllAlarms, 0x412eac). */
 		uint16_t n = alarm_get_all();
 
+		/* The table the Next commands read, and the sequence number
+		 * it reset, are kept for a respawn in the middle of them. */
+		snapshot_save();
 		nl_put16(body, n);
 		send_resp(fd, tid, f, body, 2);
 		out_fmt("-> %d entities with alarms\n", (long)n);

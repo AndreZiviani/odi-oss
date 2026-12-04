@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a respawned omcid keeps the alarm state it had. The alarm bitmaps
+  the OLT was told, the sequence number of the next alarm notification and
+  the table of a Get All Alarms in progress are now part of the snapshot the
+  respawn resumes from. Before, they started empty: an alarm still standing
+  was declared again with sequence 1, one that cleared while omcid was down
+  was never cleared at the OLT, and a Get All Alarms Next inside the count
+  the OLT had just been given was answered with a parameter error. Attribute
+  value changes that happen while omcid is down are still not sent (the
+  values are taken as they stand when it starts), and the PM intervals
+  restart, as before. Refs #562.
+
 - OMCI: an OLT Set of MIB data sync (ONT data, attribute 1) now sets the
   counter, as G.988 describes it for re-aligning the audit. The value the
   OLT wrote was kept as a stored attribute and answered by every Get and

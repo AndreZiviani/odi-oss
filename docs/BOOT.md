@@ -360,8 +360,10 @@ whether or not anything is alive on the control plane).
 
 After every OMCI message that changes the MIB (Create, Set, Delete) `omcid`
 writes `/var/run/omcid-mib.snap`: every managed entity it holds, the MIB
-data sync counter, the (always zero today) alarm sequence number, and the
-bookkeeping that maps a managed entity to what is actually programmed in
+data sync counter, the alarm state (the alarm bitmaps the OLT was told, the
+sequence number of the next alarm notification and the table a Get All
+Alarms in progress reads from; written again whenever an alarm changes or
+Get All Alarms is answered), and the bookkeeping that maps a managed entity to what is actually programmed in
 the switch -- the GEM flow ids, the T-CONT map, the broadcast flow, the
 service (bridge connection) table. Written atomically, temp file then
 rename, same as `cfgstore.c`'s own config writes, with a version header and

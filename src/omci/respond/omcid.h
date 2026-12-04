@@ -649,6 +649,22 @@ void pm_tick(void);
 void pm_view(int current);
 int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n);
 void alarm_mib_reset(void);
+/* The alarm state a respawned omcid takes over with the MIB snapshot: the
+ * bitmaps the OLT was told, the sequence number of the next notification and
+ * the table a Get All Alarms in progress reads from. */
+#define ALARM_ENT_MAX 8
+#define ALARM_BITMAP_BYTES 28
+struct alarm_rec {
+	uint16_t cls, inst;
+	uint8_t bits[ALARM_BITMAP_BYTES];
+};
+struct alarm_state {
+	uint8_t seq;
+	uint8_t nalm, nsnap;
+	struct alarm_rec alm[ALARM_ENT_MAX], snap[ALARM_ENT_MAX];
+};
+void alarm_state_get(struct alarm_state *s);
+void alarm_state_put(const struct alarm_state *s);
 uint16_t alarm_get_all(void);
 int alarm_get_next(uint16_t seq, uint8_t *body);
 void anig_signal_thresholds(int sf, int sd);
