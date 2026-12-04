@@ -287,11 +287,13 @@ int odi_switch_l2_clean(struct odi_sw_l2_clean_report *rep);
  * table: those written this round, a no-longer-wanted MAC whose delete
  * failed (rep->stuck, deleted by a later sync), and a pinned MAC whose
  * re-add failed (rep->failed, retried or removed by a later sync). A MAC
- * never pinned whose first write fails is not tracked (nothing to
- * remove). The MACs pinned before are rewritten first, so a new MAC
- * only gets a slot they and the stuck ones leave free; with none free it
- * is not written at all and is reported failed with -28 (-ENOSPC) until
- * a stuck row goes, so no row is ever left in the table untracked. Caller holds odi_switch_lock.
+ * never pinned whose first write the table refused is not tracked
+ * (nothing to remove); one whose write timed out (-1) is, since the row
+ * may have landed. The MACs pinned before are rewritten first, so a new
+ * MAC only gets a slot they and the stuck ones leave free; with none free
+ * it is not written at all and is reported failed with -28 (-ENOSPC)
+ * until a stuck row goes, so no row is ever left in the table untracked.
+ * Caller holds odi_switch_lock.
  */
 #define ODI_SW_L2_PINS_MAX	4U
 
