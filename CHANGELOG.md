@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Multicast: igmpd drops a group the moment a policy change refuses it by
+  VLAN as well as by range (a row that moves a group to another VLAN took
+  effect only when the host stopped reporting), and an allowed preview row
+  that has run its minutes takes its group out at the next tick, not only
+  at the next join. The sources of a join are not kept, so a row that changes
+  only its source is still judged at the next report. Refs #562.
+
 - Multicast: the policy file omcid writes for igmpd holds the widest valid
   setup. Its 8192-byte bound was passed by 32 dynamic and 32 static rows
   with every field set, their bandwidth lines and 32 allowed preview rows
