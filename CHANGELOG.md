@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Management address: `mgmt-addr.sh try -s` reads leading zeros as decimal
+  (`-s 0090` failed in the arithmetic as an invalid octal number, and
+  `-s 0030` would have been a 24 second window). Refs #562.
+
 - Boot: the trace of the second `mount -a` goes to `/var/mount-a.trace`; in
   `/tmp` (which is `/var/tmp`) it was opened before the mount of `/var/tmp`
   and hidden by it, so the file the breadcrumbs read was always empty. In
