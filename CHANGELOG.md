@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: which software version to report to the OLT. Some OLTs drop an
+  ONU whose version they do not expect, and the stored `OMCI_SW_VER1` can be
+  the older version of the slot this image replaced, not the one the stock
+  firmware reported (docs/SETTINGS.md); docs/TOOLS.md points there from a
+  deactivation that repeats after every O5. Refs #559.
+
 - OMCI: a class 171 table whose rules for priority-tagged (VID 0),
   tagged and untagged frames all leave with the same VLAN no longer sends
   that VLAN back to the router as a VID 0 tag. The downstream rules of such

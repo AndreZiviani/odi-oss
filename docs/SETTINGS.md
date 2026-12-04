@@ -542,6 +542,16 @@ changes. The stock firmware may also rewrite `OMCI_SW_VER1/2` itself when it
 boots, so a value set here does not necessarily survive a fall-back to the
 stock slot. `omcli ident` shows what is stored and whether it is reported.
 
+Set the software version the stock firmware reported on the same line, not
+the one the store happens to hold. The stock firmware reports the version of
+the slot it runs from (`nv getenv sw_version0`, `sw_version1`), and it keeps
+running from the slot this image did not replace: with this image in slot 0,
+the stored `OMCI_SW_VER1` can be the older version slot 0 held before.
+Some OLTs drop an ONU whose version they do not expect. A ZTE OLT (odi-oss
+#559) sent Deactivate_ONU-ID about 10 s after every O5 while the stick
+reported `V1.0-220923`, and kept it in O5 once `OMCI_SW_VER1` was set to the
+`V1.1.6-240202` the stock firmware had reported from slot 1.
+
 ### Keeping the OLT's disable (`GPON_KEEP_DISABLE`)
 
 An OLT disables an ONU with the Disable_Serial_Number PLOAM message: to stop
