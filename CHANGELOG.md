@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Switch: a service re-sent under the same id as the rule for the rest of the
+  untagged frames (an EtherType table whose untagged rule names none) now
+  moves to the bottom region. The driver took it for the rule it already
+  held, as the match words are the same, so the row stayed ahead of the
+  EtherType rows and PPPoE could go up with the wrong VID. The driver now
+  compares the row class and the EtherType flag too. Refs #562.
+
 - OMCI: a class 171 table whose rules for priority-tagged (VID 0),
   tagged and untagged frames all leave with the same VLAN no longer sends
   that VLAN back to the router as a VID 0 tag. The downstream rules of such

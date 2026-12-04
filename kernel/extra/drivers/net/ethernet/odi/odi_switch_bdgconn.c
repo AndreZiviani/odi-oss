@@ -786,13 +786,18 @@ static void cf_remove(int idx)
 	odi_sw_cf[idx].used = 0;
 }
 
+/* The row is where the leg belongs only when its place class (key) and its
+ * EtherType flag agree as well as its words: the rule for the rest of the
+ * untagged frames has the words of a plain untagged rule and goes to the
+ * bottom region, after the EtherType rows. */
 static int cf_same_match(int idx, const struct odi_sw_cf_leg *l)
 {
 	if (!l->present)
 		return idx < 0;
 	if (idx < 0)
 		return 0;
-	return odi_sw_cf[idx].rule_w1 == l->rule_w1 && odi_sw_cf[idx].mask_w1 == l->mask_w1 &&
+	return odi_sw_cf[idx].key == l->key && odi_sw_cf[idx].et == l->et &&
+	       odi_sw_cf[idx].rule_w1 == l->rule_w1 && odi_sw_cf[idx].mask_w1 == l->mask_w1 &&
 	       odi_sw_cf[idx].rule_w0 == l->rule_w0 && odi_sw_cf[idx].mask_w0 == l->mask_w0 &&
 	       odi_sw_cf[idx].tmpl == l->tmpl;
 }
