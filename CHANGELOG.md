@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Boot: the trace of the second `mount -a` goes to `/var/mount-a.trace`; in
+  `/tmp` (which is `/var/tmp`) it was opened before the mount of `/var/tmp`
+  and hidden by it, so the file the breadcrumbs read was always empty. In
+  the development trial-diag a section that fails no longer ends the run:
+  it is noted and the next section runs. Refs #562.
+
 - Switch: the age of a bridge table entry (ME 50) is capped at 4095 seconds
   instead of wrapping: with a long ageing time the 12-bit field showed an
   old entry as a young one. Refs #562.
