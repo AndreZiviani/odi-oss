@@ -164,6 +164,7 @@ test-host:
 	bash test/sbom_test.sh
 	bash test/cve_scan_test.sh
 	bash test/config_backup_test.sh
+	bash test/bump_deps_test.sh
 	bash test/check_applets_test.sh
 	bash test/fetch_releases_test.sh
 	bash test/flash_test.sh

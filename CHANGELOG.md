@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- `tools/bump-deps.sh` moves the confd and metricsd pins only to the latest
+  final release. `gh release list` includes pre-releases, and the pin was read
+  with a pattern that cut `-beta.1`, so the next run on a pin of
+  `v1.21.0-beta.1` wrote `v1.21.0-beta.1-beta.1`. It now lists with
+  `--exclude-pre-releases`, reads the whole tag, and never moves a pin back.
+  `test/bump_deps_test.sh` covers it with a stub `gh`. Refs #562.
+
 - `tools/config-backup.sh` refuses a backup that was cut off. confd sends
   `/api/backup` without a Content-Length, so curl cannot see a cut, and the
   script kept any body that held a `<Value Name=`, a copy with the hs store
