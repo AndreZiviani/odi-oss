@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- diag: the exit status says whether a line failed: 1 when a line did not
+  parse or its command failed (a `register set` whose write did not take),
+  else 0, for stdin batches as for argv. A stdin line over 511 characters
+  is refused with `% Command too long` instead of being cut and run. The
+  output is unchanged. Refs #562.
+
 - NIC: with `odi_nic.debug` on, the RX descriptor line shows bytes 12 to 23
   of the frame, not the first 12, which are the two MAC addresses; the
   diagnostics bundle masks a MAC in the spellings it knows and not as eight
