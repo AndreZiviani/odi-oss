@@ -1016,6 +1016,10 @@ int main(int argc, char **argv)
 				eol++;
 			if (*eol)
 				*eol++ = 0;
+			/* A file written on Windows ends its lines with CR LF:
+			 * a blank line is then a lone CR, which is no frame. */
+			while (*line == ' ' || *line == '\t' || *line == '\r')
+				line++;
 			if (*line && *line != '#') {
 				if (inject_frame(q, line) != 0)
 					return 1;

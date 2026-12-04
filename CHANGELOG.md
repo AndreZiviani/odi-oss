@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Tools: `omcli --inject-file` skips a blank line of a file with CR LF line
+  ends (a lone CR) and an indented comment, where it used to refuse the CR
+  as a frame and stop, dropping every frame behind it. Refs #562.
+
 - Tools: `omcli cfgset` takes the config store writer lock
   (`/var/tmp/flash-writer.lock`, the one `flash` and `identity.sh` hold) for
   its write, so it cannot interleave with them. It does not wait for it:
