@@ -587,6 +587,16 @@ static int cmd_pause_control(void *buf, uint32_t len)
  */
 #define ODI_SW_CMD61_AGE_DIV	7U	/* the age counter runs 7 .. 0 */
 
+/* The 12-bit age of a table entry (G.988 9.3.4: seconds, 0 to 4095): the
+ * counter step times the steps, capped, so a long ageing time reads as the
+ * oldest age and not as a wrapped small one. */
+static uint16_t bridge_tbl_age(uint32_t steps, uint32_t step)
+{
+	uint64_t age = (uint64_t)steps * step;
+
+	return (uint16_t)(age > 0xfffU ? 0xfffU : age);
+}
+
 static int bridge_tbl_walk(uint32_t port, uint32_t first, struct omci_bridge_tbl *t,
 			   uint32_t *total)
 {
@@ -608,8 +618,8 @@ static int bridge_tbl_walk(uint32_t port, uint32_t first, struct omci_bridge_tbl
 			continue;
 		if (t && n >= first && n - first < OMCI_BRIDGE_TBL_PAGE) {
 			uint8_t *e = t->entry + (n - first) * OMCI_BRIDGE_TBL_ENTRY_LEN;
-			uint32_t age = (uint32_t)row.age * step;
-			uint16_t info = (uint16_t)(((age & 0xfffU) << 4) |
+			uint16_t age = bridge_tbl_age(row.age, step);
+			uint16_t info = (uint16_t)(((uint32_t)age << 4) |
 				((row.flags & ODI_SW_L2_F_STATIC) ? 0U : (1U << 2)) |
 				((row.flags & ODI_SW_L2_F_DA_BLOCK) ? 1U : 0U));
 

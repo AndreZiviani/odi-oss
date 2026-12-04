@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Switch: the age of a bridge table entry (ME 50) is capped at 4095 seconds
+  instead of wrapping: with a long ageing time the 12-bit field showed an
+  old entry as a young one. Refs #562.
+
 - Multicast: igmpd drops a group the moment a policy change refuses it by
   VLAN as well as by range (a row that moves a group to another VLAN took
   effect only when the host stopped reporting), and an allowed preview row
