@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Web UI: an optional device name, `ODI_DEVICE_NAME` in `odi.conf`, shown in
+  the header and the browser tab title in place of the fixed `ODI DFP-34X-2C2`,
+  for a 2C3, a 2IY3 or several sticks. Up to 32 printable ASCII characters;
+  empty or absent shows the fixed text exactly as before. Only the page reads
+  it, so nothing is applied and nothing restarts. The key is on the `flash`
+  list of odi-only keys and in `docs/SETTINGS.md`; the field itself is in the
+  odi-ui release that adds it (System, Access). Not the stock `DEVICE_NAME`
+  key, which is in `lastgood.xml`. Refs #562.
+
 - kernel: the switch keeps tracking a pinned MAC whose static row it could
   not remove or rewrite. A delete that failed, or a re-add that timed out
   on a busy table engine, dropped the MAC from the pinned set, so a later
