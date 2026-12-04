@@ -501,6 +501,10 @@ send "$log" 0113 44 009d 0005 ""
 send "$log" 0114 48 009d 0005 "c00002$(part "$ACSURLX" 1)"
 send "$log" 0115 48 009d 0005 "2000$(part "$ACSURLX" 2)"
 send "$log" 0116 44 0089 8002 "00090005"
+# A network address with the id of the proxy string (1): the TR-069 server's,
+# reaching the ACS URL and login. The proxy pointer names a large string, so
+# the proxy is the string and never that entity.
+send "$log" 0117 44 0089 0001 "00090005"
 $Q cli/build/omcli mib get 148 --secrets > /tmp/voip-dump 2>&1
 check "the TR-069 login is in the MIB, a 148 no SIP entity points at" \
       "$(leaks /tmp/voip-dump "$ACSPW" "$ACSPWX")" "1"

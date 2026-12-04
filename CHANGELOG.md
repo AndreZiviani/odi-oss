@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI: `omcli voip` shows the proxy and the outbound proxy from the large
+  string their pointers name, never from a network address entity that
+  happens to have the same id. The two pointers are to a large string; the
+  view looked for a network address of that id first, so with colliding ids
+  it showed another entity's URL, and with the TR-069 server's it put the
+  ACS URL in the view and, with `--secrets` (and so in the diagnostics
+  bundle secrets list), the ACS login as a SIP login. The registrar still
+  goes through its network address. Refs #562.
+
 - OMCI: `OMCI_FIXED_ME` per-instance entries (`CLASS:INSTANCE:ATTR:HEX`) for
   a class omcid models itself, ONU-G for one, no longer add a second entity
   to the MIB upload. The Get never used them (a class omcid models is not
