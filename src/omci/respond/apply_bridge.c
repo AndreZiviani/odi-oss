@@ -586,6 +586,7 @@ static int olt_tagged_pass;
 #define EXTVLAN_ENTRIES_MAX   34
 
 static const char EV_TOO_LONG[] = "more entries than omcid keeps";
+static const char EV_DSMODE[] = "a downstream mode the manual tag rule does not follow";
 
 /* The entries of a class 171 row into `tbl`, in the order G.988 gives the
  * table: by its filter words (the first eight bytes of an entry), lowest
@@ -666,6 +667,17 @@ static int olt_tag(int *pri, const char **why_out)
 		n = ev_copy(r, tbl, place);
 		if (n < 0) {
 			why = EV_TOO_LONG;
+			break;
+		}
+		/* The manual add-tag rule takes the tag off downstream frames
+		 * of that VID and priority: the inverse (DsMode 0), or on both
+		 * (2, 5). Any other DsMode (1: forward as they are, 3 and 4:
+		 * match less, 6 to 8) is a downstream half it does not have, so
+		 * the table is left to ev_build(), which follows DsMode. */
+		if (row_u32(r, c171, 5) != EVTOCD_DSMODE_INVERSE &&
+		    row_u32(r, c171, 5) != EVTOCD_DSMODE_VID_PRI &&
+		    row_u32(r, c171, 5) != EVTOCD_DSMODE_VID_PRI_DROP) {
+			why = EV_DSMODE;
 			break;
 		}
 		why = evtocd_olt_tag(tbl, n, (uint16_t)row_u32(r, c171, 4), &v, &p,
@@ -918,7 +930,7 @@ static int any_pri_note(int mvid, int pri_filter, int lane_ev)
  * frames. None at all when an entry of the table handles the untagged ones. */
 static void ev_untagged_only(struct bp_rule *rules, int *n, const struct ev_ctl *ev)
 {
-	if (ev->skip_untagged)
+	if (ev && ev->skip_untagged)
 		return;
 	*n = bp_put(rules, *n, "untagged", -1, -1);
 	gen_untagged_rule(&rules[*n - 1].vr);
@@ -960,6 +972,24 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	 * default rule, which passes them unchanged unless it discards them.
 	 * The manual tag keeps the stock stack's one rule. */
 	if (!vt || !nent) {
+		/* A FwdOp that says what happens to tagged or untagged frames
+		 * outright still holds with an empty list: it forwards or
+		 * discards them whatever the list names. Only the codes that
+		 * investigate by the list read as before. */
+		const struct fwdop fo = vt ? fwdop_decode(cfg_fwdop(bp, code)) :
+					     (struct fwdop){ FWD_TAG_ALL, 1, 1 };
+		const int no_tagged = fo.supported && fo.tagged == FWD_TAG_NONE;
+		const int no_untagged = fo.supported && fo.tagged == FWD_TAG_ALL && !fo.untagged_fwd;
+
+		if (mvid < 0 && (no_tagged || no_untagged)) {
+			if (no_tagged) {
+				ev_untagged_only(rules, &n, ev);
+			} else if (!(ev && ev->skip_tagged)) {
+				n = bp_put(rules, n, "tagged", -1, -1);
+				gen_tagged_rule(&rules[n - 1].vr);
+			}
+			return n;
+		}
 		if (mvid >= 0) {
 			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 			gen_manual_vlan_rule(&rules[0].vr, mvid, tag_pri, 0, any_pri_on);
@@ -1573,9 +1603,12 @@ static int ev_admits(uint16_t bp, int tags, int vid, int pri)
 		return 1;
 	nent = row_u32(vt, c84, 3);
 	code = cfg_fwdop(bp, row_u32(vt, c84, 2));
-	if (!nent)
-		return 1;
 	f = fwdop_decode(code);
+	/* An empty list admits everything the code leaves to it, but not what
+	 * the code itself forwards or discards (bp_rules()). */
+	if (!nent && (!f.supported || (f.tagged != FWD_TAG_NONE &&
+					!(f.tagged == FWD_TAG_ALL && !f.untagged_fwd))))
+		return 1;
 	if (!f.supported)
 		f = fwdop_decode(FWDOP_MANDATORY);
 	if (!tags)

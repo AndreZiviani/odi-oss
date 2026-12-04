@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- OMCI: DsMode and FwdOp are read where they were skipped. A class 171 table
+  with the one add-tag shape (VID added to untagged frames, `VLAN_CFG_TYPE=0`)
+  built the manual add-tag rule whatever its DsMode, so the tag came off
+  downstream even for DsMode 1 (forward unchanged); now only DsMode 0, 2 and 5
+  build it, and any other goes to the rule-by-rule path, which follows
+  DsMode. A class 84 filter with an empty list and FwdOp 0x01, 0x02 or 0x15
+  forwarded every frame; it now bridges untagged only (0x01) or tagged only
+  (0x02, 0x15), as the code says. Codes that go by the list still forward
+  everything when it is empty. Refs #562.
+
 - OMCI: omcid reads a class 171 table in G.988 order, by its filter words,
   whatever order the OLT set the entries in. The history order decided which
   downstream rule the switch applied first: with `VLAN_CFG_TYPE=0` and

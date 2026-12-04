@@ -317,13 +317,13 @@ UNTAG_S=f8000000f8000000000f800000030966    # untagged: S-VID 300 pri 3 added
 POPANY=f800000088000000400f8000000f8000     # any single tag removed: no way back
 
 # sessionx <input tpid> <output tpid> <entry>...: as session(), with the TPIDs
-# of instance 1 and DsMode 0.
+# of instance 1 and DsMode 0, or the two hex digits in $DSM.
 sessionx() {
 	in=$1; out=$2; shift 2
 	grep -v '^#' "$FIX/omci-session-isp2.txt" |
 		awk 'substr($0, 7, 6) == "0a00ab" { next } { print }'
 	frame 44 00ab 0001 "020101"
-	frame 48 00ab 0001 "3800${in}${out}00"
+	frame 48 00ab 0001 "3800${in}${out}${DSM:-00}"
 	for e in "$@"; do set171 0001 "$e"; done
 	frame 44 00ab 0002 "0a0601"
 	frame 48 00ab 0002 "3800810081000000"
@@ -691,6 +691,43 @@ for ord in "ID UT PT" "ID PT UT" "UT ID PT" "UT PT ID" "PT ID UT" "PT UT ID"; do
 		sed 's/^ *\[dry\] //')
 	check "table set in the order $ord: the first downstream rule is the VID 1033 entry" "$got" \
 "47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
+done
+
+# DsMode (odi-oss #562): the add-tag rule built for the one shape (VID 100
+# added to untagged frames) takes the tag off downstream, which only the
+# inverse modes say (0, and 2 and 5, which add what is discarded). Any other
+# DsMode is left to the rule-by-rule path, which follows it: 1 and 8 have no
+# downstream rule, 3 and 4 one that matches less.
+store 0 0
+for want in "00:manual-add vid 100 pri 0:0" "02:manual-add vid 100 pri 0:0" \
+	    "05:manual-add vid 100 pri 0:0" "01:ext-vlan vid -1 pri -1:0" \
+	    "03:ext-vlan vid -1 pri -1:1" "04:ext-vlan vid -1 pri -1:1" \
+	    "08:ext-vlan vid -1 pri -1:0"; do
+	dsm=${want%%:*}; rest=${want#*:}; rule=${rest%%:*}; nds=${rest#*:}
+	DSM=$dsm sessionx 8100 8100 "$ADD100" "$DEF1" "$DEF2" > /tmp/s171-dsm.txt
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	run171 "dsm$dsm" /tmp/s171-dsm.txt
+	got=$(rebuild "/tmp/omcid-171-dsm$dsm.log" 0 | grep 47/1002 | sed 's/^47.1002 gem 657 rule //')
+	check "DsMode $dsm, VID 100 added to untagged frames: the rule is $rule" "$got" "$rule"
+	got=$(grep -c 'serv [0-9]* ingress [0-9a-f]* gem 657 dir 2' "/tmp/omcid-171-dsm$dsm.log")
+	check "DsMode $dsm: $nds downstream descriptors" "$got" "$nds"
+done
+
+# An empty class 84 list (odi-oss #562): a FwdOp that says what happens to
+# tagged or untagged frames outright still holds. 0x01 bridges untagged frames
+# only, 0x02 and 0x15 tagged frames only; the codes that investigate by the
+# list (0x10, 0x03) read as before, everything forwarded.
+store 1 0
+for want in "00:forward-all" "01:untagged" "02:tagged" "15:tagged" "10:forward-all" "03:forward-all"; do
+	fop=${want%%:*}; rule=${want#*:}
+	{
+		session none
+		frame 44 0054 1002 "$(printf '%048d' 0)${fop}00"
+	} > /tmp/s-fop.txt
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	run171 "fop$fop" /tmp/s-fop.txt
+	got=$(rebuild "/tmp/omcid-171-fop$fop.log" 0 | grep 47/1002 | sed 's/^47.1002 gem 657 rule //')
+	check "class 84 FwdOp 0x$fop, empty list: $rule" "$got" "$rule vid -1 pri -1"
 done
 
 # Transparent (forward-all): every tagged priority goes up the GEM port that

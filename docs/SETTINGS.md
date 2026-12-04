@@ -319,7 +319,9 @@ omcid. Two ways, tried in this order:
    and nothing else but default rules that drop or pass. It builds the same
    rule as the manual tag with that VID and priority: untagged frames get the
    tag upstream, the tag is removed downstream and from multicast, and the
-   router sees untagged frames. Frames the router already tags with that VID
+   router sees untagged frames. That is the downstream half of DsMode 0, 2 and
+   5 (the table's attribute 5); a table with another DsMode (1, forward
+   unchanged, 3, 4, 6 to 8) goes to the second way, which follows it. Frames the router already tags with that VID
    still pass upstream unchanged when the OLT's VLAN filter (class 84) on the
    GEM side lists the VID, since the table leaves tagged frames on its default
    rule (G.988); the manual tag, by contrast, takes the place of that entry.
@@ -384,7 +386,11 @@ for that. A line with no class 84 (ISP2) gets one forward-all rule per GEM
 port: every tag, and untagged frames, both ways. The switch then carries
 every VID 2..4094 on the UNI and the PON (`docs/SWITCH.md`, "CF rows").
 With the manual tag on, a FwdOp that bridges untagged frames gets the
-add-tag rule in place of a plain untagged one.
+add-tag rule in place of a plain untagged one. A list with no entries
+investigates nothing, so a code that goes by the list (0x03, 0x10 and the
+like) forwards everything, as with no class 84; a code that names what
+happens to tagged or untagged frames outright still holds: 0x01 bridges
+untagged frames only, 0x02 and 0x15 tagged frames only.
 
 Some lines need a FwdOp other than the OLT's. One (odi-oss #301) filters
 every GEM port with FwdOp 0x10 and the service VID while its 802.1X EAPOL
