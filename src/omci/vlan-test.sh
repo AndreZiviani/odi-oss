@@ -670,6 +670,28 @@ check "the first downstream rule of the port is the VID 1033 entry" "$got" \
 got=$(grep -c 'ext vlan 171/0001 entry 0: no downstream rule for priority-tagged frames, entry 1 undoes the same tag' /tmp/omcid-171-ev-pt.log)
 check "and the log says so" "$got" "1"
 
+# G.988 orders the table by its filter fields, so the order the OLT sets the
+# three entries in must not change what is built. Without the untagged discard
+# that the real session sets first (which the untagged entry would replace in
+# its place), all six orders of the three entries: in each the first
+# downstream rule of the port is the VID 1033 entry (tagged frames come back
+# tagged), never the untagged entry (which would strip the tag again).
+for ord in "ID UT PT" "ID PT UT" "UT ID PT" "UT PT ID" "PT ID UT" "PT UT ID"; do
+	set --
+	for k in $ord; do
+		case $k in ID) set -- "$@" "$ID1033";; UT) set -- "$@" "$UT1033";; PT) set -- "$@" "$PT1033";; esac
+	done
+	sessionx 8100 8100 f8000000e8005000c00f0000000f8002 e8005000e8000000c00f0000000f8003 \
+		f800000080005000ffffffffffffffff "$@" > /tmp/s171-ord.txt
+	tag=$(echo "$ord" | tr -d ' ')
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	run171 "ord-$tag" /tmp/s171-ord.txt
+	got=$(awk '/ gem 657 rule ext-vlan / { r = $0 }
+		   / serv [0-9]+ ingress [0-9a-f]+ gem 657 dir 2/ { print r; exit }' "/tmp/omcid-171-ord-$tag.log" |
+		sed 's/^ *\[dry\] //')
+	check "table set in the order $ord: the first downstream rule is the VID 1033 entry" "$got" \
+"47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
+done
 
 # Transparent (forward-all): every tagged priority goes up the GEM port that
 # carries it. The first rule of a port keeps the downstream leg, the others

@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- OMCI: omcid reads a class 171 table in G.988 order, by its filter words,
+  whatever order the OLT set the entries in. The history order decided which
+  downstream rule the switch applied first: with `VLAN_CFG_TYPE=0` and
+  entries for priority-tagged, VID 1033 and untagged frames all tagged as
+  VID 1033, three of the six set orders sent the untagged entry first and the
+  router got its PPPoE replies untagged again. The log numbers of the
+  entries are now their place in that order. Refs #562.
+
 - Switch: a service re-sent under the same id as the rule for the rest of the
   untagged frames (an EtherType table whose untagged rule names none) now
   moves to the bottom region. The driver took it for the rule it already

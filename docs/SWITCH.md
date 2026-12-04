@@ -961,7 +961,10 @@ cmd 51 descriptors of `rule_gen` `OMCI_VLAN_OPER_EXTVLAN_GEN` (7,
 `uapi/omci_bdgconn.h`). Each carries **one direction**: omcid works out the
 downstream rule of an entry (the "inverse" of G.988, or what DsMode says)
 itself, from `src/omci/extvlan.c`, and sends it as a second descriptor, so the
-driver derives nothing here. The two halves of the rule are the two tag
+driver derives nothing here. omcid reads the table in G.988 order, by the
+filter words of its entries (the first eight bytes), not in the order the OLT
+set them, so the order of the descriptors, which decides which downstream rule
+the switch applies first, does not depend on it. The two halves of the rule are the two tag
 positions the classifier can act on: the "outer" half is the S-tag (TPID
 0x88a8) and the "inner" half the C-tag (0x8100). A descriptor that names a VID
 or priority on both, that is not one direction, or that asks an S-tag action
