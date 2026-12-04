@@ -518,23 +518,25 @@ static int targets_held_instance(uint8_t mt)
 	       mt == OMCI_MT_SET || mt == OMCI_MT_DELETE;
 }
 
-/* OMCI_UNKNOWN_ME_OK: success for a Create, Set or Get of a class omcid has
- * no model for, the answer the stock stack gives with OMCI_FAKE_OK. Nothing
- * is stored, so a Get answers an empty attribute mask and a MIB upload never
- * lists the entity; MIB data sync still counts a faked Create or Set, as the
- * OLT counts every write it was told succeeded. docs/SETTINGS.md has the
- * risk. Returns 1 when it answered. */
+/* OMCI_UNKNOWN_ME_OK: success for a Create, Set, Delete or Get of a class
+ * omcid has no model for, the answer the stock stack gives with
+ * OMCI_FAKE_OK. Nothing is stored, so a Get answers an empty attribute mask
+ * and a MIB upload never lists the entity; MIB data sync still counts a
+ * faked Create, Set or Delete, as the OLT counts every write it was told
+ * succeeded. Without the key a Delete of an unknown class is refused with
+ * result 4, as a Create is. docs/SETTINGS.md has the risk. Returns 1 when it
+ * answered. */
 static int fake_unknown(int fd, uint32_t tid, const uint8_t *f, uint8_t mt)
 {
 	uint8_t body[3] = { OMCI_OK, 0, 0 };
 
 	if (!unknown_me_ok ||
-	    (mt != OMCI_MT_CREATE && mt != OMCI_MT_SET && mt != OMCI_MT_GET &&
-	     mt != OMCI_MT_GET_CURRENT_DATA))
+	    (mt != OMCI_MT_CREATE && mt != OMCI_MT_SET && mt != OMCI_MT_DELETE &&
+	     mt != OMCI_MT_GET && mt != OMCI_MT_GET_CURRENT_DATA))
 		return 0;
 	/* Create: result and attribute execution mask. Get: result and the
-	 * answered mask, none. Set: the result alone. */
-	send_resp(fd, tid, f, body, mt == OMCI_MT_SET ? 1 : 3);
+	 * answered mask, none. Set and Delete: the result alone. */
+	send_resp(fd, tid, f, body, (mt == OMCI_MT_SET || mt == OMCI_MT_DELETE) ? 1 : 3);
 	if (mt != OMCI_MT_GET && mt != OMCI_MT_GET_CURRENT_DATA)
 		mib_data_sync_advance();
 	out("-> ok (unknown entity, answered by OMCI_UNKNOWN_ME_OK)\n");
@@ -953,6 +955,25 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		    : "-> not supported (the ONU creates it, the OLT may not do this)\n");
 		return;
 	}
+	/* Create and Delete of a class the ONU creates itself (the model says
+	 * so in init, and lists neither among its actions): the UNIs, ANI-G,
+	 * VEIP, IP host, T-CONTs and the rest of omci_autonomous[]. They have
+	 * a MIB row only after the OLT Set something on them, so a row is not
+	 * what says one exists. The stock stack answers success to a message
+	 * its class does not list and does nothing: no row added, none
+	 * removed, MIB data sync untouched. Doing the same keeps every OLT
+	 * that sends one provisioning, and drops the two side effects that
+	 * were the bug: a Create added a row a MIB upload then reported, a
+	 * Delete removed the row that held what the OLT Set while the hardware
+	 * kept the value. Result 0, so this is not counted as rejected. */
+	if (c && !c->init && (mt == OMCI_MT_CREATE || mt == OMCI_MT_DELETE) &&
+	    !(c->actions & (1u << mt))) {
+		body[0] = OMCI_OK;
+		body[1] = body[2] = 0;
+		send_resp(fd, tid, f, body, mt == OMCI_MT_CREATE ? 3 : 1);
+		out("-> ok, ignored (the ONU creates it, the OLT may not do this)\n");
+		return;
+	}
 	if (mt == OMCI_MT_CREATE) {
 		struct mib_row *r;
 		uint16_t mask, lost;
@@ -962,8 +983,9 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		/* G.988: a Create of an instance that exists is refused with
 		 * result 7 and changes nothing, MIB data sync included. A
 		 * repeat of one request is answered before this point, from
-		 * the retransmission cache. */
-		if (c && mib_find(cls, inst)) {
+		 * the retransmission cache. An instance the ONU created itself
+		 * counts as existing though it has no row yet. */
+		if (c && (mib_find(cls, inst) || instance_is_autonomous(cls, inst))) {
 			body[0] = OMCI_ERR_INST_EXISTS;
 			send_resp(fd, tid, f, body, 1);
 			out("-> instance exists\n");
@@ -1114,6 +1136,16 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		return;
 	}
 	if (mt == OMCI_MT_DELETE) {
+		/* A class omcid has no model for: result 4, as for a Create,
+		 * or success under OMCI_UNKNOWN_ME_OK. */
+		if (!c) {
+			if (fake_unknown(fd, tid, f, mt))
+				return;
+			body[0] = OMCI_ERR_UNKNOWN_ME;
+			send_resp(fd, tid, f, body, 1);
+			out("-> unknown entity\n");
+			return;
+		}
 		/* Before mib_del, so the row is still there for anything that
 		 * needs it. Class 45 is the only entity whose delete reaches
 		 * the driver at all. */

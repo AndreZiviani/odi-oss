@@ -124,6 +124,53 @@ send "$log" 0040 46 010c 0005 ""
 check "a repeated Delete is answered again" "$(answer "$log" 0040 | cut -c1-2)" "00"
 check "and does not count again" "$(mds "$log" 0042)" "$before"
 
+# ------------------------------- entities the ONU creates: Create and Delete
+# ANI-G (263) instance 8001 is created by the ONU and has a row only after
+# the OLT Sets something on it. The stock stack answers success to a Create
+# or Delete of a class that lists neither, and does nothing; so does omcid:
+# no row added, none removed, MIB data sync untouched. SFThreshold is
+# attribute 7 (mask 0200).
+send "$log" 0060 4f 0002 0000 ""
+send "$log" 0061 48 0107 8001 "02000700"
+send "$log" 0062 49 0107 8001 "0200"
+check "ANI-G SFThreshold is 7 after the OLT Sets it" \
+      "$(answer "$log" 0062 | cut -c1-8)" "00020007"
+sync=$(mds "$log" 0063)
+send "$log" 0070 4d 0002 0000 ""
+uploaded=$((0x$(answer "$log" 0070 | cut -c1-4)))
+send "$log" 0064 44 0107 8001 ""
+check "a Create of the existing ANI-G is answered ok, ignored" \
+      "$(answer "$log" 0064 | cut -c1-2)" "00"
+send "$log" 0065 44 0107 8002 ""
+check "so is a Create of another ANI-G" "$(answer "$log" 0065 | cut -c1-2)" "00"
+send "$log" 0066 46 0107 8001 ""
+check "and a Delete of the ANI-G" "$(answer "$log" 0066 | cut -c1-2)" "00"
+send "$log" 0067 46 0107 8002 ""
+check "and a Delete of an ANI-G the ONU does not have" \
+      "$(answer "$log" 0067 | cut -c1-2)" "00"
+check "four of them are logged as ignored" \
+      "$(grep -c '^-> ok, ignored (the ONU creates it' "$log")" "4"
+send "$log" 0068 49 0107 8001 "0200"
+check "SFThreshold still reads 7" "$(answer "$log" 0068 | cut -c1-8)" "00020007"
+check "none of the four changed MIB data sync" "$(mds "$log" 0069)" "$sync"
+send "$log" 0071 4d 0002 0000 ""
+check "and the MIB upload has no ANI-G the ignored Create made" \
+      "$((0x$(answer "$log" 0071 | cut -c1-4)))" "$uploaded"
+send "$log" 006b 44 000b 0101 ""
+check "a Create of the PPTP Ethernet UNI is answered ok, ignored" \
+      "$(answer "$log" 006b | cut -c1-2)" "00"
+send "$log" 006c 46 000b 0101 ""
+check "and so is a Delete of it" "$(answer "$log" 006c | cut -c1-2)" "00"
+check "none of this counts as rejected" \
+      "$(grep -c 'event=rejected class=\(263\|11\) ' "$log")" "0"
+# A class omcid has no model for: a Delete is refused as a Create is.
+send "$log" 006d 44 03e7 0001 ""
+check "a Create of unknown class 999 is result 4" \
+      "$(answer "$log" 006d | cut -c1-2)" "04"
+send "$log" 006e 46 03e7 0001 ""
+check "and so is a Delete of it" "$(answer "$log" 006e | cut -c1-2)" "04"
+check "an unknown Delete does not count in MIB data sync" "$(mds "$log" 006f)" "$sync"
+
 # A MIB reset starts the OLT's transaction ids over: the same Create as the
 # first one must run, not be answered from the cache.
 send "$log" 0050 4f 0002 0000 ""
@@ -460,6 +507,25 @@ check "an implemented setter (mib reset -f) is not refused" \
       "$rc:$(printf '%s' "$got" | grep -c 'does not implement')" "0:0"
 
 omcid_stop "$pid"
+
+# OMCI_UNKNOWN_ME_OK=1 answers a Delete of an unknown class with success, as
+# it does a Create, and the faked Delete counts in MIB data sync.
+printf 'OMCI_UNKNOWN_ME_OK=1\n' > /var/config/odi.conf
+log3=/tmp/omcid-writes3.log
+: > "$log3"
+$Q respond/build/omcid -d -g /tmp/writes-gpon > "$log3" 2>&1 &
+pid3=$!
+omcid_up "$log3"
+send "$log3" 0001 4f 0002 0000 ""
+send "$log3" 0002 46 03e7 0001 ""
+check "with OMCI_UNKNOWN_ME_OK=1 a Delete of class 999 is answered ok" \
+      "$(answer "$log3" 0002 | cut -c1-2)" "00"
+check "and counts once" "$(mds "$log3" 0003)" "01"
+send "$log3" 0004 46 0107 8001 ""
+check "the key does not open a Delete of a modelled ONU entity: ignored, state kept" \
+      "$(answer "$log3" 0004 | cut -c1-2):$(mds "$log3" 0006)" "00:01"
+omcid_stop "$pid3"
+rm -f /var/config/odi.conf
 [ "$fail" -eq 0 ] || keep_log "$log" writes-test.log
 if [ "$fail" -eq 0 ]; then echo "writes-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 suite_exit
