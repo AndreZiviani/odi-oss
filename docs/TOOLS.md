@@ -1373,8 +1373,9 @@ gets a `SAFE MODE` line, the first: the cause, the login, and while
 that keeps it up (`safe-mode.sh ack`), or that it was acknowledged. It is
 written at boot and on the next run of the script, not on `ack`. The file is first written with `other_slot_check=pending` and
 replaced once the check has answered, so `trial-guard.sh` never waits on the
-flash read. The first nine keys keep their order: omcid reads `running` and
-`uncommitted` from the first 256 bytes.
+flash read. The first nine keys keep their order: the exporter reads `running`,
+`primary_sw_commit`, `fallback_sw_commit` and `uncommitted` from the first
+512 bytes.
 
 ### `flash` -- the config store
 
