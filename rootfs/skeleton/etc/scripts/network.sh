@@ -427,6 +427,44 @@ route_gw() {
 	return 1
 }
 
+# route_own_net D: D (as route_dest wrote it) is the connected network of the
+# primary address (IP, MASK) or of the second one (ip2, mask2, when on): same
+# network address and same length. A static route there would replace the
+# kernel link route (same prefix and metric), and the flush that removes the
+# static routes would then take the link route with it.
+route_own_net() {
+	[ "$1" != default ] || return 1
+	_oip=${1%/*} _olen=${1#*/}
+	valid_quad "$_oip" || return 1
+	_od1=$Q1 _od2=$Q2 _od3=$Q3 _od4=$Q4
+	_oset="$IP $MASK"
+	if [ "${en:-0}" = 1 ] && [ -n "${ip2:-}" ] && [ "$ip2" != "$IP" ]; then
+		_oset="$_oset $ip2 $mask2"
+	fi
+	# shellcheck disable=SC2086 # split on blanks, on purpose
+	set -- $_oset
+	while [ $# -ge 2 ]; do
+		_oa=$1 _om=$2
+		shift 2
+		valid_quad "$_om" || continue
+		_om1=$Q1 _om2=$Q2 _om3=$Q3 _om4=$Q4
+		valid_quad "$_oa" || continue
+		_osame=1 _obits=0
+		for _oo in "$_od1:$_om1:$Q1" "$_od2:$_om2:$Q2" "$_od3:$_om3:$Q3" "$_od4:$_om4:$Q4"; do
+			_ox=${_oo%%:*} _orest=${_oo#*:}
+			_omk=${_orest%%:*} _oav=${_orest#*:}
+			[ "$_ox" -eq $(( _oav & _omk )) ] || _osame=0
+			_ob=0
+			while [ "$_ob" -lt 8 ] && [ $(( _omk & (128 >> _ob) )) -ne 0 ]; do _ob=$(( _ob + 1 )); done
+			_obits=$(( _obits + _ob ))
+		done
+		if [ "$_osame" = 1 ] && [ "$_obits" -eq "$_olen" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 # parse_routes VALUE: sets ROUTE_LIST (one "DEST GW" line per route, DEST as
 # route_dest writes it) and ROUTE_TXT (the same for a log line), or returns 1
 # with ROUTE_WHY. Blank is no routes, and succeeds with an empty list.
@@ -457,6 +495,10 @@ parse_routes() {
 		fi
 		route_dest "$1" || { ROUTE_WHY="entry $_pn: $1 is not default or a.b.c.d/len with no host bits"; return 1; }
 		_pd=$RD
+		if route_own_net "$_pd"; then
+			ROUTE_WHY="entry $_pn: $_pd is the network the stick is on, the kernel already routes it"
+			return 1
+		fi
 		route_gw "$3" || { ROUTE_WHY="entry $_pn: gateway $3 is not a host address in the management subnets"; return 1; }
 		case $_pseen in
 		*" $_pd "*) ROUTE_WHY="entry $_pn: destination $_pd twice"; return 1 ;;

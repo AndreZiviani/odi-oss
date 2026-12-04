@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Network: `LAN_ROUTES` refuses a route to the network the stick is on
+  (for example `192.168.1.0/24 via 192.168.1.254` on a `192.168.1.1/24`
+  stick, or the second subnet while it is on). `ip route replace` took the
+  kernel link route over, and the flush at the end of a trial or a re-apply
+  removed it, so the LAN was unreachable until a reboot. The whole key goes
+  off with a `network: LAN_ROUTES off:` line, like any other bad entry; a
+  longer or shorter prefix is still allowed. Refs #562.
+
 - OMCI: a class 171 table whose rules for priority-tagged (VID 0),
   tagged and untagged frames all leave with the same VLAN no longer sends
   that VLAN back to the router as a VID 0 tag. The downstream rules of such
