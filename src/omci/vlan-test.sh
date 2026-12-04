@@ -636,6 +636,41 @@ print('\n'.join(sorted(out)))
 PYRULES
 fbrules() { python3 /tmp/fbrules.py "$1"; }
 
+# Three entries that tag alike (odi-oss #560, the bytes that OLT sent): VID 0
+# (priority-tagged), VID 1033 and untagged frames all leave with VID 1033 pri 0.
+# Their downstream rules all match VID 1033 and the first one sent wins, so
+# the VID 0 entry, sent first, gave the router VID 0 frames. It now has no
+# downstream rule: VID 1033 frames come back as the VID 1033 entry says, with
+# that VID.
+PT1033=f800000080005000402f00000000204a
+ID1033=f80000008204d000402f00000000204a
+UT1033=f8000000f204d000002f00000000204a
+# In the order that OLT set them: the defaults and an untagged discard, a
+# delete of the VID 0 entry, then the three.
+sessionx 8100 8100 f8000000e8005000c00f0000000f8002 e8005000e8000000c00f0000000f8003 \
+	f8000000f204d000c00f0000000f204a f800000080005000ffffffffffffffff \
+	"$ID1033" "$UT1033" "$PT1033" > /tmp/s171-pt.txt
+run171 ev-pt /tmp/s171-pt.txt
+got=$(rebuild /tmp/omcid-171-ev-pt.log 0 | grep ext-vlan)
+check "VID 0, VID 1033 and untagged all to VID 1033: three upstream rules" "$got" \
+"47/1002 gem 657 rule ext-vlan vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 0 pri -1
+47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
+got=$(fbrules /tmp/omcid-171-ev-pt.log | grep ' ds ')
+check "two downstream rules, both on VID 1033: none for the VID 0 entry" "$got" \
+"657 ds vid 1033 pri 0
+657 ds vid 1033 pri 0"
+# The first downstream descriptor of the port is the one the switch applies:
+# the VID 1033 entry, which puts VID 1033 back.
+got=$(awk '/ gem 657 rule ext-vlan / { r = $0 }
+	   / serv [0-9]+ ingress [0-9a-f]+ gem 657 dir 2/ { print r; exit }' /tmp/omcid-171-ev-pt.log |
+	sed 's/^ *\[dry\] //')
+check "the first downstream rule of the port is the VID 1033 entry" "$got" \
+"47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
+got=$(grep -c 'ext vlan 171/0001 entry 0: no downstream rule for priority-tagged frames, entry 1 undoes the same tag' /tmp/omcid-171-ev-pt.log)
+check "and the log says so" "$got" "1"
+
+
 # Transparent (forward-all): every tagged priority goes up the GEM port that
 # carries it. The first rule of a port keeps the downstream leg, the others
 # are upstream only, and untagged frames go up one port: priority 0, since

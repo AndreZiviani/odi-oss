@@ -13,6 +13,16 @@ listed here.
   now, as every other upstream PLOAM push does; the wait for the queue to
   drain stays outside it. Host test `test/odi_gpon_onuid0_test.c`. Refs #562.
 
+- OMCI: a class 171 table whose rules for priority-tagged (VID 0),
+  tagged and untagged frames all leave with the same VLAN no longer sends
+  that VLAN back to the router as a VID 0 tag. The downstream rules of such
+  entries all match the same frames, and the one for the VID 0 entry was
+  sent first, so it won: with `VLAN_CFG_TYPE=0`, a router that tags its
+  PPPoE with the VLAN got the replies priority-tagged and never connected.
+  The VID 0 entry now has no downstream rule when another entry undoes the
+  same tag, and omcid logs `no downstream rule for priority-tagged frames`
+  when it builds the rules. Upstream nothing changes. Refs #560.
+
 - NIC: the receive and transmit buffers take a 1980-byte frame. They
   were 1600 bytes, so a longer frame was dropped on receive and trimmed on
   transmit; a G.988 extended OMCI frame is up to 1980 bytes (1986 with the

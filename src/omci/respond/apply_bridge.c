@@ -1525,6 +1525,7 @@ static void lane_refused(uint16_t bp, uint32_t gem, const char *kind, int iphost
 struct ev_out {
 	struct omci_vlan_oper us, ds;
 	int has_ds;
+	int pt;                  /* matches priority-tagged frames (C-VID 0) */
 	int vid, pri;            /* the match, for the log */
 	uint16_t inst;
 	uint8_t entry;
@@ -1623,6 +1624,7 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 		o->has_ds = k == 0 && evtocd_plan_ds(u, er->dsmode, &d, &dwhy);
 		if (o->has_ds)
 			evtocd_plan_oper(&d, &o->ds);
+		o->pt = !u->s.in && u->c.in && u->c.f_vid == 0;
 		ev_match_of(u, &o->vid, &o->pri);
 		o->inst = er->inst;
 		o->entry = er->entry;
@@ -1641,12 +1643,54 @@ static int ev_add_drop(int n, const struct ev_drop *dr, int pri)
 	o = &ev_outs[n];
 	evtocd_drop_oper(&dr->d, pri, &o->us);
 	o->has_ds = 0;
+	o->pt = 0;
 	o->vid = dr->d.vid;
 	o->pri = pri;
 	o->inst = dr->inst;
 	o->entry = dr->entry;
 	o->kind = "ext-vlan discard";
 	return n + 1;
+}
+
+/* Rules that tag their frames alike have downstream rules that match the same
+ * frames, and the switch applies the first. A rule for priority-tagged frames
+ * (C-VID 0) would give them back with a VID 0 tag, where the other rule keeps
+ * the tag or removes it: a table that tags VID 0, VID 1033 and untagged
+ * frames all as 1033 sent the router its PPPoE replies with VID 0 (odi-oss
+ * #560). So such a rule drops its downstream half whenever another rule
+ * undoes the same tag, and the frames come back as the other rule says. */
+static int ev_tag_eq(const struct omci_vlan *a, const struct omci_vlan *b)
+{
+	return a->pri == b->pri && a->vid == b->vid && a->tpid == b->tpid;
+}
+
+static int ev_filter_eq(const struct omci_vlan_filter *a, const struct omci_vlan_filter *b)
+{
+	return ev_tag_eq(&a->outer, &b->outer) && ev_tag_eq(&a->inner, &b->inner) &&
+	       a->outer_mode == b->outer_mode && a->inner_mode == b->inner_mode &&
+	       a->ethertype == b->ethertype;
+}
+
+static void ev_yield_pt(int n, int once)
+{
+	for (int i = 0; i < n; i++) {
+		struct ev_out *o = &ev_outs[i];
+
+		if (!o->has_ds || !o->pt)
+			continue;
+		for (int j = 0; j < n; j++) {
+			const struct ev_out *q = &ev_outs[j];
+
+			if (j == i || !q->has_ds || q->pt ||
+			    !ev_filter_eq(&q->ds.filter, &o->ds.filter))
+				continue;
+			o->has_ds = 0;
+			if (once)
+				out_fmt("   ext vlan 171/%04x entry %d: no downstream rule for priority-tagged frames, entry %d undoes the same tag\n",
+					(long)o->inst, (long)o->entry, (long)q->entry);
+			break;
+		}
+	}
 }
 
 /* The rules of ingress `g` for one GEM-side port, whose 802.1p mapper sends
@@ -1711,6 +1755,7 @@ static int ev_for_port(const struct ev_ing *ev, uint16_t bp, unsigned pmask,
 			n = ev_add_out(n, er, &v, 0);
 		}
 	}
+	ev_yield_pt(n, once);
 	/* The discards belong to no GEM port: they are sent once. */
 	if (once)
 		for (int k = 0; k < ev->ndrops; k++) {
