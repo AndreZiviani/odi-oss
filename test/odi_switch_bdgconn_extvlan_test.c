@@ -190,6 +190,26 @@ static int send_et(const uint8_t *e, uint16_t et, uint16_t out_tpid, int *id_out
 	return odi_switch_cmd(51, &b, sizeof b);
 }
 
+/* The same untagged-frame upstream rule under a given service id, as omcid
+ * re-sends a service it changed: with the REST descriptor when `rest`, else
+ * with none. */
+static int send_as(const uint8_t *e, int id, int rest)
+{
+	struct evtocd_entry t;
+	struct evtocd_plan u;
+	struct omci_vlan_oper vr;
+	struct omci_bdgconn b;
+
+	evtocd_decode(e, &t);
+	if (evtocd_plan(&t, 0x8100, 0x8100, &u))
+		return -2;
+	evtocd_plan_oper(&u, &vr);
+	if (rest)
+		evtocd_oper_rest(&vr);
+	bdg_conn(&b, id, OMCI_DIR_US, 5, 4, 5, &vr);
+	return odi_switch_cmd(51, &b, sizeof b);
+}
+
 /* The ACL entry of a discard, by the service that made it. */
 static int acl_entry_of(int id)
 {
@@ -630,6 +650,19 @@ int main(void)
 		   row_index(rest_id, 0) == 254, "sits in the bottom region, after every EtherType row");
 		r = row_of(rest_id, 0);
 		ok(r && r->rule_w0 == 0 && r->mask_w0 == 0, "and names no EtherType");
+
+		/* A service that turns into the rest rule under the same id moves
+		 * to the bottom region: its words are the same as before, but the
+		 * rule that names no EtherType is placed after the ones that do
+		 * (odi-oss #562). */
+		build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  3, 100, 4);
+		ok(send_as(e, 900, 0) == 0 && row_index(900, 0) >= 64 && row_index(900, 0) < 128,
+		   "an untagged add-tag rule with no EtherType: in the ordered region");
+		ok(send_as(e, 900, 1) == 0 && row_index(900, 0) == 253,
+		   "re-sent under the same id as the rest rule: moved to the bottom region");
+		ok(send_as(e, 900, 0) == 0 && row_index(900, 0) >= 64 && row_index(900, 0) < 128,
+		   "and back to the ordered region when it stops being one");
+		release(900);
 
 		/* A row placed by order afterwards does not disturb them: it goes
 		 * where it would with none, and they stay where they are. */

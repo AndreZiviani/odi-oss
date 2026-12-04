@@ -5,6 +5,31 @@ listed here.
 
 ## Unreleased
 
+- OMCI: DsMode and FwdOp are read where they were skipped. A class 171 table
+  with the one add-tag shape (VID added to untagged frames, `VLAN_CFG_TYPE=0`)
+  built the manual add-tag rule whatever its DsMode, so the tag came off
+  downstream even for DsMode 1 (forward unchanged); now only DsMode 0, 2 and 5
+  build it, and any other goes to the rule-by-rule path, which follows
+  DsMode. A class 84 filter with an empty list and FwdOp 0x01, 0x02 or 0x15
+  forwarded every frame; it now bridges untagged only (0x01) or tagged only
+  (0x02, 0x15), as the code says. Codes that go by the list still forward
+  everything when it is empty. Refs #562.
+
+- OMCI: omcid reads a class 171 table in G.988 order, by its filter words,
+  whatever order the OLT set the entries in. The history order decided which
+  downstream rule the switch applied first: with `VLAN_CFG_TYPE=0` and
+  entries for priority-tagged, VID 1033 and untagged frames all tagged as
+  VID 1033, three of the six set orders sent the untagged entry first and the
+  router got its PPPoE replies untagged again. The log numbers of the
+  entries are now their place in that order. Refs #562.
+
+- Switch: a service re-sent under the same id as the rule for the rest of the
+  untagged frames (an EtherType table whose untagged rule names none) now
+  moves to the bottom region. The driver took it for the rule it already
+  held, as the match words are the same, so the row stayed ahead of the
+  EtherType rows and PPPoE could go up with the wrong VID. The driver now
+  compares the row class and the EtherType flag too. Refs #562.
+
 - `tools/bump-deps.sh` moves the confd and metricsd pins only to the latest
   final release. `gh release list` includes pre-releases, and the pin was read
   with a pattern that cut `-beta.1`, so the next run on a pin of

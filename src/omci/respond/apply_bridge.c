@@ -586,18 +586,43 @@ static int olt_tagged_pass;
 #define EXTVLAN_ENTRIES_MAX   34
 
 static const char EV_TOO_LONG[] = "more entries than omcid keeps";
+static const char EV_DSMODE[] = "a downstream mode the manual tag rule does not follow";
 
-/* The entries of a class 171 row into `tbl`. Returns how many, or -1 when
- * there are more than EXTVLAN_ENTRIES_MAX. */
-static int ev_copy(const struct mib_row *r, uint8_t *tbl)
+/* The entries of a class 171 row into `tbl`, in the order G.988 gives the
+ * table: by its filter words (the first eight bytes of an entry), lowest
+ * first, so the more specific filters come before the "any" ones and the
+ * default rules last, whatever order the OLT set them in. Entries with the
+ * same filter cannot both be in the table (a Set replaces), so the order is
+ * total. `place[i]` is the place entry i had in the row, which is the number
+ * the dump and the log give it. Returns how many, or -1 when there are more
+ * than EXTVLAN_ENTRIES_MAX. */
+static int ev_copy(const struct mib_row *r, uint8_t *tbl, uint8_t *place)
 {
 	int n = 0;
 
 	for (uint8_t t = r->tbl_head; t != MIB_TBL_NONE; t = tblpool[t].next, n++) {
+		int at = n;
+
 		if (n >= EXTVLAN_ENTRIES_MAX)
 			return -1;
+		/* Insertion sort on the filter words, into the place the new
+		 * entry takes among those already copied. */
+		while (at > 0) {
+			const uint8_t *prev = tbl + (at - 1) * EVTOCD_ENTRY_LEN;
+			int cmp = 0;
+
+			for (int b = 0; b < 8 && !cmp; b++)
+				cmp = (int)prev[b] - (int)tblpool[t].data[b];
+			if (cmp <= 0)
+				break;
+			for (int b = 0; b < EVTOCD_ENTRY_LEN; b++)
+				tbl[at * EVTOCD_ENTRY_LEN + b] = prev[b];
+			place[at] = place[at - 1];
+			at--;
+		}
 		for (int b = 0; b < EVTOCD_ENTRY_LEN; b++)
-			tbl[n * EVTOCD_ENTRY_LEN + b] = tblpool[t].data[b];
+			tbl[at * EVTOCD_ENTRY_LEN + b] = tblpool[t].data[b];
+		place[at] = (uint8_t)n;
 	}
 	return n;
 }
@@ -633,15 +658,26 @@ static int olt_tag(int *pri, const char **why_out)
 		return -1;
 	for (int i = 0; i < MIB_ROWS; i++) {
 		struct mib_row *r = mib_row_at(i);
-		uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN];
+		uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
 		int n, p = 0, v = 0;
 
 		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA ||
 		    row_u32(r, c171, 1) != EXTVLAN_ASSOC_ETH_UNI)
 			continue;
-		n = ev_copy(r, tbl);
+		n = ev_copy(r, tbl, place);
 		if (n < 0) {
 			why = EV_TOO_LONG;
+			break;
+		}
+		/* The manual add-tag rule takes the tag off downstream frames
+		 * of that VID and priority: the inverse (DsMode 0), or on both
+		 * (2, 5). Any other DsMode (1: forward as they are, 3 and 4:
+		 * match less, 6 to 8) is a downstream half it does not have, so
+		 * the table is left to ev_build(), which follows DsMode. */
+		if (row_u32(r, c171, 5) != EVTOCD_DSMODE_INVERSE &&
+		    row_u32(r, c171, 5) != EVTOCD_DSMODE_VID_PRI &&
+		    row_u32(r, c171, 5) != EVTOCD_DSMODE_VID_PRI_DROP) {
+			why = EV_DSMODE;
 			break;
 		}
 		why = evtocd_olt_tag(tbl, n, (uint16_t)row_u32(r, c171, 4), &v, &p,
@@ -894,7 +930,7 @@ static int any_pri_note(int mvid, int pri_filter, int lane_ev)
  * frames. None at all when an entry of the table handles the untagged ones. */
 static void ev_untagged_only(struct bp_rule *rules, int *n, const struct ev_ctl *ev)
 {
-	if (ev->skip_untagged)
+	if (ev && ev->skip_untagged)
 		return;
 	*n = bp_put(rules, *n, "untagged", -1, -1);
 	gen_untagged_rule(&rules[*n - 1].vr);
@@ -936,6 +972,24 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	 * default rule, which passes them unchanged unless it discards them.
 	 * The manual tag keeps the stock stack's one rule. */
 	if (!vt || !nent) {
+		/* A FwdOp that says what happens to tagged or untagged frames
+		 * outright still holds with an empty list: it forwards or
+		 * discards them whatever the list names. Only the codes that
+		 * investigate by the list read as before. */
+		const struct fwdop fo = vt ? fwdop_decode(cfg_fwdop(bp, code)) :
+					     (struct fwdop){ FWD_TAG_ALL, 1, 1 };
+		const int no_tagged = fo.supported && fo.tagged == FWD_TAG_NONE;
+		const int no_untagged = fo.supported && fo.tagged == FWD_TAG_ALL && !fo.untagged_fwd;
+
+		if (mvid < 0 && (no_tagged || no_untagged)) {
+			if (no_tagged) {
+				ev_untagged_only(rules, &n, ev);
+			} else if (!(ev && ev->skip_tagged)) {
+				n = bp_put(rules, n, "tagged", -1, -1);
+				gen_tagged_rule(&rules[n - 1].vr);
+			}
+			return n;
+		}
 		if (mvid >= 0) {
 			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 			gen_manual_vlan_rule(&rules[0].vr, mvid, tag_pri, 0, any_pri_on);
@@ -1239,13 +1293,13 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 	uint16_t in_tpid = (uint16_t)row_u32(r, c171, 3), out_tpid = (uint16_t)row_u32(r, c171, 4);
 	uint8_t dsmode = (uint8_t)row_u32(r, c171, 5);
 	int n, added = 0;
-	uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN];
+	uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
 
 	if (!in_tpid)
 		in_tpid = EVTOCD_TPID_C;
 	if (!out_tpid)
 		out_tpid = EVTOCD_TPID_C;
-	n = ev_copy(r, tbl);
+	n = ev_copy(r, tbl, place);
 	if (n < 0) {
 		ev_bad(EV_TOO_LONG, EXTVLAN_ENTRIES_MAX, r->inst);
 		return 0;
@@ -1268,7 +1322,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 				if (dt == 1)
 					ev->ctl.skip_tagged = 1;
 			} else if (!a.transparent) {
-				ev_bad("a default rule adds or removes tags", i, r->inst);
+				ev_bad("a default rule adds or removes tags", place[i], r->inst);
 			}
 			continue;
 		}
@@ -1276,39 +1330,39 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			struct ev_drop *dr = &ev->drops[ev->ndrops];
 
 			if (ev->ndrops >= EV_DROPS_MAX) {
-				ev_bad("more discards than omcid keeps", i, r->inst);
+				ev_bad("more discards than omcid keeps", place[i], r->inst);
 				continue;
 			}
 			why = evtocd_drop(&e, in_tpid, &dr->d);
 			if (why) {
-				ev_bad(why, i, r->inst);
+				ev_bad(why, place[i], r->inst);
 				continue;
 			}
 			dr->pmask = evtocd_drop_all(&dr->d);
-			dr->entry = (uint8_t)i;
+			dr->entry = place[i];
 			dr->inst = r->inst;
 			ev->ndrops++;
 			added++;
 			continue;
 		}
 		if (ev->nrules >= EV_RULES_MAX) {
-			ev_bad("more rules than omcid keeps", i, r->inst);
+			ev_bad("more rules than omcid keeps", place[i], r->inst);
 			continue;
 		}
 		er = &ev->rules[ev->nrules];
 		why = evtocd_plan(&e, in_tpid, out_tpid, &er->u);
 		if (why) {
-			ev_bad(why, i, r->inst);
+			ev_bad(why, place[i], r->inst);
 			continue;
 		}
 		er->dsmode = dsmode;
-		er->entry = (uint8_t)i;
+		er->entry = place[i];
 		er->inst = r->inst;
 		/* DsMode 5 to 8 say what else the OLT wants discarded; the
 		 * classifier has no drop action here, so it is forwarded. */
 		if (dsmode >= EVTOCD_DSMODE_VID_PRI_DROP && dsmode <= EVTOCD_DSMODE_DROP_ALL)
 			out_fmt("   ext vlan 171/%04x entry %d: downstream mode %d discards frames, which is not done\n",
-				(long)r->inst, (long)i, (long)dsmode);
+				(long)r->inst, (long)place[i], (long)dsmode);
 		if (!er->u.s.in && !er->u.c.in)
 			ev->ctl.skip_untagged = 1;
 		ev->nrules++;
@@ -1549,9 +1603,12 @@ static int ev_admits(uint16_t bp, int tags, int vid, int pri)
 		return 1;
 	nent = row_u32(vt, c84, 3);
 	code = cfg_fwdop(bp, row_u32(vt, c84, 2));
-	if (!nent)
-		return 1;
 	f = fwdop_decode(code);
+	/* An empty list admits everything the code leaves to it, but not what
+	 * the code itself forwards or discards (bp_rules()). */
+	if (!nent && (!f.supported || (f.tagged != FWD_TAG_NONE &&
+					!(f.tagged == FWD_TAG_ALL && !f.untagged_fwd))))
+		return 1;
 	if (!f.supported)
 		f = fwdop_decode(FWDOP_MANDATORY);
 	if (!tags)
