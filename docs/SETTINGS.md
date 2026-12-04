@@ -1423,7 +1423,7 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 | Download a full config backup (Admin) | both stores, every key, identity included; `tools/config-backup.sh` takes the same file from a host (below). A confd newer than v1.19.0 refuses it (403) while no password is saved in `confd.auth` or a safe-mode boot opens `admin`/`admin` | -- |
 | Download a diagnostics bundle (Admin) | logs, the previous boot ramlog, slot state, the GPON/OMCI state and the config, every password redacted and the serial number, MACs and LOID masked, as a tar.gz (`/etc/scripts/diag-bundle.sh`, `docs/TOOLS.md`) | -- |
 | Restore (Admin) | writes the differences, every key, through the same checks as Save | per key; restored keys are not applied |
-| Reset the service config (Admin) | `flash default cs`: merges `/etc/config_default.xml` into CS (below) | LOID keys: INTERRUPTS INTERNET; the rest are stock-only |
+| Reset the service config (Admin) | `flash default cs`: merges `/etc/config_default.xml` into CS (below) | LOID keys and `OMCI_CUSTOM_ME` bits 64 and 256: INTERRUPTS INTERNET; the rest are stock-only |
 | Ping (Tools) | IPv4 literals, three packets | LIVE |
 | Kernel log (Tools) | the ring buffer, read without consuming it | -- |
 | Status: optics, ONU state, alarms, counters | `diag` batch | -- |
@@ -1436,8 +1436,14 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 
 **Reset** merges the image defaults instead of erasing: every key
 `/etc/config_default.xml` names (the four LOID keys, emptied; `DEVICE_TYPE`,
-`DUAL_MGMT_MODE` and the three `OMCI_CUSTOM` masks, which only the stock
-firmware reads) takes its default, a default key absent from both files is
+`DUAL_MGMT_MODE` and the three `OMCI_CUSTOM` masks) takes its default. The
+stock firmware reads all of those, and omcid reads two things among them: the
+LOID keys, and bits 64 and 256 of `OMCI_CUSTOM_ME`. The default `OMCI_CUSTOM_ME`
+is 65536, which has neither bit, so a reset takes the CTC ONU capability
+entity (class 65529) away and puts the VEIP back in slot 6 whatever
+`OMCI_VEIP_SLOT_ID` says; they take effect with `apply.sh omci`, like any
+omcid key, and a stick that had those bits set needs them set again after a
+reset. A default key absent from both files is
 added, and every other key -- the management addresses, the VLAN, the PLOAM
 password, the identity -- is left alone. The HS file is never touched; a
 default key that lives there (`LOID_PASSWD_OLD` on a stick that keeps it
@@ -1592,7 +1598,7 @@ restore.
 | `SNOOPING_ENABLED`, `RTK_IGMP_*` | the stock keys are not read: `igmpd` takes its settings from what the OLT provisions (ME 309, ME 310) and runs only while the odi-only key `IGMP_SNOOPING` is `1`; the PON drop has its own key, `IGMP_PON_DROP` |
 | `DNS_MODE`, `DNS1`-`DNS3` | a bridge resolves nothing |
 | `SW_PORT_TBL[*]`, `AUTO_PVC_SEARCH_TBL[*]` | omcid programs the switch from the OLT's MIB |
-| `WAN_*`, `LAN_RIP`, `LAN_AUTOSEARCH`, `UPNP*`, `SYSLOG*`, `NTP_EXT_ITF`, `TFTP_SERVER_ADDR`, `POSIX_TZ_STRING`, `REBOOT_TIME`, `DHCP_PORT_FILTER`, `BR_*`, `SNMP_SYS_NAME`, `DEVICE_NAME`, `RTK_DEVID_*`, `RTK_DEVINFO_*`, `HW_CWMP_*`, `INIT_*`, `MP_*`, `SPC_*`, `MIB_*_MAC_CTRL`, and the other stock gateway keys (`BYTE`, `WORD`, `OUI`, `PORT_REMAPPING`, ...) | home-gateway and TR-069 features of the stock firmware |
+| `WAN_*`, `LAN_RIP`, `LAN_AUTOSEARCH`, `UPNP*`, `SYSLOG*`, `NTP_EXT_ITF`, `TFTP_SERVER_ADDR`, `POSIX_TZ_STRING`, `REBOOT_TIME`, `DHCP_PORT_FILTER`, `BR_*`, `SNMP_SYS_NAME`, `DEVICE_NAME`, `RTK_DEVID_*`, `RTK_DEVINFO_*` (except `RTK_DEVINFO_SPECVER`, the FwdOp override above), `HW_CWMP_*`, `INIT_*`, `MP_*`, `SPC_*`, `MIB_*_MAC_CTRL`, and the other stock gateway keys (`BYTE`, `WORD`, `OUI`, `PORT_REMAPPING`, ...) | home-gateway and TR-069 features of the stock firmware |
 | `ADSL*`, `HW_WLAN*`, `WLAN_MAC_ADDR`, `HW_RF_TYPE` and the other radio calibration keys | hardware this board does not have |
 
 The list the UI uses is odi-ui `schema/settings.tsv`; a key missing from it
