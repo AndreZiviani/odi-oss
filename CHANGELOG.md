@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI: `OMCI_FIXED_ME` per-instance entries (`CLASS:INSTANCE:ATTR:HEX`) for
+  a class omcid models itself, ONU-G for one, no longer add a second entity
+  to the MIB upload. The Get never used them (a class omcid models is not
+  overridden, as documented), but the upload listed them, so the OLT saw the
+  ME twice, with values that did not match what a Get answered. And a Get
+  of a per-instance entity whose attributes do not all fit in one answer
+  (25 bytes of values) now answers result 9 with the failed attribute mask,
+  as for omcid's own entities, not result 0 with a shorter mask. Refs #562.
+
 - OMCI: a change saved but not applied is no longer lost when omcid is
   respawned. omcid took what it compared the store with from the store itself
   when the process started, so after a respawn a serial number, password or

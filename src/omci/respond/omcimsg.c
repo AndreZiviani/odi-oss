@@ -887,7 +887,7 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		 * in mask order, under the mask actually answered, as for a
 		 * modelled entity above. Another instance of the class does
 		 * not exist. */
-		uint16_t mask = nl_get16(f + 8), got = 0, n = 3;
+		uint16_t mask = nl_get16(f + 8), got = 0, failed = 0, n = 3, vlen;
 
 		if (!fixed_me_has_inst(cls, inst)) {
 			body[0] = OMCI_ERR_UNKNOWN_INST;
@@ -902,19 +902,36 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 			if (!(mask & (1u << (16 - k))))
 				continue;
 			x = fixed_me_attr(cls, inst, k);
-			if (!x || n + x->len > GET_VALUES_END)
+			if (!x)
 				continue;
+			if (failed || n + x->len > GET_VALUES_END) {
+				/* It does not fit, nor does anything after it,
+				 * as for a modelled entity: result 9 with the
+				 * failed mask, and the OLT asks again. */
+				failed |= (uint16_t)(1u << (16 - k));
+				continue;
+			}
 			for (int i = 0; i < x->len; i++)
 				body[n + i] = x->data[i];
 			got |= (uint16_t)(1u << (16 - k));
 			n = (uint16_t)(n + x->len);
 		}
 		nl_put16(body + 1, got);
+		vlen = (uint16_t)(n - 3);
+		if (failed) {
+			body[0] = OMCI_ERR_ATTR_FAILED;
+			for (unsigned b = n; b < GET_VALUES_END; b++)
+				body[b] = 0;
+			nl_put16(body + GET_VALUES_END, 0);
+			nl_put16(body + GET_VALUES_END + 2, failed);
+			n = GET_VALUES_END + 4;
+		}
 		send_resp(fd, tid, f, body, n);
-		out_fmt("-> ok, mask %04x", (long)mask);
+		out_fmt(failed ? "-> attribute failed, mask %04x" : "-> ok, mask %04x",
+			(long)mask);
 		if (got != mask)
 			out_fmt(" (answered %04x)", (long)got);
-		out_fmt(", %d bytes (OMCI_FIXED_ME)\n", (long)(n - 3));
+		out_fmt(", %d bytes (OMCI_FIXED_ME)\n", (long)vlen);
 		return;
 	}
 	if ((mt == OMCI_MT_GET || mt == OMCI_MT_GET_CURRENT_DATA) && !c) {
