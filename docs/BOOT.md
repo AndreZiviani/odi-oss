@@ -332,8 +332,9 @@ by the time it runs, init is already supervising it as a `respawn` entry,
 and killing or starting one from this script would just trigger another
 respawn -- and another run of this script. It only drives `/proc/odi_init`:
 write `gpondeact`, wait (bounded) for the omcid that is now running to
-register with `/proc/odi_omci` (redirect type 1), re-apply the PLOAM
-password from the config store, hold three seconds, then `gponact` --
+register with `/proc/odi_omci` (redirect type 1), re-apply the serial
+number and the PLOAM password from the config store, hold three seconds,
+then `gponact` --
 `rcs-lib.sh`'s `omci_reactivate`. `apply.sh omci` no longer calls it: it
 used to stop omcid and start its own beside init's respawn entry, and each
 respawn then found that omcid still running, exited 1 and ran this script's

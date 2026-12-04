@@ -82,13 +82,118 @@ void reload_on_hup(int sig)
 	reload_pending = 1;
 }
 
+/* ------------------------------------------------ what the ONU runs
+ *
+ * The baseline a reload compares the store with is what the ONU was last
+ * told, not what the store held when this process started: a change saved
+ * and not applied (apply.sh omci-live defers an identity change, the
+ * re-registration guard holds one back, or the store was written while omcid
+ * was down) is still waiting after a respawn, and the next apply must find
+ * it. It is written when a reload ends and when the first omcid of the boot
+ * starts, on tmpfs, so a reboot, which applies the store from rcS, starts
+ * over from the store. A respawn that resumes reads it back and runs on
+ * those values; one that does not resume registers afresh, and the
+ * reprovision that follows applies the store. */
+#define RL_APPLIED_MAGIC 0x4f524c31u      /* "ORL1" */
+
+static struct rl_applied {
+	uint32_t magic;
+	uint32_t size;
+	uint32_t pending;
+	uint32_t act_failed;
+	struct cfg_snap base;
+} applied;
+
+static void applied_save(void)
+{
+	applied.magic = RL_APPLIED_MAGIC;
+	applied.size = (uint32_t)sizeof applied;
+	applied.pending = rl.pending;
+	applied.act_failed = (uint32_t)rl.act_failed;
+	applied.base = rl.base;
+	atomic_write(RELOAD_APPLIED_PATH, RELOAD_APPLIED_TMP_PATH,
+		     (const uint8_t *)&applied, (uint32_t)sizeof applied);
+}
+
+static int applied_load(void)
+{
+	long fd = sys_open(RELOAD_APPLIED_PATH, O_RDONLY), n;
+
+	if (fd < 0)
+		return 0;
+	n = sys_read((int)fd, &applied, sizeof applied + 1);
+	sys_close((int)fd);
+	if (n != (long)sizeof applied || applied.magic != RL_APPLIED_MAGIC ||
+	    applied.size != (uint32_t)sizeof applied)
+		return 0;
+	rl.base = applied.base;
+	rl.pending = applied.pending;
+	rl.act_failed = (int)applied.act_failed;
+	return 1;
+}
+
+static int applied_restored;
+
+/* An earlier omcid of this boot ran when it left its decision file (main.c
+ * takes them away right after this). */
+static int earlier_omcid(void)
+{
+	static const char *const path[2] = { RESUME_DECISION_PATH, RESUME_DECISION_PREV };
+
+	for (int i = 0; i < 2; i++) {
+		long fd = sys_open(path[i], O_RDONLY);
+
+		if (fd >= 0) {
+			sys_close((int)fd);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void reload_init(void)
 {
 	cfg_snap_take(&rl.base);
+	/* An earlier omcid of this boot left the values the ONU runs, and a
+	 * resumed one answers from them (reload_started). The first omcid of
+	 * a boot has no such file, and the store is what rcS applied. */
+	if (earlier_omcid() && applied_load())
+		applied_restored = 1;
+	else
+		applied_save();
 	rereg_load();
 	rereg_hold_write();
 	/* A status file of an earlier omcid says nothing about this one. */
 	sys_unlink(RELOAD_STATUS_PATH);
+}
+
+void reload_started(int resumed)
+{
+	static struct alarm_state alarms;
+	struct cfg_snap store;
+
+	if (!applied_restored)
+		return;
+	cfg_snap_take(&store);
+	if (!resumed) {
+		/* Registering afresh: the store is what runs from here (the
+		 * reprovision script writes its serial number and password to
+		 * the driver). */
+		rl.base = store;
+		rl.pending = 0;
+		rl.act_failed = 0;
+		applied_save();
+		return;
+	}
+	/* Resumed: this omcid answers from what the ONU runs, and what the
+	 * store holds beyond it waits for the next apply. The autonomous
+	 * entities are built again from those values, which leaves their
+	 * alarm state as it was resumed. */
+	if (cfg_snap_diff(&rl.base, &store)) {
+		alarm_state_get(&alarms);
+		cfg_snap_restore(&rl.base);
+		alarm_state_put(&alarms);
+	}
 }
 
 static void now_ms(long *s, long *ms)
@@ -321,6 +426,7 @@ static void finish(const char *result, long o5_ms)
 	if (rereg)
 		rereg_record(rl.confirm == 2, result, rl.refusals, rl.keys);
 	status_write(1, result, o5_ms);
+	applied_save();
 	ev_reload_done(rl.changed, rl.action, result, dur, o5_ms,
 		       services_in_use(), rereg ? (long)rl.refusals : -1);
 	out_flush();
@@ -365,6 +471,7 @@ static void do_reregister(const struct cfg_snap *old)
 			 * matches what the OLT was told, and a next SIGHUP
 			 * tries again. */
 			cfg_snap_restore(old);
+			rl.base = *old;          /* what is kept for a respawn */
 			finish("failed", -1);
 			return;
 		}

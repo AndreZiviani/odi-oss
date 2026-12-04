@@ -53,7 +53,10 @@ classes, in this document and beside it in the UI:
 **How apply works (`apply.sh omci`).** The script sends SIGHUP to the
 running omcid, the Unix convention for "reread your configuration", and
 waits for its answer; it never starts or restarts an omcid, init owns the
-process. omcid rereads the store and compares it with what it is running:
+process. omcid rereads the store and compares it with what it is running,
+which is what the ONU was last told (kept in `/var/run/omcid-applied`), not
+what the store held when the process started: a change saved and not applied
+is still waiting after an omcid respawn that resumes its MIB:
 
 - **Nothing changed**: logged (`event=reload changed=none`), nothing done.
 - **Only the four VLAN keys changed** (`VLAN_CFG_TYPE`, `VLAN_MANU_MODE`

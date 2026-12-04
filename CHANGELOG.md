@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a change saved but not applied is no longer lost when omcid is
+  respawned. omcid took what it compared the store with from the store itself
+  when the process started, so after a respawn a serial number, password or
+  VLAN key that was waiting (deferred by `omci-live`, held back by the
+  re-registration guard, or saved while omcid was down) was taken as what
+  the ONU runs, and `apply.sh omci` answered `changed=none, ok` and applied
+  nothing. It now compares with what the ONU was last told, kept in
+  `/var/run/omcid-applied` and read back by a respawn that resumes its MIB; a
+  respawn that does not resume starts from the store, as before. The
+  automatic re-provisioning after such a respawn now also writes the serial
+  number (`gponsn`), as the boot does, not only the PLOAM password. Refs #562.
+
 - OMCI: a respawned omcid keeps the alarm state it had. The alarm bitmaps
   the OLT was told, the sequence number of the next alarm notification and
   the table of a Get All Alarms in progress are now part of the snapshot the

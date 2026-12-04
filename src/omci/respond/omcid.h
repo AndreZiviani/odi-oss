@@ -723,7 +723,15 @@ extern long reboot_pid;
 extern volatile int reload_pending;
 extern const char *odi_init_path;
 extern long reload_o5_wait_s;
+/* What the running ONU was last told: the values a reload compares the store
+ * with, kept in RELOAD_APPLIED_PATH so a respawned omcid does not take a
+ * saved but unapplied change for what it runs. */
+#define RELOAD_APPLIED_PATH     OMCID_RUN_DIR "/omcid-applied"
+#define RELOAD_APPLIED_TMP_PATH OMCID_RUN_DIR "/omcid-applied.tmp"
 void reload_init(void);
+/* After the resume decision: an omcid that did not resume starts from the
+ * store, as the reprovision that follows applies it. */
+void reload_started(int resumed);
 void reload_on_hup(int sig);
 void reload_poll(void);
 
