@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: TOOLS.md, COMPARISON.md and the software image source no longer
+  say omcid reads the slot record, which it stopped doing in the entry
+  below. The slot record keeps its key order for the exporter, which reads
+  the first 512 bytes. Refs #562.
+
 - omcid: the software image entity reports image 0 active and committed
   whichever flash slot the image runs from, as it did before 1.6.0. Since
   1.6.0 it read the slot record, but omcid starts several seconds before the

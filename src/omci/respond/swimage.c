@@ -33,7 +33,7 @@
  * The reported flags live in RAM and in SWIMAGE_PATH, on tmpfs: they hold
  * for the rest of this boot, across an omcid respawn (the OLT view of the ONU
  * does not change when omcid does), and are gone at the next reboot, which
- * comes back reporting what the stick really runs. They are not MIB state --
+ * comes back reporting image 0 active and committed. They are not MIB state --
  * a MIB reset does not touch them, which is why they are not in the resume
  * snapshot, which a MIB reset deletes. A download in progress is not saved:
  * after a respawn the OLT starts it again.
