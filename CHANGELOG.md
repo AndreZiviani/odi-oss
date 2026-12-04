@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md` says what "Reset the service config" does to the
+  keys omcid reads. The `OMCI_CUSTOM_ME` default (65536) has neither bit 64
+  (the CTC ONU capability entity) nor bit 256 (the VEIP slot of
+  `OMCI_VEIP_SLOT_ID`), so a reset turns both off; only the LOID keys were
+  named as read by omcid. `RTK_DEVINFO_SPECVER` is no longer listed among the
+  unused `RTK_DEVINFO_*` stock keys. Refs #562.
+
 - OMCI: a class 171 table whose rules for priority-tagged (VID 0),
   tagged and untagged frames all leave with the same VLAN no longer sends
   that VLAN back to the router as a VID 0 tag. The downstream rules of such
