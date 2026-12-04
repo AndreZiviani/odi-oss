@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Switch: a newly pinned MAC whose table write timed out is now tracked.
+  The write may have landed after the engine stopped answering, and an
+  untracked row was never removed when the MAC changed. Refs #562.
+
 - Tools: `omcli --inject-file` skips a blank line of a file with CR LF line
   ends (a lone CR) and an indented comment, where it used to refuse the CR
   as a frame and stop, dropping every frame behind it. Refs #562.

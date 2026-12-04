@@ -299,9 +299,13 @@ static void l2_pin_one(struct odi_sw_l2_pins *now, const struct odi_sw_l2_pins *
 		rep->failed |= 1U << i;
 		/* The old static row may still be in the table: keep tracking
 		 * it so a later sync retries, or removes it if the MAC is no
-		 * longer wanted.
+		 * longer wanted. A new MAC is tracked too when the engine timed
+		 * out: the wait after START may be the one that gave up, with
+		 * the row already written. The slot was checked above, and
+		 * deleting a row that is not there succeeds, so tracking a
+		 * write that never landed costs one lookup later.
 		 */
-		if (was_pinned)
+		if (was_pinned || rep->rc[i] == ODI_SW_L2_EBUSY)
 			odi_switch_l2_pins_add(now, want->mac[i]);
 		return;
 	}

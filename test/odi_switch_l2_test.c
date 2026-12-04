@@ -56,6 +56,10 @@ static uint32_t model_last_wr[3];
  */
 static int model_strict;
 static int model_refuse;
+/* slow: a write lands in the table, then the engine never reports it done,
+ * so the wait after START times out (l2_access() returns EBUSY).
+ */
+static int model_slow;
 
 static uint32_t reg(uint32_t off)
 {
@@ -75,7 +79,7 @@ static int model_same_key(const uint32_t *a, const uint32_t *b)
 	return a[0] == b[0] && (a[1] & 0x8fffffffU) == (b[1] & 0x8fffffffU);
 }
 
-static void lut_hook(uint32_t off, uint32_t val)
+static void lut_hook_body(uint32_t off, uint32_t val)
 {
 	uint32_t row, method, i, bucket, hit_row = 0;
 	int hit = 0, is_write;
@@ -179,6 +183,16 @@ static void lut_hook(uint32_t off, uint32_t val)
 	set_reg(ODI_SW_TABLE_STATUS_OFF, hit ? (ODI_SW_TABLE_STATUS_HIT | hit_row) : 0);
 }
 
+static void lut_hook(uint32_t off, uint32_t val)
+{
+	lut_hook_body(off, val);
+	if (model_slow && off == ODI_SW_TABLE_CMD_OFF && (val & (1U << 31)) &&
+	    ((val >> 3) & 1U)) {
+		odi_mock.poll_stuck = 1;
+		set_reg(ODI_SW_TABLE_STATUS_OFF, ODI_SW_TABLE_STATUS_IN_PROGRESS);
+	}
+}
+
 static void model_reset(int cam_disabled)
 {
 	odi_mock_reset();
@@ -188,6 +202,7 @@ static void model_reset(int cam_disabled)
 	model_last_cmd = 0;
 	model_strict = 0;
 	model_refuse = 0;
+	model_slow = 0;
 	odi_mock_write_hook = lut_hook;
 	set_reg(ODI_SW_L2_LOOKUP_SETUP_OFF, cam_disabled ? 0x00600bb8U : 0x00400bb8U);
 }
@@ -804,6 +819,28 @@ static void test_pins_sync_keeps_failed(void)
 		CHECK(rep.removed_n == 2 && pinned.n == 3 && rep.failed == 0,
 		      "d: the next sync removes A and B and pins E");
 	}
+
+	/* (e) a new MAC whose write lands but whose wait after START times
+	 * out: the add reports EBUSY, yet the row is in the table, so the MAC
+	 * is tracked and a later sync that no longer wants it removes it.
+	 */
+	model_reset(1);
+	memset(&pinned, 0, sizeof(pinned));
+	memset(&want, 0, sizeof(want));
+	odi_switch_l2_pins_add(&want, mac_a);
+	model_slow = 1;
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	model_slow = 0;
+	odi_mock.poll_stuck = 0;
+	set_reg(ODI_SW_TABLE_STATUS_OFF, 0);
+	CHECK(rep.failed == 1U && rep.rc[0] == -1 && rep.added == 0, "e: the add reports the timeout");
+	CHECK(pinned.n == 1 && memcmp(pinned.mac[0], mac_a, 6) == 0, "e: the MAC is tracked anyway");
+	memset(&want, 0, sizeof(want));
+	odi_switch_l2_pins_sync(&pinned, &want, 3, &rep);
+	CHECK(rep.removed_n == 1 && pinned.n == 0, "e: a later sync removes it");
+	found = -1;
+	CHECK(odi_switch_l2_ucast_del(mac_a, &found) == 0 && found == 0, "e: and the row is gone");
+
 	mutex_unlock(&odi_switch_lock);
 	CHECK(odi_mock_locks_idle(), "locks idle after the keep-failed syncs");
 }
