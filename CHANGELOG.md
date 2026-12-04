@@ -11,7 +11,7 @@ listed here.
   empty or absent shows the fixed text exactly as before. Only the page reads
   it, so nothing is applied and nothing restarts. The key is on the `flash`
   list of odi-only keys and in `docs/SETTINGS.md`; the field itself is in the
-  odi-ui release that adds it (Config, Services). Not the stock `DEVICE_NAME`
+  odi-ui release that adds it (System, Access). Not the stock `DEVICE_NAME`
   key, which is in `lastgood.xml`. Refs #562.
 
 - OMCI: a class 171 table whose rules for priority-tagged (VID 0),
