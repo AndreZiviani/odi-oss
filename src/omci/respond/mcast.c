@@ -87,9 +87,9 @@ int mcast_policy_class(uint16_t cls)
 	       cls == CLS_BRIDGE_PORT || cls == OMCI_ME_MCAST_GEM_IW_TP;
 }
 
-/* Up to 64 rows of about 115 bytes and 32 allowed preview rows, with the
- * header lines. igmpd reads it with the same bound (igmp/policy.h). */
-static char pbuf[8192];
+/* The widest valid file (see IGMP_POLICY_MAX_BYTES in igmp/policy.h). igmpd
+ * reads it with the same bound. */
+static char pbuf[16384];
 static uint32_t plen;
 /* What was last written, so a MIB change that leaves the policy as it was
  * (every Set of an unrelated entity) writes nothing. */
@@ -722,8 +722,12 @@ uint16_t mcast_value_reject(const struct omci_class *c, uint16_t mask,
 void mcast_policy_export(void)
 {
 	build();
-	if (plen >= sizeof pbuf)
-		return;                         /* cannot happen: ranges are capped */
+	if (plen >= sizeof pbuf) {
+		/* Not written: igmpd keeps the file it has. Said, so it is not
+		 * silent; the bound holds the widest valid setup. */
+		out_fmt("   multicast policy too large (%d bytes), not written\n", (long)plen);
+		return;
+	}
 	if (last_valid && plen == last_len) {
 		uint32_t i = 0;
 

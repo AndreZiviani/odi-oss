@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Multicast: the policy file omcid writes for igmpd holds the widest valid
+  setup. Its 8192-byte bound was passed by 32 dynamic and 32 static rows
+  with every field set, their bandwidth lines and 32 allowed preview rows
+  (about 9.6 KB), and omcid then wrote nothing and said nothing, so igmpd
+  kept the last file it had. The bound is 16384 bytes in both programs, and
+  omcid logs `multicast policy too large` if it is ever passed. Refs #562.
+
 - Multicast: a join on VID 0 (a priority only IGMP tag control) is judged by
   the group ranges alone, as for any VLAN no row names. A row with no VLAN
   stores VID 0, so a mix of rows made every join on VID 0 look addressed to
