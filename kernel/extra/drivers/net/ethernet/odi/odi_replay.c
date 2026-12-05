@@ -58,12 +58,23 @@ static void odi_replay_apply(const struct odi_replay_event *e, const struct odi_
 		if (opts->call)
 			opts->call(e, opts->ctx);
 		break;
+	case ODI_REPLAY_FIELD:
+		/* The bits of the mask and no other: what the rest of the
+		 * register holds is not this record's to set.
+		 */
+		val = odi_reg_read(e->offset);
+		odi_reg_write(e->offset, (val & ~e->words[0]) | (e->value & e->words[0]));
+		break;
+	case ODI_REPLAY_DELAY:
+		if (opts->delay)
+			opts->delay(e->value);
+		break;
 	}
 }
 
-/* The records of one sdkinit verb are contiguous (odi_replay_blob_parse()
- * refuses a blob whose verbs are out of order), so a verb replay stops at
- * the first record past it.
+/* The records of one sdkinit verb, or of one EPON init phase, are
+ * contiguous (odi_replay_blob_parse() refuses a blob whose verbs are out of
+ * order), so a verb replay stops at the first record past it.
  */
 unsigned int odi_replay_run(const struct odi_replay_blob *blob,
 			    const struct odi_replay_opts *opts)

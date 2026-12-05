@@ -11,6 +11,8 @@
  *     the laser on, odi_board.h);
  *   - the seven GPON verbs (gpondrv gpondev gponsn gponpw gponact
  *     gpondeact gponstat): odi_gpon_verb();
+ *   - the EPON verbs (epon eponsw eponact epondeact epondg epondata eponstat):
+ *     odi_epon_verb(), odi_epon.h;
  *   - every other verb (the 23 switch steps rcS runs and the PON steps i2c, i2cen,
  *     gpon, rxsd): odi_switch_sdkinit_verb(), the replay of sdkinit.bin.
  *
@@ -19,6 +21,12 @@
  * verb gets the same answer. trunk and gpio are the exception: the capture
  * holds no writes for them by design, and they return 0
  * (odi_switch_sdkinit.c).
+ *
+ * The PON port is one MAC, GPON or EPON, for a whole boot: the first of
+ * `gpon` (the GPON mode set, an sdkinit verb) and `epon` to succeed decides
+ * which, and from then on the verbs of the other kind are refused with
+ * -EBUSY, the other mode set included. rcS runs one list or the other
+ * (docs/BOOT.md, docs/EPON.md); the check is for a hand at the console.
  */
 #ifdef __KERNEL__
 #include <linux/types.h>
@@ -32,6 +40,7 @@
 
 #include "odi_switch_sdkinit.h"
 #include "odi_gpon.h"
+#include "odi_epon.h"
 #include "odi_board.h"
 
 /* ---- portable core: which bucket a verb name falls into --------------
@@ -55,20 +64,63 @@ static int odi_init_is_gpon_verb(const char *name)
 	return 0;
 }
 
+static const char *const odi_init_epon_verbs[] = {
+	"epon", "eponsw", "eponact", "epondeact", "epondg", "epondata", "eponstat",
+};
+
+static int odi_init_is_epon_verb(const char *name)
+{
+	unsigned int i;
+
+	for (i = 0; i < sizeof(odi_init_epon_verbs) / sizeof(odi_init_epon_verbs[0]); i++)
+		if (!strcmp(name, odi_init_epon_verbs[i]))
+			return 1;
+	return 0;
+}
+
+/* What the PON port was made this boot (file header). */
+enum {
+	ODI_INIT_PON_NONE = 0,
+	ODI_INIT_PON_GPON,
+	ODI_INIT_PON_EPON,
+};
+static int odi_init_pon;
+
 /* Returns 0 on success, -ENOSYS when the verb is unknown or this boot has
  * nothing to serve it (see file header) -- never calls into anything
- * outside this file's own two dependencies.
+ * outside this file's own dependencies.
  */
 static int odi_init_apply(const char *name, const char *arg)
 {
+	int rc;
+
 	if (!strcmp(name, "intr") || !strcmp(name, "irq"))
 		return 0;
 	if (!strcmp(name, "optics"))
 		return odi_board_optics();
 	if (!strcmp(name, "laser"))
 		return odi_board_laser(arg);
-	if (odi_init_is_gpon_verb(name))
+	if (odi_init_is_gpon_verb(name)) {
+		if (odi_init_pon == ODI_INIT_PON_EPON)
+			return -EBUSY;
 		return odi_gpon_verb(name, arg);
+	}
+	if (odi_init_is_epon_verb(name)) {
+		if (odi_init_pon == ODI_INIT_PON_GPON)
+			return -EBUSY;
+		rc = odi_epon_verb(name, arg);
+		if (!rc && !strcmp(name, "epon"))
+			odi_init_pon = ODI_INIT_PON_EPON;
+		return rc;
+	}
+	if (!strcmp(name, "gpon")) {
+		if (odi_init_pon == ODI_INIT_PON_EPON)
+			return -EBUSY;
+		rc = odi_switch_sdkinit_verb(name);
+		if (!rc)
+			odi_init_pon = ODI_INIT_PON_GPON;
+		return rc ? -ENOSYS : 0;
+	}
 	if (odi_switch_sdkinit_verb(name) == 0)
 		return 0;
 	return -ENOSYS;

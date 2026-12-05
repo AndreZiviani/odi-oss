@@ -200,8 +200,8 @@ back into writes, and both hold for `odi_switch_table_write()`:
 
 ## Replay tables in the image
 
-Three captured write sequences are replayed by the kernel drivers
-themselves: the per-verb `odi_init` writes (`mksdkinit.py`), the
+Three captured write sequences (and a fourth, recorded another way: "The
+EPON table" below) are replayed by the kernel drivers themselves: the per-verb `odi_init` writes (`mksdkinit.py`), the
 module-load writes (`mkmodload.py`) and the GPON boot init
 (`mkgponinit.py`). They are not compiled into the kernel: the driver
 loads each as a firmware blob (`/lib/firmware/odi/sdkinit.bin`,
@@ -254,6 +254,32 @@ the order is generate, `filter` with `PRODUCTION_MODLOAD_MASK`, then
 generated from the stock firmware and not kept here, and neither are the
 raw captures. That is why the text in `tables/` is the source, not the
 generators: building the blobs needs nothing but this tree.
+
+### The EPON table
+
+A fourth table, `tables/epon_init.txt` (`/lib/firmware/odi/epon_init.bin`),
+is not a capture: no stick of this project is on an EPON line. It is made
+by `mkeponinit.py` from `test/fixtures/epon-stock-emu.txt`, the writes the
+switch code of the stock kernel makes for an EPON bring-up, recorded under
+an emulator (`docs/EPON.md`, "Where the bring-up comes from", has how far
+that record can be trusted; the header of `mkeponinit.py` has the few
+records it replaces or leaves out, and why). Its source is in the tree, so
+unlike the other three it can be regenerated here:
+
+    python3 tools/regtrace/mkeponinit.py test/fixtures/epon-stock-emu.txt epon.full.bin
+    python3 tools/regtrace/replayblob.py compact epon.full.bin epon.bin
+    python3 tools/regtrace/replayblob.py dump --names src/diag/tools/regnames.txt epon.bin > tools/regtrace/tables/epon_init.txt
+
+`test/mkeponinit_test.sh` holds the committed text to exactly that.
+
+The emulated code writes register fields, not whole registers, so this
+table has two record kinds the others may not hold: `FIELD` (an offset, a
+mask and a value: the bits of the mask take the value, the rest of the
+register stays) and `DELAY` (a wait in microseconds, a second at most). Its
+records carry a phase (`modeset`, `pins`, `mac`, `dp`) where an sdkinit
+record carries its verb, and the kernel replays one phase at a time
+(`odi_epon_init.c`). It also has a fill of its own, `vlan_rows` (one word
+into a run of VLAN rows).
 
 ## The other files
 

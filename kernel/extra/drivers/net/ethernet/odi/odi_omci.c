@@ -16,6 +16,11 @@
  * OP_CMD carries one odi_switch_cmd() call; /proc/odi_omci shows the
  * registrations and counters and takes the one switch_init write.
  *
+ * On an EPON line the same socket carries what odi_epon.c and oamd say to
+ * each other (redirect type 2, uapi/epon.h): odi_omci_deliver() takes the
+ * OAM frames and the line events up, an OP_SEND of that type goes down to
+ * odi_epon_nl_send(), and an OP_CMD of the EPON range to odi_epon_cmd().
+ *
  * The host's IGMP (and MLD) rides the same RX hook table to igmpd (redirect type 4),
  * and, while igmpd takes the reports rather than copying them, igmpd's
  * re-sent report goes up the PON through odi_igmp_send_to_pon() below, the
@@ -42,6 +47,9 @@
 #include "odi_igmp_tx.h"
 #include "odi_switch_mcast.h"
 #include "odi_switch_acl_probe.h"
+
+#include "odi_epon.h"
+#include "uapi/epon.h"
 
 #include "odi_switch_cmd.h"
 #include "odi_switch_reg.h" /* odi_switch_lock */
@@ -184,6 +192,13 @@ static int odi_omci_rxhook(struct sk_buff *skb, const struct odi_rx_words *info)
 
 	if (reason != ODI_OMCI_REASON)
 		return ODI_RXHOOK_CONTINUE;
+	/* An EPON boot has no OMCI, and the frames that come with this
+	 * reason there are the OAM and MPCP frames of the EPON MAC: taken
+	 * here they never reached oamd, and the OLT dropped an ONU that
+	 * answered nothing. They are odi_epon.c's, whose hooks come later.
+	 */
+	if (odi_epon_boot())
+		return ODI_RXHOOK_CONTINUE;
 
 	spin_lock_irqsave(&odi_omci_last_lock, flags);
 	odi_omci_last_src_port = src_port;
@@ -220,6 +235,37 @@ static int odi_omci_rxhook(struct sk_buff *skb, const struct odi_rx_words *info)
 	}
 
 	return ODI_RXHOOK_STOP;
+}
+
+/* ---- RX: anything else for a registered pid (odi_epon.h) -------------- */
+
+int odi_omci_deliver(unsigned int type, const u8 prefix[ODI_OMCI_FRAME_OFF],
+		     const void *data, u32 len, gfp_t gfp)
+{
+	struct sk_buff *nskb;
+	u32 dst_pid, total;
+	u8 *buf;
+
+	if (!odi_omci_nlsk)
+		return -ENOENT;
+	if (odi_omci_reg_get(type, &dst_pid))
+		return -ENOENT;
+	total = odi_omci_rx_total(len);
+	nskb = alloc_skb(total, gfp);
+	if (!nskb)
+		return -ENOMEM;
+	buf = skb_put(nskb, total);
+	odi_omci_put32(buf + 0, total);
+	odi_omci_put32(buf + 4, 0);
+	odi_omci_put32(buf + 8, 0);
+	odi_omci_put32(buf + 12, 0);
+	memcpy(buf + ODI_OMCI_NLMSG_HDR, prefix, ODI_OMCI_FRAME_OFF);
+	if (len)
+		memcpy(buf + ODI_OMCI_NLMSG_HDR + ODI_OMCI_FRAME_OFF, data, len);
+	/* netlink_unicast() frees nskb on failure. */
+	if (netlink_unicast(odi_omci_nlsk, nskb, dst_pid, MSG_DONTWAIT) < 0)
+		return -EIO;
+	return 0;
 }
 
 /* ---- RX: host port -> igmpd ------------------------------------------- */
@@ -442,11 +488,15 @@ static void odi_omci_cmd(struct sk_buff *skb, const struct odi_omci_msg *msg, u3
 
 	/* odi_switch_lock (odi_switch.c): this callback runs in the
 	 * sendmsg() of whichever process sent the message, so two senders
-	 * reach this point concurrently.
+	 * reach this point concurrently. The EPON calls take it themselves.
 	 */
-	mutex_lock(&odi_switch_lock);
-	status = odi_switch_cmd(msg->cmd_num, argbuf, msg->cmd_len);
-	mutex_unlock(&odi_switch_lock);
+	if (msg->cmd_num >= ODI_EPON_CMD_BASE) {
+		status = odi_epon_cmd(msg->cmd_num, argbuf, msg->cmd_len);
+	} else {
+		mutex_lock(&odi_switch_lock);
+		status = odi_switch_cmd(msg->cmd_num, argbuf, msg->cmd_len);
+		mutex_unlock(&odi_switch_lock);
+	}
 
 	total = odi_omci_cmd_reply_total(msg->cmd_len);
 	nskb = alloc_skb(total, GFP_ATOMIC);
@@ -505,11 +555,13 @@ static void odi_omci_nl_input(struct sk_buff *skb)
 		return;
 	}
 
-	/* ODI_OMCI_OP_SEND: only REDIRECT_TYPE(1) is ours -- no other
-	 * redirect user runs on this image.
+	/* ODI_OMCI_OP_SEND: REDIRECT_TYPE(1) is omcid's, the EPON type
+	 * oamd's; no other redirect user sends frames on this image.
 	 */
 	if (msg.type == ODI_OMCI_REDIRECT_TYPE)
 		odi_omci_send_to_pon(skb->data + msg.send_off, msg.send_len);
+	else if (msg.type == ODI_EPON_REDIRECT_TYPE)
+		odi_epon_nl_send(skb->data + msg.send_off, msg.send_len);
 }
 
 /* ---- /proc/odi_omci: who holds each redirect type (the first line, which

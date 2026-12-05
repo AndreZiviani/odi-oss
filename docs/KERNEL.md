@@ -347,6 +347,7 @@ and GPON hardware are driven.
 | `odi_switch_mcast.c` | IGMP snooping's half of the switch: the ACL rule that copies the host port's IGMP to the CPU, the drop of unregistered IPv4 multicast from the PON, and the lease that takes both back (`docs/SWITCH.md`, "Multicast") |
 | `odi_switch_pin.c` | the stick's MACs pinned to the CPU port as static L2 rows, kept in step by a netdevice notifier (`docs/SWITCH.md`, "The stick's MAC") |
 | `odi_gpon*.c` | the GPON MAC block: the O1–O7 activation state machine and PLOAM codec (ITU-T G.984.3), register leaves, the interrupt handler, the switch interrupt line, whose one consumer it is, and the link counters (`odi_gpon_ctr.c`, below) |
+| `odi_epon.c`, `odi_epon_hw.c`, `odi_epon_init.c` | the PON port as an EPON ONU ([`docs/EPON.md`](EPON.md)): the EPON verbs of `/proc/odi_init`, the bring-up replayed from `epon_init.bin`, the EPON source of the switch interrupt (serviced in a work item, which also watches the line once a second and resets the clock recovery of a receiver that sees light and does not sync), the LLID table, the registration request, FEC and the churning keys, the OAM frames between the PON port and `oamd`, and `/proc/odi_epon/status`. Idle on a GPON boot |
 | `odi_omci.c` | the netlink transport that carries OMCI frames between the kernel and `omcid`, and the copies of the host's IGMP to `igmpd` (redirect type 4, `odi_igmp_rx.h`) |
 | `odi_board.c`, `odi_board_data.c` | board-init: LED and I2C core bring-up, an ordered 88-write replay built into the kernel (it runs before any filesystem), and the `laser` verb: the laser is switched on only when the laser driver id is the GN25L95 (0x6a), or after `laser unverified` (see `docs/BOOT.md`) |
 | `odi_init.c`, `odi_switch_sdkinit.c`, `odi_gpon_init.c` | `/proc/odi_init`, the SDK-init and PON verbs rcS writes, and the register replays behind them |
@@ -370,10 +371,11 @@ drivers call each other through plain declarations in shared headers
 
 ### Register replay tables are firmware files
 
-The three captured write sequences the drivers replay — the SDK-init
-verbs (`sdkinit.bin`, 65 KB), the module-load replay (`modload.bin`,
-26 KB) and the GPON boot init (`gpon_init.bin`, 29 KB) — are not compiled
-into the kernel. They ship in the rootfs as `/lib/firmware/odi/*.bin`,
+The write sequences the drivers replay — the SDK-init verbs
+(`sdkinit.bin`, 65 KB), the module-load replay (`modload.bin`, 26 KB), the
+GPON boot init (`gpon_init.bin`, 29 KB), all three captured on a stick, and
+the EPON bring-up (`epon_init.bin`, 72 KB, recorded under an emulator,
+[`docs/EPON.md`](EPON.md)) — are not compiled into the kernel. They ship in the rootfs as `/lib/firmware/odi/*.bin`,
 built by `image/build.sh` from their text under `tools/regtrace/tables/`
 (`replayblob.py build`), and are loaded with
 `request_firmware()` when a trigger needs one, then released: nothing
@@ -382,7 +384,10 @@ Every trigger comes after the root filesystem is mounted: the sdkinit and
 modload replays run from rcS writes to `/proc/odi_init` and
 `/proc/odi_omci`, and the GPON init runs once, at the first activation of
 a boot (it is loaded in process context before the GPON lock is taken).
-Later re-activations take their own path and do not reload it.
+Later re-activations take their own path and do not reload it. The EPON
+table is loaded by the `epon` and `eponsw` verbs, on an EPON boot only, and
+replayed a phase at a time; its records are register fields (a mask and a
+value: only the bits of the mask change), table rows, fills and waits.
 `modload.bin` holds exactly what a boot replays: the selection that used
 to be a boot-time mask is applied to the file (`replayblob.py filter`,
 `docs/SWITCH.md`), and the kernel replays every record.

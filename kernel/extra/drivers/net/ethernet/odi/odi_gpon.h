@@ -63,6 +63,14 @@ int odi_gpon_init(void);
  */
 int odi_gpon_verb(const char *verb, const char *arg);
 
+#ifdef __KERNEL__
+/* One source of the switch interrupt line (ODI_SW_CHIP_IRQ_ENABLE_* of
+ * odi_switch_hw.h) masked or unmasked, under the lock the line handler's
+ * own writes of that register take. For odi_epon.c, any context.
+ */
+void odi_gpon_chip_irq_source(u32 source, bool on);
+#endif
+
 /* odi_gpon_onu_state() -- odi_switch_cmd.c cmd 13 (GetOnuState): the FSM
  * own ONU activation state
  * (ITU-T G.984.3 O1-O7 states, odi_gpon_fsm.h's own enum odi_gpon_state,

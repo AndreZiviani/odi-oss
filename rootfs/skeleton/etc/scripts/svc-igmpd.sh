@@ -16,6 +16,9 @@
 [ -f /etc/config/modules.off ] && exec /etc/scripts/respawn-off.sh
 [ -f /etc/config/igmpd.off ] && exec /etc/scripts/respawn-off.sh
 [ -x /bin/igmpd ] || exec /etc/scripts/respawn-off.sh
+# igmpd programs the multicast flows omcid sets up: there are none on an
+# EPON boot (pon-mode.sh), where multicast is flooded.
+[ "$(/etc/scripts/pon-mode.sh 2>/dev/null)" = epon ] && exec /etc/scripts/respawn-off.sh
 
 # The store read goes through flash, the one accessor: IGMP_SNOOPING is an
 # odi-only key that flash keeps in /etc/config/odi.conf. `flash get` prints

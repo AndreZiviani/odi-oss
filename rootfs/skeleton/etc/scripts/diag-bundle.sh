@@ -132,7 +132,7 @@ SECRET_KEYS="GPON_PLOAM_PASSWD LOID_PASSWD LOID_PASSWD_OLD USER_PASSWORD
 SUSER_PASSWORD E8BDUSER_PASSWORD SUPER_PASSWORD MAC_KEY HW_FON_KEYWORD
 OMCI_FIXED_ME"
 SECRET_WORDS="PASS PWD PSK SECRET TOKEN KEY COMMUNITY CRED"
-IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD"
+IDENT_KEYS="GPON_SN ELAN_MAC_ADDR EPON_MAC_ADDR LOID LOID_OLD"
 # Below SHORT_LEN characters a value is scrubbed as a whole token only: as
 # text, where no letter or digit touches it on either side, and as hex,
 # where no hex digit does. A short value is often a word or a piece of one
@@ -308,6 +308,11 @@ printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" \
 	timeout "$STEP_TIMEOUT_S" diag > "$b/pon/diag.txt" 2>&1
 manifest "$?" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
 grab pon/odi_omci.txt /proc/odi_omci
+# The EPON side (docs/EPON.md): the kernel's view always, oamd's on an EPON
+# boot only. Both show the MAC address of the link, which is masked with
+# the other MACs below.
+grab pon/odi_epon.txt /proc/odi_epon/status
+grab pon/oamd.txt /var/run/oamd.status
 
 # The PLOAM ring prints ten bytes of each message body. Withheld always:
 # Password (us 0x02) and Encryption_Key (us 0x05). Withheld unless --full,

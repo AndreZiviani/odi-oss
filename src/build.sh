@@ -30,6 +30,7 @@ omci/respond:build/omcid
 omci/probe:build/omciprobe
 omci/capture:build/omcicap
 igmp:build/igmpd
+epon:build/oamd
 "
 
 for entry in $BUILDS; do

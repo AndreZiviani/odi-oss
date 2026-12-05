@@ -7,7 +7,7 @@
 
 .PHONY: help kernel-tree toolchain toolchain-audit kernel packages busybox \
 	src releases image image-all clean distclean lint test test-host test-host-asan test-omci \
-	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets cppcheck \
+	test-diag test-rcs test-qemu test-omci-respond test-igmp test-epon check-applets cppcheck \
 	fuzz-omci fuzz-omci-replay
 
 help:
@@ -24,6 +24,7 @@ help:
 	@echo "  image-all       everything above from a clean clone, in order (about 25 min native)"
 	@echo "  test            lint + the host-side tests + diag + the OMCI daemon under qemu, side by side (a few minutes)"
 	@echo "  test-omci-respond  omcid unit tests (class 171 decode), test-igmp  igmpd unit tests"
+	@echo "  test-epon       oamd (the EPON OAM daemon) built and started under qemu"
 	@echo "  fuzz-omci       omcid on the host under libFuzzer, ASan and UBSan, FUZZ_SECONDS (60) per target (needs clang)"
 	@echo "  fuzz-omci-replay  the fuzz seeds and every input that once broke omcid (part of test-host)"
 	@echo "  lint            shellcheck every script here, the repo rules, REUSE compliance"
@@ -119,7 +120,7 @@ image-all:
 # `make test TEST_JOBS=1` runs them one by one. `make test-<leg>` runs one leg
 # on its own, its output streaming.
 OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services
-TEST_LEGS := lint test-host test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
+TEST_LEGS := lint test-host test-diag test-omci-respond test-igmp test-epon $(OMCI_SUITES:%=test-omci-%)
 TEST_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
 test:
@@ -260,6 +261,23 @@ test-host:
 	bash test/odi_reregister_test.sh
 	bash test/odi_alloc_cam_safety_test.sh
 	bash test/odi_gpon_irq_test.sh
+	bash test/mkeponinit_test.sh
+	bash test/odi_epon_blob_test.sh
+	bash test/odi_epon_init_test.sh
+	bash test/odi_epon_hw_test.sh
+	bash test/odi_switch_epon_platform_test.sh
+	bash test/epon_oam_test.sh
+	bash test/epon_link_test.sh
+	bash test/epon_ctc_test.sh
+	bash test/epon_tk_test.sh
+	bash test/epon_kt_test.sh
+	bash test/epon_gcom_test.sh
+	bash test/epon_cortina_test.sh
+	bash test/epon_pmc_test.sh
+	bash test/epon_dasan_test.sh
+	bash test/epon_status_test.sh
+	bash test/epon_cfg_test.sh
+	bash test/epon_boot_test.sh
 	bash test/odi_gpon_us_ploam_test.sh
 	bash test/odi_gpon_ds_ploam_test.sh
 	bash test/odi_gpon_dlog_test.sh
@@ -331,6 +349,11 @@ test-omci-respond:
 
 test-igmp:
 	$(MAKE) -C src/igmp test
+
+# oamd built for the stick and started under qemu-user (its protocol tests
+# are host tests, part of test-host).
+test-epon:
+	$(MAKE) -C src/epon test
 
 test-omci-build:
 	$(MAKE) -C src/omci/cli
@@ -463,8 +486,9 @@ lint:
 	@# Internal plan/task IDs (R1.1, D3, M9, U1, G-trace, T2, "batch A"):
 	@# a goldens name is described by what it is, not by its gate name; a
 	@# milestone by what it does, not by a trial image name. CHANGELOG.md
-	@# is the one place a release name belongs.
-	@if git grep -n -I -E '(^|[^A-Za-z0-9_.])R[1-4]\.[0-9]+([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])D[1-9]([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])M(1[0-3]|[1-9])([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])U1([^A-Za-z0-9_]|$$)|G-(trace|drv|rcs|host|ident|size|hw)|(^|[^A-Za-z0-9_.])T[1-4]([^A-Za-z0-9_]|$$)|\bbatch [AB]\b|since (the )?(step )?(R[1-4]\.[0-9]+|D[1-9]|M[1-9][0-3]?|U1|T[1-4])\b' \
+	@# is the one place a release name belongs. (A hex byte behind a
+	@# colon is no D-number: the OUI 00:0C:D5 of docs/EPON.md.)
+	@if git grep -n -I -E '(^|[^A-Za-z0-9_.])R[1-4]\.[0-9]+([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.:])D[1-9]([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])M(1[0-3]|[1-9])([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])U1([^A-Za-z0-9_]|$$)|G-(trace|drv|rcs|host|ident|size|hw)|(^|[^A-Za-z0-9_.])T[1-4]([^A-Za-z0-9_]|$$)|\bbatch [AB]\b|since (the )?(step )?(R[1-4]\.[0-9]+|D[1-9]|M[1-9][0-3]?|U1|T[1-4])\b' \
 		-- kernel/extra rootfs/skeleton src tools test docs '*.md' \
 		':!Makefile' ':!CHANGELOG.md' ':!src/omci/test' ':!src/omci/generated' \
 		':!*.golden' ':!*fixtures*'; then \

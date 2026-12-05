@@ -15,6 +15,9 @@
 [ -f /etc/config/modules.off ] && exec /etc/scripts/respawn-off.sh
 [ -f /etc/config/omcid.off ] && exec /etc/scripts/respawn-off.sh
 [ -x /bin/omcid ] || exec /etc/scripts/respawn-off.sh
+# OMCI is how a GPON OLT manages the ONU: on an EPON boot (pon-mode.sh)
+# the PON port is another MAC and oamd answers the OLT.
+[ "$(/etc/scripts/pon-mode.sh 2>/dev/null)" = epon ] && exec /etc/scripts/respawn-off.sh
 
 # Respawn re-provisioning (docs/BOOT.md): a marker under /var/run, tmpfs
 # and gone at the next reboot, tells this apart from the first start of the

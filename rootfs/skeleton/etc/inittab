@@ -55,6 +55,10 @@ ttyS0::askfirst:/bin/login -p
 # igmpd is opt-in (IGMP_SNOOPING=1, scripts/svc-igmpd.sh): off, the entry
 # parks in respawn-off.sh and the switch floods multicast as before.
 #
+# omcid and igmpd run on a GPON boot, oamd on an EPON one (PON_MODE 2 with
+# EPON_MAC_ADDR, scripts/pon-mode.sh, docs/EPON.md): the entries of the
+# other kind park in respawn-off.sh.
+#
 # syslogd/klogd/ntpd are new vs. the stock image, which has neither a
 # syslog daemon nor an NTP client. ntpd's own script gates on NTP_SERVER being set in the config
 # store (docs/SETTINGS.md); this entry is always here, static like every
@@ -67,6 +71,7 @@ ttyS0::askfirst:/bin/login -p
 ::respawn:/etc/scripts/svc-dropbear.sh
 ::respawn:/etc/scripts/svc-omcid.sh
 ::respawn:/etc/scripts/svc-igmpd.sh
+::respawn:/etc/scripts/svc-oamd.sh
 
 ::restart:/sbin/init
 ::ctrlaltdel:/sbin/reboot

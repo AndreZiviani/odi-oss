@@ -4,7 +4,8 @@
 
 #
 # /etc/init.d/services -- manual control over syslogd, klogd, ntpd,
-# metricsd, confd, dropbear and omcid. Since v1.0.4 each is its own
+# metricsd, confd, dropbear, omcid and (on an EPON boot) oamd. Since v1.0.4
+# each is its own
 # `respawn` entry in /etc/inittab
 # (docs/SETTINGS.md, "native over hand-rolled"): init starts all right
 # after rcS (sysinit) returns and restarts whichever one exits, forever, on
@@ -55,8 +56,9 @@ wdt_omcid() {
 }
 
 # Why svc-omcid.sh would park instead of exec-ing omcid, or nothing when it
-# would start it: the same three checks, in the same order, that rcS makes
-# before it registers the client at boot.
+# would start it: the same checks, in the same order, that rcS makes before
+# it registers the client at boot.
+PON_MODE_SH=${PON_MODE_SH:-/etc/scripts/pon-mode.sh}
 omcid_parks() {
 	if [ -f "$CONFIG_DIR/modules.off" ]; then
 		echo "$CONFIG_DIR/modules.off is set"
@@ -64,11 +66,13 @@ omcid_parks() {
 		echo "$CONFIG_DIR/omcid.off could not be removed"
 	elif [ ! -x "$OMCID_BIN" ]; then
 		echo "$OMCID_BIN is missing"
+	elif [ "$(sh "$PON_MODE_SH" 2>/dev/null)" = epon ]; then
+		echo "this is an EPON boot, where oamd runs in its place"
 	fi
 }
 
 usage() {
-	echo "usage: $0 {stop|start} {syslogd|klogd|ntpd|metricsd|confd|dropbear|omcid}" >&2
+	echo "usage: $0 {stop|start} {syslogd|klogd|ntpd|metricsd|confd|dropbear|omcid|oamd}" >&2
 	exit 1
 }
 
@@ -81,6 +85,7 @@ svc_comm() {
 	confd) echo confd ;;
 	dropbear) echo dropbear ;;
 	omcid) echo omcid ;;
+	oamd) echo oamd ;;
 	*) echo "" ;;
 	esac
 }

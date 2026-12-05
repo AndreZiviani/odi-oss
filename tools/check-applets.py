@@ -58,7 +58,7 @@ SKELETON = os.path.join(ROOT, "rootfs", "skeleton")
 # dropbear and its links, iproute2 ip.
 OTHERS = {
     "diag", "omcid", "omcli", "omcicli", "omciprobe", "omcicap", "nv",
-    "igmpd", "metricsd", "confd",
+    "igmpd", "oamd", "metricsd", "confd",
     "dropbearmulti", "dropbear", "dropbearkey", "scp", "ip", "busybox",
 }
 

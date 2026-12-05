@@ -10,9 +10,11 @@
 # a directory of plain files. strace records what it does; the trace keeps
 # the commands it executes (with their arguments) and every write it makes
 # under /proc, in process-tree order (test/rcs_trace_canon.py has why that
-# order is stable). Four flag sets: none, breadcrumbs.on, confirm-arp holding an
+# order is stable). Five flag sets: none, breadcrumbs.on, confirm-arp holding an
 # address and confirm-arp empty (the last two also run rcS.pon, where the
-# watchdog confirmation and so the ARP wait happen).
+# watchdog confirmation and so the ARP wait happen), and epon: PON_MODE 2 with
+# EPON_MAC_ADDR, rcS and rcS.pon, where the boot must write the EPON verbs and
+# none of the GPON ones, and must not register omcid with the watchdog.
 #
 # A change to rcS that is meant to leave the boot alone must leave all of them
 # identical; one that is meant to change it shows exactly what moved.
@@ -30,7 +32,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 BUSYBOX=${BUSYBOX:-out/busybox}
 FIX=test/fixtures
-SETS="none breadcrumbs confirm-arp confirm-arp-empty"
+SETS="none breadcrumbs confirm-arp confirm-arp-empty epon"
 
 [ -f "$BUSYBOX" ] || { echo "no busybox at $BUSYBOX -- make busybox, or set BUSYBOX" >&2; exit 1; }
 # The freestanding toolchain image (toolchain/images.env), not a Dockerfile

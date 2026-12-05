@@ -337,6 +337,49 @@ void odi_switch_init_platform(void)
 	ODI_SW_LOG("platform: done\n");
 }
 
+/* The platform settings of an EPON boot (odi_switch_epon_boot_init()): the
+ * steps above that do not depend on what the PON is, in the same order.
+ * The stock firmware loads no platform module on an EPON line, so its
+ * switch goes from the SDK init straight to what its OAM daemon sets up
+ * (the dp phase of epon_init.bin, odi_epon_init.h), which also does what
+ * the classify, vlan, cf sweep and reserved vid steps do for GPON, its own
+ * way: none of those four runs here.
+ *
+ *   acl clean, acl  the ACL tables hold random words after a power cut
+ *                   whatever the PON is, and the stock OAM daemon turns
+ *                   ACL on for the same two ports
+ *   l3 off, l2      as on GPON; l2 because the pins of the stick's own
+ *                   MACs are written the same way
+ *   host pause, host autoneg, host forced
+ *                   the host port does not know what the PON is
+ *   pon isolate     with odi_sw_pon_trap_open, which the caller sets
+ */
+static const struct {
+	void (*fn)(void);
+	const char *name;
+} odi_switch_platform_epon_steps[] = {
+	{ odi_switch_platform_acl_clean, "acl clean" },
+	{ odi_switch_platform_acl, "acl" },
+	{ odi_switch_platform_l3_off, "l3 off" },
+	{ odi_switch_platform_l2, "l2" },
+	{ odi_switch_platform_host_pause, "host pause" },
+	{ odi_switch_platform_host_autoneg, "host autoneg" },
+	{ odi_switch_platform_host_forced, "host forced" },
+	{ odi_switch_platform_pon_isolate, "pon isolate" },
+};
+
+void odi_switch_init_platform_epon(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < sizeof(odi_switch_platform_epon_steps) /
+			sizeof(odi_switch_platform_epon_steps[0]); i++) {
+		ODI_SW_LOG("platform (EPON): %s\n", odi_switch_platform_epon_steps[i].name);
+		odi_switch_platform_epon_steps[i].fn();
+	}
+	ODI_SW_LOG("platform (EPON): done\n");
+}
+
 /* After the replay, unknown multicast is not flooded to the CPU port. The
  * replay writes the three flood masks 0xf, every port with the CPU, where
  * the stock capture has 0x7 (docs/SWITCH.md, module-load replay: without
@@ -375,5 +418,19 @@ void odi_switch_init_modload(const struct odi_replay_blob *table)
 	reg = odi_reg_read(ODI_SW_FLOOD_UNKN_MCAST_PORTS_BASE);
 	odi_reg_write(ODI_SW_FLOOD_UNKN_MCAST_PORTS_BASE, reg & ~ODI_SW_MODLOAD_CPU_PORT_BIT);
 	ODI_SW_LOG("init_modload: done, unknown multicast flood mask 0x%x\n",
+		   (unsigned int)(reg & ~ODI_SW_MODLOAD_CPU_PORT_BIT));
+}
+
+/* The same for an EPON boot, where no replay writes the flood masks: the
+ * SDK init leaves all three 0xf, the CPU included, and the CPU has no more
+ * use for unknown multicast on an EPON line than on a GPON one. Broadcast
+ * and unknown unicast keep the CPU, as there.
+ */
+void odi_switch_init_epon_flood(void)
+{
+	uint32_t reg = odi_reg_read(ODI_SW_FLOOD_UNKN_MCAST_PORTS_BASE);
+
+	odi_reg_write(ODI_SW_FLOOD_UNKN_MCAST_PORTS_BASE, reg & ~ODI_SW_MODLOAD_CPU_PORT_BIT);
+	ODI_SW_LOG("EPON: unknown multicast flood mask 0x%x\n",
 		   (unsigned int)(reg & ~ODI_SW_MODLOAD_CPU_PORT_BIT));
 }

@@ -112,6 +112,17 @@ static void flush(void)
 	odi_mock.log_n = 0;
 }
 
+/* ---- host stand-in for odi_epon_verb() (odi_epon.c) ----------------------
+ * The golden is a GPON boot: no EPON verb is written in it, and one that
+ * were would fail the run here.
+ */
+int odi_epon_verb(const char *verb, const char *arg)
+{
+	(void)arg;
+	fprintf(stderr, "boot_golden_test: EPON verb %s in a GPON boot\n", verb);
+	return -ENOSYS;
+}
+
 /* ---- host stand-in for odi_gpon_verb() (odi_gpon.c) ---------------------- */
 
 static uint8_t golden_sn[8];

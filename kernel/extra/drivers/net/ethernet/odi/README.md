@@ -28,8 +28,8 @@ SRAM.
 ## The interface to odi_omci
 
 Besides its net_devices, `odi_nic.c` provides two entry points, declared
-in `odi_nic.h` and used only by `odi_omci.c` (everything is built in, so
-nothing is `EXPORT_SYMBOL`ed):
+in `odi_nic.h` and used by `odi_omci.c` and, on an EPON boot, `odi_epon.c`
+(everything is built in, so nothing is `EXPORT_SYMBOL`ed):
 
 - `int odi_nic_rxhook_register(int portmask, int priority, odi_rxhook_fn rx)`
   -- a callback for a
@@ -95,7 +95,9 @@ Error paths:
   so a run shows whether the interrupt fires.
 - A frame from the PON port (the source port of the CPU tag) that no RX
   hook took is dropped before any net_device: OMCI, taken by `odi_omci.c`,
-  is the only traffic from the fibre the CPU accepts. `/proc/odi_nic`
+  is the only traffic from the fibre the CPU accepts on a GPON boot. On an
+  EPON boot it is the OAM frames and the REGISTER and GATE frames instead,
+  taken by the two hooks of `odi_epon.c` (`docs/EPON.md`). `/proc/odi_nic`
   counts `rx_pon` (every frame from the PON port) and `rx_pon_dropped`
   (`docs/SWITCH.md`, "PON port isolation").
 - One RX ring by default, two with `odi_nic.omci_ring=1` (at boot, or
@@ -169,6 +171,12 @@ It consumes RX frames ahead of any other hook (an
 the priority-ordered dispatch in `odi_nic.c`) and sends replies with
 `odi_nic_tx_words()` directly. Part of the standard `kernel/build.sh`
 driver set.
+
+The same socket carries the EPON side on an EPON boot (`uapi/epon.h`,
+`docs/EPON.md`): redirect type 2 is `oamd`'s, `odi_omci_deliver()` takes the
+OAM frames and the line events of `odi_epon.c` up to it, an `OP_SEND` of
+that type goes to `odi_epon_nl_send()`, and an `OP_CMD` whose number is
+0x1000 or above to `odi_epon_cmd()`.
 
 Opening a netlink socket of any protocol number takes no privilege, and
 every message here either drives the switch or answers the OLT, so

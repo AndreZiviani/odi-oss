@@ -141,6 +141,17 @@ if awk '/^if \[ -f \/var\/run\/safe-mode \]; then$/ { s = NR } /^elif .*\/proc\/
 	echo "ok    rcS skips the omcid watchdog registration in a safe-mode boot"; pass=$((pass + 1))
 else echo "FAIL  rcS registers omcid with odi_wdt in a safe-mode boot"; fail=$((fail + 1)); fi
 check "rcS registers omcid nowhere else" 1 "$(grep -c 'write_proc_bounded /proc/odi_wdt/register' "$R")"
+# Nor on an EPON boot, where svc-omcid.sh parks and oamd runs in its place:
+# a client that never starts would reset the stick a minute later.
+check "rcS does not register omcid on an EPON boot" 1 "$(grep -c '^elif .*/proc/odi_wdt/register.* && ! pon_is_epon; then$' "$R")"
+printf '#!/bin/sh\necho epon\n' > "$T/pon-mode.sh"
+: > "$T/register"
+env PATH="$T/bin:$PATH" CONFIG_DIR="$T/config" WDT_REGISTER="$T/register" SAFE_FLAG="$T/no-safe-mode" OMCID_BIN="$T/omcid" PON_MODE_SH="$T/pon-mode.sh" sh "$S" start omcid >/dev/null 2>&1
+check "start omcid on an EPON boot releases the deadline, it does not arm it" "omcid 0" "$(cat "$T/register")"
+printf '#!/bin/sh\necho gpon\n' > "$T/pon-mode.sh"
+: > "$T/register"
+env PATH="$T/bin:$PATH" CONFIG_DIR="$T/config" WDT_REGISTER="$T/register" SAFE_FLAG="$T/no-safe-mode" OMCID_BIN="$T/omcid" PON_MODE_SH="$T/pon-mode.sh" sh "$S" start omcid >/dev/null 2>&1
+check "and arms it on a GPON one" "omcid 60" "$(cat "$T/register")"
 : > "$T/register"; : > "$T/safe"
 env PATH="$T/bin:$PATH" CONFIG_DIR="$T/config" WDT_REGISTER="$T/register" SAFE_FLAG="$T/safe" OMCID_BIN="$T/omcid" sh "$S" start omcid >/dev/null 2>&1
 check "start omcid in a safe-mode boot does not arm the deadline" "" "$(cat "$T/register")"

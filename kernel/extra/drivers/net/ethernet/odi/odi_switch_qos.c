@@ -22,6 +22,12 @@
 #include "odi_switch_dal.h"
 #include "odi_switch_reg.h"
 
+#ifdef __KERNEL__
+#include <linux/errno.h>
+#else
+#include <errno.h>
+#endif
+
 #define ODI_SW_PONQ_DRN_CMD		15U	/* DRN_CMD */
 #define ODI_SW_PONQ_SID2QID		20U	/* PON_SID2QID: 7 bits per flow, 4 per word */
 #define ODI_SW_PONQ_SIDVALID		37U	/* PON_SIDVALID: 1 bit per flow, 32 per word */
@@ -196,7 +202,7 @@ void odi_sw_ds_prio_map_identity(uint32_t port)
 		odi_reg_write(reg, ODI_SW_DSQ_PRIO_MAP_IDENTITY);
 }
 
-static void ponq_drain(uint32_t pq)
+static int ponq_drain(uint32_t pq)
 {
 	uint32_t last = 0;
 
@@ -209,9 +215,17 @@ static void ponq_drain(uint32_t pq)
 	 * maps to it, and deleted after its flows are).
 	 */
 	if (odi_poll_reg(ponq_off(ODI_SW_PONQ_DRN_CMD), ODI_SW_DRN_FLG, 0,
-			 ODI_SW_DRN_POLL_DELAY_US, ODI_SW_DRN_POLL_US, &last))
+			 ODI_SW_DRN_POLL_DELAY_US, ODI_SW_DRN_POLL_US, &last)) {
 		ODI_SW_WARN("PON queue %u: drain not done (DRN_CMD 0x%08x)\n",
 			    (unsigned int)pq, (unsigned int)last);
+		return -ETIMEDOUT;
+	}
+	return 0;
+}
+
+int odi_sw_ponq_queue_drain(uint32_t pq)
+{
+	return ponq_drain(pq);
 }
 
 static void ponq_wfq_type_set(uint32_t pq, int wfq)

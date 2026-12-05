@@ -155,7 +155,7 @@ chmod 755 "$STAGE"/etc/init.d/* "$STAGE"/etc/scripts/*
 say "register replay tables (from tools/regtrace/tables)"
 FW_OUT=$ROOT/out/firmware/odi
 mkdir -p "$FW_OUT" "$STAGE/lib/firmware/odi"
-for t in sdkinit modload gpon_init; do
+for t in sdkinit modload gpon_init epon_init; do
 	run python3 tools/regtrace/replayblob.py build "tools/regtrace/tables/$t.txt" - \
 		> "$FW_OUT/$t.bin.tmp" || die "replayblob.py build of $t failed"
 	mv "$FW_OUT/$t.bin.tmp" "$FW_OUT/$t.bin"
@@ -175,7 +175,7 @@ ln -s /var/tmp "$STAGE/tmp"
 # a working Linux without them, and saying which are missing beats failing.
 say "our binaries (from $BIN_DIR)"
 found=0
-for b in diag omcid omcli omciprobe omcicap nv igmpd metricsd confd; do
+for b in diag omcid omcli omciprobe omcicap nv igmpd oamd metricsd confd; do
 	if [ -f "$BIN_DIR/$b" ]; then
 		install -m 755 "$BIN_DIR/$b" "$STAGE/bin/$b"
 		printf '  %-10s %8d\n' "$b" "$(size "$BIN_DIR/$b")"
@@ -274,7 +274,7 @@ say "build manifest"
 	else
 		echo "kconfig:   (none shipped -- read /proc/config.gz on the device)"
 	fi
-	for b in diag omcid omcli omciprobe omcicap nv igmpd metricsd confd; do
+	for b in diag omcid omcli omciprobe omcicap nv igmpd oamd metricsd confd; do
 		[ -f "$STAGE/bin/$b" ] &&
 			echo "bin:       $b  $(size "$STAGE/bin/$b") bytes  md5 $(md5_of "$STAGE/bin/$b")"
 	done

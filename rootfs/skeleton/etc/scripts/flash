@@ -63,7 +63,7 @@ FLASH_LOCK=${FLASH_LOCK:-$TMPDIR_/flash-writer.lock}
 # on a stick, so 3 s leaves room for the write itself.
 LOCK_S=${LOCK_S:-3}
 REREG_HOLD=${REREG_HOLD:-/var/run/omcid-reregister.hold}
-ODI_KEYS="SYSLOG_SERVER NTP_SERVER ONU_HW_VERSION OMCI_UNKNOWN_ME_OK OMCI_FIXED_ME OMCI_PRIVATE_ME OMCI_VEIP OMCI_POTS_PORTS OMCI_POTS_SLOT_ID OMCI_VOIP_LINE_REPORT OLT_SW_DOWNLOAD OMCI_ACCEPT_REBOOT OMCI_UNI_LOCK VLAN_EAPOL_UNTAGGED OMCI_TCONT_ALLOC_UNSET OMCI_GEM_US_RATE ODI_LASER_UNVERIFIED HOST_AUTONEG HOST_SERDES IGMP_SNOOPING IGMP_PON_DROP GPON_DYING_GASP GPON_KEEP_DISABLE GPON_MCAST_DROP MLD_SNOOPING SFP_HOST_DDM HOST_PAUSE LAN_ROUTES ODI_DEVICE_NAME"
+ODI_KEYS="SYSLOG_SERVER NTP_SERVER ONU_HW_VERSION OMCI_UNKNOWN_ME_OK OMCI_FIXED_ME OMCI_PRIVATE_ME OMCI_VEIP OMCI_POTS_PORTS OMCI_POTS_SLOT_ID OMCI_VOIP_LINE_REPORT OLT_SW_DOWNLOAD OMCI_ACCEPT_REBOOT OMCI_UNI_LOCK VLAN_EAPOL_UNTAGGED OMCI_TCONT_ALLOC_UNSET OMCI_GEM_US_RATE ODI_LASER_UNVERIFIED HOST_AUTONEG HOST_SERDES IGMP_SNOOPING IGMP_PON_DROP GPON_DYING_GASP GPON_KEEP_DISABLE GPON_MCAST_DROP MLD_SNOOPING SFP_HOST_DDM HOST_PAUSE LAN_ROUTES ODI_DEVICE_NAME EPON_MAC_ADDR EPON_ACCEPT_REBOOT EPON_DYING_GASP EPON_DATA_HOLD EPON_OAM_OUI EPON_OAM_VENDOR_INFO EPON_OAM_CONFIG EPON_TK_FW_VER EPON_TK_NAME"
 
 # The keys omcid presents to the OLT. While omcid holds a changed identity back
 # after refusals (REREG_HOLD is there, see "Re-registrations are counted" in
@@ -265,6 +265,27 @@ set)
 	# the byte the operator typed.
 	esc=$(printf '%s' "$val" | sed 's/[\\/]/\\&/g')
 	held "$key" "$val" && exit 1
+	# EPON_MAC_ADDR decides, with PON_MODE, which PON the stick boots as
+	# (pon-mode.sh, which has the same patterns): a value that is no
+	# address would be a GPON boot on an EPON line, with nothing to tell
+	# the two apart but a line in the boot log. Empty takes the key away.
+	if [ "$key" = EPON_MAC_ADDR ] && [ -n "$val" ]; then
+		h_='[0-9a-fA-F]'
+		e_='[02468aAcCeE]'
+		ok_=0
+		# shellcheck disable=SC2254 # the two are patterns, on purpose
+		case $val in
+		000000000000 | 00:00:00:00:00:00 | 00-00-00-00-00-00) ;;
+		$h_$e_$h_$h_$h_$h_$h_$h_$h_$h_$h_$h_) ok_=1 ;;
+		$h_$e_:$h_$h_:$h_$h_:$h_$h_:$h_$h_:$h_$h_) ok_=1 ;;
+		$h_$e_-$h_$h_-$h_$h_-$h_$h_-$h_$h_-$h_$h_) ok_=1 ;;
+		esac
+		if [ "$ok_" = 0 ]; then
+			echo "flash: EPON_MAC_ADDR not stored: \"$val\" is not a MAC address a link can register with." >&2
+			echo "flash: twelve hex digits, run together or with : or - between the bytes; not a group address, not all zeros." >&2
+			exit 1
+		fi
+	fi
 
 	if is_odi_key "$key"; then
 		dir=$(dirname "$ODI_CONF")

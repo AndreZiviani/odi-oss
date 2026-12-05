@@ -88,6 +88,12 @@ stage() {
 	breadcrumbs) : > "$R/var/config/breadcrumbs.on" ;;
 	confirm-arp) echo 192.168.0.77 > "$R/var/config/confirm-arp" ;;
 	confirm-arp-empty) : > "$R/var/config/confirm-arp" ;;
+	epon)
+		# An EPON boot: the stock key and the odi-only one, both
+		# (pon-mode.sh).
+		printf '<Value Name="PON_MODE" Value="2"/>\n' >> "$R/var/config/lastgood_hs.xml"
+		echo 'EPON_MAC_ADDR=02aabbccddee' > "$R/var/config/odi.conf"
+		;;
 	esac
 
 	# Stubs for what needs hardware, the network or a daemon.
@@ -160,11 +166,12 @@ for set in $SETS; do
 	stage "$R" "$set"
 	rm -rf "$T"; mkdir -p "$T"
 	# The confirm-arp sets also run rcS.pon: the watchdog confirmation
-	# (and so the ARP wait) is a PON step, not part of rcS itself.
+	# (and so the ARP wait) is a PON step, not part of rcS itself. So
+	# does the epon set, whose point is the PON steps.
 	# The other sets keep the plain rcS command line, so their goldens do
 	# not carry the extra shell.
 	case $set in
-	confirm-arp*) set -- sh -c 'sh /etc/init.d/rcS; sh /etc/init.d/rcS.pon' ;;
+	confirm-arp* | epon) set -- sh -c 'sh /etc/init.d/rcS; sh /etc/init.d/rcS.pon' ;;
 	*) set -- sh /etc/init.d/rcS ;;
 	esac
 	strace -f -ff -y -q -s 4096 -e trace=execve,write,clone,clone3,fork,vfork \

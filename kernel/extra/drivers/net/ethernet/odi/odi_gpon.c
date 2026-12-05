@@ -75,6 +75,7 @@
 #endif
 
 #include "odi_board.h"
+#include "odi_epon.h"
 #include "odi_gpon.h"
 #include "odi_gpon_ctr.h"
 #include "odi_gpon_drop.h"
@@ -941,7 +942,22 @@ static irqreturn_t odi_gpon_irq(int irq, void *dev_id)
 {
 	(void)irq;
 	(void)dev_id;
-	return odi_gpon_chip_irq_demux(odi_gpon_isr_entry) ? IRQ_HANDLED : IRQ_NONE;
+	return odi_gpon_chip_irq_demux(odi_gpon_isr_entry, odi_epon_irq) ? IRQ_HANDLED : IRQ_NONE;
+}
+
+/* One source of the switch interrupt masked or unmasked, for the EPON side
+ * (odi_epon.c), which shares the line: the read-modify-write of
+ * CHIP_IRQ_ENABLE runs under odi_gpon_lock like every other. From any
+ * context, the line handler included (the demux holds no lock while it
+ * calls out).
+ */
+void odi_gpon_chip_irq_source(u32 source, bool on)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&odi_gpon_lock, flags);
+	odi_gpon_chip_irq_source_set(source, on);
+	spin_unlock_irqrestore(&odi_gpon_lock, flags);
 }
 
 /* ---- gponsn/gponpw argument parsing ------------------------------------

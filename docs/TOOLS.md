@@ -25,6 +25,7 @@ source here; `/etc/odi-build` on the stick records which releases went in
 | `klogd` | daemon, kernel log to syslog | inittab `respawn` (`/etc/scripts/svc-klogd.sh`) | -- | syslogd | respawned |
 | `ntpd` | daemon, NTP client (opt-in) | inittab `respawn` (`/etc/scripts/svc-ntpd.sh`), only while `NTP_SERVER` is set | UDP 123 to `NTP_SERVER` | syslog | respawned |
 | `igmpd` | daemon, IGMP snooping (opt-in) | inittab `respawn` (`/etc/scripts/svc-igmpd.sh`), only while `IGMP_SNOOPING=1` | odi_omci netlink (redirect type 4), `/dev/odi_sw`, `/var/run/odi-mcast.conf` | `/var/log/services.log` | respawned |
+| `oamd` | daemon, the OAM of an EPON ONU (an EPON boot only, [`docs/EPON.md`](EPON.md)) | inittab `respawn` (`/etc/scripts/svc-oamd.sh`), only with `PON_MODE` 2 and `EPON_MAC_ADDR` | odi_omci netlink (redirect type 2) | `/var/log/services.log`, `/var/run/oamd.status` | respawned |
 | `login` | serial console login | inittab `askfirst` (press Enter on the console) | ttyS0 | -- | respawned |
 | `diag` | CLI: optics, GPON state, counters, registers | you, rcS, network.sh, metricsd, confd | `/dev/odi_sw`, `/proc/odi_gpon/status`, netlink | stdout | -- |
 | `i2cget` / `i2cdump` / `i2cset` | CLI: the optics module I2C devices (busybox) | you | `/dev/i2c-0` | stdout | -- |
@@ -446,6 +447,29 @@ line; `last_sync` is the epoch time of the last event that was not
 `unsync`, empty if never) by renaming a temp file over the old one.
 `svc-ntpd.sh` removes the file on every start, so a new server or a
 disabled NTP never shows an old sync.
+
+### `oamd` -- the OAM of an EPON ONU
+
+    oamd            run
+    oamd -f         run, taking the OAM frames from another oamd
+    oamd -t         run, logging every OAMPDU but the plain Information exchange
+    oamd -s         print the status the running daemon last wrote
+
+Runs on an EPON boot only (`PON_MODE` 2 with `EPON_MAC_ADDR`, the address
+it registers the link with), where it is what omcid is on a GPON one: it keeps the logical link registered, answers
+the OLT's OAM discovery and its CTC extended OAM (version negotiation,
+variable get and set, LOID authentication, churning, DBA thresholds, a
+software download it discards), and answers an OLT that speaks TK
+(00:0D:B6) or KT (AA:AA:AA) OAM from two fixed tables of requests and
+answers, and the two small extensions the stock firmware also answers
+(00:0F:E9, 00:A1:02). A request those tables do not hold is not answered,
+and is counted, kept in the status and logged; `-t` (the service script passes it
+while `/etc/config/oamd.trace` exists) logs the whole exchange. [`docs/EPON.md`](EPON.md) has what it does
+with each thing an OLT asks, its settings, and how to read `oamd -s`. It
+reads the config store when it starts, writes its state to
+`/var/run/oamd.status` whenever it changes, and logs a line for every change
+of the line and everything the OLT sets that this image does not program.
+Not a watchdog client. EPON support has not come up on an EPON line yet.
 
 ### `igmpd` -- IGMP snooping (opt-in)
 
@@ -1922,6 +1946,7 @@ Under `pon/`, the GPON and OMCI state a PON problem needs:
 | `diag.txt` | one `diag` run: `gpon get onu-state`, `gpon get alarm-status`, `gpon get flows`, `mib dump counter port all`, `register get 0xf020a8 240`, the PON queue window that cmd 23 and 25 write (`docs/SWITCH.md`), and `pon get transceiver` rx-power, tx-power, temperature, bias-current and voltage |
 | `odi_gpon-status.txt`, `odi_gpon-counters.txt`, `odi_gpon-flows.txt`, `odi_gpon-ploam.txt`, `odi_gpon-drops.txt`, `odi_gpon-cam.txt`, `odi_gpon-ponq.txt` | `/proc/odi_gpon/status`: ONU state, Alloc-IDs, alarm and state times; `counters`: the link counters; `flows`: the per-flow GEM counters; `ploam`: PLOAM totals and the ring (bodies withheld, below); `drops`: the records frozen around each drop out of O5 (types only, no bodies); `cam`: the Alloc-ID and downstream GEM CAMs read from the chip; `ponq`: the upstream T-CONTs, queues and flows read from the chip, there even when omcid does not answer |
 | `odi_omci.txt` | `/proc/odi_omci`: the OMCI channel counters |
+| `odi_epon.txt`, `oamd.txt` | `/proc/odi_epon/status` and, on an EPON boot, `/var/run/oamd.status` (`docs/EPON.md`); the MAC address of the link is masked with the other MACs |
 | `omcli_{state,provision,flows,tcont,check,conn,vlan}.txt` | `omcli`: what omcid holds and programmed; `check` compares the MIB with the chip for every T-CONT, upstream queue and GEM flow omcid set up; `vlan` is the VLAN handling (stick tags or transparent) and any `FwdOp` override of class 84 from `RTK_DEVINFO_SPECVER`, numbers only, so the bundle alone shows whether the override is in force |
 | `omci.pcap` | `omcli frames --pcap`: the last 2048 OMCI frames, masked (above), never `--full`; withheld when a secret or, unless `--full`, an identity value shows in it as text, and when that check cannot run: it is captured outside the bundle and joins it only after the check. Not scrubbed like the text files: the scrub would shift its records |
 | `omcli_mib_<class>.txt` | `omcli mib <class>` for ONU-G, ONU2-G, PPTP Ethernet UNI, VEIP, the bridge and mapper classes, VLAN filtering and extended VLAN tagging, T-CONT, ANI-G, GEM ports and interworking points, priority queues, traffic schedulers and descriptors, multicast |
@@ -2038,8 +2063,12 @@ drivers behind them.
 | `/proc/odi_gpon/drops` | a short record of the PON side around every drop out of O5, frozen when it happens, so "who dropped first" (an OLT deactivate against a LOS or LOF) can be answered after the fact. `drops <n> kept <n> pre_ms 60000 post_ms 120000`, then per record, oldest first, `drop <seq> at_ms <ms since boot> age_s <s> to <state> cause <cause> side <side> events <n> lost <n> more <n> collecting|done` (`cause` and `side` as on the `event=onu_state` line; `lost`: events past the 384 a record holds; `more`: further exits from O5 while it collected, which get no record of their own) and its events, each with its offset from the drop in seconds: `ploam ds|us type 0x<type> onu_id 0x<id> count <n> over_ms <ms>` (no contents; the same PLOAM repeated within 10 ms of its last copy is one line, `count` the copies and `over_ms` the time from the first to the last), `state <from> <to> cause <cause> side <side>`, `los|lof on|off state <state>`, and the 1 s sample `sample state <state> alarms 0x<DSF_ALARM_STATE> bip_blocks <BIP error blocks since the last sample>`. A record holds the 60 s before the drop and what follows for 120 s. Four records: the first of the boot is kept, the other three hold the latest. RAM only: a reboot or a watchdog reset loses them | -- |
 | `/proc/odi_gpon/cam` | the Alloc-ID CAM read back from the hardware, the table that decides which upstream grants the ONU answers: `alloc_cam <row> hw <Alloc-ID|-> recorded <Alloc-ID|->` for each row valid in the hardware or recorded by the driver (row 16 is the ONU-ID, the default Alloc-ID), then `alloc_cam_valid <n>`. A row whose `hw` and `recorded` differ is a fault. Then the downstream GEM port CAM, the table that decides which GEM ports the ONU receives: `gem_cam <row> hw <GEM port|-> type 0x<FLAGS>` for each of rows 0..64 valid in the hardware or with a flow type word not zero (rows 0..63 are the downstream flows OMCI created, the row being the flow id, `diag gpon get flows`; row 64 is the OMCC; FLAGS bit 0 multicast, 1 Ethernet, 2 OMCI, 4 AES), then `gem_cam_valid <n>`. A flow OMCI deleted leaves no line | -- |
 | `/proc/odi_gpon/ponq` | the upstream PON queue block read back from the hardware (`docs/SWITCH.md#upstream-pon-queues`), next to what cmd 21 and 25 recorded: `tcont <t> en <0|1> qmap 0x<mask> block <first>+<count>|-` for each T-CONT enabled, with a queue in its mask, or with a queue block recorded (16 is the OMCC); `queue <q> wfq <0|1> weight <w> cir <raw> pir <raw>` for each physical queue in the mask of an enabled T-CONT, the rates as the register holds them (one less than asked, except 0, 1 and 262143, no limit); `flow <slot> valid <0|1> gem <port> queue <q> recorded <0|1>` for each upstream flow slot valid in the hardware or recorded (64 is the OMCC). Reads only, and never `DRN_CMD`. Rows nothing uses keep what the replays or an earlier provisioning left; `omcli check` compares only what omcid set up | -- |
+| `/proc/odi_epon/status` | the EPON side of the PON port ([`docs/EPON.md`](EPON.md)): whether the boot made it an EPON port (`mode`, `switch_init`, `active`), the signal and the receiver state behind it (`signal_detect`, `rx_sync`, `rx_state`), FEC, the eight LLID table entries (valid, LLID, MAC, whether the data flows are on), and counters: interrupts, changes found by the once-a-second watch and not by an interrupt, clock recovery resets (`cdr_resets`), registration requests and completions, GATE and REGISTER frames that reached the CPU (and the flags of the last REGISTER), frames from the fibre that reached the CPU and nobody took (`pon_rx_not_taken`, with the EtherType of the last), OAM frames each way, events sent to oamd | -- |
+| `/proc/odi_epon/clock` | the MPCP time counter of the EPON MAC read sixteen times 200 ms apart against the kernel's clock, each window with the difference in ns and ppm: whether the MAC counts on this stick's crystal or on the clock recovered from the OLT ([`docs/EPON.md`](EPON.md), "Looking at it"). Reading it takes 3 s | -- |
+| `/proc/odi_epon/gates` | the record of the line ([`docs/EPON.md`](EPON.md), "The record of the line"): the first 448 GATEs, REGISTERs, OAMPDUs and driver actions after the activation, an entry a line with the MPCP time of the MAC and what it had sent by then; the MAC hands the CPU a copy of every GATE while the record has room | any write forgets the record and starts a new one; `probe <count> <ms>` also has the first OAMPDU of the next link sent that many times more |
+| `/proc/odi_epon/reg` | sixteen registers from the one last named, an offset and a value a line | `<offset>` names the register to read from (the switch and the PON queues); `<offset> <value>` writes one word, in the EPON MAC block only and never the word that forces the laser on, and logs it |
 | `/proc/odi_omci` | redirect registrations, frame and command counters | `switch_init`: the platform settings and the module-load replay (rcS does this once) |
-| `/proc/odi_init` | the last verb's return code | one SDK init or PON verb (rcS does these once); a refused verb fails the write |
+| `/proc/odi_init` | the last verb's return code | one SDK init or PON verb (rcS does these once); a refused verb fails the write. The PON port is GPON or EPON for a whole boot: after `gpon` the EPON verbs (`epon`, `eponsw`, `eponact`, `epondeact`, `epondg`, `epondata`, `eponstat`) are refused with `-EBUSY`, and after `epon` the GPON ones |
 | `/proc/odi_wdt/userland_ok` | -- | `1`: userland is up, stop the 120 s reset (one-shot, boot only) |
 | `/proc/odi_wdt/watchdog_flag` | -- | `1`: keep kicking the hardware watchdog |
 | `/proc/odi_wdt/register` | -- | `"<name> <deadline_s>"`, e.g. `omcid 60`: register (or update) a watchdog client; idempotent, arms the deadline from that moment and resets its clock (`docs/SETTINGS.md`, "Watchdog rules") |

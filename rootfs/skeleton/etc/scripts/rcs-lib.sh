@@ -140,7 +140,18 @@ log_trim() {
 
 dev_hook() { :; }
 dev_confirm_ok() { return 0; }
-pon_steps() { pon_steps_default; }	# the rcS.dev pon-steps override replaces this
+pon_steps() { pon_steps_for_mode; }	# the rcS.dev pon-steps override replaces this
+
+# Which PON the stick boots as (pon-mode.sh has the two keys and the
+# functions). Sourced, not run: a GPON boot executes nothing it did not
+# before. Without the file the stick is a GPON one.
+pon_is_epon() { return 1; }
+pon_store_is_epon() { return 1; }
+PON_MODE_SH=${PON_MODE_SH:-/etc/scripts/pon-mode.sh}
+if [ -r "$PON_MODE_SH" ]; then
+	# shellcheck source=rootfs/skeleton/etc/scripts/pon-mode.sh
+	. "$PON_MODE_SH"
+fi
 
 # The one place anything asks "is the config partition actually mounted".
 # The live mount table, checked fresh every call -- see rcS (this used to be
@@ -285,6 +296,7 @@ pon_step_gponact() {
 # the SWITCH_INIT_OK gate below are skipped). omcid itself no longer starts
 # here: it is /etc/scripts/svc-omcid.sh, a respawn entry in /etc/inittab
 # (docs/SETTINGS.md, "native over hand-rolled" -- supervise.sh is gone).
+SWITCH_INIT_ERR=${SWITCH_INIT_ERR:-/var/log/switch_init.err}
 omci_start() {
 	if [ -f /etc/config/modules.off ]; then
 		crumb "omci: modules.off, switch init skipped"
@@ -294,11 +306,11 @@ omci_start() {
 		crumb "omci: no /proc/odi_omci, switch init skipped"
 		return 0
 	fi
-	if write_proc_bounded /proc/odi_omci switch_init 2>/var/log/switch_init.err; then
+	if write_proc_bounded /proc/odi_omci switch_init 2>"$SWITCH_INIT_ERR"; then
 		crumb "odi_switch init: platform settings and module-load replay done"
 	else
 		SWITCH_INIT_OK=0
-		crumb "odi_switch init: /proc/odi_omci write failed, see /var/log/switch_init.err"
+		crumb "odi_switch init: /proc/odi_omci write failed, see $SWITCH_INIT_ERR"
 	fi
 }
 
@@ -428,6 +440,108 @@ pon_step_mcastdrop() {
 	crumb "pon step mcast-drop: start"
 	sh "$MCAST_DROP_SH" boot > /dev/null 2>&1 || echo "rcS: mcast-drop.sh boot failed" >&2
 	crumb "pon step mcast-drop: done"
+}
+
+# ---- the EPON steps (PON_MODE 2 with EPON_MAC_ADDR, docs/EPON.md,
+# docs/BOOT.md). The same
+# shape as the GPON list below: the optics and the laser first, then the
+# PON MAC, then the switch, then the watchdog confirmation, then the
+# activation.
+#
+#   epon      the PON MAC mode set to EPON and the EPON MAC init
+#   eponsw    the switch as an EPON ONU needs it, what switch_init is on a
+#             GPON boot; a failure holds the watchdog confirmation back
+#             the same way
+#   epondg    only with EPON_DYING_GASP=1
+#   epondata  only with EPON_DATA_HOLD=1
+#   eponact   the EPON interrupt unmasked and the line watched; from here on
+#             oamd registers the ONU. The kernel refuses it with the laser
+#             off. (A safe-mode boot never gets here: it runs the GPON
+#             steps, pon-mode.sh.)
+#
+# Nothing else in the store gates the activation: the address of the link
+# is EPON_MAC_ADDR, without which this list does not run, and oamd does not
+# start a registration without it either.
+epon_switch_init() {
+	if [ -f /etc/config/modules.off ]; then
+		crumb "epon: modules.off, switch init skipped"
+		return 0
+	fi
+	crumb "pon step eponsw: start"
+	if write_proc_bounded /proc/odi_init eponsw 2>"$SWITCH_INIT_ERR"; then
+		crumb "odi_switch init: EPON platform settings and data path done"
+	else
+		SWITCH_INIT_OK=0
+		crumb "odi_switch init: eponsw failed (ret $(read_proc_bounded /proc/odi_init)), see $SWITCH_INIT_ERR"
+	fi
+}
+
+# The frame the MAC sends when the power fails (EPON_DYING_GASP=1 in
+# odi.conf, experimental, docs/SETTINGS.md). Nothing is written, and
+# nothing logged, while the key is not 1.
+pon_step_epondg() {
+	if grep -q '^EPON_DYING_GASP=1$' "${ODI_CONF:-/etc/config/odi.conf}" 2>/dev/null; then
+		pon_step "epondg 1"
+	fi
+}
+
+# EPON_DATA_HOLD=1 (odi.conf, experimental, docs/EPON.md): the upstream
+# data flows of the link stay closed when it registers, until oamd opens
+# them because the OLT enabled traffic. Nothing is written while the key is
+# not 1: the flows then open with the registration, as on a stock stick.
+pon_step_epondata() {
+	if grep -q '^EPON_DATA_HOLD=1$' "${ODI_CONF:-/etc/config/odi.conf}" 2>/dev/null; then
+		pon_step "epondata 0"
+	fi
+}
+
+pon_step_eponact() {
+	if [ -f "$SAFE_FLAG" ]; then
+		crumb "pon step eponact: safe-mode boot, not activated"
+		return 0
+	fi
+	pon_step eponact
+}
+
+pon_steps_epon() {
+	pon_step "i2c 1"
+	pon_step "i2cen 1"
+	pon_step_laser
+	pon_step_sfphostddm
+	pon_step epon
+	epon_switch_init
+	confirm_watchdog
+	pon_step_epondg
+	pon_step_epondata
+	pon_step_eponact
+}
+
+pon_steps_for_mode() {
+	if pon_is_epon; then
+		crumb "pon steps: PON_MODE 2 and EPON_MAC_ADDR, booting as EPON"
+		pon_steps_epon
+		return 0
+	fi
+	# A store that says EPON and a boot that is not: said once a boot. In
+	# a safe-mode boot, because that boot takes the path that has run on
+	# hardware. Without the second key, so that who meant EPON finds the
+	# key, and who did not sees why the store holds a 2 (the stock
+	# firmware writes it by itself). With a second key that is no address,
+	# so that a slip of the hand is not taken for a line that is down.
+	if pon_store_is_epon; then
+		if [ -f "$SAFE_FLAG" ]; then
+			crumb "pon steps: safe-mode boot, the GPON steps whatever the store says (docs/EPON.md)"
+		else
+			_epon_mac=0
+			pon_epon_mac || _epon_mac=$?
+			if [ "$_epon_mac" = 2 ]; then
+				crumb "pon steps: PON_MODE is 2 (EPON) in the store but EPON_MAC_ADDR is not a usable MAC address, booting as GPON (docs/EPON.md)"
+			else
+				crumb "pon steps: PON_MODE is 2 (EPON) in the store but EPON_MAC_ADDR is not set, booting as GPON (docs/EPON.md)"
+			fi
+		fi
+	fi
+	pon_steps_default
 }
 
 pon_steps_default() {

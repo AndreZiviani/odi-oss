@@ -39,6 +39,8 @@ static const char *odi_replay_fw_host_name(enum odi_replay_table table)
 		return ODI_REPLAY_FW_MODLOAD;
 	case ODI_REPLAY_TABLE_GPON_INIT:
 		return ODI_REPLAY_FW_GPON_INIT;
+	case ODI_REPLAY_TABLE_EPON_INIT:
+		return ODI_REPLAY_FW_EPON_INIT;
 	}
 	return NULL;
 }

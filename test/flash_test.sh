@@ -168,6 +168,34 @@ t "OLT_SW_DOWNLOAD is an odi key too"       "OLT_SW_DOWNLOAD=reject" "$(sh $F se
 t "and reads back from odi.conf, where omcid reads it" "1" "$(grep -c '^OLT_SW_DOWNLOAD=reject$' "$ODI_CONF")"
 t "ODI_LASER_UNVERIFIED is an odi key too" "ODI_LASER_UNVERIFIED=1" "$(sh $F set ODI_LASER_UNVERIFIED 1)"
 t "in odi.conf, the exact line rcS.pon greps" "1" "$(grep -c '^ODI_LASER_UNVERIFIED=1$' "$ODI_CONF")"
+# EPON_MAC_ADDR decides, with PON_MODE, which PON the stick boots as: it is
+# the one odi key whose value flash looks at. An address is stored as it was
+# typed; anything else is refused and what was there stands; empty takes
+# the key away. And flash and pon-mode.sh, which each have the patterns,
+# say the same about every value: what flash stores is what makes an EPON
+# boot, and the reverse.
+t "EPON_MAC_ADDR is an odi key, stored as typed" "EPON_MAC_ADDR=02:AA:bb:cc:dd:ee" "$(sh $F set EPON_MAC_ADDR 02:AA:bb:cc:dd:ee)"
+t "in odi.conf, the line pon-mode.sh and oamd read" "1" "$(grep -c '^EPON_MAC_ADDR=02:AA:bb:cc:dd:ee$' "$ODI_CONF")"
+out=$(sh $F set EPON_MAC_ADDR 02aabbccdde 2>&1); rc=$?
+t "a value that is no address is refused" "1" "$rc"
+t "with what an address is" "2" "$(echo "$out" | grep -c -e 'EPON_MAC_ADDR not stored: "02aabbccdde" is not a MAC address' -e 'twelve hex digits')"
+t "and the address that was there stands" "EPON_MAC_ADDR=02:AA:bb:cc:dd:ee" "$(sh $F get EPON_MAC_ADDR)"
+printf '<Config>\n  <Value Name="PON_MODE" Value="2"/>\n</Config>\n' > "$T/hs-epon.xml"
+agree=0 differ=""
+for v in 02aabbccddee 02AABBCCDDEE 02:aa:bb:cc:dd:ee 02-AA-bb-CC-dd-EE 000000000001 fe:00:00:00:00:01 \
+	02aabbccdde 02aabbccddeef 02aabbccddeg 01aabbccddee 03:aa:bb:cc:dd:ee ffffffffffff \
+	000000000000 00:00:00:00:00:00 00-00-00-00-00-00 02:aa:bb:cc:dd 02:aa:bb:cc:dd:ee:ff \
+	02:aa-bb:cc-dd:ee 02aa:bbcc:ddee '02 aa bb cc dd ee' 02aabbccddee: ' 02aabbccddee' \
+	'02aabbccddee ' 1 on; do
+	sh $F set EPON_MAC_ADDR '' > /dev/null
+	if sh $F set EPON_MAC_ADDR "$v" > /dev/null 2>&1; then a=epon; else a=gpon; fi
+	printf 'EPON_MAC_ADDR=%s\n' "$v" > "$T/odi-one.conf"
+	b=$(HS=$T/hs-epon.xml ODI_CONF=$T/odi-one.conf SAFE_FLAG=$T/no-safe-mode sh rootfs/skeleton/etc/scripts/pon-mode.sh)
+	if [ "$a" = "$b" ]; then agree=$((agree + 1)); else differ="$differ [$v: flash $a, pon-mode.sh $b]"; fi
+done
+t "flash and pon-mode.sh agree on every value of EPON_MAC_ADDR" "25 agree," "$agree agree,$differ"
+t "an empty EPON_MAC_ADDR takes the key away" "EPON_MAC_ADDR=" "$(sh $F set EPON_MAC_ADDR '')"
+t "and no line of it is left" "0" "$(grep -c '^EPON_MAC_ADDR=' "$ODI_CONF")"
 t "OMCI_ACCEPT_REBOOT is an odi key too" "OMCI_ACCEPT_REBOOT=1" "$(sh $F set OMCI_ACCEPT_REBOOT 1)"
 t "and reads back from odi.conf, where omcid reads it" "1" "$(grep -c '^OMCI_ACCEPT_REBOOT=1$' "$ODI_CONF")"
 t "OMCI_TCONT_ALLOC_UNSET is an odi key too" "OMCI_TCONT_ALLOC_UNSET=unassigned" "$(sh $F set OMCI_TCONT_ALLOC_UNSET unassigned)"

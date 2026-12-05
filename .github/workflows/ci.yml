@@ -189,15 +189,16 @@ jobs:
         run: make test-omci-${{ matrix.suite }}
 
   # The unit tests of omcid's class 171 decode (src/omci/respond) and of igmpd
-  # (src/igmp/test), under qemu-user in the diag toolchain container. They
-  # were in no job before; `make test` runs them as legs too.
+  # (src/igmp/test), and oamd built and started (src/epon), under qemu-user
+  # in the diag toolchain container. They were in no job before; `make test`
+  # runs them as legs too.
   mips-units:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        target: [test-omci-respond, test-igmp]
+        target: [test-omci-respond, test-igmp, test-epon]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

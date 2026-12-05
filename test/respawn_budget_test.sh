@@ -60,7 +60,7 @@ fresh() { S=$T/$1; rm -rf "$S"; mkdir -p "$S"; echo "100.00 0.00" > "$S/uptime";
 field() { sed -n "s/^$2=//p" "$S/state/$1"; }
 cap_of() {
 	case $1 in
-	omcid) echo 2 ;;
+	omcid | oamd) echo 2 ;;
 	dropbear) echo 10 ;;
 	syslogd | confd) echo 30 ;;
 	*) echo 60 ;;

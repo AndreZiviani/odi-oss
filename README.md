@@ -404,6 +404,15 @@ This is new, actively developed firmware. Before relying on it:
   reaches the stick's IP stack ([`docs/SWITCH.md`](docs/SWITCH.md), "PON
   port isolation"), but anyone on the host side can reach it: change the
   web UI's `admin`/`admin`.
+- **EPON is experimental and has come up on one line only.** The stick is
+  a GPON ONU unless `PON_MODE` is 2 and `EPON_MAC_ADDR`, the address the
+  link registers with, is set; then it boots as an EPON ONU with its own
+  OAM daemon (`oamd`). That path is
+  covered by host tests, by an emulation of the stock firmware's bring-up
+  and by two sticks on one KT line, a fibre with so little light to spare
+  that one of them holds it only with its laser set to send more:
+  [`docs/EPON.md`](docs/EPON.md) says what it does, what it leaves out,
+  and what to send when you try it.
 - **IGMP and MLD snooping are unproven on a real stream.** Multicast
   itself is reported working: users run IPTV through it ([#300](https://github.com/AndreZiviani/odi-oss/issues/300),
   [#369](https://github.com/AndreZiviani/odi-oss/issues/369)). Snooping is
@@ -459,6 +468,9 @@ the timings and their conditions, and the remote-build option.
 - [`docs/SETTINGS.md`](docs/SETTINGS.md): every setting the web UI and the
   config partition offer, which ones this image uses, which need a reboot
   or interrupt the internet connection, and the safe mode.
+- [`docs/EPON.md`](docs/EPON.md): running the stick as an EPON ONU
+  (experimental): the two settings, what an OLT can and cannot do, how to
+  read its state.
 - [`docs/TOOLS.md`](docs/TOOLS.md): every CLI and daemon: what it does, how
   to run and restart it, what it reads, where it logs, who starts it.
 - [`docs/QUALIFICATION.md`](docs/QUALIFICATION.md): what has been checked

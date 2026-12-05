@@ -248,15 +248,20 @@ dev_hook services
 # must not register a client the kernel will then wait on forever. Not in a
 # safe-mode boot either (safe-mode.sh): the PON is off in it, so omcid has
 # no work there, and a boot that exists to be reached must not be reset
-# because omcid cannot run. A stick whose kernel predates /proc/odi_wdt/register (none we
+# because omcid cannot run. Nor on an EPON boot, where omcid does not run. A stick whose kernel predates /proc/odi_wdt/register (none we
 # ship, but a stray old image) just sees the write fail silently and
 # behaves as if no client were registered at all.
 if [ -f /var/run/safe-mode ]; then
 	crumb "odi_wdt: safe-mode boot, omcid not registered"
-elif [ -w /proc/odi_wdt/register ] && [ ! -f /etc/config/modules.off ] && [ ! -f /etc/config/omcid.off ] && [ -x /bin/omcid ]; then
+elif [ -w /proc/odi_wdt/register ] && [ ! -f /etc/config/modules.off ] && [ ! -f /etc/config/omcid.off ] && [ -x /bin/omcid ] && ! pon_is_epon; then
 	write_proc_bounded /proc/odi_wdt/register "omcid $ODI_WDT_OMCID_DEADLINE_S" 2>/dev/null || \
 		echo "rcS: could not register omcid with odi_wdt" >&2
 	crumb "odi_wdt: omcid registered, deadline ${ODI_WDT_OMCID_DEADLINE_S}s"
+elif pon_is_epon; then
+	# svc-omcid.sh parks on an EPON boot (pon-mode.sh): a client that
+	# never starts must not be waited on. oamd, which runs instead, is
+	# not a watchdog client (docs/EPON.md).
+	crumb "odi_wdt: EPON boot, omcid does not run and is not registered"
 fi
 
 # ---- the PON steps (optics, i2c/gpon/switch-init/confirm/gponsn/gponpw/

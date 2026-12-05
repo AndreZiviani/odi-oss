@@ -29,6 +29,15 @@
  */
 int odi_switch_boot_init(void);
 
+struct odi_replay_blob;	/* odi_replay_blob.h */
+
+/* odi_switch.c: the same for an EPON boot, run by the eponsw verb of
+ * /proc/odi_init (odi_epon.c) with epon_init.bin loaded: the platform
+ * settings that do not depend on the PON, the L2 clean, the dp phase of
+ * the table, and the pins. Caller holds odi_switch_lock.
+ */
+int odi_switch_epon_boot_init(const struct odi_replay_blob *table);
+
 /* odi_switch_pin.c: brings the static L2 rows that pin the stick's own
  * MACs to the CPU port in step with the addresses of the odi_nic devices
  * that are up (and their bridge). Run by the netdevice notifier and once

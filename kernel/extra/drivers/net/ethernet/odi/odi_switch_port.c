@@ -227,6 +227,7 @@ void odi_sw_host_forced_set(bool on, bool mapped)
 }
 
 bool odi_sw_pon_isolate = true;
+bool odi_sw_pon_trap_open;
 
 /* The PON port isolated from the CPU side, both ways, with
  * odi_sw_pon_isolate:
@@ -245,6 +246,14 @@ bool odi_sw_pon_isolate = true;
  * Without it the bits are set again, the all-open reset value. Ports 2
  * and 3 share the word: one read-modify-write. Ingress from the UNIs is
  * untouched: the host reaches the CPU and the fibre.
+ *
+ * With odi_sw_pon_trap_open (the EPON boot sets it) the first half is not
+ * applied: the PON port's mask keeps the CPU side. An EPON OLT manages the
+ * ONU with OAM frames, sent to a reserved multicast address and trapped to
+ * the CPU, and whether isolation filters that trap is not measured
+ * (docs/SWITCH.md#pon-port-isolation); a mask that did would leave the ONU
+ * deaf to its OLT. The NIC layer still drops every frame from the PON
+ * that no hook takes, so what reaches the IP stack does not change.
  */
 #define ODI_SW_PON_PORT			2U
 #define ODI_SW_CPU_PORT			3U
@@ -264,7 +273,10 @@ void odi_sw_pon_isolate_apply(void)
 	pon = ODI_SW_PORT_ISOLATION_EGRESS_GET(reg, pon_item);
 	cpu = ODI_SW_PORT_ISOLATION_EGRESS_GET(reg, cpu_item);
 	if (odi_sw_pon_isolate) {
-		pon &= ~ODI_SW_ISOLATION_CPU_SIDE;
+		if (odi_sw_pon_trap_open)
+			pon |= ODI_SW_ISOLATION_CPU_SIDE;
+		else
+			pon &= ~ODI_SW_ISOLATION_CPU_SIDE;
 		cpu &= ~ODI_SW_ISOLATION_PON;
 	} else {
 		pon |= ODI_SW_ISOLATION_CPU_SIDE;
@@ -279,7 +291,9 @@ void odi_sw_pon_isolate_apply(void)
 	cpu = ODI_SW_PORT_ISOLATION_EGRESS_GET(reg, cpu_item);
 	ODI_SW_LOG("PON port isolation %s: the PON port forwards to 0x%03x%s, the CPU port to 0x%03x%s\n",
 		   odi_sw_pon_isolate ? "on" : "off", (unsigned int)pon,
-		   (pon & ODI_SW_ISOLATION_CPU_SIDE) ? " (the CPU included)" : " (never the CPU)",
+		   (pon & ODI_SW_ISOLATION_CPU_SIDE) ?
+		   (odi_sw_pon_isolate ? " (the CPU included, for the OAM trap)" : " (the CPU included)") :
+		   " (never the CPU)",
 		   (unsigned int)cpu,
 		   (cpu & ODI_SW_ISOLATION_PON) ? " (the PON included)" : " (never the PON by lookup)");
 }

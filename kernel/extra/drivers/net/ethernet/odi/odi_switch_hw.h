@@ -493,6 +493,7 @@ static inline uint32_t ODI_SW_CHIP_IRQ_SETUP_POLARITY_SEL_SET(uint32_t reg, uint
  */
 #define ODI_SW_CHIP_IRQ_ENABLE_OFF	0x1d00cU
 #define ODI_SW_CHIP_IRQ_ENABLE_GPON	(1U << 10)
+#define ODI_SW_CHIP_IRQ_ENABLE_EPON	(1U << 11)
 #define ODI_SW_CHIP_IRQ_ENABLE_ACL	(1U << 7)
 #define ODI_SW_CHIP_IRQ_SOURCES		19U	/* bits 0..18 */
 static inline uint32_t ODI_SW_CHIP_IRQ_ENABLE_GPON_GET(uint32_t reg)

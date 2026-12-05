@@ -296,6 +296,19 @@ void odi_sw_vlan_members_fill(uint32_t first, uint32_t count)
 		(void)odi_switch_table_write(ODI_SW_TBL_VLAN_MEMBERS, idx, &v, 1);
 }
 
+/* The same word into every row of a range: the EPON data path gives the
+ * VLANs it opens one member set (ODI_REPLAY_FILL_VLAN_ROWS).
+ */
+static void odi_sw_vlan_rows_fill(uint32_t first, uint32_t count, uint32_t word)
+{
+	uint32_t idx;
+
+	if (first >= ODI_SW_VLAN_ID_COUNT || count > ODI_SW_VLAN_ID_COUNT - first)
+		return;
+	for (idx = first; idx < first + count; idx++)
+		(void)odi_switch_table_write(ODI_SW_TBL_VLAN_MEMBERS, idx, &word, 1);
+}
+
 /* Rule and mask of each row cleared, the A tables below pattern1 and the
  * B tables from it, and with actions both action rows after them.
  */
@@ -334,6 +347,9 @@ void odi_switch_replay_call(const struct odi_replay_event *e, const void *ctx)
 		break;
 	case ODI_REPLAY_FILL_CF_RULES_ACTIONS:
 		odi_sw_cf_rows_fill(e->offset, e->value, e->words[0], 1);
+		break;
+	case ODI_REPLAY_FILL_VLAN_ROWS:
+		odi_sw_vlan_rows_fill(e->offset, e->value, e->words[0]);
 		break;
 	}
 }

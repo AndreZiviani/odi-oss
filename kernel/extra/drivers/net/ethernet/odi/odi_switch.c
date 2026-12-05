@@ -19,12 +19,14 @@
 #include <linux/io.h>
 #include <linux/ratelimit.h>
 #include <linux/iopoll.h>
+#include <linux/delay.h>
 #include <linux/sysfs.h>
 
 #include "odi_switch_hw.h"
 #include "odi_switch_reg.h"
 #include "odi_switch_dal.h"
 #include "odi_replay_blob.h"
+#include "odi_epon_init.h"
 #include "odi_switch_cmd.h"
 #include "odi_switch_api.h"
 #include "odi_switch_l2.h"
@@ -204,6 +206,36 @@ int odi_switch_boot_init(void)
 	/* Again before omcid starts, should the write at network.sh time have
 	 * failed: the stick's MACs static on the CPU port (odi_switch_pin.c).
 	 */
+	odi_switch_pin_sync();
+	return 0;
+}
+
+/* The EPON counterpart: no platform module and no module-load replay
+ * exist for an EPON line, the data path is the dp phase of epon_init.bin
+ * (odi_epon_init.h). The waits of that phase, if it ever holds any, sleep.
+ */
+static void odi_switch_epon_delay(uint32_t usecs)
+{
+	usleep_range(usecs, usecs + usecs / 4U + 50U);
+}
+
+int odi_switch_epon_boot_init(const struct odi_replay_blob *table)
+{
+	unsigned int n;
+
+	lockdep_assert_held(&odi_switch_lock);
+	odi_sw_pon_trap_open = true;
+	odi_switch_init_platform_epon();
+	odi_switch_platform_done = true;
+	odi_switch_boot_l2_clean();
+	n = odi_epon_init_phase(table, ODI_EPON_INIT_DP, odi_switch_epon_delay);
+	if (!n) {
+		pr_err("odi_switch: epon_init.bin has no data-path records\n");
+		return -ENOENT;
+	}
+	pr_info("odi_switch: EPON data path: %u records\n", n);
+	odi_switch_init_epon_flood();
+	odi_sw_sa_moved_apply();
 	odi_switch_pin_sync();
 	return 0;
 }

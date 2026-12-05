@@ -300,6 +300,39 @@ steps, running concurrently with the respawn entries just started.
     is activating without a registered omcid, rather than hanging the
     boot on a missing or wedged daemon.
 
+## An EPON boot
+
+With `PON_MODE` 2 in the hardware settings **and** the odi-only
+`EPON_MAC_ADDR`, the address the link registers with (`pon-mode.sh`;
+either alone is a GPON boot, and `PON_MODE` 2 alone gets one line in the
+boot log), the boot is the same up to the PON
+steps and differs in three places ([`docs/EPON.md`](EPON.md)):
+
+- rcS does not register omcid with the watchdog: `svc-omcid.sh` and
+  `svc-igmpd.sh` park, and `svc-oamd.sh` starts `oamd` in their place.
+  `oamd` is not a watchdog client.
+- `rcS.pon` runs the EPON step list (`pon_steps_epon`, `rcs-lib.sh`):
+  `i2c 1`, `i2cen 1`, `laser`, the host-side SFP EEPROM, then `epon` (the
+  PON MAC mode set to EPON and the EPON MAC init), `eponsw` (the switch
+  settings and the data path: what `switch_init` is on a GPON boot, and
+  its failure holds the watchdog confirmation back the same way), the
+  watchdog confirmation, `epondg 1` only with `EPON_DYING_GASP=1`, `epondata 0` only with
+  `EPON_DATA_HOLD=1`, and `eponact`. No `gpon`, `rxsd` or `gpon*` verb is written: the kernel
+  refuses the verbs of one PON kind once the mode set of the other ran.
+- Nothing waits for a daemon: `oamd` asks the kernel once a second whether
+  the port is active and starts registering when it is.
+
+`rcS.dev` replaces `pon_steps` for its `pon-steps` override; without that
+file it falls back to `pon_steps_for_mode` (`rcs-lib.sh`), which picks the
+list of the boot. (It called the GPON list directly at first, and an EPON
+boot then ran the GPON steps with everything else EPON; `make test-rcs` has
+an `epon` set since.)
+
+A safe-mode boot is never an EPON boot: `pon-mode.sh` answers `gpon` in
+one, so it runs the GPON steps (laser off, not activated), the path that
+has run on hardware, and says so in the boot log. The kernel refuses
+`eponact` with the laser off, as it does `gponact`.
+
 ## Respawn re-provisioning
 
 What happens when omcid dies mid-boot, not at boot. Hardware finding (rc5,

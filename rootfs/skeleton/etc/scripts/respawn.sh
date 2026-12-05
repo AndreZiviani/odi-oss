@@ -74,10 +74,11 @@ DEGRADED_AFTER=${RESPAWN_DEGRADED_AFTER:-5}
 # The longest wait per daemon. omcid is critical and covered by the
 # watchdog (a 60 s ping deadline, docs/SETTINGS.md): its wait stays far
 # below that, so the budget can only stop a spin, never delay a recovery
-# the watchdog would otherwise get. dropbear is the way in, so it is kept
+# the watchdog would otherwise get. oamd is what omcid is on an EPON line
+# (no watchdog client), and gets the same wait. dropbear is the way in, so it is kept
 # short too. The rest are not on the way to the OLT or to a login.
 case $name in
-omcid)       cap=2 ;;
+omcid|oamd)  cap=2 ;;
 dropbear)    cap=10 ;;
 syslogd|confd) cap=30 ;;
 *)           cap=60 ;;

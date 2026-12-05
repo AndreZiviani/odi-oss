@@ -340,7 +340,19 @@ void odi_gpon_chip_irq_enable(void)
 		      odi_reg_read(ODI_SW_CHIP_IRQ_ENABLE_OFF) | ODI_SW_CHIP_IRQ_ENABLE_GPON);
 }
 
-uint32_t odi_gpon_chip_irq_demux(void (*gpon)(void))
+void odi_gpon_chip_irq_source_set(uint32_t source, int on)
+{
+	uint32_t reg = odi_reg_read(ODI_SW_CHIP_IRQ_ENABLE_OFF);
+
+	odi_reg_write(ODI_SW_CHIP_IRQ_ENABLE_OFF, on ? (reg | source) : (reg & ~source));
+}
+
+void odi_gpon_chip_irq_ack(uint32_t source)
+{
+	odi_reg_write(ODI_SW_CHIP_IRQ_PENDING_OFF, source);
+}
+
+uint32_t odi_gpon_chip_irq_demux(void (*gpon)(void), void (*epon)(void))
 {
 	uint32_t pending = odi_reg_read(ODI_SW_CHIP_IRQ_ENABLE_OFF);
 	unsigned int bit;
@@ -351,6 +363,14 @@ uint32_t odi_gpon_chip_irq_demux(void (*gpon)(void))
 			continue;
 		if ((1U << bit) == ODI_SW_CHIP_IRQ_ENABLE_GPON)
 			gpon();
+		if ((1U << bit) == ODI_SW_CHIP_IRQ_ENABLE_EPON && epon) {
+			/* Serviced later, in process context: epon() masks
+			 * the source, and whoever services it acks and
+			 * unmasks.
+			 */
+			epon();
+			continue;
+		}
 		odi_reg_write(ODI_SW_CHIP_IRQ_PENDING_OFF, 1U << bit);
 	}
 	return pending;

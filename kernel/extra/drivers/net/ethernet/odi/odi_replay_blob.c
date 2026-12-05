@@ -133,6 +133,10 @@ static int odi_replay_check_call(const uint8_t *rec, const char **why)
 		rows = ODI_REPLAY_FILL_CF_ROW_COUNT;
 		want_words = 1;
 		break;
+	case ODI_REPLAY_FILL_VLAN_ROWS:
+		rows = ODI_REPLAY_FILL_VLAN_ROW_COUNT;
+		want_words = 1;
+		break;
 	default:
 		*why = "call record fill unknown";
 		return -EINVAL;
@@ -145,7 +149,8 @@ static int odi_replay_check_call(const uint8_t *rec, const char **why)
 		*why = "call record word count wrong for its fill";
 		return -EINVAL;
 	}
-	if (want_words && odi_replay_word(rec, 0) > ODI_REPLAY_FILL_CF_ROW_COUNT) {
+	if (want_words && fill != ODI_REPLAY_FILL_VLAN_ROWS &&
+	    odi_replay_word(rec, 0) > ODI_REPLAY_FILL_CF_ROW_COUNT) {
 		*why = "call record first pattern-1 row out of range";
 		return -EINVAL;
 	}
@@ -184,8 +189,13 @@ static int odi_replay_check_modload(const uint8_t *rec, const char **why)
 			*why = "modload table record category or reg_group out of range";
 			return -EINVAL;
 		}
-		if (kind == ODI_REPLAY_CALL)
+		if (kind == ODI_REPLAY_CALL) {
+			if (odi_replay_be16(rec + ODI_REPLAY_REC_TABLE) == ODI_REPLAY_FILL_VLAN_ROWS) {
+				*why = "call record fill vlan_rows outside an epon init blob";
+				return -EINVAL;
+			}
 			return odi_replay_check_call(rec, why);
+		}
 		return odi_replay_check_payload(rec, 1, why);
 	}
 	/* No SoC-window kind: only the sdkinit and board sequences carry
@@ -212,14 +222,92 @@ static int odi_replay_check_sdkinit(const uint8_t *rec, uint8_t prev_verb, const
 		*why = "sdkinit records not grouped by verb";
 		return -EINVAL;
 	}
-	if (kind == ODI_REPLAY_CALL)
+	if (kind == ODI_REPLAY_CALL) {
+		if (odi_replay_be16(rec + ODI_REPLAY_REC_TABLE) == ODI_REPLAY_FILL_VLAN_ROWS) {
+			*why = "call record fill vlan_rows outside an epon init blob";
+			return -EINVAL;
+		}
 		return odi_replay_check_call(rec, why);
+	}
 	if (kind != ODI_REPLAY_REG && kind != ODI_REPLAY_TABLE &&
 	    kind != ODI_REPLAY_SOC) {
 		*why = "sdkinit record kind out of range";
 		return -EINVAL;
 	}
 	return odi_replay_check_payload(rec, kind == ODI_REPLAY_TABLE, why);
+}
+
+/* An EPON init record: FIELD (one word, the mask, with the value inside
+ * it), TABLE, SOC, CALL or DELAY, grouped by phase. No REG record: every
+ * register write of this table names the bits it changes.
+ */
+static int odi_replay_check_epon(const uint8_t *rec, uint8_t prev_phase, const char **why)
+{
+	uint8_t kind = rec[ODI_REPLAY_REC_KIND];
+	uint8_t phase = rec[ODI_REPLAY_REC_VERB];
+	uint16_t n_words = odi_replay_be16(rec + ODI_REPLAY_REC_N_WORDS);
+	uint32_t value = odi_replay_be32(rec + ODI_REPLAY_REC_VALUE);
+	unsigned int w;
+
+	if (rec[ODI_REPLAY_REC_CATEGORY] != 0 || rec[ODI_REPLAY_REC_REG_GROUP] != 0) {
+		*why = "epon init record reserved field nonzero";
+		return -EINVAL;
+	}
+	if (phase >= ODI_REPLAY_BLOB_EPON_PHASES) {
+		*why = "epon init record phase out of range";
+		return -EINVAL;
+	}
+	if (phase < prev_phase) {
+		*why = "epon init records not grouped by phase";
+		return -EINVAL;
+	}
+	switch (kind) {
+	case ODI_REPLAY_FIELD:
+		if (n_words != 1 || odi_replay_be16(rec + ODI_REPLAY_REC_TABLE) != 0) {
+			*why = "field record carries a table or more than a mask";
+			return -EINVAL;
+		}
+		for (w = 1; w < ODI_REPLAY_BLOB_MAX_WORDS; w++) {
+			if (odi_replay_word(rec, w) != 0) {
+				*why = "field record carries a table or more than a mask";
+				return -EINVAL;
+			}
+		}
+		if (odi_replay_word(rec, 0) == 0) {
+			*why = "field record with an empty mask";
+			return -EINVAL;
+		}
+		if (value & ~odi_replay_word(rec, 0)) {
+			*why = "field record value has bits outside its mask";
+			return -EINVAL;
+		}
+		return 0;
+	case ODI_REPLAY_DELAY:
+		if (n_words != 0 || odi_replay_be16(rec + ODI_REPLAY_REC_TABLE) != 0 ||
+		    odi_replay_be32(rec + ODI_REPLAY_REC_OFFSET) != 0) {
+			*why = "delay record carries more than its time";
+			return -EINVAL;
+		}
+		for (w = 0; w < ODI_REPLAY_BLOB_MAX_WORDS; w++) {
+			if (odi_replay_word(rec, w) != 0) {
+				*why = "delay record carries more than its time";
+				return -EINVAL;
+			}
+		}
+		if (value == 0 || value > ODI_REPLAY_BLOB_DELAY_MAX_US) {
+			*why = "delay record time out of range";
+			return -EINVAL;
+		}
+		return 0;
+	case ODI_REPLAY_CALL:
+		return odi_replay_check_call(rec, why);
+	case ODI_REPLAY_TABLE:
+	case ODI_REPLAY_SOC:
+		return odi_replay_check_payload(rec, kind == ODI_REPLAY_TABLE, why);
+	default:
+		*why = "epon init record kind out of range";
+		return -EINVAL;
+	}
 }
 
 static int odi_replay_check_gpon(const uint8_t *rec, const char **why)
@@ -313,6 +401,10 @@ int odi_replay_blob_parse(const uint8_t *data, size_t size, enum odi_replay_tabl
 		case ODI_REPLAY_TABLE_GPON_INIT:
 			rc = odi_replay_check_gpon(rec, why);
 			break;
+		case ODI_REPLAY_TABLE_EPON_INIT:
+			rc = odi_replay_check_epon(rec, prev_verb, why);
+			prev_verb = rec[ODI_REPLAY_REC_VERB];
+			break;
 		default:
 			*why = "unknown table";
 			rc = -EINVAL;
@@ -341,7 +433,7 @@ void odi_replay_blob_event(const struct odi_replay_blob *blob, uint32_t i,
 	}
 	rec = blob->records + (size_t)i * ODI_REPLAY_BLOB_RECORD_SIZE;
 	e->kind = rec[ODI_REPLAY_REC_KIND];
-	e->verb = rec[ODI_REPLAY_REC_VERB];	/* 0 outside sdkinit (parse checks) */
+	e->verb = rec[ODI_REPLAY_REC_VERB];	/* the sdkinit verb or the EPON init phase; 0 elsewhere (parse checks) */
 	e->sn_word = 0;
 	if (blob->table == ODI_REPLAY_TABLE_GPON_INIT &&
 	    rec[ODI_REPLAY_REC_SN_WORD] != ODI_REPLAY_BLOB_GPON_SN_WORD_NONE)

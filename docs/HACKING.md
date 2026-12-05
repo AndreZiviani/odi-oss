@@ -533,7 +533,10 @@ In order:
    `rootfs/skeleton/etc/config_default_hs.xml`), and `flash set PON_MODE 1`
    puts it back. Setting `PON_DETECT_ENABLE` to 0 stops the rewrite but not
    the detector; a stick still on the factory placeholder serial never runs
-   it. Our image is GPON only and never rewrites the PON type.
+   it. Our image never rewrites the PON type, and a 2 the stock firmware
+   left in the store does not make it an EPON ONU: that takes the odi-only
+   `EPON_MAC_ADDR` as well (`docs/EPON.md`), and without it the boot log
+   says once that `PON_MODE` is 2 and the boot is GPON.
    [`docs/kb/rtl9601-pondetect-pon-mode-rewrite.md`](kb/rtl9601-pondetect-pon-mode-rewrite.md).
 5. **Rebooting every 120 s?** `confirm-arp` left on a stick whose host no longer
    answers at the address in it holds the confirmation back on every boot; remove it

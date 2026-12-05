@@ -4,15 +4,15 @@
 
 """Register-replay firmware blobs: the on-disk format the odi driver set
 loads with request_firmware() from /lib/firmware/odi/, written by
-mksdkinit.py, mkmodload.py and mkgponinit.py, read back here for tests and
-for review.
+mksdkinit.py, mkmodload.py, mkgponinit.py and mkeponinit.py, read back here
+for tests and for review.
 
     replayblob.py build <in.txt> <out.bin>
     replayblob.py build-tables [<outdir>]
 
-The text in tools/regtrace/tables/ is the source of the three blobs: build
+The text in tools/regtrace/tables/ is the source of the four blobs: build
 turns one text file into its blob (out.bin "-" writes it to stdout), and
-build-tables writes all three into outdir, out/firmware/odi/ when none is
+build-tables writes all four into outdir, out/firmware/odi/ when none is
 given, rewriting a file only when its bytes change. The image build, the
 host tests and the SBOM read that output; nothing under rootfs/ holds a
 blob. The text format is the one dump prints (one line per record, see
@@ -76,7 +76,8 @@ Header, HEADER_SIZE (24) bytes:
 
     0   u32  magic        MAGIC, "ODIR"
     4   u16  version      VERSION
-    6   u16  table        TABLE_SDKINIT, TABLE_MODLOAD or TABLE_GPON_INIT
+    6   u16  table        TABLE_SDKINIT, TABLE_MODLOAD, TABLE_GPON_INIT or
+                          TABLE_EPON_INIT
     8   u16  header_size  HEADER_SIZE
     10  u16  record_size  RECORD_SIZE
     12  u32  count        number of records
@@ -112,8 +113,32 @@ Record, GPON init table:
     2   u16  reserved     0
     4.. same as the switch record from byte 4 on
 
+Record, EPON init table (mkeponinit.py; the switch record layout with the
+phase in the verb byte):
+
+    0   u8   kind         KIND_FIELD, KIND_TABLE, KIND_SOC, KIND_CALL or
+                          KIND_DELAY
+    1   u16  reserved     0
+    3   u8   phase        index into EPON_PHASES
+    4   u16  table        TABLE: switch table id; CALL: FILL_*; else 0
+    6   u16  n_words      FIELD: 1; TABLE: 1..MAX_WORDS; CALL: FILL_WORDS;
+                          else 0
+    8   u32  offset       FIELD: MMIO offset; TABLE: row index; SOC:
+                          address; CALL: first row; DELAY: 0
+    12  u32  value        FIELD: the bits to write, within the mask; SOC:
+                          the word; CALL: row count; DELAY: microseconds
+    16  u32  words[5]     FIELD: words[0] is the mask, the bits of the
+                          register the write changes; TABLE and CALL as
+                          above
+
+A FIELD record is a read-modify-write of the masked bits only: the EPON
+sequences come from code that writes register fields, and what the rest of
+a register holds on a stick is not theirs to set. A DELAY record is a wait
+the sequence makes between two writes.
+
 sdkinit records are stored grouped by verb, in SDKINIT_VERBS order, each
-verb in capture order; a verb with nothing to replay has no records.
+verb in capture order; a verb with nothing to replay has no records. EPON
+init records are grouped by phase the same way, in EPON_PHASES order.
 """
 import os
 import struct
@@ -131,15 +156,25 @@ MAX_RECORDS = 65536
 TABLE_SDKINIT = 1
 TABLE_MODLOAD = 2
 TABLE_GPON_INIT = 3
+TABLE_EPON_INIT = 4
 TABLE_NAMES = {TABLE_SDKINIT: "sdkinit", TABLE_MODLOAD: "modload",
-               TABLE_GPON_INIT: "gpon_init"}
+               TABLE_GPON_INIT: "gpon_init", TABLE_EPON_INIT: "epon_init"}
 
 KIND_REG = 0
 KIND_TABLE = 1
 KIND_SOC = 2
 KIND_CALL = 3
+KIND_FIELD = 4
+KIND_DELAY = 5
 KIND_NAMES = {KIND_REG: "REG", KIND_TABLE: "TABLE", KIND_SOC: "SOC",
-              KIND_CALL: "CALL"}
+              KIND_CALL: "CALL", KIND_FIELD: "FIELD", KIND_DELAY: "DELAY"}
+
+# The phases of the EPON bring-up (enum odi_epon_init_phase,
+# odi_epon_init.h): index N is the verb byte of an epon_init record.
+# Append only.
+EPON_PHASES = ("modeset", "pins", "mac", "dp")
+# The longest wait one DELAY record may ask for, in microseconds.
+EPON_DELAY_MAX_US = 1000000
 
 # The switch tables the fills write (enum odi_sw_table, odi_switch_hw.h).
 TBL_CLS_DS_ACTION = 11
@@ -153,16 +188,21 @@ TBL_VLAN_MEMBERS = 23
 # The table fills of a CALL record (enum odi_replay_fill), their row
 # bounds and how many argument words each takes. The CF fills take one:
 # the first row of pattern 1, CF_ROW_COUNT when every row is pattern 0.
+# VLAN_ROWS (the EPON init table only) writes one given word to a range of
+# VLAN rows: its one argument is that word.
 FILL_VLAN_MEMBERS = 1
 FILL_CF_RULES = 2
 FILL_CF_RULES_ACTIONS = 3
+FILL_VLAN_ROWS = 4
 FILL_NAMES = {FILL_VLAN_MEMBERS: "vlan_members", FILL_CF_RULES: "cf_rules",
-              FILL_CF_RULES_ACTIONS: "cf_rules_actions"}
+              FILL_CF_RULES_ACTIONS: "cf_rules_actions",
+              FILL_VLAN_ROWS: "vlan_rows"}
 VLAN_ROW_COUNT = 4096
 CF_ROW_COUNT = 256
 FILL_ROWS = {FILL_VLAN_MEMBERS: VLAN_ROW_COUNT, FILL_CF_RULES: CF_ROW_COUNT,
-             FILL_CF_RULES_ACTIONS: CF_ROW_COUNT}
-FILL_WORDS = {FILL_VLAN_MEMBERS: 0, FILL_CF_RULES: 1, FILL_CF_RULES_ACTIONS: 1}
+             FILL_CF_RULES_ACTIONS: CF_ROW_COUNT, FILL_VLAN_ROWS: VLAN_ROW_COUNT}
+FILL_WORDS = {FILL_VLAN_MEMBERS: 0, FILL_CF_RULES: 1, FILL_CF_RULES_ACTIONS: 1,
+              FILL_VLAN_ROWS: 1}
 VLAN_MEMBERS_SENTINEL = 0xf0
 # compact turns a run into a CALL record only from this many rows on: the
 # sweeps are hundreds of rows, a single cleared row stays a TABLE record.
@@ -230,12 +270,24 @@ def switch_call(fill, first, count, args=(), category=0, verb=0):
                                first, count, *_words(args))
 
 
+def epon_field(offset, mask, value, phase=0):
+    return _RECORD_SWITCH.pack(KIND_FIELD, 0, 0, phase, 0, 1, offset, value,
+                               *_words((mask,)))
+
+
+def epon_delay(usecs, phase=0):
+    return _RECORD_SWITCH.pack(KIND_DELAY, 0, 0, phase, 0, 0, 0, usecs, *_words(()))
+
+
 def fill_rows(fill, first, count, args):
     """The (table, row, words) writes of a fill, in order."""
     out = []
     for i in range(first, first + count):
         if fill == FILL_VLAN_MEMBERS:
             out.append((TBL_VLAN_MEMBERS, i, (VLAN_MEMBERS_SENTINEL,)))
+            continue
+        if fill == FILL_VLAN_ROWS:
+            out.append((TBL_VLAN_MEMBERS, i, (args[0],)))
             continue
         b = i >= args[0]
         out.append((TBL_CLS_RULE_B if b else TBL_CLS_RULE_A, i, (0, 0)))
@@ -259,7 +311,7 @@ def check_call(rec):
     if n != FILL_WORDS[fill]:
         raise ValueError("call record has %d words, fill %s takes %d"
                          % (n, FILL_NAMES[fill], FILL_WORDS[fill]))
-    if n and words[0] > CF_ROW_COUNT:
+    if n and fill != FILL_VLAN_ROWS and words[0] > CF_ROW_COUNT:
         raise ValueError("call record pattern-1 row %d out of range" % words[0])
     if any(words[n:]):
         raise ValueError("call record has nonzero padding past its words")
@@ -281,6 +333,15 @@ def _match_fill(fill, records, i):
     if head[0] != KIND_TABLE:
         return None
     first = head[5]
+    if fill == FILL_VLAN_ROWS:
+        # A run of VLAN rows that all hold the word of the first one.
+        if head[4] != TBL_VLAN_MEMBERS or len(head[6]) != 1:
+            return None
+        count = 0
+        while (first + count < VLAN_ROW_COUNT and i + count < len(records) and
+               _row(records[i + count]) == head[:5] + (first + count, head[6])):
+            count += 1
+        return (count, head[6]) if count >= FILL_MIN_ROWS else None
     per_row = len(fill_rows(fill, 0, 1, (CF_ROW_COUNT,)))
     split = None
     count = 0
@@ -308,15 +369,18 @@ def _match_fill(fill, records, i):
 
 def compact_records(table, records):
     """records with each uniform sweep replaced by a CALL record."""
-    if table not in (TABLE_SDKINIT, TABLE_MODLOAD):
-        raise ValueError("only sdkinit and modload blobs take call records")
+    if table not in (TABLE_SDKINIT, TABLE_MODLOAD, TABLE_EPON_INIT):
+        raise ValueError("only sdkinit, modload and epon_init blobs take call records")
+    fills = (FILL_CF_RULES_ACTIONS, FILL_CF_RULES, FILL_VLAN_MEMBERS)
+    if table == TABLE_EPON_INIT:
+        fills += (FILL_VLAN_ROWS,)
     out = []
     i = 0
     while i < len(records):
         _kind, cat, _grp, verb, _tbl, first, _w = _row(records[i])
         # The widest row first: a CF_RULES_ACTIONS row starts like a
         # CF_RULES one.
-        for fill in (FILL_CF_RULES_ACTIONS, FILL_CF_RULES, FILL_VLAN_MEMBERS):
+        for fill in fills:
             m = _match_fill(fill, records, i)
             if m:
                 count, args = m
@@ -336,7 +400,7 @@ def expand_records(table, records):
         if rec[0] != KIND_CALL:
             out.append(rec)
             continue
-        if table not in (TABLE_SDKINIT, TABLE_MODLOAD):
+        if table not in (TABLE_SDKINIT, TABLE_MODLOAD, TABLE_EPON_INIT):
             raise ValueError("call record in a %s blob" % TABLE_NAMES[table])
         fill, first, count, args = check_call(rec)
         _k, cat, _grp, verb, *_rest = _RECORD_SWITCH.unpack(rec)
@@ -423,6 +487,12 @@ def dump_record(table, rec):
     kind, cat, grp, verb, tbl, n, offset, value, *words = _RECORD_SWITCH.unpack(rec)
     if table == TABLE_SDKINIT:
         prefix = "%s " % (SDKINIT_VERBS[verb] if verb < len(SDKINIT_VERBS) else "verb%d" % verb)
+    elif table == TABLE_EPON_INIT:
+        prefix = "%s " % (EPON_PHASES[verb] if verb < len(EPON_PHASES) else "phase%d" % verb)
+        if kind == KIND_FIELD:
+            return "%sFIELD off=0x%08x mask=0x%08x val=0x%08x" % (prefix, offset, words[0], value)
+        if kind == KIND_DELAY:
+            return "%sDELAY us=%d" % (prefix, value)
     else:
         prefix = "cat=%d grp=%d " % (cat, grp)
     if kind == KIND_TABLE:
@@ -442,7 +512,7 @@ def record_offset(table, rec):
         kind, _sn, _res, _tbl, _n, offset, *_rest = _RECORD_GPON.unpack(rec)
     else:
         kind, _c, _g, _v, _tbl, _n, offset, *_rest = _RECORD_SWITCH.unpack(rec)
-    return offset if kind == KIND_REG else None
+    return offset if kind in (KIND_REG, KIND_FIELD) else None
 
 
 def load_regnames(path=REGNAMES):
@@ -508,6 +578,36 @@ def check_record(table, rec, prev_verb=0):
             raise ValueError(why)
         return
     kind, cat, grp, verb, tbl, n, _off, value, *words = _RECORD_SWITCH.unpack(rec)
+    if table == TABLE_EPON_INIT:
+        if cat or grp:
+            raise ValueError("epon init record reserved field nonzero")
+        if verb >= len(EPON_PHASES):
+            raise ValueError("epon init record phase out of range")
+        if verb < prev_verb:
+            raise ValueError("epon init records not grouped by phase")
+        if kind == KIND_FIELD:
+            if n != 1 or tbl or any(words[1:]):
+                raise ValueError("field record carries a table or more than a mask")
+            if words[0] == 0:
+                raise ValueError("field record with an empty mask")
+            if value & ~words[0] & 0xffffffff:
+                raise ValueError("field record value has bits outside its mask")
+            return
+        if kind == KIND_DELAY:
+            if n or tbl or _off or any(words):
+                raise ValueError("delay record carries more than its time")
+            if not 1 <= value <= EPON_DELAY_MAX_US:
+                raise ValueError("delay record time out of range")
+            return
+        if kind == KIND_CALL:
+            check_call(rec)
+            return
+        if kind not in (KIND_TABLE, KIND_SOC):
+            raise ValueError("epon init record kind out of range")
+        why = _payload_ok(kind == KIND_TABLE, n, value, tbl, words)
+        if why:
+            raise ValueError(why)
+        return
     if table == TABLE_MODLOAD:
         if verb:
             raise ValueError("modload record carries a verb")
@@ -529,7 +629,9 @@ def check_record(table, rec, prev_verb=0):
         if kind not in (KIND_REG, KIND_TABLE, KIND_SOC, KIND_CALL):
             raise ValueError("sdkinit record kind out of range")
     if kind == KIND_CALL:
-        check_call(rec)
+        fill = check_call(rec)[0]
+        if fill == FILL_VLAN_ROWS:
+            raise ValueError("call record fill vlan_rows outside an epon_init blob")
         return
     why = _payload_ok(kind == KIND_TABLE, n, value, tbl, words)
     if why:
@@ -597,6 +699,18 @@ def parse_record(table, line):
             raise ValueError("unknown verb %r" % (t[0] if t else ""))
         verb = SDKINIT_VERBS.index(t[0])
         t = t[1:]
+    elif table == TABLE_EPON_INIT:
+        if not t or t[0] not in EPON_PHASES:
+            raise ValueError("unknown phase %r" % (t[0] if t else ""))
+        verb = EPON_PHASES.index(t[0])
+        t = t[1:]
+        if t[:1] == ["FIELD"] and len(t) == 4:
+            return epon_field(_hex32(t[1], "off"), _hex32(t[2], "mask"),
+                              _hex32(t[3], "val"), verb)
+        if t[:1] == ["DELAY"] and len(t) == 2:
+            return epon_delay(_field(t[1], "us", 0, 0xffffffff), verb)
+        if t[:1] == ["REG"]:
+            raise ValueError("an epon_init register write is a FIELD record")
     else:
         if len(t) < 2:
             raise ValueError("not a modload record")
@@ -660,7 +774,7 @@ def parse_text(text):
             check_record(table, rec, prev_verb)
         except (ValueError, struct.error) as e:
             raise ValueError("line %d: %s" % (i, e)) from None
-        if table == TABLE_SDKINIT:
+        if table in (TABLE_SDKINIT, TABLE_EPON_INIT):
             prev_verb = rec[3]
         records.append(rec)
         if len(records) > MAX_RECORDS:

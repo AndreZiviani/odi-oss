@@ -86,8 +86,9 @@ struct odi_gpon_line_sample {
 };
 void odi_gpon_line_sample(struct odi_gpon_fsm *fsm, int watch, struct odi_gpon_line_sample *out);
 
-/* The switch interrupt line (IRQ 8, "apl_sw"), whose one consumer is the
- * GPON block: CHIP_IRQ_* in odi_switch_hw.h.
+/* The switch interrupt line (IRQ 8, "apl_sw"), whose consumers are the
+ * GPON block and, on an EPON boot, the EPON MAC: CHIP_IRQ_* in
+ * odi_switch_hw.h.
  *
  * odi_gpon_chip_irq_reset(): polarity high, every source masked, every
  * latched status cleared, as the stock intr and irq steps do; at boot,
@@ -102,11 +103,22 @@ void odi_gpon_line_sample(struct odi_gpon_fsm *fsm, int watch, struct odi_gpon_l
  * (write 1 to clear), serviced or not. The ACL source
  * is enabled by the acl replay with nothing to service it, and a source
  * left pending holds the level-triggered line up: an interrupt storm.
- * Returns the bits it acked; 0 is a spurious interrupt.
+ * The EPON source is the exception when epon is not NULL: epon() is
+ * called and the source is not acked. Its service needs odi_switch_lock,
+ * a mutex, so epon() must mask the source (the line then drops) and have
+ * it serviced in process context, where it is acked and unmasked, the
+ * order the stock handler keeps. Returns the bits it found pending and
+ * enabled; 0 is a spurious interrupt.
+ *
+ * odi_gpon_chip_irq_source_set(), odi_gpon_chip_irq_ack(): one source
+ * masked or unmasked (a read-modify-write of CHIP_IRQ_ENABLE, so under
+ * whatever keeps the handler out), and its latched status cleared.
  */
 void odi_gpon_chip_irq_reset(void);
 void odi_gpon_chip_irq_enable(void);
-uint32_t odi_gpon_chip_irq_demux(void (*gpon)(void));
+void odi_gpon_chip_irq_source_set(uint32_t source, int on);
+void odi_gpon_chip_irq_ack(uint32_t source);
+uint32_t odi_gpon_chip_irq_demux(void (*gpon)(void), void (*epon)(void));
 
 /* The USF_EQ_DELAY fields last written (hw_apply_eqd() in odi_gpon_hw.c);
  * 0/0 before the first Upstream_Overhead.

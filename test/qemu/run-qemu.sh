@@ -671,7 +671,13 @@ DIAG_LOID=QemuLoid-77665544
 sshx "printf '<Config>\n\t<Value Name=\"GPON_SN\" Value=\"%s\"/>\n\t<Value Name=\"ELAN_MAC_ADDR\" Value=\"%s\"/>\n</Config>\n' $DIAG_SN $DIAG_MAC > /etc/config/lastgood_hs.xml"
 sshx "sed -i 's|</Config>|\t<Value Name=\"LOID\" Value=\"$DIAG_LOID\"/>\n</Config>|' /etc/config/lastgood.xml"
 sshx "grep -c '$DIAG_LOID' /etc/config/lastgood.xml" | grep -qx 1 || fail "could not plant the LOID in lastgood.xml"
-sshx "echo 'harness: sn=$DIAG_SN mixed=$DIAG_SN_MIXED snhex=$DIAG_SN_HEX ph=$DIAG_SN_PH mac=$DIAG_MAC_COLON loid=$DIAG_LOID' > /var/log/qemu-ident.log"
+# The address an EPON link registers with, the one identity value that is
+# an odi-only key: in odi.conf with colons, quoted in the log run together.
+DIAG_EPON_MAC=02:f6:e7:d8:c9:ba
+DIAG_EPON_MAC_BARE=02f6e7d8c9ba
+sshx "echo 'EPON_MAC_ADDR=$DIAG_EPON_MAC' >> /etc/config/odi.conf"
+sshx "grep -c '^EPON_MAC_ADDR=$DIAG_EPON_MAC\$' /etc/config/odi.conf" | grep -qx 1 || fail "could not plant EPON_MAC_ADDR in odi.conf"
+sshx "echo 'harness: sn=$DIAG_SN mixed=$DIAG_SN_MIXED snhex=$DIAG_SN_HEX ph=$DIAG_SN_PH mac=$DIAG_MAC_COLON loid=$DIAG_LOID epon=$DIAG_EPON_MAC_BARE' > /var/log/qemu-ident.log"
 # A short secret, the factory USER_PASSWORD, which is also a piece of
 # words the bundle carries: scrubbed where it stands alone, as text and as
 # hex, and left inside a longer word (userland_ok, in MANIFEST.txt here,
@@ -747,11 +753,14 @@ for secret in "$DIAG_PLOAM" "$DIAG_LOIDPW" "$DIAG_LOIDPW_HEX" "$DIAG_WEBPW"; do
 		fail "a secret value is in the bundle, in the files above"
 	fi
 done
-for ident in "$DIAG_SN" "$DIAG_SN_MIXED" "$DIAG_SN_HEX" "$DIAG_SN_PH" "$DIAG_MAC" "$DIAG_MAC_COLON" "$DIAG_LOID"; do
+for ident in "$DIAG_SN" "$DIAG_SN_MIXED" "$DIAG_SN_HEX" "$DIAG_SN_PH" "$DIAG_MAC" "$DIAG_MAC_COLON" "$DIAG_LOID" \
+	"$DIAG_EPON_MAC" "$DIAG_EPON_MAC_BARE"; do
 	if grep -r -l -i -F "$ident" "$D"; then
 		fail "an identifier ($ident) is unmasked in the bundle, in the files above"
 	fi
 done
+grep -q '^EPON_MAC_ADDR=MASKED-c9ba$' "$D/config/odi.conf" || fail "EPON_MAC_ADDR is not masked to its last four in the config copy: $(grep EPON_MAC "$D/config/odi.conf")"
+grep -q ' epon=MASKED-c9ba$' "$D/log/qemu-ident.log" || fail "the EPON address is not masked in the log: $(cat "$D/log/qemu-ident.log")"
 grep -q 'Name="GPON_SN" Value="MASKED-ABCD"' "$D/config/lastgood_hs.xml" || fail "GPON_SN is not masked to its last four in the config copy"
 grep -q 'mac=MASKED-D4E5 ' "$D/log/qemu-ident.log" || fail "the colon MAC is not masked in the log: $(cat "$D/log/qemu-ident.log")"
 grep -q 'harness: syslog: ploam=REDACTED .* mac=MASKED-D4E5 ' "$D/syslog.txt" || fail "the syslog copy is not scrubbed: $(grep 'harness: syslog' "$D/syslog.txt")"

@@ -1,11 +1,11 @@
 /* SPDX-FileCopyrightText: 2026 Andre Ziviani */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * odi_replay_blob.h -- the register-replay firmware blobs: three of the
- * captured write sequences odi_replay_run() replays (the sdkinit verbs,
- * the module-load replay, the GPON boot init), kept out of the kernel
- * image and loaded with request_firmware() from /lib/firmware/odi/ when a
- * trigger needs one.
+ * odi_replay_blob.h -- the register-replay firmware blobs: four of the
+ * write sequences odi_replay_run() replays (the sdkinit verbs, the
+ * module-load replay, the GPON boot init, the EPON init), kept out of the
+ * kernel image and loaded with request_firmware() from /lib/firmware/odi/
+ * when a trigger needs one.
  *
  * tools/regtrace/replayblob.py writes and dumps this format and its
  * docstring is the byte-level reference; the two must agree field for
@@ -43,9 +43,16 @@
  *   GPON init record: byte 1 is sn_word (0xff for none), bytes 2..3 are
  *   reserved (0), the rest as the switch record. Byte 3 carries no verb.
  *
+ *   EPON init record: the switch record with bytes 1..2 reserved (0) and
+ *   the phase (enum odi_epon_init_phase) in byte 3. Its kinds are FIELD
+ *   (n_words 1, words[0] the mask, value within it), TABLE, SOC, CALL and
+ *   DELAY (value the microseconds, 1..ODI_REPLAY_BLOB_DELAY_MAX_US, every
+ *   other field 0); it has no REG record.
+ *
  * odi_replay_blob_parse() checks the header, the size, the CRC and then
  * every record against the rules of its table (kind, field ranges,
- * unused fields zero, sdkinit records grouped by verb) before a caller
+ * unused fields zero, sdkinit records grouped by verb, EPON init records
+ * by phase) before a caller
  * sees any of it, so odi_replay_run() can decode records without checking
  * them again: a truncated, corrupted or mis-generated file is refused
  * whole, never half applied.
@@ -93,6 +100,13 @@
 #define ODI_REPLAY_BLOB_GPON_SN_WORD_MIN	1U
 #define ODI_REPLAY_BLOB_GPON_SN_WORD_MAX	4U
 
+/* The EPON init phases a record may name (enum odi_epon_init_phase,
+ * odi_epon_init.h, which checks the count against its enum), and the
+ * longest wait one DELAY record may ask for.
+ */
+#define ODI_REPLAY_BLOB_EPON_PHASES	4U
+#define ODI_REPLAY_BLOB_DELAY_MAX_US	1000000U
+
 /* The table fills a CALL record names. Each writes rows offset ..
  * offset + value - 1 in order, row by row, with the tables of one row in
  * the order listed; every row is the same, so the record carries no row
@@ -106,11 +120,15 @@
  *                     tables from it. One word.
  *   CF_RULES_ACTIONS  CF_RULES, then CLS_DS_ACTION and CLS_US_ACTION,
  *                     zero. One word, as CF_RULES.
+ *   VLAN_ROWS         VLAN_MEMBERS, one word, words[0]: the rows the EPON
+ *                     data path gives one member set. The EPON init table
+ *                     only. One word.
  */
 enum odi_replay_fill {
 	ODI_REPLAY_FILL_VLAN_MEMBERS = 1,
 	ODI_REPLAY_FILL_CF_RULES = 2,
 	ODI_REPLAY_FILL_CF_RULES_ACTIONS = 3,
+	ODI_REPLAY_FILL_VLAN_ROWS = 4,
 };
 
 /* The rows each fill may cover: the VLAN table by VID, the CF tables. */
@@ -121,12 +139,14 @@ enum odi_replay_table {
 	ODI_REPLAY_TABLE_SDKINIT = 1,
 	ODI_REPLAY_TABLE_MODLOAD = 2,
 	ODI_REPLAY_TABLE_GPON_INIT = 3,
+	ODI_REPLAY_TABLE_EPON_INIT = 4,
 };
 
 /* Paths under the firmware search path (/lib/firmware). */
 #define ODI_REPLAY_FW_SDKINIT		"odi/sdkinit.bin"
 #define ODI_REPLAY_FW_MODLOAD		"odi/modload.bin"
 #define ODI_REPLAY_FW_GPON_INIT		"odi/gpon_init.bin"
+#define ODI_REPLAY_FW_EPON_INIT		"odi/epon_init.bin"
 
 /* A table of count records for odi_replay_run(): either a validated file,
  * records of ODI_REPLAY_BLOB_RECORD_SIZE bytes borrowed from whoever owns
@@ -148,8 +168,9 @@ struct odi_replay_blob {
 int odi_replay_blob_parse(const uint8_t *data, size_t size, enum odi_replay_table table,
 			  struct odi_replay_blob *out, const char **why);
 
-/* Record i of blob, decoded: verb is set for an sdkinit record, sn_word
- * (1..4) for a GPON init record that takes a serial-number word.
+/* Record i of blob, decoded: verb is set for an sdkinit record and holds
+ * the phase of an EPON init record, sn_word (1..4) is set for a GPON init
+ * record that takes a serial-number word.
  */
 void odi_replay_blob_event(const struct odi_replay_blob *blob, uint32_t i,
 			   struct odi_replay_event *e);

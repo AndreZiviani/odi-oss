@@ -46,6 +46,21 @@ int odi_gpon_verb(const char *verb, const char *arg)
 	return stub_gpon_ret;
 }
 
+static int stub_epon_calls;
+static char stub_epon_last_verb[64];
+static char stub_epon_last_arg[64];
+static int stub_epon_ret;
+
+int odi_epon_verb(const char *verb, const char *arg)
+{
+	stub_epon_calls++;
+	strncpy(stub_epon_last_verb, verb, sizeof(stub_epon_last_verb) - 1);
+	stub_epon_last_arg[0] = 0;
+	if (arg)
+		strncpy(stub_epon_last_arg, arg, sizeof(stub_epon_last_arg) - 1);
+	return stub_epon_ret;
+}
+
 static int stub_optics_calls;
 static int stub_laser_calls;
 static const char *stub_laser_last_arg;
@@ -82,6 +97,11 @@ static void reset(void)
 	stub_gpon_last_verb[0] = 0;
 	stub_gpon_last_arg[0] = 0;
 	stub_gpon_ret = 0;
+	stub_epon_calls = 0;
+	stub_epon_last_verb[0] = 0;
+	stub_epon_last_arg[0] = 0;
+	stub_epon_ret = 0;
+	odi_init_pon = ODI_INIT_PON_NONE;
 }
 
 int main(void)
@@ -169,6 +189,62 @@ int main(void)
 	stub_sdkinit_ret = -1;
 	rc = odi_init_apply("nonsense_verb", NULL);
 	CHECK(rc == -ENOSYS, "unknown verb name -> -ENOSYS the same way");
+
+	/* Every EPON verb routes to odi_epon_verb(), arg passed through. */
+	{
+		static const char *const epon_verbs[] = {
+			"epon", "eponsw", "eponact", "epondeact", "epondg", "epondata", "eponstat",
+		};
+		unsigned int i;
+
+		for (i = 0; i < sizeof(epon_verbs) / sizeof(epon_verbs[0]); i++) {
+			reset();
+			rc = odi_init_apply(epon_verbs[i], "1");
+			CHECK(rc == 0, "epon verb returns the stub's ret");
+			CHECK(stub_epon_calls == 1, "epon verb calls odi_epon_verb once");
+			CHECK(stub_sdkinit_calls == 0 && stub_gpon_calls == 0,
+			      "epon verb calls nothing else");
+			CHECK(!strcmp(stub_epon_last_verb, epon_verbs[i]), "epon verb name passed through");
+			CHECK(!strcmp(stub_epon_last_arg, "1"), "epon verb arg passed through");
+		}
+		reset();
+		stub_epon_ret = -EPERM;
+		rc = odi_init_apply("eponact", NULL);
+		CHECK(rc == -EPERM, "epon verb failure code passed through");
+	}
+
+	/* One PON mode a boot: after the GPON mode set no EPON verb runs. */
+	reset();
+	stub_sdkinit_ret = 0;
+	CHECK(odi_init_apply("gpon", NULL) == 0, "the GPON mode set runs");
+	CHECK(odi_init_apply("epon", NULL) == -EBUSY, "epon is refused after gpon");
+	CHECK(odi_init_apply("eponact", NULL) == -EBUSY, "and so is every EPON verb");
+	CHECK(stub_epon_calls == 0, "none of them reached odi_epon_verb");
+	CHECK(odi_init_apply("gponact", NULL) == 0 && stub_gpon_calls == 1,
+	      "the GPON verbs still run");
+
+	/* And after the EPON mode set neither the GPON mode set nor a GPON verb. */
+	reset();
+	stub_sdkinit_ret = 0;
+	CHECK(odi_init_apply("epon", NULL) == 0, "the EPON mode set runs");
+	CHECK(odi_init_apply("gpon", NULL) == -EBUSY, "gpon is refused after epon");
+	CHECK(stub_sdkinit_calls == 0, "its replay never ran");
+	CHECK(odi_init_apply("gponact", NULL) == -EBUSY && stub_gpon_calls == 0,
+	      "and so is every GPON verb");
+	CHECK(odi_init_apply("rxsd", NULL) == 0 && stub_sdkinit_calls == 1,
+	      "the other sdkinit verbs still run");
+	CHECK(odi_init_apply("eponsw", NULL) == 0, "the EPON verbs still run");
+
+	/* A mode set that failed decides nothing. */
+	reset();
+	stub_epon_ret = -ENOENT;
+	CHECK(odi_init_apply("epon", NULL) == -ENOENT, "a failed EPON mode set says so");
+	stub_sdkinit_ret = 0;
+	CHECK(odi_init_apply("gpon", NULL) == 0, "and leaves the GPON one free to run");
+	reset();
+	stub_sdkinit_ret = -1;
+	CHECK(odi_init_apply("gpon", NULL) == -ENOSYS, "a GPON mode set with no data is -ENOSYS");
+	CHECK(odi_init_apply("epon", NULL) == 0, "and leaves the EPON one free to run");
 
 	if (failures)
 		fprintf(stderr, "%d check(s) failed\n", failures);
