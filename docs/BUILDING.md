@@ -135,7 +135,7 @@ or normalised:
 |---|---|
 | every build time | `SOURCE_DATE_EPOCH`, the committer date of `HEAD` (`tools/source-date-epoch.sh`; an exported value wins, and `tools/remote-build.sh` hands the local one to a host whose copy has no history). It stamps the image manifest, `/etc/version`, the default `VERSION` date, the kernel (`KBUILD_BUILD_TIMESTAMP`, with `KBUILD_BUILD_USER`/`KBUILD_BUILD_HOST` fixed strings), the uImage header (`mkimage`), the squashfs and the tar |
 | the busybox banner | `KCONFIG_NOTIMESTAMP=1` (busybox kconfig): the `--help` banner carries no build date |
-| the squashfs | `-mkfs-time` and `-all-time` from `SOURCE_DATE_EPOCH`, `-all-root`, `-processors 1`, the default `-reproducible`, and a fixed `umask 022` while the rootfs is staged |
+| the squashfs | `-mkfs-time` and `-all-time` from `SOURCE_DATE_EPOCH`, `-all-root`, `-processors 1`, the default `-reproducible`, a fixed `umask 022` while the rootfs is staged, and `image/normalize-modes.sh` on the staged tree before the squash: every directory 755, every file 755 or 644 by its owner execute bit (the one bit git keeps), so the umask of the checkout does not reach the image either |
 | the tar | GNU tar with `--sort=name --mtime --owner=0 --group=0 --numeric-owner --mode=go-w` |
 | the toolchains | pinned by digest (`toolchain/images.env`) |
 | the image tools (`mksquashfs`, `qemu-mips-static`, `openssl`) | `image/Dockerfile`: `debian:bookworm-slim` by digest, packages from a dated snapshot.debian.org archive (the date the toolchain images use). The tools image is built once per host and cached, so a build with it present does not contact the snapshot |

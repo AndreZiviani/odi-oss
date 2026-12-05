@@ -89,6 +89,19 @@ Three ways to add one:
 dropbear reads the file on every login; nothing to restart. Password login
 stays on beside the keys.
 
+A key that is in the file and is not taken: dropbear accepts no key when a
+directory on the way to the file (`/`, `/etc`, `/etc/config`,
+`/etc/config/dropbear.d`) is writable by group or others, and says so once a
+session in the log:
+
+    logread | grep 'not writable by group'
+
+`/etc/config` and below are on the config partition (`chmod go-w` them).
+`/` and `/etc` are the image: a source build made before
+`image/normalize-modes.sh` existed, from a checkout under a group-writable
+umask (002), shipped both as 775 and so took a password and no key, where
+the release image of the same commit took the key. Rebuild and reflash.
+
 ## Copying files: scp
 
 The image ships dropbear's `scp` as `/bin/scp`, so plain scp works in both

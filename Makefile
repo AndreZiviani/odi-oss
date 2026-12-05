@@ -160,6 +160,7 @@ test-host-asan:
 test-host:
 	sh src/omci/testlib-test.sh
 	bash test/root_pw_test.sh
+	bash test/image_modes_test.sh
 	bash test/bundle_sources_check_test.sh
 	bash test/sbom_test.sh
 	bash test/cve_scan_test.sh
