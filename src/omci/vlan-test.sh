@@ -730,6 +730,26 @@ for want in "00:forward-all" "01:untagged" "02:tagged" "15:tagged" "10:forward-a
 	check "class 84 FwdOp 0x$fop, empty list: $rule" "$got" "$rule vid -1 pri -1"
 done
 
+# The same empty list with a tag in play, manual (VLAN_CFG_TYPE 1, mode 1) or
+# the one add-tag shape of class 171: the code still holds. 0x02 and 0x15 bridge
+# tagged frames only, as they do over a list with entries; the add-tag rule
+# takes untagged frames, which these codes discard.
+for tagsrc in manual olt; do
+	for want in "00:manual-add vid" "01:manual-add vid" "02:tagged" "15:tagged" "10:manual-add vid"; do
+		fop=${want%%:*}; rule=${want#*:}
+		if [ $tagsrc = manual ]; then store 1 1; else store 0 0; fi
+		{
+			if [ $tagsrc = manual ]; then session none; else session "$ADD100" "$DEF1" "$DEF2"; fi
+			frame 44 0054 1002 "$(printf '%048d' 0)${fop}00"
+		} > /tmp/s-fop.txt
+		rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+		run171 "tfop$tagsrc$fop" /tmp/s-fop.txt
+		got=$(rebuild "/tmp/omcid-171-tfop$tagsrc$fop.log" 0 | grep 47/1002 | sed 's/^47.1002 gem 657 rule //')
+		case $got in "$rule"*) got=$rule ;; esac
+		check "$tagsrc tag, class 84 FwdOp 0x$fop, empty list: $rule" "$got" "$rule"
+	done
+done
+
 # Transparent (forward-all): every tagged priority goes up the GEM port that
 # carries it. The first rule of a port keeps the downstream leg, the others
 # are upstream only, and untagged frames go up one port: priority 0, since

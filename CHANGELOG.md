@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a VLAN tagging filter that forwards tagged frames only (0x02,
+  0x15) with an empty VLAN list now bridges tagged frames when a manual or
+  OLT tag is set too. It got the rule that adds the tag instead, so
+  untagged frames went through and tagged ones were dropped. Refs #562.
+
 - Boot: an omcid respawn writes the PLOAM password even when it is empty.
   The driver keeps the last one it was given, so a password emptied and
   saved without an apply went on being sent after the respawn. And during
