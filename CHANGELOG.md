@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- Image build: the modes in the root filesystem no longer depend on the
+  umask of the checkout. The skeleton is copied with its modes, so a source
+  build from a checkout under umask 002 (the default of several
+  distributions) shipped `/` and `/etc` writable by group, and dropbear
+  takes no public key when a directory on the way to
+  `/etc/config/dropbear.d/authorized_keys` is: **such an image accepted the
+  root password and refused every SSH key**, where the release image of the
+  same commit (built under umask 022) accepted the key. New
+  `image/normalize-modes.sh` sets every directory to 755 and every file to
+  755 or 644 on the staged tree before the squash. A release image is
+  unchanged; a source build is now also the same image whatever the umask
+  (`docs/BUILDING.md`, "Reproducible builds"), and `docs/ACCESS.md` says
+  how to recognise the fault on a stick that runs an older source build.
+
 - Docs: TOOLS.md, COMPARISON.md and the software image source no longer
   say omcid reads the slot record, which it stopped doing in the entry
   below. The slot record keeps its key order for the exporter, which reads
