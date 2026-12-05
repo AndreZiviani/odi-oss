@@ -991,9 +991,14 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 			return n;
 		}
 		if (mvid >= 0) {
-			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
-			gen_manual_vlan_rule(&rules[0].vr, mvid, tag_pri, 0, any_pri_on);
-			if (tag_from_olt && olt_tagged_pass) {
+			/* The add-tag rule takes untagged frames, which a code
+			 * that discards them (0x02) does not bridge: tagged
+			 * frames only, as over a list with entries. */
+			if (!no_untagged) {
+				n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
+				gen_manual_vlan_rule(&rules[0].vr, mvid, tag_pri, 0, any_pri_on);
+			}
+			if (no_untagged || (tag_from_olt && olt_tagged_pass && !no_tagged)) {
 				n = bp_put(rules, n, "tagged", -1, -1);
 				gen_tagged_rule(&rules[n - 1].vr);
 			}

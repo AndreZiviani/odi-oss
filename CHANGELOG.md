@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a VLAN tagging filter that forwards tagged frames only (0x02,
+  0x15) with an empty VLAN list now bridges tagged frames when a manual or
+  OLT tag is set too. It got the rule that adds the tag instead, so
+  untagged frames went through and tagged ones were dropped. Refs #562.
+
 - Docs: TOOLS.md, COMPARISON.md and the software image source no longer
   say omcid reads the slot record, which it stopped doing in the entry
   below. The slot record keeps its key order for the exporter, which reads
