@@ -238,8 +238,9 @@ steps, running concurrently with the respawn entries just started.
     `pon-steps` override keeps it.
 13. **The PON steps**, each one `/proc/odi_init` verb: `i2c 1`, `i2cen 1`,
     `laser`, then the host-side SFP EEPROM (not a verb), `gpon`, `rxsd`,
-    `gpondrv`, `gpondev`, then the switch init, then `gponsn`, `gponpw` and
-    `gponact`.
+    `gpondrv`, `gpondev`, then the switch init, then `gponsn`, `gponpw`,
+    `laserpwr <steps>` only with `PON_LASER_POWER` (the laser driver set
+    to regulate to more power, `docs/SETTINGS.md`), and `gponact`.
 
     The host-side SFP EEPROM step runs `sfp-host-ddm.sh boot`: unless
     `SFP_HOST_DDM=0` or this is a safe-mode boot, it writes

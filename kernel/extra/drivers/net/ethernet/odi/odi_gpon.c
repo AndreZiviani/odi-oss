@@ -1567,11 +1567,20 @@ static int odi_gpon_proc_status_show(struct seq_file *seq, void *v)
 		   irq_attached ? 1 : 0, irq_isr_rc, irq_imr_rc);
 	{
 		struct odi_board_laser laser;
+		unsigned int pw_steps;
+		int pw_made;
 
 		odi_board_laser_get(&laser);
+		odi_board_laser_power_get(&pw_made, &pw_steps);
 		seq_printf(seq, "laser on %d ldd_id %d unverified %d\n",
 			   laser.laser_on, laser.ldd_id, laser.unverified);
 		seq_printf(seq, "laser_emergency_stop %d\n", laser.emergency_stop);
+		/* The power set-point of the laser driver (PON_LASER_POWER,
+		 * odi_board.h): the made one once it is known, and the
+		 * steps above it this boot put it at. */
+		if (pw_made >= 0)
+			seq_printf(seq, "laser_power_made %d\n", pw_made);
+		seq_printf(seq, "laser_power_steps %u\n", pw_steps);
 	}
 	seq_printf(seq, "last_los_ms %lu state %d\n", last_los, last_los_state);
 

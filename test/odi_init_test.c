@@ -63,6 +63,17 @@ int odi_board_optics(void)
 	return 0;
 }
 
+static int stub_pwr_calls, stub_pwr_made = -2;
+static unsigned int stub_pwr_steps;
+
+int odi_board_laser_power(unsigned int steps, int made)
+{
+	stub_pwr_calls++;
+	stub_pwr_steps = steps;
+	stub_pwr_made = made;
+	return 0;
+}
+
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_init.c"
 
 static int failures;
@@ -108,6 +119,24 @@ int main(void)
 	CHECK(rc == 0 && stub_laser_calls == 1 && stub_optics_calls == 1 && stub_laser_last_arg &&
 	      !strcmp(stub_laser_last_arg, "unverified"), "laser calls odi_board_laser() with its argument");
 	CHECK(stub_sdkinit_calls == 0 && stub_gpon_calls == 0, "optics calls neither replay");
+	rc = odi_init_apply("laserpwr", "19");
+	CHECK(rc == 0 && stub_pwr_calls == 1 && stub_pwr_steps == 19 && stub_pwr_made == -1,
+	      "laserpwr 19 raises the power by 19 steps from what the chip holds");
+	rc = odi_init_apply("laserpwr", "7 131");
+	CHECK(rc == 0 && stub_pwr_calls == 2 && stub_pwr_steps == 7 && stub_pwr_made == 131,
+	      "laserpwr 7 131 raises it by 7 steps from the made set-point 131");
+	rc = odi_init_apply("laserpwr", "0");
+	CHECK(rc == 0 && stub_pwr_calls == 3 && stub_pwr_steps == 0 && stub_pwr_made == -1,
+	      "laserpwr 0 puts it back");
+	CHECK(odi_init_apply("laserpwr", NULL) == -EINVAL && odi_init_apply("laserpwr", "") == -EINVAL &&
+	      odi_init_apply("laserpwr", "x") == -EINVAL && odi_init_apply("laserpwr", "-1") == -EINVAL &&
+	      odi_init_apply("laserpwr", "0x13") == -EINVAL && odi_init_apply("laserpwr", "1234") == -EINVAL &&
+	      odi_init_apply("laserpwr", "19 ") == -EINVAL && odi_init_apply("laserpwr", " 19") == -EINVAL &&
+	      odi_init_apply("laserpwr", "19  131") == -EINVAL && odi_init_apply("laserpwr", "19 131 5") == -EINVAL &&
+	      odi_init_apply("laserpwr", "19 1310") == -EINVAL && stub_pwr_calls == 3,
+	      "laserpwr with anything but one or two short decimal numbers is refused and calls nothing");
+	CHECK(stub_sdkinit_calls == 0 && stub_gpon_calls == 0 && stub_laser_calls == 1,
+	      "laserpwr calls nothing else");
 
 	/* Every PON-step verb routes to odi_gpon_verb(), arg passed through. */
 	{

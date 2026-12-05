@@ -79,6 +79,59 @@ void odi_board_sfp_slave_pin(int held);
 #define ODI_BOARD_LDD_ID_GN25L95	0x6aU
 int odi_board_laser(const char *arg);
 
+/* The laser driver (GN25L95) and a line with too little light to spare.
+ *
+ * The chip starts every boot with the bias and the modulation its EEPROM
+ * holds, more than it settles at, and then runs two loops of its own: one
+ * moves the bias to hold the mean power at a set-point, one moves the
+ * modulation to hold the extinction ratio. Within the first hundred bursts
+ * of a link both are where the module was calibrated, and that is where
+ * the stick belongs. On a fibre at the edge of its power budget it is not
+ * enough: the OLT hears the first bursts and then nothing. One thing can
+ * be done about it, by a key of odi.conf (PON_LASER_POWER,
+ * docs/SETTINGS.md), in the RAM of the chip only. It was measured on one
+ * stick on one line.
+ *
+ * odi_board_laser_power(): the power set-point (page 2 byte 0xa8), raised
+ * by so many steps above what the module was made with, 0 for as made. A
+ * step is a 32nd of a doubling, about 0.1 dB (19 steps took the stick
+ * from 1.62 to 2.44 mW, 16 to 2.29 mW); 21 steps, 2 dB, is the most this
+ * takes. Both loops go on regulating, to more power. made is the made
+ * set-point when the caller knows it (the boot keeps it in a file,
+ * rcs-lib.sh), and what the chip holds then has to be that or that and a
+ * raise, so that a boot after a reset that put nothing back cannot raise
+ * what is raised already; -1 takes what the chip holds at the first such
+ * call of a boot for the made one, which is for a caller that knows the
+ * chip to be as its EEPROM set it (a boot after a power cycle, or after
+ * a reboot that ran odi_board_laser_power_restore()).
+ *
+ * Only this byte is written, and only on a chip that reads back as the
+ * GN25L95 and keeps register writes out of its EEPROM (byte 0xc7 reads
+ * 0x03): a stick that loses power is as it was made. The page select is
+ * put back. The caller holds odi_switch_lock. 0; -ENODEV without that
+ * chip or before the laser verb; -EPERM when writes would reach the
+ * EEPROM; -ERANGE for more steps than there are; -ESTALE when the chip
+ * holds neither the made set-point it was told nor a raise above it; else
+ * the error of the access that failed.
+ */
+#define ODI_BOARD_LDD_POWER_SET		0xa8U	/* one byte, 32 steps a doubling */
+#define ODI_BOARD_LDD_POWER_STEPS_MAX	21U	/* 2 dB */
+#define ODI_BOARD_LDD_PERSIST		0xc7U
+#define ODI_BOARD_LDD_PERSIST_RAM	0x03U
+int odi_board_laser_power(unsigned int steps, int made);
+/* What is known of it: the made set-point (-1 when it is not known) and
+ * the steps above it a call here put there.
+ */
+void odi_board_laser_power_get(int *made, unsigned int *steps);
+
+/* The chip as it was made again: the set-point where it was when a call
+ * here raised it; else nothing. For the way out of a boot (odi_init.c), so
+ * that the boot after a reboot finds the chip as its EEPROM set it (the
+ * chip keeps the byte across a reset of the SoC; only a power cycle, or
+ * this, puts it back).
+ */
+int odi_board_laser_power_restore(void);
+
 /* What the last laser verb found and did, for /proc/odi_gpon/status and the
  * GPON activation gate: laser_on is 1 only after the verb drove the
  * TX-disable line low; ldd_id is the id byte read, or -1 when the probe

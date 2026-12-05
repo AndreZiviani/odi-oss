@@ -1938,7 +1938,7 @@ driver the stick has and what state its calibration is in:
 |---|---|
 | `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial) blanked as `XX` unless `--full` |
 | `a2.txt` | `i2cdump -y 0 0x51`: A2h with the page select as found, untouched: DDM, and the upper half of whatever page was selected |
-| `chip.txt` | A2h byte 127 (the page select) as found; for each page selected, what byte 127 read back; page 2 bytes 0xa0 (0x6a: Semtech GN25L95), 0x80 and 0xdc (the UX3320 variant markers); page 3 byte 0xf0 (UX3320 INIT_STATE); and the page select written back and read back |
+| `chip.txt` | A2h byte 127 (the page select) as found; for each page selected, what byte 127 read back; page 2 bytes 0xa0 (0x6a: Semtech GN25L95), 0x80 and 0xdc (the UX3320 variant markers); on a GN25L95 the control byte with its extinction-ratio loop bit, the power set-point, the bias and modulation words, the modulation limit and where the chip keeps what is written to it; page 3 byte 0xf0 (UX3320 INIT_STATE); and the page select written back and read back |
 | `a2-p<N>.txt` | `i2cdump -y -r 0x80-0xff 0 0x51` with page N selected, for N in 2, 3, 0, 4, 5, 6, only when byte 127 read back N |
 
 Selecting a page is the one write the bundle makes anywhere, and the only
@@ -2065,7 +2065,7 @@ missing one as nothing to report.
 
 | file | lines |
 |---|---|
-| `status` | `state`, `in_state_s`, `onu_id`, `sn`, `eqd`, `alloc_ids`, `enc_ports`, `rei_count`, `to1_expiries`, `to2_expiries`, `deact_directed`, `irq_*`, `laser`, `laser_emergency_stop`, `last_los_ms`, `upstream_overhead`, `ranging_time`, `pon_id`, then the sampler's `alarm_now`, `fec_now`, `ds_superframe`, `alarm_events`, `alarm_ms`, `onu_state_ms`, `onu_transitions` |
+| `status` | `state`, `in_state_s`, `onu_id`, `sn`, `eqd`, `alloc_ids`, `enc_ports`, `rei_count`, `to1_expiries`, `to2_expiries`, `deact_directed`, `irq_*`, `laser`, `laser_emergency_stop`, `laser_power_made` (once known) and `laser_power_steps` (`PON_LASER_POWER`), `last_los_ms`, `upstream_overhead`, `ranging_time`, `pon_id`, then the sampler's `alarm_now`, `fec_now`, `ds_superframe`, `alarm_events`, `alarm_ms`, `onu_state_ms`, `onu_transitions` |
 | `counters` | `ctr_samples`, `ctr_ds_superframe`, `ctr_fec_now`, `ctr`, `ctr_saturated` |
 | `flows` | `flow_ack_timeouts`, `flow_saturated`, `ds`, `us` |
 | `ploam` | `ploam ds_rx us_tx`, `ploam_us_dropped`, `ploam_type`, `ploam_ring` |

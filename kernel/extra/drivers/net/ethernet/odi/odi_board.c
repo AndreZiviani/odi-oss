@@ -218,6 +218,119 @@ int odi_board_laser(const char *arg)
 	return rc;
 }
 
+/* The power set-point the module was made with, and 1 once it is known:
+ * told (odi_board_laser_power() with a made value), or what the chip held
+ * the first time a call here read it, which is the made one only where the
+ * caller knows the chip to be as its EEPROM set it (odi_board.h).
+ */
+static int odi_board_ldd_made;
+static uint8_t odi_board_ldd_power_made;
+/* How far above the made one a call here put the set-point; 0: not. */
+static unsigned int odi_board_ldd_power_steps;
+
+/* The table of the laser driver in front of us, checked: the chip again,
+ * and that it keeps what is written to it out of its EEPROM. The page
+ * select that was there is in *page, for odi_board_ldd_close().
+ */
+static int odi_board_ldd_open(uint8_t *page)
+{
+	uint8_t b = 0;
+	int rc;
+
+	if (odi_board_laser_state.ldd_id != (int)ODI_BOARD_LDD_ID_GN25L95)
+		return -ENODEV;
+	rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, page, 1);
+	if (rc)
+		return rc;
+	rc = odi_board_select_page(ODI_BOARD_LDD_ID_PAGE, *page);
+	if (rc)
+		return rc;
+	rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_ID_OFF, &b, 1);
+	if (!rc && b != ODI_BOARD_LDD_ID_GN25L95)
+		rc = -ENODEV;
+	if (!rc)
+		rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_PERSIST, &b, 1);
+	if (!rc && b != ODI_BOARD_LDD_PERSIST_RAM)
+		rc = -EPERM;
+	if (rc)
+		(void)odi_board_select_page(*page, ODI_BOARD_LDD_ID_PAGE);
+	return rc;
+}
+
+static void odi_board_ldd_close(uint8_t page)
+{
+	(void)odi_board_select_page(page, ODI_BOARD_LDD_ID_PAGE);
+}
+
+int odi_board_laser_power(unsigned int steps, int made)
+{
+	uint8_t page, was = 0, now = 0, want = 0;
+	int rc;
+
+	if (steps > ODI_BOARD_LDD_POWER_STEPS_MAX || made > 0xff)
+		return -ERANGE;
+	rc = odi_board_ldd_open(&page);
+	if (rc) {
+		if (rc != -ENODEV || odi_board_laser_state.ldd_id == (int)ODI_BOARD_LDD_ID_GN25L95)
+			ODI_BOARD_LOG("laser: the power set-point of the laser driver was not moved (%d)\n", rc);
+		return rc;
+	}
+	rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_POWER_SET, &was, 1);
+	if (!rc && made >= 0) {
+		/* Told what the module was made with: what the chip holds
+		 * has to be that, or that and a raise this code may have
+		 * left there. Anything else is not the chip that was meant.
+		 */
+		if (was < made || (unsigned int)was > (unsigned int)made + ODI_BOARD_LDD_POWER_STEPS_MAX) {
+			rc = -ESTALE;
+		} else {
+			odi_board_ldd_made = 1;
+			odi_board_ldd_power_made = (uint8_t)made;
+		}
+	} else if (!rc && !odi_board_ldd_made) {
+		odi_board_ldd_made = 1;
+		odi_board_ldd_power_made = was;
+	}
+	if (!rc && (unsigned int)odi_board_ldd_power_made + steps > 0xffU)
+		rc = -ERANGE;
+	if (!rc) {
+		want = (uint8_t)(odi_board_ldd_power_made + steps);
+		now = was;
+		if (want != was) {
+			rc = odi_i2c_write_ldd(ODI_BOARD_LDD_POWER_SET, want);
+			if (!rc)
+				rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_POWER_SET,
+							&now, 1);
+			if (!rc && now != want)
+				rc = -EIO;
+		}
+		if (!rc)
+			odi_board_ldd_power_steps = steps;
+	}
+	odi_board_ldd_close(page);
+	if (rc == -ESTALE)
+		ODI_BOARD_LOG("laser: the power set-point of the laser driver reads 0x%02x, which is not the 0x%02x the module was made with nor a raise above it: left as it is\n",
+			      (unsigned int)was, (unsigned int)made);
+	else if (rc)
+		ODI_BOARD_LOG("laser: the power set-point of the laser driver was not moved (%d)\n", rc);
+	else if (now != was)
+		ODI_BOARD_LOG("laser: power set-point of the laser driver 0x%02x, was 0x%02x, made 0x%02x (%u steps above it)\n",
+			      (unsigned int)now, (unsigned int)was,
+			      (unsigned int)odi_board_ldd_power_made, steps);
+	return rc;
+}
+
+void odi_board_laser_power_get(int *made, unsigned int *steps)
+{
+	*made = odi_board_ldd_made ? (int)odi_board_ldd_power_made : -1;
+	*steps = odi_board_ldd_power_steps;
+}
+
+int odi_board_laser_power_restore(void)
+{
+	return odi_board_ldd_power_steps ? odi_board_laser_power(0, -1) : 0;
+}
+
 int odi_board_tx_disable(int disable)
 {
 	const uint32_t bit = 1U << ODI_BOARD_GPIO_TX_DISABLE;

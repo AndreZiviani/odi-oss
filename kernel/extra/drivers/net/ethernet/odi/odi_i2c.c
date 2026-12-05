@@ -142,12 +142,9 @@ int odi_i2c_read_bytes(uint32_t sel, uint32_t addr, uint8_t *out, unsigned int n
 	return rc;
 }
 
-int odi_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
+static int odi_i2c_write_one(uint32_t sel, uint32_t addr, uint8_t val)
 {
 	int rc;
-
-	if (sel != ODI_I2C_SEL_A2 || addr != ODI_I2C_A2_PAGE_SELECT)
-		return -EPERM;
 
 	mutex_lock(&odi_i2c_lock);
 	odi_reg_write(ODI_I2C_MASTER_SETUP, sel);
@@ -157,4 +154,18 @@ int odi_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
 	rc = odi_i2c_start(sel, addr, ODI_I2C_CMD_START | ODI_I2C_CMD_WRITE);
 	mutex_unlock(&odi_i2c_lock);
 	return rc;
+}
+
+int odi_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
+{
+	if (sel != ODI_I2C_SEL_A2 || addr != ODI_I2C_A2_PAGE_SELECT)
+		return -EPERM;
+	return odi_i2c_write_one(sel, addr, val);
+}
+
+int odi_i2c_write_ldd(uint32_t addr, uint8_t val)
+{
+	if (addr < ODI_I2C_A2_TABLE_FIRST || addr > 0xffU)
+		return -EPERM;
+	return odi_i2c_write_one(ODI_I2C_SEL_A2, addr, val);
 }

@@ -178,7 +178,7 @@ SFP_HOST_DDM_SH=$S sh "$A" sfp > /dev/null; rc=$?
 [ "$rc" = 1 ] && ok "apply.sh sfp: a failure is exit 1" || no "apply.sh sfp: a failure is exit 1" "rc $rc"
 
 # ---- the boot step
-order=$(sed -n '/^pon_steps_default()/,/^}/p' "$LIB" | grep -n 'pon_step_laser\|pon_step_sfphostddm\|pon_step gpon$' | sed 's/^[0-9]*:[[:space:]]*//' | tr '\n' ' ')
+order=$(sed -n '/^pon_steps_default()/,/^}/p' "$LIB" | grep -n 'pon_step_laser$\|pon_step_sfphostddm\|pon_step gpon$' | sed 's/^[0-9]*:[[:space:]]*//' | tr '\n' ' ')
 t "boot step: after the laser step, before gpon" "^pon_step_laser pon_step_sfphostddm pon_step gpon $" "$order"
 newboot
 out=$(

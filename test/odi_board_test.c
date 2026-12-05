@@ -42,6 +42,7 @@
  */
 static int fake_ldd_id = 0x6a;
 static uint8_t fake_a2_page;
+static uint8_t fake_table2[0x80];
 static int fake_page_writes;
 /* A part that stops acknowledging after a page-select write: this many
  * reads fail (-ENXIO) before it answers again; fake_stall_left counts them
@@ -59,7 +60,24 @@ static int fake_i2c_read_bytes(uint32_t sel, uint32_t addr, uint8_t *out, unsign
 		return -ENXIO;
 	}
 	*out = addr == 0x7fU ? fake_a2_page :
-	       (fake_a2_page == 2U && addr == 0xa0U ? (uint8_t)fake_ldd_id : 0U);
+	       (fake_a2_page == 2U && addr == 0xa0U ? (uint8_t)fake_ldd_id :
+		(fake_a2_page == 2U && addr >= 0x80U ? fake_table2[addr - 0x80U] : 0U));
+	return 0;
+}
+/* The table of the laser driver, page 2: what the laser loop code reads and
+ * the one byte it writes. fake_ldd_writes counts the writes, and a write
+ * can be made to fail or to not take.
+ */
+static int fake_ldd_writes, fake_ldd_write_rc, fake_ldd_write_lost;
+static int fake_i2c_write_ldd(uint32_t addr, uint8_t val)
+{
+	if (addr < 0x80U || addr > 0xffU || fake_a2_page != 2U)
+		return -EPERM;
+	fake_ldd_writes++;
+	if (fake_ldd_write_rc)
+		return fake_ldd_write_rc;
+	if (!fake_ldd_write_lost)
+		fake_table2[addr - 0x80U] = val;
 	return 0;
 }
 static int fake_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
@@ -75,9 +93,11 @@ static int fake_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
 
 #define odi_i2c_read_bytes fake_i2c_read_bytes
 #define odi_i2c_write_byte fake_i2c_write_byte
+#define odi_i2c_write_ldd fake_i2c_write_ldd
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_board.c"
 #undef odi_i2c_read_bytes
 #undef odi_i2c_write_byte
+#undef odi_i2c_write_ldd
 
 static int failures;
 
@@ -295,6 +315,141 @@ static void test_optics_sfp_slave_pin(void)
 	CHECK(odi_board_optics() == 0 && odi_mock.log[0].val == 0x08082001U,
 	      "optics: 0x08082001 again once the mirror gave the pin back");
 }
+/* The table of a laser driver as a module is made: its control byte, its
+ * modulation words and its power set-point, none of which but the last is
+ * ever to be written.
+ */
+static void ldd_setup(uint8_t page, uint8_t persist)
+{
+	optics_setup(0x6a, page);
+	memset(fake_table2, 0, sizeof(fake_table2));
+	fake_table2[0xa5 - 0x80] = 0xa3;
+	fake_table2[0xab - 0x80] = 0x5f;
+	fake_table2[0xac - 0x80] = 0x80;
+	fake_table2[0xc7 - 0x80] = persist;
+	fake_ldd_writes = 0;
+	fake_ldd_write_rc = 0;
+	fake_ldd_write_lost = 0;
+	odi_board_ldd_made = 0;			/* a boot of its own */
+	odi_board_ldd_power_steps = 0;
+	fake_table2[0xa8 - 0x80] = 0x83;
+}
+
+/* The power set-point of the laser driver: one byte, raised by a bounded
+ * number of steps above the made one, and never from a value that is not
+ * known to be the made one.
+ */
+static void test_laser_power(void)
+{
+	uint8_t *set = &fake_table2[0xa8 - 0x80];
+	unsigned int steps = 99;
+	int made = 0;
+
+	/* Before the laser verb found the chip: nothing is read or written. */
+	ldd_setup(0, 0x03);
+	odi_board_laser_state.ldd_id = -1;
+	CHECK(odi_board_laser_power(19, -1) == -ENODEV && fake_ldd_writes == 0 && fake_page_writes == 0,
+	      "power: no chip found yet, nothing touched");
+
+	/* Not told the made set-point: what the chip holds at the first
+	 * call is taken for it, and raised from there. */
+	ldd_setup(0, 0x03);
+	CHECK(odi_board_laser(NULL) == 0, "power: the laser verb finds the chip");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(made == -1 && steps == 0, "power: nothing known before the first look");
+	fake_page_writes = 0;
+	CHECK(odi_board_laser_power(19, -1) == 0 && *set == 0x96 && fake_ldd_writes == 1,
+	      "power 19: 19 steps above the made set-point, one write");
+	CHECK(fake_table2[0xa5 - 0x80] == 0xa3 && fake_table2[0xab - 0x80] == 0x5f &&
+	      fake_table2[0xac - 0x80] == 0x80, "power 19: nothing else is written");
+	CHECK(fake_a2_page == 0U && fake_page_writes == 2, "power 19: page 2 selected and put back");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(made == 0x83 && steps == 19, "power 19: the made set-point and the steps are known");
+	/* Another raise counts from the made one, not from what is there. */
+	CHECK(odi_board_laser_power(21, -1) == 0 && *set == 0x98 && fake_ldd_writes == 2,
+	      "power 21 after 19: 21 above the made one");
+	CHECK(odi_board_laser_power(21, -1) == 0 && fake_ldd_writes == 2, "the same again: no write");
+	CHECK(odi_board_laser_power(22, -1) == -ERANGE && *set == 0x98 && fake_ldd_writes == 2,
+	      "more than 21 steps: refused, nothing written");
+	CHECK(odi_board_laser_power_restore() == 0 && *set == 0x83 && fake_ldd_writes == 3,
+	      "restore: the made set-point again");
+	CHECK(odi_board_laser_power_restore() == 0 && fake_ldd_writes == 3, "restore twice: nothing more");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(made == 0x83 && steps == 0, "restore: no steps left");
+	CHECK(fake_table2[0xa5 - 0x80] == 0xa3 && fake_table2[0xab - 0x80] == 0x5f &&
+	      fake_table2[0xac - 0x80] == 0x80, "and still nothing else was written");
+
+	/* A boot that raised nothing has nothing to put back: not a read. */
+	ldd_setup(0, 0x03);
+	CHECK(odi_board_laser(NULL) == 0, "restore: chip found");
+	fake_page_writes = 0;
+	CHECK(odi_board_laser_power_restore() == 0 && fake_ldd_writes == 0 && fake_page_writes == 0,
+	      "restore with nothing raised: the chip is not touched");
+	CHECK(odi_board_laser_power(0, -1) == 0 && fake_ldd_writes == 0, "power 0 on a chip as made: no write");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(made == 0x83 && steps == 0, "but the made set-point is known from it");
+
+	/* A chip that holds a raise a boot before left there: told the
+	 * made set-point, the raise that is there is the raise. */
+	ldd_setup(2, 0x03);
+	*set = 0x96;
+	CHECK(odi_board_laser(NULL) == 0 && odi_board_laser_power(19, 0x83) == 0 && *set == 0x96 &&
+	      fake_ldd_writes == 0, "told the made set-point: what is there is 19 above it, no write");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(made == 0x83 && steps == 19, "told the made set-point: it is known now");
+	CHECK(odi_board_laser_power(21, 0x83) == 0 && *set == 0x98 && fake_ldd_writes == 1,
+	      "told the made set-point: 21 is 21 above it, not above what was there");
+	CHECK(odi_board_laser_power(5, -1) == 0 && *set == 0x88,
+	      "and a call that is not told it counts from the one that was told");
+	CHECK(odi_board_laser_power_restore() == 0 && *set == 0x83, "restore: the made set-point it was told");
+
+	/* Told a made set-point the chip does not fit: not that chip. */
+	ldd_setup(0, 0x03);
+	CHECK(odi_board_laser(NULL) == 0 && odi_board_laser_power(5, 0x90) == -ESTALE &&
+	      *set == 0x83 && fake_ldd_writes == 0 && fake_a2_page == 0U,
+	      "the chip holds less than the made set-point it was told: -ESTALE");
+	CHECK(odi_board_laser_power(5, 0x6d) == -ESTALE && *set == 0x83 && fake_ldd_writes == 0,
+	      "the chip holds more than any raise above it: -ESTALE");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(made == -1 && steps == 0, "and a made set-point that was refused is not kept");
+	CHECK(odi_board_laser_power(5, 0x6e) == 0 && *set == 0x73,
+	      "21 above it is the most it may hold");
+	CHECK(odi_board_laser_power(5, 0x100) == -ERANGE, "a made set-point that is no byte: -ERANGE");
+
+	/* The top of the byte. */
+	ldd_setup(0, 0x03);
+	*set = 0xf5;
+	CHECK(odi_board_laser(NULL) == 0 && odi_board_laser_power(11, -1) == -ERANGE &&
+	      *set == 0xf5 && fake_ldd_writes == 0, "a raise past the byte: -ERANGE, nothing written");
+	CHECK(odi_board_laser_power(10, -1) == 0 && *set == 0xff, "to the top of it: written");
+
+	/* A chip that would keep the write in its EEPROM is not written. */
+	ldd_setup(0, 0x00);
+	CHECK(odi_board_laser(NULL) == 0 && odi_board_laser_power(19, -1) == -EPERM &&
+	      *set == 0x83 && fake_ldd_writes == 0 && fake_a2_page == 0U,
+	      "writes persist: -EPERM, byte untouched, page put back");
+
+	/* A write that fails, and one that does not take. */
+	ldd_setup(0, 0x03);
+	fake_ldd_write_rc = -ENXIO;
+	CHECK(odi_board_laser(NULL) == 0 && odi_board_laser_power(19, -1) == -ENXIO && fake_a2_page == 0U,
+	      "write fails: its error, page put back");
+	odi_board_laser_power_get(&made, &steps);
+	CHECK(steps == 0 && odi_board_laser_power_restore() == 0 && fake_ldd_writes == 1,
+	      "write fails: nothing to restore");
+	ldd_setup(0, 0x03);
+	fake_ldd_write_lost = 1;
+	CHECK(odi_board_laser(NULL) == 0 && odi_board_laser_power(19, -1) == -EIO, "write does not take: -EIO");
+
+	/* Another chip under the id byte by the time of the call. */
+	ldd_setup(0, 0x03);
+	CHECK(odi_board_laser(NULL) == 0, "power: chip found");
+	fake_ldd_id = 0x55;
+	CHECK(odi_board_laser_power(19, -1) == -ENODEV && fake_ldd_writes == 0, "another chip now: -ENODEV, no write");
+	fake_ldd_id = 0x6a;
+	ldd_setup(0, 0x03);
+}
+
 static int run_unit_checks(void)
 {
 	test_replay_order_and_kinds();
@@ -305,6 +460,7 @@ static int run_unit_checks(void)
 	test_optics_unknown_laser_driver();
 	test_optics_sfp_slave_pin();
 	test_tx_disable();
+	test_laser_power();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

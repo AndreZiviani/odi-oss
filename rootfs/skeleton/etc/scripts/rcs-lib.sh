@@ -426,6 +426,72 @@ pon_step_mcastdrop() {
 	crumb "pon step mcast-drop: done"
 }
 
+# PON_LASER_POWER=<steps> (odi.conf, docs/SETTINGS.md): the laser driver
+# regulates to more power than the module was made for, 1 to 21 steps of
+# about 0.1 dB, before the first burst of the boot. For a line with too
+# little light to spare and for no other line. Nothing is written while
+# the key is not such a number: the laser driver then runs as the module
+# was made. A safe-mode boot does not raise it: it does not activate the
+# PON.
+#
+# The raise counts from the set-point the module was made with, and the
+# laser driver keeps what is written to it across a reset of the stick, so
+# that set-point is kept in a file once it is known: LASER_MADE. With the
+# file the kernel is told it, and refuses a chip that holds neither it nor
+# a raise above it. Without the file the kernel takes what the chip holds,
+# and that is only right in a boot that follows a power cycle or an
+# orderly reboot (which puts the chip back): after any other end of the
+# boot before, nothing is raised and the file is not written.
+#
+# After the laser step, which is what tells the kernel the chip, and before
+# the activation, which is what lets the first burst out. $1 is the status
+# file of the PON, where the kernel says the made set-point.
+LASER_MADE=${LASER_MADE:-/etc/config/laser-power.made}
+RAMLOG_PREV=${RAMLOG_PREV:-/proc/odi_ramlog_prev}
+pon_step_laserpower() {
+	# (One command where the key is not set, as for every other key.)
+	grep -q '^PON_LASER_POWER=[0-9]' "${ODI_CONF:-/etc/config/odi.conf}" 2>/dev/null || return 0
+	steps=$(sed -n 's/^PON_LASER_POWER=\([0-9][0-9]*\)$/\1/p' "${ODI_CONF:-/etc/config/odi.conf}" 2>/dev/null | head -n 1)
+	case $steps in
+	'' | 0 | 0[0-9]* | ???*) return 0 ;;
+	esac
+	if [ "$steps" -gt 21 ]; then
+		crumb "pon step laserpwr: PON_LASER_POWER=$steps is more than 21, nothing raised"
+		return 0
+	fi
+	if [ -f "$SAFE_FLAG" ]; then
+		crumb "pon step laserpwr: safe-mode boot, PON_LASER_POWER ignored"
+		return 0
+	fi
+	# (Every line here ends in a command that cannot fail: rcS.pon runs
+	# under set -e, and a boot that stopped here would leave the PON down.)
+	made=
+	if [ -r "$LASER_MADE" ]; then
+		made=$(sed -n '1s/^\([0-9][0-9]*\)$/\1/p' "$LASER_MADE" 2>/dev/null | head -n 1)
+	fi
+	if [ -n "$made" ]; then
+		pon_step "laserpwr $steps $made"
+		return 0
+	fi
+	prev=$(read_proc_bounded "$RAMLOG_PREV" | sed -n 's/^previous boot:.* reason=\([^ ]*\).*/\1/p' | head -n 1)
+	case $prev in
+	'' | power | reboot) ;;
+	*)
+		crumb "pon step laserpwr: the boot before ended by $prev and the made set-point is not on file: nothing raised in this boot, reboot once more"
+		return 0
+		;;
+	esac
+	pon_step "laserpwr $steps"
+	made=$(read_proc_bounded "$1" | sed -n 's/^laser_power_made \([0-9][0-9]*\)$/\1/p' | head -n 1)
+	if [ -n "$made" ]; then
+		if write_proc_bounded "$LASER_MADE" "$made" 2>/dev/null; then
+			crumb "pon step laserpwr: made set-point $made kept in $LASER_MADE"
+		else
+			crumb "pon step laserpwr: made set-point $made not kept, $LASER_MADE could not be written"
+		fi
+	fi
+}
+
 pon_steps_default() {
 	pon_step "i2c 1"
 	pon_step "i2cen 1"
@@ -441,6 +507,7 @@ pon_steps_default() {
 	pon_step_gponpw
 	pon_step_dyinggasp
 	pon_step_keepdisable
+	pon_step_laserpower "$GPON_STATUS"
 	pon_step_gponact
 	pon_step_mcastdrop
 }

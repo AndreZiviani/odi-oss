@@ -5,6 +5,25 @@ listed here.
 
 ## Unreleased
 
+- Settings: new opt-in odi-only key `PON_LASER_POWER=<steps>` (1 to 21,
+  about 0.1 dB each), for a line with too little light to spare and for no
+  other: the boot makes the laser driver (GN25L95) regulate to more power
+  than the module was made for, by a new `laserpwr` PON step, last before
+  the activation (not in a safe-mode boot). Only the power set-point of
+  the chip is written, in its RAM, and only on a chip that reads back as
+  the GN25L95 and keeps register writes out of its EEPROM; an orderly
+  reboot puts it back, and the made set-point is kept in
+  `/etc/config/laser-power.made`, so that a boot after a reset cannot
+  raise what is raised already. `laserpwr <steps>` written to
+  `/proc/odi_init` moves it by hand. `/proc/odi_gpon/status` gains
+  `laser_power_made` and `laser_power_steps`, and the diagnostic bundle
+  (`module/chip.txt`) the power set-point and the bias word. Without the
+  key nothing is written to the laser driver, and a boot differs by one
+  `grep` of `odi.conf`. What it does was measured on one stick on a 1G
+  EPON line, with EPON support that is a change of its own: 19 steps took
+  the mean power the module shows from 1.62 to 2.44 mW. **No GPON line
+  has been tried with it** (`docs/QUALIFICATION.md`).
+
 - Docs: TOOLS.md, COMPARISON.md and the software image source no longer
   say omcid reads the slot record, which it stopped doing in the entry
   below. The slot record keeps its key order for the exporter, which reads

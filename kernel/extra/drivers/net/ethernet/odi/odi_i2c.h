@@ -124,4 +124,12 @@ int odi_i2c_read_bytes(uint32_t sel, uint32_t addr, uint8_t *out, unsigned int n
  */
 int odi_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val);
 
+/* One byte of the table the page select put in the upper half of A2h: for
+ * odi_board.c alone, which knows which byte of the laser driver it writes
+ * and why (odi_board.h). /dev/i2c-0 does not reach it: what a user can
+ * write there stays the page select. -EPERM below the upper half.
+ */
+#define ODI_I2C_A2_TABLE_FIRST	0x80u
+int odi_i2c_write_ldd(uint32_t addr, uint8_t val);
+
 #endif /* ODI_I2C_H */

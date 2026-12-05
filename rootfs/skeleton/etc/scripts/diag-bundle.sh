@@ -440,9 +440,15 @@ i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1; }
 # the power-control loop raises the bias to compensate), MOD_DAC (0xab-0xac,
 # most significant byte first), MOD_LIMIT (0xaf, 0xff = none) and PERSIST
 # (0xc7; 0x03 keeps register changes out of the module EEPROM). Meanings from
-# another open implementation's measurements on this module. Reads only.
+# another open implementation's measurements on this module. And two this
+# project measured: POWER_SET (0xa8), the power the chip regulates to, 32
+# steps a doubling, which PON_LASER_POWER raises, and BIAS_DAC (0xa9-0xaa),
+# the bias the power loop has it at. Reads only.
 gn25l95_table2() {
 	er=$(i2c i2cget -y 0 0x51 0xa5) || er=
+	pw=$(i2c i2cget -y 0 0x51 0xa8) || pw=
+	bh=$(i2c i2cget -y 0 0x51 0xa9) || bh=
+	bl=$(i2c i2cget -y 0 0x51 0xaa) || bl=
 	hi=$(i2c i2cget -y 0 0x51 0xab) || hi=
 	lo=$(i2c i2cget -y 0 0x51 0xac) || lo=
 	lim=$(i2c i2cget -y 0 0x51 0xaf) || lim=
@@ -451,6 +457,14 @@ gn25l95_table2() {
 	0x??) [ $((er & 1)) = 1 ] && loop=on || loop=off
 		echo "  ER_CTRL (0xa5): $er, automatic extinction-ratio loop $loop" ;;
 	*) echo "  ER_CTRL (0xa5): unread" ;;
+	esac
+	case $pw in
+	0x??) echo "  POWER_SET (0xa8): $pw" ;;
+	*) echo "  POWER_SET (0xa8): unread" ;;
+	esac
+	case $bh$bl in
+	0x??0x??) printf '  BIAS_DAC (0xa9-0xaa): 0x%02x%02x\n' "$bh" "$bl" ;;
+	*) echo "  BIAS_DAC (0xa9-0xaa): unread" ;;
 	esac
 	case $hi$lo in
 	0x??0x??) printf '  MOD_DAC (0xab-0xac): 0x%02x%02x\n' "$hi" "$lo" ;;

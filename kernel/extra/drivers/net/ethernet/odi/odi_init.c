@@ -9,6 +9,10 @@
  *   - "optics": odi_board_optics(), the first PON step;
  *   - "laser": odi_board_laser(), after i2c/i2cen ("laser unverified" forces
  *     the laser on, odi_board.h);
+ *   - "laserpwr <steps> [<made>]": odi_board_laser_power(), the power the
+ *     laser driver regulates to, raised (PON_LASER_POWER); a boot writes
+ *     it with that key and not otherwise (odi_board.h), and an orderly
+ *     reboot puts the set-point back (the end of this file);
  *   - the seven GPON verbs (gpondrv gpondev gponsn gponpw gponact
  *     gpondeact gponstat): odi_gpon_verb();
  *   - every other verb (the 23 switch steps rcS runs and the PON steps i2c, i2cen,
@@ -57,7 +61,7 @@ static int odi_init_is_gpon_verb(const char *name)
 
 /* Returns 0 on success, -ENOSYS when the verb is unknown or this boot has
  * nothing to serve it (see file header) -- never calls into anything
- * outside this file's own two dependencies.
+ * outside this file's own dependencies.
  */
 static int odi_init_apply(const char *name, const char *arg)
 {
@@ -67,6 +71,25 @@ static int odi_init_apply(const char *name, const char *arg)
 		return odi_board_optics();
 	if (!strcmp(name, "laser"))
 		return odi_board_laser(arg);
+	if (!strcmp(name, "laserpwr")) {
+		unsigned int v[2] = { 0, 0 }, n = 0, digits = 0, i;
+
+		/* "<steps>" or "<steps> <made>", both decimal. */
+		if (!arg || !arg[0])
+			return -EINVAL;
+		for (i = 0; arg[i]; i++) {
+			if (arg[i] == ' ' && digits && n == 0U && arg[i + 1] != ' ' && arg[i + 1]) {
+				n = 1;
+				digits = 0;
+				continue;
+			}
+			if (arg[i] < '0' || arg[i] > '9' || digits >= 3U)
+				return -EINVAL;
+			v[n] = v[n] * 10U + (unsigned int)(arg[i] - '0');
+			digits++;
+		}
+		return odi_board_laser_power(v[0], n ? (int)v[1] : -1);
+	}
 	if (odi_init_is_gpon_verb(name))
 		return odi_gpon_verb(name, arg);
 	if (odi_switch_sdkinit_verb(name) == 0)
@@ -88,6 +111,8 @@ static int odi_init_apply(const char *name, const char *arg)
 #include <linux/seq_file.h>
 #include <linux/uaccess.h>
 #include <linux/printk.h>
+#include <linux/reboot.h>
+#include <linux/notifier.h>
 
 #include "odi_switch_reg.h" /* odi_switch_lock */
 #include "odi_soc.h"
@@ -153,12 +178,37 @@ static const struct proc_ops odi_init_proc_fops = {
 	.proc_write = odi_init_proc_write,
 };
 
+/* The laser driver keeps what the laserpwr verb wrote across a reset of
+ * the SoC, and the boot that follows a reboot may be one without the key:
+ * the set-point goes back to the made one here (odi_board.h). After the
+ * other notifiers, so that what the boot still sends on its way down (the
+ * Dying_Gasp) goes out with the power the link was held with. Not waited for: a lock somebody holds
+ * while the system goes down is left alone, and the set-point then stays
+ * raised until the stick loses power, which the made set-point the boot
+ * keeps on file allows for (rcs-lib.sh).
+ */
+static int odi_init_reboot(struct notifier_block *nb, unsigned long action, void *data)
+{
+	(void)nb; (void)action; (void)data;
+	if (mutex_trylock(&odi_switch_lock)) {
+		(void)odi_board_laser_power_restore();
+		mutex_unlock(&odi_switch_lock);
+	}
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block odi_init_reboot_nb = {
+	.notifier_call = odi_init_reboot,
+	.priority = -1,
+};
+
 static int __init odi_init_init(void)
 {
 	/* The sdkinit replay has SoC records (the gpon verb). */
 	(void)odi_soc_ensure();
 	if (!proc_create("odi_init", 0644, NULL, &odi_init_proc_fops))
 		pr_err("odi_init: /proc/odi_init not created\n");
+	register_reboot_notifier(&odi_init_reboot_nb);
 	return 0;
 }
 module_init(odi_init_init);

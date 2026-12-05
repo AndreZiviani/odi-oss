@@ -192,6 +192,35 @@ int main(void)
 		}
 	}
 
+	puts("odi_i2c_write_ldd: a byte of the paged table, the same write shape:");
+	odi_mock_reset();
+	rc = odi_i2c_write_ldd(0xa5, 0xa2);
+	CHECK(rc == 0, "returns 0");
+	CHECK(odi_mock.log_n == 4, "4 register writes");
+	if (odi_mock.log_n == 4) {
+		CHECK(odi_mock.log[0].addr == ODI_I2C_MASTER_SETUP &&
+		      odi_mock.log[0].val == ODI_I2C_SEL_A2, "the A2h select");
+		CHECK(odi_mock.log[1].addr == ODI_I2C_WRITE_DATA && odi_mock.log[1].val == 0xa2,
+		      "the byte");
+		CHECK(odi_mock.log[2].addr == ODI_I2C_BYTE_ADDR && odi_mock.log[2].val == 0xa5,
+		      "its address");
+		CHECK(odi_mock.log[3].addr == ODI_I2C_CMD &&
+		      odi_mock.log[3].val == (ODI_I2C_CMD_START | ODI_I2C_CMD_WRITE), "START|WRITE last");
+	}
+	CHECK(odi_mock_locks_idle(), "odi_i2c_lock released after it");
+	puts("odi_i2c_write_ldd: nothing below the paged half:");
+	{
+		static const uint32_t refused[] = { 0x00, 0x60, 0x7e, 0x7f, 0x100 };
+		unsigned int i;
+
+		for (i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+			odi_mock_reset();
+			rc = odi_i2c_write_ldd(refused[i], 0x00);
+			CHECK(rc == -EPERM, "refused with -EPERM");
+			CHECK(odi_mock.log_n == 0, "and no register written");
+		}
+	}
+
 	puts("odi_i2c_read_bytes: a run past byte 255 is refused untouched:");
 	{
 		uint8_t b[8];
