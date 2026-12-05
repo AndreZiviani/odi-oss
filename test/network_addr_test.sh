@@ -467,6 +467,15 @@ out=$(run addr -n); rc=$?
 t "trial dry run: a bad LAN_ROUTES is refused with exit 1" "1 1" "$rc $(echo "$out" | grep -c 'nothing changed')"
 rm -f "$T/trial"
 
+# a trial keeps the previous address on its alias (KEEP_IP): the connected
+# network of that alias is a link route too, so a static route with its prefix
+# would replace it
+fresh_rt; setroutes ""
+printf 'LAN_IP_ADDR=192.168.0.1\nLAN_SUBNET=255.255.255.0\nLAN_ENABLE_IP2=0\nLAN_IP_ADDR2=\nLAN_SUBNET2=\nLAN_ROUTES=10.7.7.0/24 via 192.168.0.253\nKEEP_IP=10.7.7.5\nKEEP_MASK=255.255.255.0\n' > "$T/trial"
+out=$(run addr); rc=$?
+t "trial: a route to the KEEP_IP network is refused" "1 $(printf '')" "$(echo "$out" | grep -c 'LAN_ROUTES off:') $(rtd)"
+rm -f "$T/trial"
+
 # no iproute2 in the image: nothing to run, said when routes were wanted
 fresh_rt; setroutes "default via 192.168.0.253"
 out=$(IPR=$T/none run addr)

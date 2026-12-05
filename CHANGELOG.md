@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Boot: an omcid respawn writes the PLOAM password even when it is empty.
+  The driver keeps the last one it was given, so a password emptied and
+  saved without an apply went on being sent after the respawn. And during
+  a management address trial, a route to the network the trial keeps on
+  an alias is refused like one to the stick's own network. Refs #562.
+
 - Image build: the modes in the root filesystem no longer depend on the
   umask of the checkout. The skeleton is copied with its modes, so a source
   build from a checkout under umask 002 (the default of several

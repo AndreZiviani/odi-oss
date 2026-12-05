@@ -441,6 +441,13 @@ route_own_net() {
 	if [ "${en:-0}" = 1 ] && [ -n "${ip2:-}" ] && [ "$ip2" != "$IP" ]; then
 		_oset="$_oset $ip2 $mask2"
 	fi
+	# The address a running trial keeps on its alias (trial_keep) has a link
+	# route of its own: the way back that a route to its network would cut.
+	if [ -s "$TRIAL" ]; then
+		_okip=$(sed -n 's/^KEEP_IP=//p' "$TRIAL" 2>/dev/null | head -n 1)
+		_okm=$(sed -n 's/^KEEP_MASK=//p' "$TRIAL" 2>/dev/null | head -n 1)
+		[ -z "$_okip" ] || _oset="$_oset $_okip ${_okm:-$DEF_MASK}"
+	fi
 	# shellcheck disable=SC2086 # split on blanks, on purpose
 	set -- $_oset
 	while [ $# -ge 2 ]; do
