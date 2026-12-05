@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Boot: an omcid respawn writes the PLOAM password even when it is empty.
+  The driver keeps the last one it was given, so a password emptied and
+  saved without an apply went on being sent after the respawn. And during
+  a management address trial, a route to the network the trial keeps on
+  an alias is refused like one to the stick's own network. Refs #562.
+
 - Docs: TOOLS.md, COMPARISON.md and the software image source no longer
   say omcid reads the slot record, which it stopped doing in the entry
   below. The slot record keeps its key order for the exporter, which reads

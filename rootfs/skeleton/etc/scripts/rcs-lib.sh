@@ -100,7 +100,11 @@ omci_reactivate() {
 	sn=$(store_sn)
 	[ -n "$sn" ] && { write_proc_bounded "$odi_init" "gponsn $sn" 2>/dev/null || true; }
 	pw=$(cs_value "$cs" GPON_PLOAM_PASSWD)
-	[ -n "$pw" ] && { write_proc_bounded "$odi_init" "gponpw $pw" 2>/dev/null || true; }
+	# An empty password is written too, as the bare verb: the driver keeps
+	# the one it was last given across gpondeact, and a key emptied and saved
+	# without an apply would otherwise go on being sent after the respawn,
+	# while omcid takes the empty store as what runs (reload.c does the same).
+	write_proc_bounded "$odi_init" "gponpw${pw:+ $pw}" 2>/dev/null || true
 
 	while [ $(( $(uptime_s) - t0 )) -lt "$deact_hold" ]; do
 		sleep 1
