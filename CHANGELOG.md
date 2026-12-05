@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- igmpd: a rewrite of the multicast policy now judges each held group on
+  its own VLANs. A group kept by an allowed preview row stays only if the
+  row names the entry's VLAN, and a group the new rows make preview-only
+  is dropped at the rewrite unless a preview of it runs, where it used to
+  keep full access until it aged out. Its next report begins a preview as
+  usual. Sources are still not judged at a rewrite. Refs #562.
+
 - Docs: TOOLS.md, COMPARISON.md and the software image source no longer
   say omcid reads the slot record, which it stopped doing in the entry
   below. The slot record keeps its key order for the exporter, which reads
