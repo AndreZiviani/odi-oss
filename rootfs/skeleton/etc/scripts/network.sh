@@ -701,6 +701,15 @@ if [ -f "$HOST_PAUSE_SH" ]; then
 	sh "$HOST_PAUSE_SH" boot > /dev/null 2>&1 || echo "network: host-pause.sh boot failed" >&2
 fi
 
+# The resolver (DNS_SERVERS, docs/SETTINGS.md): /etc/resolv.conf is written
+# here, before any service that resolves a name (ntpd, syslogd) starts, as
+# init runs the respawn entries only after rcS. Bounded and returns at once;
+# it needs no address, only the store.
+DNS_SH=${DNS_SH:-/etc/scripts/dns.sh}
+if [ -f "$DNS_SH" ]; then
+	sh "$DNS_SH" boot > /dev/null 2>&1 || echo "network: dns.sh boot failed" >&2
+fi
+
 # The MAC, before the interface comes up.
 #
 # Whatever the EEPROM holds, every interface the NIC driver creates starts

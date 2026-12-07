@@ -437,7 +437,10 @@ and the notes on loading and routing it
 respawn entry runs the same off-flag placeholder every other disabled
 service uses, and does nothing. Also new versus stock, which has no RTC
 and no NTP client at all. `apply.sh ntp` starts or stops it, live, when
-the setting changes.
+the setting changes. A host name in `NTP_SERVER` is resolved through
+`DNS_SERVERS` (`dns.sh` writes `/etc/resolv.conf`); busybox ntpd starts with
+a name it could not resolve and tries it again with a growing wait, so a DNS
+server that is not up yet at boot only delays the first sync.
 
 ntpd runs `/etc/scripts/ntp-event.sh` (`-S`) on each of its sync events
 (`unsync`, `step`, `stratum`, `periodic`), which writes `/tmp/ntp-status`

@@ -130,6 +130,16 @@
 #                        (svc-ntpd.sh's own off-flag-shaped gate on the key
 #                        being present at all).
 #
+#     apply.sh dns       Writes /etc/resolv.conf from DNS_SERVERS (dns.sh
+#                        apply), then restarts ntpd and syslogd the way ntp
+#                        and syslog above do. The C library re-reads the
+#                        file by itself when its modification time changes,
+#                        but a name a daemon already resolved stays as it was
+#                        and a failed one waits for its retry timer; the
+#                        restart makes both use the new servers now. Exit 1
+#                        when the file could not be written or a process
+#                        could not be signalled.
+#
 #     syslog, igmp and ntp exit 1 when a process they had to signal is
 #     still alive and could not be signalled.
 #
@@ -162,6 +172,7 @@ MODULES_OFF=${MODULES_OFF:-/etc/config/modules.off}
 SERVICES_LOG=${SERVICES_LOG:-/var/log/services.log}
 SFP_HOST_DDM_SH=${SFP_HOST_DDM_SH:-/etc/scripts/sfp-host-ddm.sh}
 HOST_PAUSE_SH=${HOST_PAUSE_SH:-/etc/scripts/host-pause.sh}
+DNS_SH=${DNS_SH:-/etc/scripts/dns.sh}
 MCAST_DROP_SH=${MCAST_DROP_SH:-/etc/scripts/mcast-drop.sh}
 
 # How long each wait may take, in seconds.
@@ -461,6 +472,14 @@ ntp() {
 	restart_respawn ntpd
 }
 
+dns() {
+	sh "$DNS_SH" apply || return 1
+	rc=0
+	restart_respawn ntpd || rc=1
+	restart_respawn syslogd || rc=1
+	return $rc
+}
+
 igmp() {
 	restart_respawn igmpd
 }
@@ -483,10 +502,11 @@ omci)    shift; omci "" "$@" || exit $? ;;
 omci-live) shift; omci live "$@" || exit $? ;;
 syslog)  syslog || exit 1 ;;
 ntp)     ntp || exit 1 ;;
+dns)     dns || exit 1 ;;
 igmp)    igmp || exit 1 ;;
 sfp)     sfp || exit 1 ;;
 pause)   pause || exit 1 ;;
 mcast)   mcast || exit 1 ;;
-*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|igmp|sfp|pause|mcast" >&2; exit 1 ;;
+*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|dns|igmp|sfp|pause|mcast" >&2; exit 1 ;;
 esac
 exit 0

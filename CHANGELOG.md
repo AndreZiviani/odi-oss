@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- DNS: new odi-only key `DNS_SERVERS` (1 to 3 IPv4 addresses) so
+  `NTP_SERVER` and `SYSLOG_SERVER` can be host names. `/etc/resolv.conf`
+  is a link in the image to `/var/run/resolv.conf`, written at boot (by
+  `network.sh`) and by the new `apply.sh dns` with only the valid entries,
+  and removed when the key is empty, which is the old behaviour (no
+  resolver). `apply.sh dns` also restarts ntpd and syslogd. When ntpd or
+  syslogd starts with an IPv4 address the stick has no route to, one line
+  in the kernel log says so. Nothing new listens. The stock `DNS1` to
+  `DNS3` stay unread. Refs #582.
+
 **Automated dependency bump.**
 - linux 6.18.65 -> 6.18.67
 
