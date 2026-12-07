@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+**Automated dependency bump.**
+- linux 6.18.65 -> 6.18.67
+
+
 - igmpd: a rewrite of the multicast policy now judges each held group on
   its own VLANs. A group kept by an allowed preview row stays only if the
   row names the entry's VLAN, and a group the new rows make preview-only
