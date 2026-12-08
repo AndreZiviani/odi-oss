@@ -130,6 +130,25 @@
 #                        (svc-ntpd.sh's own off-flag-shaped gate on the key
 #                        being present at all).
 #
+#     apply.sh dns       Writes /etc/resolv.conf from DNS_SERVERS (dns.sh
+#                        apply), then restarts ntpd and syslogd the way ntp
+#                        and syslog above do, each only when its stored
+#                        server (NTP_SERVER, the host part of SYSLOG_SERVER)
+#                        is a host name: an address literal or no server
+#                        resolves nothing, and a needless restart of ntpd
+#                        counts as a fast exit for respawn.sh and of syslogd
+#                        wipes its log buffer. The C library re-reads the
+#                        file by itself when its modification time changes,
+#                        but a name a daemon already resolved stays as it was
+#                        and a failed one waits for its retry timer; the
+#                        restart makes both use the new servers now. The
+#                        last line says which daemons it restarted,
+#                        "apply: dns restarted: ntpd syslogd" or "apply: dns
+#                        restarted: nothing", so the web UI does not restart
+#                        them a second time. A key flash does not answer for
+#                        counts as a name. Exit 1 when the file could not be
+#                        written or a process could not be signalled.
+#
 #     syslog, igmp and ntp exit 1 when a process they had to signal is
 #     still alive and could not be signalled.
 #
@@ -162,6 +181,8 @@ MODULES_OFF=${MODULES_OFF:-/etc/config/modules.off}
 SERVICES_LOG=${SERVICES_LOG:-/var/log/services.log}
 SFP_HOST_DDM_SH=${SFP_HOST_DDM_SH:-/etc/scripts/sfp-host-ddm.sh}
 HOST_PAUSE_SH=${HOST_PAUSE_SH:-/etc/scripts/host-pause.sh}
+DNS_SH=${DNS_SH:-/etc/scripts/dns.sh}
+FLASH=${FLASH:-/etc/scripts/flash}
 MCAST_DROP_SH=${MCAST_DROP_SH:-/etc/scripts/mcast-drop.sh}
 
 # How long each wait may take, in seconds.
@@ -461,6 +482,39 @@ ntp() {
 	restart_respawn ntpd
 }
 
+# server_is_name KEY: 0 when the stored value of KEY (host or host:port) has
+# a host name for its host part, 1 for an IPv4 literal or no value. flash get
+# always prints KEY=value for an odi key, so no such line means the read
+# failed (or timed out): then 0, restart, rather than leave a name stale.
+server_is_name() {
+	_v=$(timeout 5 sh "$FLASH" get "$1" 2>/dev/null)
+	case $_v in
+	"$1="*) ;;
+	*) return 0 ;;
+	esac
+	_h=${_v#*=}
+	_h=${_h%%:*}
+	case $_h in
+	"") return 1 ;;
+	*[!0-9.]*) return 0 ;;
+	esac
+	return 1
+}
+
+dns() {
+	sh "$DNS_SH" apply || return 1
+	rc=0
+	did=
+	if server_is_name NTP_SERVER; then
+		if restart_respawn ntpd; then did="$did ntpd"; else rc=1; fi
+	fi
+	if server_is_name SYSLOG_SERVER; then
+		if restart_respawn syslogd; then did="$did syslogd"; else rc=1; fi
+	fi
+	say "dns restarted:${did:- nothing}"
+	return $rc
+}
+
 igmp() {
 	restart_respawn igmpd
 }
@@ -483,10 +537,11 @@ omci)    shift; omci "" "$@" || exit $? ;;
 omci-live) shift; omci live "$@" || exit $? ;;
 syslog)  syslog || exit 1 ;;
 ntp)     ntp || exit 1 ;;
+dns)     dns || exit 1 ;;
 igmp)    igmp || exit 1 ;;
 sfp)     sfp || exit 1 ;;
 pause)   pause || exit 1 ;;
 mcast)   mcast || exit 1 ;;
-*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|igmp|sfp|pause|mcast" >&2; exit 1 ;;
+*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|dns|igmp|sfp|pause|mcast" >&2; exit 1 ;;
 esac
 exit 0
