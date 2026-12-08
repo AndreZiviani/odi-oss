@@ -13,9 +13,11 @@
 # What is checked: the writer (a valid list, three entries, a fourth, a
 # duplicate, garbage and out-of-range addresses, an empty key and an absent
 # key removing the file, a re-write replacing the file with no temporary
-# left behind, a failed write leaving the old file), route-check (a literal
+# left behind, a failed open, write or rename and a store that cannot be read
+# each leaving the old file), route-check (a literal
 # with and without a route, a name, a host:port), the apply.sh verb (writer
-# first, then ntpd and syslogd, nothing signalled when the write failed),
+# first, then ntpd and syslogd only for a stored name, and the line saying
+# which, nothing signalled when the write failed),
 # the call order in network.sh and the service scripts, the symlink in the
 # skeleton, and that DNS_SERVERS is a key flash stores.
 set -u
@@ -112,15 +114,81 @@ left=
 for f in "$T"/run/*; do [ "${f##*/}" = resolv.conf ] || left="$left ${f##*/}"; done
 eq "no temporary file is left" "" "$left"
 
-# A failed write leaves the old file alone and exits 1 from apply, 0 from boot.
-fresh; setkey "1.1.1.1"; sh "$S" apply > /dev/null
-setkey "8.8.8.8"
-out=$(RESOLV_FILE=$T/nodir/resolv.conf sh "$S" apply); rc=$?
-[ "$rc" = 1 ] && ok "write failure: apply exits 1" || no "write failure: apply exits 1" "rc $rc"
-t "write failure: event=write_failed" "event=write_failed" "$out"
-eq "write failure: the old file stays" "nameserver 1.1.1.1|" "$(file)"
-RESOLV_FILE=$T/nodir/resolv.conf sh "$S" boot > /dev/null; rc=$?
-[ "$rc" = 0 ] && ok "write failure: boot still exits 0" || no "write failure: boot still exits 0" "rc $rc"
+# A failed write leaves the old file alone: apply exits 1, boot exits 0, no
+# temporary file is left. Every case runs against the very RESOLV_FILE that
+# holds the old content (the old test pointed the failing run at another path
+# and checked this one, which it never touched), so a script that truncates or
+# removes the file before the new one is in place fails here. The three ways
+# in: the temporary file cannot be opened, the write fails after the open
+# (file size limit 0, SIGXFSZ ignored: printf gets EFBIG), and the rename
+# fails (a mv that exits 1).
+mkdir -p "$T/failmv"
+printf '#!/bin/sh\nexit 1\n' > "$T/failmv/mv"
+chmod +x "$T/failmv/mv"
+leftover() {
+	left=
+	for f in "$T"/run/*; do [ "${f##*/}" = resolv.conf ] || left="$left ${f##*/}"; done
+	printf '%s' "$left"
+}
+# failcase NAME VERB: the old file is 1.1.1.1, the key says 8.8.8.8, and the
+# write goes wrong the way NAME says. Sets rc and out.
+failcase() {
+	fresh; setkey "1.1.1.1"; sh "$S" apply > /dev/null
+	setkey "8.8.8.8"
+	case $1 in
+	open) chmod 555 "$T/run"; out=$(sh "$S" "$2"); rc=$?; chmod 755 "$T/run" ;;
+	write) out=$( (trap '' XFSZ; ulimit -f 0; exec sh "$S" "$2") ); rc=$? ;;
+	rename) out=$(PATH="$T/failmv:$PATH" sh "$S" "$2"); rc=$? ;;
+	esac
+}
+for how in open write rename; do
+	if [ "$how" = open ] && [ "$(id -u)" = 0 ]; then
+		ok "write failure (open): skipped, root opens a file in a read-only directory"
+		continue
+	fi
+	failcase "$how" apply
+	[ "$rc" = 1 ] && ok "write failure ($how): apply exits 1" || no "write failure ($how): apply exits 1" "rc $rc"
+	t "write failure ($how): event=write_failed" "event=write_failed" "$out"
+	eq "write failure ($how): the old file stays" "nameserver 1.1.1.1|" "$(file)"
+	eq "write failure ($how): no temporary file is left" "" "$(leftover)"
+	failcase "$how" boot
+	[ "$rc" = 0 ] && ok "write failure ($how): boot still exits 0" || no "write failure ($how): boot still exits 0" "rc $rc"
+	eq "write failure ($how), boot: the old file stays" "nameserver 1.1.1.1|" "$(file)"
+done
+
+# The store cannot be read (flash fails, or is slow past the timeout): the
+# working file is kept, the failure is logged, apply exits 1 and boot 0.
+# flash get always prints DNS_SERVERS= for an odi key, so no line is a failure.
+cat > "$T/bin/rtimeout" <<'STUB'
+#!/bin/sh
+# a real timeout, in plain sh: the command, killed after SECONDS
+s=$1; shift
+"$@" &
+p=$!
+( sleep "$s"; kill "$p" ) > /dev/null 2>&1 &
+w=$!
+wait "$p"
+rc=$?
+kill "$w" > /dev/null 2>&1
+exit "$rc"
+STUB
+chmod +x "$T/bin/rtimeout"
+printf '#!/bin/sh\nexit 1\n' > "$T/flash-fail"
+printf '#!/bin/sh\nsleep 3\necho DNS_SERVERS=8.8.8.8\n' > "$T/flash-slow"
+printf '#!/bin/sh\necho "GET fail." >&2\nexit 1\n' > "$T/flash-nokey"
+chmod +x "$T/flash-fail" "$T/flash-slow" "$T/flash-nokey"
+for how in fail slow nokey; do
+	fresh; setkey "1.1.1.1"; sh "$S" apply > /dev/null; : > "$T/kmsg"
+	out=$(FLASH=$T/flash-$how TIMEOUT=$T/bin/rtimeout IO_S=1 sh "$S" apply); rc=$?
+	[ "$rc" = 1 ] && ok "read failure ($how): apply exits 1" || no "read failure ($how): apply exits 1" "rc $rc"
+	t "read failure ($how): event=read_failed" "event=read_failed" "$out"
+	t "read failure ($how): logged at notice" "^<5>dns: event=read_failed " "$(cat "$T/kmsg")"
+	n "read failure ($how): no event=none" "event=none" "$out"
+	eq "read failure ($how): the working file stays" "nameserver 1.1.1.1|" "$(file)"
+	out=$(FLASH=$T/flash-$how TIMEOUT=$T/bin/rtimeout IO_S=1 sh "$S" boot); rc=$?
+	[ "$rc" = 0 ] && ok "read failure ($how): boot still exits 0" || no "read failure ($how): boot still exits 0" "rc $rc"
+	eq "read failure ($how), boot: the working file stays" "nameserver 1.1.1.1|" "$(file)"
+done
 
 # boot writes the same file; status shows the key and the file.
 fresh; setkey "1.1.1.1 8.8.8.8"; sh "$S" boot > /dev/null
@@ -161,25 +229,66 @@ eq "a name: ip is not asked" "" "$(cat "$IP_LOG")"
 out=$(sh "$S" route-check ""); eq "empty: silent" "" "$out"
 out=$(sh "$S" route-check 300.1.1.1); eq "a malformed literal: silent" "" "$out"
 
-# ---- apply.sh dns: the writer first, then ntpd and syslogd restarted
+# ---- apply.sh dns: the writer first, then the daemons whose server is a name
+# pidof names a pid per daemon, kill says which one it signalled.
 cat > "$T/runapply.sh" <<'RUN'
-pidof() { printf '%s\n' "${DAEMON_PIDS:-}"; }
-pgrep() { printf '%s\n' "${OFF_PIDS:-}"; }
+pidof() { case $1 in ntpd) echo 111 ;; syslogd) echo 222 ;; esac; }
+pgrep() { :; }
 kill() {
 	if [ "$1" = -0 ]; then return 0; fi
 	printf 'signal %s\n' "$*"; return 0
 }
 . "$APPLY_SCRIPT" dns
 RUN
-fresh; setkey "1.1.1.1"
-out=$(DAEMON_PIDS=4321 APPLY_SCRIPT=$A bash "$T/runapply.sh"); rc=$?
+cat > "$T/dns-ok.sh" <<'STUB'
+#!/bin/sh
+exit 0
+STUB
+runapply() { APPLY_SCRIPT=$A bash "$T/runapply.sh"; }
+oneline() { echo "$1" | tr '\n' ' '; }
+clearsrv() { "$F" set NTP_SERVER '' > /dev/null; "$F" set SYSLOG_SERVER '' > /dev/null; }
+
+fresh; setkey "1.1.1.1"; clearsrv
+"$F" set NTP_SERVER pool.ntp.org > /dev/null; "$F" set SYSLOG_SERVER log.example.org:514 > /dev/null
+out=$(runapply); rc=$?
 [ "$rc" = 0 ] && ok "apply.sh dns: exit 0" || no "apply.sh dns: exit 0" "rc $rc"
 eq "apply.sh dns: the file is written" "nameserver 1.1.1.1|" "$(file)"
-t "apply.sh dns: ntpd and syslogd are both signalled" "signal 4321.*signal 4321" "$(echo "$out" | tr '\n' ' ')"
-fresh; setkey "1.1.1.1"
-out=$(RESOLV_FILE=$T/nodir/resolv.conf DAEMON_PIDS=4321 APPLY_SCRIPT=$A bash "$T/runapply.sh"); rc=$?
-[ "$rc" = 1 ] && ok "apply.sh dns: a failed write exits 1" || no "apply.sh dns: a failed write exits 1" "rc $rc"
-n "apply.sh dns: a failed write signals nothing" "signal" "$out"
+t "apply.sh dns: both names, both signalled" "signal 111.*signal 222" "$(oneline "$out")"
+t "apply.sh dns: the last line names both" "apply: dns restarted: ntpd syslogd$" "$(oneline "$out" | sed 's/ $//')"
+
+clearsrv; "$F" set NTP_SERVER 192.168.1.2 > /dev/null; "$F" set SYSLOG_SERVER 192.168.1.2:514 > /dev/null
+out=$(runapply)
+n "apply.sh dns: literals, nothing signalled" "signal" "$out"
+t "apply.sh dns: literals, restarted nothing" "apply: dns restarted: nothing" "$out"
+
+clearsrv
+out=$(runapply)
+n "apply.sh dns: no servers, nothing signalled" "signal" "$out"
+t "apply.sh dns: no servers, restarted nothing" "apply: dns restarted: nothing" "$out"
+
+clearsrv; "$F" set NTP_SERVER pool.ntp.org:123 > /dev/null; "$F" set SYSLOG_SERVER 192.168.1.2 > /dev/null
+out=$(runapply)
+t "apply.sh dns: a name:port for ntpd is signalled" "signal 111" "$out"
+n "apply.sh dns: a literal for syslogd is not" "signal 222" "$out"
+t "apply.sh dns: the last line names ntpd only" "apply: dns restarted: ntpd$" "$(oneline "$out" | sed 's/ $//')"
+
+clearsrv; "$F" set NTP_SERVER 192.168.1.2 > /dev/null; "$F" set SYSLOG_SERVER log.example.org > /dev/null
+out=$(runapply)
+n "apply.sh dns: a literal for ntpd is not signalled" "signal 111" "$out"
+t "apply.sh dns: a name for syslogd is" "signal 222" "$out"
+
+# A store flash cannot answer is read as a name: restart rather than leave a
+# name unresolved. The writer is a stub here, it has its own read-failure tests.
+out=$(DNS_SH=$T/dns-ok.sh FLASH=$T/flash-fail runapply); rc=$?
+[ "$rc" = 0 ] && ok "apply.sh dns: a failing flash, exit 0" || no "apply.sh dns: a failing flash, exit 0" "rc $rc"
+t "apply.sh dns: a failing flash restarts both" "signal 111.*signal 222" "$(oneline "$out")"
+
+# The writer fails (here: it cannot read the key): exit 1, nothing signalled.
+clearsrv; "$F" set NTP_SERVER pool.ntp.org > /dev/null
+out=$(FLASH=$T/flash-fail runapply); rc=$?
+[ "$rc" = 1 ] && ok "apply.sh dns: a writer failure exits 1" || no "apply.sh dns: a writer failure exits 1" "rc $rc"
+n "apply.sh dns: a writer failure signals nothing" "signal" "$out"
+n "apply.sh dns: a writer failure prints no restarted line" "dns restarted" "$out"
 out=$(sh "$A" bogus 2>&1)
 t "the usage line names dns" "ntp\|dns\|igmp" "$out"
 

@@ -10,7 +10,14 @@ listed here.
   is a link in the image to `/var/run/resolv.conf`, written at boot (by
   `network.sh`) and by the new `apply.sh dns` with only the valid entries,
   and removed when the key is empty, which is the old behaviour (no
-  resolver). `apply.sh dns` also restarts ntpd and syslogd. When ntpd or
+  resolver). `apply.sh dns` also restarts ntpd and syslogd, each only when
+  its stored server is a host name, and prints which it restarted so the
+  web UI does not restart them again (ntpd twice in a row counted as a
+  crash loop for the respawn budget, and every syslogd restart empties its
+  log buffer). When the store cannot be read (flash fails or is slow),
+  `dns.sh` keeps the working resolver file, logs `dns: event=read_failed`
+  and `apply.sh dns` exits 1; it used to remove the file as if the key were
+  empty. When ntpd or
   syslogd starts with an IPv4 address the stick has no route to, one line
   in the kernel log says so. Nothing new listens. The stock `DNS1` to
   `DNS3` stay unread. Refs #582.

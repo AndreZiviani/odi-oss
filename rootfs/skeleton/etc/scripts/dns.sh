@@ -13,7 +13,9 @@
 #                             writes the file from the key (removes it when
 #                             the key is empty). Returns at once, exit 0.
 #     dns.sh apply            the same, live (apply.sh dns). Exit 1 when the
-#                             file could not be written or removed.
+#                             file could not be written or removed, or when
+#                             the key could not be read (event=read_failed;
+#                             the file is left as it was).
 #     dns.sh status           key= (as stored) and file= (what is written)
 #     dns.sh route-check HOST the service scripts, before they start ntpd or
 #                             syslogd: when HOST (host or host:port) is an
@@ -57,8 +59,25 @@ event() {
 	say "event=$name $*"
 }
 
+# read_key: sets RAW to the stored value. flash get always prints
+# DNS_SERVERS=value for an odi key (empty value when unset), so an answer with
+# no such line means the read failed or timed out: returns 1 then, and RAW is
+# empty. An unset key is not a failure.
+read_key() {
+	RAW=
+	_out=$("$TIMEOUT" "$IO_S" "$FLASH" get DNS_SERVERS 2>/dev/null)
+	case "
+$_out" in
+	*"
+DNS_SERVERS="*) ;;
+	*) return 1 ;;
+	esac
+	RAW=$(printf '%s\n' "$_out" | sed -n '/^DNS_SERVERS=/{s///p;q;}')
+}
+
 key_raw() {
-	"$TIMEOUT" "$IO_S" "$FLASH" get DNS_SERVERS 2>/dev/null | sed -n 's/^DNS_SERVERS=//p' | head -n 1
+	read_key || true
+	printf '%s\n' "$RAW"
 }
 
 # field_ok N: a decimal 0 to 255 with no leading zero.
@@ -94,11 +113,14 @@ unicast_ok() {
 # build: sets LIST (the valid entries, one per line) from the key; logs every
 # entry it drops.
 build() {
-	raw=$(key_raw)
 	LIST=
 	n=0
+	if ! read_key; then
+		event read_failed "could not read DNS_SERVERS from the store; $RESOLV_FILE is left as it is"
+		return 1
+	fi
 	set -f
-	for w in $raw; do
+	for w in $RAW; do
 		if ! unicast_ok "$w"; then
 			event dropped "$w is not a usable IPv4 server address"
 			continue
@@ -123,7 +145,7 @@ $w
 
 # write_file: the file from LIST, or no file when LIST is empty.
 write_file() {
-	build
+	build || return 1
 	if [ -z "$LIST" ]; then
 		if ! rm -f "$RESOLV_FILE"; then
 			event remove_failed "could not remove $RESOLV_FILE"
