@@ -61,7 +61,9 @@
 # The rows are written through the switch table engine with `diag register
 # set`, as odi_switch_table_write() does, one command at a time: the kernel
 # could write a table between two of them (omcid provisioning, a pin). So
-# it refuses to run beside igmpd, an ACL probe or a group counter, every
+# it refuses to run beside igmpd, an ACL probe, a group counter or the
+# management VLAN of the image itself (MGMT_VLAN, whose rules hold entries
+# 6 and 7 and template 0; turn the key off first), every
 # row it writes is read back, and the omcid driver calls made during each
 # write are counted and reported.
 #
@@ -190,7 +192,7 @@ tr_() {
 # action, as "ones|zeros|action".
 rule_rows() {
 	# The zeros plane reads back with the valid bit of the entry set in its
-	# word 0 (measured on vero 2026-12-09): it is left out of the comparison.
+	# word 0 (measured on ISP2): it is left out of the comparison.
 	_zr=$(tr_ $KIND_ACL "$ENTRY" 5)
 	if [ -n "$_zr" ]; then
 		_zr="$(hex $(( ${_zr%% *} & ~VALID ))) ${_zr#* }"
@@ -307,7 +309,9 @@ printf 'mc-count show %s\n' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 | dg > "$OUT/m
 [ "$(grep -c ' empty$' "$OUT/mcc.out")" = 16 ] || die "a group counter is in (diag mc-count show): remove it first"
 [ -d "$SYS/class/net/$PARENT" ] || die "no $PARENT"
 ! ipr link show "$NETDEV" > /dev/null 2>&1 || die "$NETDEV exists already"
-ipr -4 -o addr show | grep -q " ${ADDR%.*/*}\." && die "an address in ${ADDR%.*/*}.x is on the stick already"
+if [ "$MODE" = run ] && ipr -4 -o addr show | grep -q " ${ADDR%.*/*}\."; then
+	die "an address in ${ADDR%.*/*}.x is on the stick already"
+fi
 
 CTRL0=$(reg $TBL_CMD)
 [ -n "$CTRL0" ] || die "cannot read the table engine (diag register get)"
@@ -343,7 +347,7 @@ n=$(awk 'END { print NR }' "$OUT/acl.txt")
 while read -r e w0 w4; do
 	[ $(( w0 & VALID )) != 0 ] || continue
 	echo "entry $e template-ones $(( w4 & 7 )) ports $(hex $(( (w4 >> 10) & 0x3f )))" >> "$OUT/acl-valid.txt"
-	if [ "$e" = "$ENTRY" ]; then die "ACL entry $ENTRY is in use"; fi
+	if [ "$e" = "$ENTRY" ] && [ "$MODE" = run ]; then die "ACL entry $ENTRY is in use"; fi
 	if [ "$MODE" = run ] && [ $(( w4 & 7 )) = "$TMPL" ]; then
 		die "ACL entry $e may use template $TMPL (its ones plane names none of bits 2:0)"
 	fi

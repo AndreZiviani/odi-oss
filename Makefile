@@ -182,6 +182,7 @@ test-host:
 	bash test/igmp_rows_test.sh
 	bash test/fwu_starter_test.sh
 	bash test/network_addr_test.sh
+	bash test/network_vlan_test.sh
 	bash test/apply_test.sh
 	bash test/host_autoneg_test.sh
 	bash test/host_serdes_test.sh
@@ -214,6 +215,7 @@ test-host:
 	bash test/odi_switch_test.sh
 	bash test/odi_switch_mcast_test.sh
 	bash test/odi_switch_acl_probe_test.sh
+	bash test/odi_switch_mgmt_test.sh
 	bash test/odi_switch_mc_count_test.sh
 	bash test/mcast_probe_test.sh
 	bash test/count_proof_test.sh

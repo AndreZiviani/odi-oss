@@ -1445,6 +1445,7 @@ the exporter describes the slot as it is now. Never writes
 ### `apply.sh` -- apply saved settings without a reboot
 
     /etc/scripts/apply.sh network      LIVE
+    /etc/scripts/apply.sh mgmt-vlan    LIVE
     /etc/scripts/apply.sh omci         INTERRUPTS INTERNET
 
 `network` runs `network.sh addr -n` to print the plan, then `network.sh addr`
@@ -1452,7 +1453,11 @@ one second later, detached -- moving the primary address drops the
 connection that asked for it, so the answer leaves first. It applies what the
 store holds, at once and with no way back; the web UI changes the management
 addresses through `mgmt-addr.sh` instead (below), and uses this only in a
-safe-mode boot. `omci [seconds]`
+safe-mode boot. It applies the management VLAN too. `mgmt-vlan` is the
+same for the management VLAN alone (`MGMT_VLAN`, `MGMT_VLAN_ADDR`,
+`docs/SETTINGS.md`): `network.sh vlan -n`, then `network.sh vlan` a second
+later, detached, since a client on the VLAN loses the connection that asked
+for a change of it; the addresses of `br0` are not touched. `omci [seconds]`
 sends SIGHUP to the running omcid (`pidof omcid`; with more than one it
 refuses, since init runs one and a confirmation can go to one only) and
 waits for its answer in
@@ -2020,7 +2025,8 @@ that `--full` keeps the identifiers but still no secret; and that the
 | `/etc/scripts/mcast-drop.sh status\|apply` | the GPON multicast filter bit (`GPON_MCAST_DROP`, `docs/SETTINGS.md`): `status` is the key and bit 0 of `0x704080` as the chip holds it; `apply` is `apply.sh mcast` (read-modify-write, read back; exit 1 when it could not be confirmed) | `status` yes; `apply` writes the word |
 | `/etc/scripts/sfp-host-ddm.sh status\|apply` | the host-side SFP EEPROM (`SFP_HOST_DDM`, `docs/SETTINGS.md`): `status` is the key, the kernel request and its state; `apply` is `apply.sh sfp` (on or off from the key, waits up to 10 s for the kernel). The boot runs `sfp-host-ddm.sh boot` as a PON step | `status` yes: read-only; `apply` yes |
 | `/etc/scripts/safe-mode.sh status` | the safe mode: this boot, the record, the boot count | yes: read-only |
-| `/etc/scripts/network.sh addr [-n]` | only the addresses: the primary and the second one (`br0:2`), live; `-n` says what it would change | yes; this is `apply.sh network` |
+| `/etc/scripts/network.sh addr [-n]` | only the addresses: the primary and the second one (`br0:2`), and the management VLAN, live; `-n` says what it would change | yes; this is `apply.sh network` |
+| `/etc/scripts/network.sh vlan [-n]` | only the management VLAN (`MGMT_VLAN`, `MGMT_VLAN_ADDR`): the switch rule of the VID (`odi_switch.mgmt_vlan`) and the VLAN device `mgmt` on `eth0.2` with its address, put in, moved or taken out, live; `-n` says what it would change | yes; this is `apply.sh mgmt-vlan` |
 | `/etc/scripts/gpon-hold.sh status\|clear` | the kept Emergency Stop (`GPON_KEEP_DISABLE`, `docs/SETTINGS.md`): `status` is key, marker file and what the driver holds; `clear` removes `/etc/config/gpon-hold` and releases the hold now. The kernel runs `gpon-hold.sh sync` itself to write or remove the marker | `status` yes: read-only; `clear` yes |
 | `/etc/scripts/mount-config.sh [name] [dir]` | find mtd `config` by name, mount it jffs2 | only if it is not mounted |
 | `/etc/scripts/respawn.sh <oom> <log> <cmd...>` | not run directly: exec-ed by each `svc-*.sh` inittab entry, sets `oom_score_adj` then execs the daemon in place | n/a |

@@ -42,6 +42,12 @@ engine() {
 	else
 		while [ "$i" -lt "$n" ]; do
 			x=$(sed -n "$((i + 1))p" "$t" 2> /dev/null)
+			# The zeros plane of an entry reads back with the valid bit
+			# of its ones plane in word 0, as the hardware does.
+			if [ "$kind" = 2 ] && [ "$row" -lt 128 ] && [ "$i" = 4 ]; then
+				o=$(sed -n 5p "$S/tbl_2_$((row + 128))" 2> /dev/null)
+				x=$(( ${x:-0} | (${o:-0} & 0x10000) ))
+			fi
 			Wr $((0x1201c + 4 * i)) "${x:-0}"
 			i=$((i + 1))
 		done
@@ -197,6 +203,15 @@ grep -q '^W ' "$W/state/log" 2> /dev/null && bad "check wrote a table row" || ok
 grep -q 'entry 1 template-ones 3 ports 0x00000007' "$W/run.log" && ok "check lists the replayed rule" ||
 	{ bad "no ACL map"; cat "$W/run.log"; }
 [ ! -f "$W/out/state" ] && ok "check leaves no state" || bad "check left a state file"
+# check on an image whose own management VLAN holds entries 6 and 7 on
+# template 0: listed, not refused.
+setup
+printf '0x00000400\n0\n0\n0\n0x00010000\n' > "$W/state/tbl_2_134"
+printf '0x00001000\n0\n0\n0\n0x00010000\n' > "$W/state/tbl_2_135"
+if sh "$SCRIPT" check > "$W/run.log" 2>&1; then ok "check runs beside the management VLAN"; else bad "check refused"; cat "$W/run.log"; fi
+grep -q 'entry 6 template-ones 0 ports 0x00000001' "$W/run.log" && grep -q 'entry 7 template-ones 0 ports 0x00000004' "$W/run.log" &&
+	ok "and lists its two rules" || bad "the rules are not listed"
+if sh "$SCRIPT" > "$W/run.log" 2>&1; then bad "a run started beside the management VLAN"; else ok "a run refuses beside it"; fi
 
 # 2. A whole run: the rule as written, the verdicts, everything back.
 setup
