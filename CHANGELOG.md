@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- `tools/mgmt-vlan/vlan-probe.sh`: a measurement, run by hand on a
+  provisioned stick, of what an opt-in management VLAN on the host link
+  rests on: whether a frame of the VLAN that an ACL trap on the UNI hands
+  the CPU keeps its tag, whether a tagged frame the stick sends reaches the
+  router tagged while the OLT provisioning holds the VLAN table, and
+  whether the trap keeps the VLAN off the PON port. It writes one ACL rule
+  through `diag register set` (no kernel change), refuses beside igmpd, an
+  ACL probe or a group counter, and puts everything back on every way out.
+  Nothing in the image uses it, and nothing in the image changes.
+  `docs/SWITCH.md` has what is not known. Refs #457.
+
 - DNS: new odi-only key `DNS_SERVERS` (1 to 3 IPv4 addresses) so
   `NTP_SERVER` and `SYSLOG_SERVER` can be host names. `/etc/resolv.conf`
   is a link in the image to `/var/run/resolv.conf`, written at boot (by

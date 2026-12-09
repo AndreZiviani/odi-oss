@@ -217,6 +217,7 @@ test-host:
 	bash test/odi_switch_mc_count_test.sh
 	bash test/mcast_probe_test.sh
 	bash test/count_proof_test.sh
+	bash test/vlan_probe_test.sh
 	bash test/odi_igmp_rx_test.sh
 	bash test/odi_switch_mmio_bounds_test.sh
 	bash test/odi_switch_tbl_desc_test.sh
@@ -383,6 +384,7 @@ test-qemu:
 DEVICE_SCRIPTS = rootfs/skeleton/etc/init.d/* rootfs/skeleton/etc/scripts/*.sh \
 	rootfs/skeleton/etc/scripts/flash tools/regdump/dump.sh \
 	tools/mcast-probe/mcast-probe.sh tools/mcast-probe/count-proof.sh \
+	tools/mgmt-vlan/vlan-probe.sh \
 	test/qemu/diag-stub.sh test/qemu/memhog.sh
 
 # busybox is built from packages/busybox/applets.txt, and an applet missing
@@ -421,7 +423,7 @@ lint:
 	@# because busybox ash is what interprets them -- not bash. These were
 	@# outside the lint entirely until 2026-09-14, which is backwards: they
 	@# are the only ones whose failure costs a stick rather than a build.
-	@# tools/regdump/dump.sh and tools/mcast-probe/*.sh join them
+	@# tools/regdump/dump.sh, tools/mcast-probe/*.sh and tools/mgmt-vlan/*.sh join them
 	@# here for the same reason: each is pushed to and run on the stick,
 	@# against a minimal busybox, not built or run on the host. test/qemu/diag-stub.sh and memhog.sh are
 	@# the same shape one step removed: they run under busybox ash INSIDE

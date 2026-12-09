@@ -2166,3 +2166,34 @@ stick (an OMCI frame and host frames), and checks the port mask and
 `test/odi_switch_l2_test.c` checks the static row against the row the
 stick learned for its own MAC and against the static bit as igmpd's row
 showed it, and pins, moves and unpins MACs through its model of the table.
+
+### A management VLAN on the host link: what is not known yet
+
+An opt-in management VLAN (#457) would let the router reach the web UI,
+ssh and the exporter on a VLAN of its own, tagged, beside the untagged
+management of today, with fixed switch rules that OLT provisioning never
+writes: an ACL entry below the snooping copy (entries 2 to 7 are free, the
+lowest matching entry decides) on template 0 (the one template no rule
+names; the boot writes field codes into it and nothing reads them), slot 0
+the C-tag field, that takes the frames of that VID entering the UNI to the
+CPU, and a Linux VLAN device on `eth0.2` for the address. Neither the PON
+isolation nor the drop of PON frames in the NIC changes: the rule names the
+UNI alone. Three facts it rests on are not measured:
+
+- that a frame the trap hands the CPU keeps its tag in the frame, so the
+  VLAN device sees it (the NIC also reports the tag in the RX descriptor,
+  and whether it takes it out of the frame is not known);
+- that a tagged frame the stick sends (`odi_start_xmit()`, port mask 0x1,
+  no VLAN operation) leaves the UNI with its tag, while the OLT's
+  provisioning holds the VLAN table (cmd 51 writes rows 2 to 4094 and the
+  egress tag mode of every port);
+- that the trap keeps the VID's frames off the PON port whatever the
+  classifier would have done with them.
+
+`tools/mgmt-vlan/vlan-probe.sh` measures the three on a provisioned stick
+in one nohup script (about three minutes), with the router sending on the
+VLAN (its header has the router side). It writes the rule through the
+table engine with `diag register set`, so it needs no kernel change, and
+puts every row, register, device and parameter back on every way out
+(`restore` after a SIGKILL); `check` reads its starting point and changes
+nothing. `test/vlan_probe_test.sh` runs it against a stub switch.
