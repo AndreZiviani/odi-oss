@@ -1295,6 +1295,71 @@ bit 6 as the sending side (bit 5 receiving) is the one thing here not yet
 seen on hardware: that is what these three readings check.
 
 
+## S-VLAN TPID 0x8100
+
+The switch recognises an S-tag by the primary S-VLAN TPID (`SVLAN_TPID_CFG`,
+0x0230cc, low half) and only on a port in S-VLAN uplink mode
+(`SVLAN_UPLINK_PORTS`, 0x0230c4, one bit a port). On a stick that has not
+been touched they read `0x810088a8` and `0xf`: the primary TPID is 0x88a8
+and every port is an uplink, so an S-tag the classifier adds or compares has
+TPID 0x88a8 and nothing else ([Extended VLAN rules](#extended-vlan-rules)).
+
+Some services stack two tags that both use TPID 0x8100 (a network operator
+S-VLAN outside, the ISP C-VLAN inside). With the primary TPID at 0x8100 and
+the UNI (port 0, the host side) out of uplink mode, the UNI parses the
+router's tag as a C-tag and the classifier can add an S-tag with TPID 0x8100
+in front of it upstream and remove it downstream, the way the OLT's rules
+ask. The PON port stays an uplink. The measurement that this works comes from
+a user whose line is stacked that way (odi-oss #586); on a stick with a
+single-tagged line, every downstream frame with one 0x8100 tag was dropped at
+the PON port with the TPID at 0x8100, whatever the uplink bit. So it is
+opt-in, and nothing is written while it is off.
+
+`odi_switch.stag8100` (bool, default `N`) is the opt-in. The odi-only key
+`SVLAN_TPID_8100=1` writes `Y` to it at every boot (`network.sh`,
+`svlan-tpid.sh`; REBOOT class, a safe-mode boot leaves it off).
+`odi_sw_stag8100_apply()` (`odi_switch_port.c`):
+
+- writes the low half of `SVLAN_TPID_CFG` (the high half, the second TPID,
+  is kept) and clears the UNI bit of `SVLAN_UPLINK_PORTS` (the other bits are
+  kept), each only when it differs, so the result is `0x81008100` and `0xe`
+  from the untouched values;
+- reads both back. When they read as written it sets the flag that
+  `/proc/odi_omci` prints as `stag8100 1`; when they do not, it writes both
+  registers back as it found them, logs a warning, and the line says
+  `stag8100 0`;
+- with the parameter off, writes nothing when both registers already hold
+  the defaults (0x88a8, UNI an uplink), and puts them back when they do not
+  (the parameter turned off after it was on, or registers a warm restart
+  kept).
+
+**Where it runs.** `switch_init` (the write to `/proc/odi_omci`,
+`odi_switch_boot_init()`) runs the platform settings, whose `vlan` step sets
+every port an uplink, and then the module-load replay, whose captured
+sequence writes `SVLAN_UPLINK_PORTS` 0x1, 0x3, 0x7, 0xf in turn. Both would
+undo the setting, so the apply runs at the end of `odi_switch_boot_init()`,
+after the replay (next to `odi_sw_sa_moved_apply()`), and a second
+`switch_init` runs it again. The parameter write itself applies at once when
+`switch_init` has already run, and is stored for the end of `switch_init`
+otherwise, so `network.sh` need not be ordered against it. Nothing else in
+the driver writes either register; the OMCI commands do not touch them
+(command 56, `setSvlanTpid`, is not sent by omcid and is refused as before).
+`test/odi_switch_init_platform_test.c` covers the writes, the idempotence,
+the defaults put back and a readback that fails.
+
+**What omcid reads.** The `stag8100` line of `/proc/odi_omci`
+(`pp_stag8100()` in `src/omci/procparse.h` parses it): `1` only with the
+setting on and both registers verified; `0` otherwise; no line on a driver
+without the setting, which is the same as `0`. omcid may plan an S-tag over
+a C-tag only on `1`, and must read it when it plans (at the OLT's
+provisioning), not once at start.
+
+**Limits.** Only for a line where both tags are 0x8100. With the TPID at
+0x8100 the PON port should also read a downstream frame with one 0x8100 tag
+as an S-tag (the reporter of #586 expects it, not measured), so a rule that
+adds a C-tag to untagged frames would not match downstream. IGMP snooping does not work with it: igmpd assumes 0x88a8 for
+the outer tag. The stick tags (`VLAN_MANU_MODE` 1) do not work with it.
+
 ## Host port auto-negotiation
 
 The host port's SerDes runs in Fiber 1G (1000BASE-X), and its PCS runs the
