@@ -157,13 +157,14 @@ static void boot_state(void)
 	ntw = 0;
 	tw_fail_at = -1;
 	odi_sw_mgmt_vid = 0;
-	/* Templates with junk and the unused top bits set (template 0 as the
-	 * boot leaves it, slots 0 and 1 holding codes 1 and 2), the lookup and
+	/* Templates with junk and the unused top bits set (template 0 word 0
+	 * as a stick read it after the boot and the replay: slot 0 code 1,
+	 * slot 1 code 2, slot 2 code 3, slot 3 code 8), the lookup and
 	 * the permit on for the UNI and the CPU only, so the PON bits are seen
 	 * being turned on, every class word at reset. */
 	for (w = 0; w < 14; w++)
 		set_reg(0x15008U + 4U * w, 0xa0000000U | (0x01020304U * (w + 1U) & 0x0fffffffU));
-	set_reg(0x15008U, 0xa0000101U);
+	set_reg(0x15008U, 0x0100c101U);
 	set_reg(0x15040U, 0x9);
 	set_reg(0x15044U, 0x9);
 	for (e = 0; e < ENTRIES; e++)
@@ -217,9 +218,8 @@ static void test_install(void)
 	      "class words: the forwarding decision alone");
 	CHECK(act_bits(6, 35, 2) == 0 && act_bits(7, 35, 2) == 0, "no log class");
 	CHECK((pat[6][4] & 7U) == 0 && (pat[7][4] & 7U) == 0, "both on template 0");
-	CHECK(reg(0x15008U) == 0xa0000009U && reg(0x1500cU) == 0xa0000000U,
-	      "template 0: slot 0 the C-tag, the rest nothing, the top bits kept");
-	for (w = 2; w < 14; w++)
+	CHECK(reg(0x15008U) == 0x0100c109U, "template 0: slot 0 the C-tag, slots 1 to 3 kept");
+	for (w = 1; w < 14; w++)
 		CHECK(reg(0x15008U + 4U * w) == before[w], "no other template touched");
 	CHECK(reg(0x15040U) == 0xd && reg(0x15044U) == 0xd, "lookup and permit on for the PON, nothing taken away");
 
@@ -262,8 +262,43 @@ static void test_change_and_off(void)
 	CHECK(reg(0x15048U + 4U * 6U) == 0x7f && reg(0x15048U + 4U * 7U) == 0x7f,
 	      "class words back to their reset value, never 0");
 	CHECK(reg(0x15040U) == 0xd && reg(0x15044U) == 0xd, "lookup and permit left on");
+	CHECK(reg(0x15008U) == 0x0100c101U, "off: template 0 slot 0 back to the code it held");
 	ntw = 0;
 	CHECK(odi_sw_mgmt_apply(0) == 0 && ntw == 0, "off again writes nothing");
+	CHECK(reg(0x15008U) == 0x0100c101U, "and leaves the template alone");
+}
+
+static void test_template(void)
+{
+	unsigned int w;
+	uint32_t before[14];
+
+	boot_state();
+	for (w = 0; w < 14; w++)
+		before[w] = reg(0x15008U + 4U * w);
+	(void)odi_sw_mgmt_apply(4000);
+	(void)odi_sw_mgmt_apply(100);
+	CHECK(reg(0x15008U) == 0x0100c109U, "a change of VID keeps the C-tag in slot 0");
+	(void)odi_sw_mgmt_apply(0);
+	for (w = 0; w < 14; w++)
+		CHECK(reg(0x15008U + 4U * w) == before[w], "on, moved, off: every template word as found");
+
+	/* Slot 0 already the C-tag: nothing written, and that is what goes back. */
+	boot_state();
+	set_reg(0x15008U, 0x0100c109U);
+	(void)odi_sw_mgmt_apply(4000);
+	(void)odi_sw_mgmt_apply(0);
+	CHECK(reg(0x15008U) == 0x0100c109U, "a slot 0 that held the C-tag keeps it");
+
+	/* The boot: the platform step and the replay wrote the template
+	 * since the rules were last in; the value taken is the one they left. */
+	boot_state();
+	(void)odi_sw_mgmt_apply(4000);
+	set_reg(0x15008U, 0x00000101U);
+	CHECK(odi_sw_mgmt_boot(4000) == 0, "boot with 4000");
+	CHECK(reg(0x15008U) == 0x00000109U, "boot: slot 0 the C-tag over what the boot left");
+	(void)odi_sw_mgmt_apply(0);
+	CHECK(reg(0x15008U) == 0x00000101U, "off after the boot: the value the boot left");
 }
 
 static void test_refusals(void)
@@ -288,6 +323,7 @@ static void test_failure(void)
 		CHECK(odi_sw_mgmt_vid == 0, "and the hooks see no VID");
 		CHECK(!(pat[6][0] & (1U << 16)) && !(pat[7][0] & (1U << 16)), "and no rule is valid");
 		CHECK(decision(&uni_mgmt, NULL) == 1, "VID 4000 as before the rules");
+		CHECK(reg(0x15008U) == 0x0100c101U, "and template 0 as found");
 	}
 }
 
@@ -324,6 +360,7 @@ int main(void)
 {
 	test_install();
 	test_change_and_off();
+	test_template();
 	test_refusals();
 	test_failure();
 	test_boot();

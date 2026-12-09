@@ -2190,9 +2190,12 @@ isolation](#pon-port-isolation).
 | 7 | PON (port 2) | C-tag VID X, any priority | drop: forwarding decision 1, empty mask |
 
 Both on template 0, slot 0 the C-tag field (code 0x09, VID in bits 11:0, 0
-for an untagged frame), slots 1 to 7 nothing; the template is written with
-the rules and belongs to them (the boot writes field codes into it, and no
-other rule names it). Each class word is 0x10, the forwarding decision
+for an untagged frame); the rules compare no other slot. Only slot 0 is
+written, the other slots and the top bits of the word left as they are
+(the boot writes field codes into the template, and no other rule names
+it), and the code slot 0 held is put back when the VLAN goes off; a change
+of VID keeps it. The code kept is the one the boot left: the boot applies
+the parameter after the platform step and the replay. Each class word is 0x10, the forwarding decision
 alone. Both rules go in with the valid bit last and out valid bit first,
 the UNI rule last in and first out, and the ACL lookup and the permit for
 unmatched frames are turned on for their ports, never off (the boot already
@@ -2264,9 +2267,14 @@ of its host port with `192.168.40.1/30`, the stick `192.168.40.2/30`, VID
   counts any non-zero word as a row in use, which a cleared entry has
   none of).
 
-Not measured: entry 7 (above), and these rules as the kernel writes them
-(the probe wrote them through `diag register set`); the trial of an image
-with them checks the second.
+Not measured: entry 7 (above).
+
+The image with these rules, trialled on ISP2 the same day: the VLAN on
+(4000), moved to 4001 and off, live; from the router on the VLAN, ping 10
+of 10, the web UI, the exporter and ssh answered; `rx_pon_dropped` stayed 0
+and the ONU in O5. That trial found the template write too wide: template 0
+word 0 read 0x0100c101 before and 0x00000009 with the VLAN on, and stayed
+so after it went off. It now writes slot 0 alone and puts its code back.
 
 ### Checking it on a stick
 

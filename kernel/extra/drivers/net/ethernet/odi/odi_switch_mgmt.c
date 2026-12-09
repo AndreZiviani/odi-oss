@@ -43,20 +43,39 @@
 
 volatile uint32_t odi_sw_mgmt_vid;
 
-/* Slot 0 of template 0 the C-tag field, slots 1 to 7 nothing; the top four
- * bits of each word are not slots and are kept. Written on every install,
- * never put back: no other rule names the template. */
+/* Slot 0 of template 0 the C-tag field. The other slots, and the top four
+ * bits of the word, which are not slots, are left as they are: the rules
+ * compare none of them. The code slot 0 held is kept when the first rule
+ * goes in and put back when the last goes out; a change of VID keeps the
+ * template as it is. */
+#define MGMT_TMPL_WORD		(ODI_SW_ACL_TMPL_FIELD_OFF + 8U * ODI_SW_MGMT_TEMPLATE)
+#define MGMT_TMPL_SLOT0		0x7fU
+
+static uint32_t mgmt_tmpl_saved;	/* the code of slot 0 before the rules */
+static int mgmt_tmpl_held;		/* slot 0 holds the C-tag for the rules */
+
 static void mgmt_template_set(void)
 {
-	uint32_t w0 = ODI_SW_ACL_TMPL_FIELD_OFF + 8U * ODI_SW_MGMT_TEMPLATE;
-	uint32_t w1 = w0 + 4U;
-	uint32_t v0 = (odi_reg_read(w0) & ~0x0fffffffU) | MGMT_FIELD_CTAG;
-	uint32_t v1 = odi_reg_read(w1) & ~0x0fffffffU;
+	uint32_t v = odi_reg_read(MGMT_TMPL_WORD);
 
-	if (odi_reg_read(w0) != v0)
-		odi_reg_write(w0, v0);
-	if (odi_reg_read(w1) != v1)
-		odi_reg_write(w1, v1);
+	if (!mgmt_tmpl_held) {
+		mgmt_tmpl_saved = v & MGMT_TMPL_SLOT0;
+		mgmt_tmpl_held = 1;
+	}
+	if ((v & MGMT_TMPL_SLOT0) != MGMT_FIELD_CTAG)
+		odi_reg_write(MGMT_TMPL_WORD, (v & ~MGMT_TMPL_SLOT0) | MGMT_FIELD_CTAG);
+}
+
+static void mgmt_template_restore(void)
+{
+	uint32_t v;
+
+	if (!mgmt_tmpl_held)
+		return;
+	v = odi_reg_read(MGMT_TMPL_WORD);
+	if ((v & MGMT_TMPL_SLOT0) != mgmt_tmpl_saved)
+		odi_reg_write(MGMT_TMPL_WORD, (v & ~MGMT_TMPL_SLOT0) | mgmt_tmpl_saved);
+	mgmt_tmpl_held = 0;
 }
 
 /* The ACL lookup and the permit for unmatched frames on for `port`, the
@@ -141,6 +160,7 @@ static int mgmt_install(uint32_t vid)
 	}
 	if (rc) {
 		mgmt_clear();
+		mgmt_template_restore();
 		MGMT_LOG("odi_switch: management VLAN %u: an ACL write failed (%d), the rules are out\n",
 			 (unsigned int)vid, rc);
 		return rc;
@@ -161,6 +181,7 @@ int odi_sw_mgmt_apply(uint32_t vid)
 	if (old)
 		mgmt_clear();
 	if (!vid) {
+		mgmt_template_restore();
 		MGMT_LOG("odi_switch: management VLAN %u off, its rules removed\n", (unsigned int)old);
 		return 0;
 	}
@@ -172,6 +193,9 @@ int odi_sw_mgmt_boot(uint32_t vid)
 	/* The tables were emptied since anything was written: nothing to take
 	 * out, and the VID the hooks see is the one about to go in. */
 	odi_sw_mgmt_vid = 0;
+	/* Nor anything of the template to put back: the boot wrote it again,
+	 * and slot 0 is taken as the boot and the replay left it. */
+	mgmt_tmpl_held = 0;
 	if (!vid)
 		return 0;
 	if (vid < ODI_SW_MGMT_VID_MIN || vid > ODI_SW_MGMT_VID_MAX)
