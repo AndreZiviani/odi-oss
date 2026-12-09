@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- Switch: opt-in S-VLAN TPID 0x8100, for a line whose outer and inner tags
+  both use TPID 0x8100. The new odi-only key `SVLAN_TPID_8100=1` (read at
+  boot, REBOOT class, off by default, left off by a safe-mode boot) sets the
+  kernel parameter `odi_switch.stag8100`: the switch primary S-VLAN TPID
+  (`SVLAN_TPID_CFG`) becomes 0x8100 and the host port is taken out of
+  S-VLAN uplink mode (`SVLAN_UPLINK_PORTS`). The driver writes them at the
+  end of `switch_init`, after the module-load replay that sets every port an
+  uplink again (so a later `switch_init` keeps them), reads both back, and
+  puts them back as found if they do not read as written. `/proc/odi_omci`
+  has a new line `stag8100 <0|1>`, 1 only when the setting is on and
+  verified: it is what omcid reads before it plans an S-tag over a C-tag
+  (the planning itself is not in this change). Off, nothing is written. Only
+  for such lines: on a single-tagged line every downstream frame was dropped
+  with the TPID at 0x8100. It does not work with IGMP snooping or with the
+  stick tags. Refs #586.
+
 - DNS: new odi-only key `DNS_SERVERS` (1 to 3 IPv4 addresses) so
   `NTP_SERVER` and `SYSLOG_SERVER` can be host names. `/etc/resolv.conf`
   is a link in the image to `/var/run/resolv.conf`, written at boot (by
