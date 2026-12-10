@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- OMCI: new odi-only key `ONU_VENDOR_ID` (exactly 4 printable characters),
+  the Vendor id answered in ONU-G and in the Circuit pack while the OLT
+  identity switch is on. Unset, it is the first four characters of the
+  serial, as before. The stock firmware answers its `PON_VENDOR_ID` key
+  there, so a line that worked on stock with a `PON_VENDOR_ID` different
+  from the serial prefix can need it. The stock key is not read, so nothing
+  changes for a stick that does not set the new one (a store the stock
+  firmware rebuilds after an erase holds `RTKG` there). `omcli ident` shows
+  it, a change re-registers like the other identity keys, and
+  `identity.sh` snapshots and restores it. Refs #589.
+
 - DNS: new odi-only key `DNS_SERVERS` (1 to 3 IPv4 addresses) so
   `NTP_SERVER` and `SYSLOG_SERVER` can be host names. `/etc/resolv.conf`
   is a link in the image to `/var/run/resolv.conf`, written at boot (by

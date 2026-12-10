@@ -59,15 +59,15 @@ BUILD=${BUILD:-/etc/odi-build}
 VERSION_FILE=${VERSION_FILE:-/etc/version}
 OMCI_IDENTITY_ON=${OMCI_IDENTITY_ON:-/etc/config/omci-identity.on}
 
-# The keys, in the order they are written. ONU_HW_VERSION is an odi-only key
-# (odi.conf); the rest are stock keys. MAC_KEY, PON_VENDOR_ID and
-# GPON_PLOAM_FORMAT are read by the stock firmware only.
-KEYS="GPON_SN GPON_PLOAM_PASSWD ELAN_MAC_ADDR GPON_ONU_MODEL LOID LOID_PASSWD LOID_OLD LOID_PASSWD_OLD ONU_HW_VERSION MAC_KEY PON_VENDOR_ID GPON_PLOAM_FORMAT"
-ODI_ONLY="ONU_HW_VERSION"
+# The keys, in the order they are written. ONU_HW_VERSION and ONU_VENDOR_ID
+# are odi-only keys (odi.conf); the rest are stock keys. MAC_KEY, PON_VENDOR_ID
+# and GPON_PLOAM_FORMAT are read by the stock firmware only.
+KEYS="GPON_SN GPON_PLOAM_PASSWD ELAN_MAC_ADDR GPON_ONU_MODEL LOID LOID_PASSWD LOID_OLD LOID_PASSWD_OLD ONU_HW_VERSION ONU_VENDOR_ID MAC_KEY PON_VENDOR_ID GPON_PLOAM_FORMAT"
+ODI_ONLY="ONU_HW_VERSION ONU_VENDOR_ID"
 SECRETS="GPON_PLOAM_PASSWD LOID_PASSWD LOID_PASSWD_OLD MAC_KEY"
 # What a change needs to take effect (docs/SETTINGS.md, the key table).
-OMCI_KEYS="GPON_SN GPON_PLOAM_PASSWD LOID LOID_PASSWD LOID_OLD LOID_PASSWD_OLD GPON_ONU_MODEL ONU_HW_VERSION"
-OMCI_SWITCHED="GPON_ONU_MODEL ONU_HW_VERSION"
+OMCI_KEYS="GPON_SN GPON_PLOAM_PASSWD LOID LOID_PASSWD LOID_OLD LOID_PASSWD_OLD GPON_ONU_MODEL ONU_HW_VERSION ONU_VENDOR_ID"
+OMCI_SWITCHED="GPON_ONU_MODEL ONU_HW_VERSION ONU_VENDOR_ID"
 STOCK_ONLY="MAC_KEY PON_VENDOR_ID GPON_PLOAM_FORMAT"
 
 say() { echo "identity: $*"; }
@@ -344,7 +344,7 @@ cmd_restore() {
 		[ "$k" = ELAN_MAC_ADDR ] && mac=1
 	done
 	[ "$omci" = 1 ] && say "next: apply.sh omci (re-registers with the OLT: interrupts internet)"
-	[ "$sw" = 1 ] && [ ! -e "$OMCI_IDENTITY_ON" ] && say "GPON_ONU_MODEL and ONU_HW_VERSION reach the OLT only while $OMCI_IDENTITY_ON exists"
+	[ "$sw" = 1 ] && [ ! -e "$OMCI_IDENTITY_ON" ] && say "GPON_ONU_MODEL, ONU_HW_VERSION and ONU_VENDOR_ID reach the OLT only while $OMCI_IDENTITY_ON exists"
 	[ "$mac" = 1 ] && say "next: reboot, ELAN_MAC_ADDR takes effect at boot"
 	[ "$stock" = 1 ] && say "MAC_KEY, PON_VENDOR_ID and GPON_PLOAM_FORMAT are read by the stock firmware only"
 	[ "$skipped" = 0 ] || exit 1

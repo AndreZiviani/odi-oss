@@ -75,7 +75,7 @@ t "an empty key is recorded empty"          "cs LOID_OLD=" "$(grep ' LOID_OLD=' 
 t "an odi-only key from odi.conf"           "odi ONU_HW_VERSION=HW1" "$(grep ' ONU_HW_VERSION=' "$SNAP")"
 t "a key in no store is recorded absent"    "- GPON_PLOAM_FORMAT" "$(grep 'GPON_PLOAM_FORMAT' "$SNAP")"
 t "ELAN_MAC_ADDR2 does not match the MAC"   "hs ELAN_MAC_ADDR=020000000001" "$(grep ' ELAN_MAC_ADDR=' "$SNAP")"
-t "twelve key lines"                        "12" "$(grep -c -E '^(cs|hs|odi|-) ' "$SNAP")"
+t "thirteen key lines"                      "13" "$(grep -c -E '^(cs|hs|odi|-) ' "$SNAP")"
 t "no temp file left"                       "0" "$(find "$T/c" -name '*.tmp.*' | wc -l | tr -d ' ')"
 
 # Never overwritten by a later boot.

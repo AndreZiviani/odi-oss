@@ -869,6 +869,10 @@ X="$X$(val GPON_ONU_MODEL MODEL-X)
 "
 printf 'ONU_HW_VERSION=HW-2\n' > "$ODI"
 reload_is "ONU_HW_VERSION"                     identity ONU_HW_VERSION    reregister
+printf 'ONU_HW_VERSION=HW-2\nONU_VENDOR_ID=HWTC\n' > "$ODI"
+reload_is "ONU_VENDOR_ID"                      identity ONU_VENDOR_ID     reregister
+printf 'ONU_HW_VERSION=HW-2\n' > "$ODI"
+reload_is "ONU_VENDOR_ID removed"              identity ONU_VENDOR_ID     reregister
 printf 'ONU_HW_VERSION=HW-2\nOMCI_UNKNOWN_ME_OK=1\n' > "$ODI"
 reload_is "OMCI_UNKNOWN_ME_OK"                 identity OMCI_UNKNOWN_ME_OK reregister
 printf 'ONU_HW_VERSION=HW-2\nOMCI_UNKNOWN_ME_OK=1\nOMCI_FIXED_ME=200:0102\n' > "$ODI"
