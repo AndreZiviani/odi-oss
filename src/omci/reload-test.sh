@@ -379,6 +379,42 @@ fi
 stop_omcid
 rm -f "$ODI"
 
+# ------------------------------------------------ OMCI_MCAST_VID, latched
+# A multicast GEM no TP type 6 port points to (the ISP2 session without that
+# port): the key is held with the VLAN keys, an edit changes nothing until the
+# reload, and the reload rebuilds in place (no re-registration), adding the
+# rule, then taking it out again when the key is cleared.
+clean_state
+store 1 10 0
+log=/tmp/rl-mcv.log
+start_omcid "$log" -g /tmp/rl-gpon-isp2
+grep -v '^#' "$FIX/omci-session-isp2.txt" | awk 'substr($0, 9, 8) == "002f0ffe" { next } { print }' > /tmp/rl-mcv-session.txt
+$Q cli/build/omcli --inject-file /tmp/rl-mcv-session.txt > /tmp/rl-inject.txt 2>&1
+settle "$log" 1
+mcv_n() { grep -c '\] 281/8ffe gem 4094 rule mcast-vid vid 2104 ' "$log" | tr -d ' '; }
+check "MCAST_VID: no key, no rule" "0" "$(mcv_n)"
+printf 'OMCI_MCAST_VID=2104\n' > "$ODI"
+$Q cli/build/omcli --inject-file /tmp/rl-mcv-session.txt > /tmp/rl-inject.txt 2>&1
+settled "$log"
+check "MCAST_VID set, no reload: a rebuild by the OLT builds no rule" "0" "$(mcv_n)"
+old_id=$(st id)
+kill -HUP "$pid"
+wait_done "$old_id" 15 || bad "MCAST_VID set: the reload did not finish"
+check_grep "MCAST_VID set: the reload sees it and rebuilds in place" \
+	"event=reload changed=vlan action=rebuild keys=OMCI_MCAST_VID\$" "$log"
+check "MCAST_VID set: the reload builds the rule" "1" "$(mcv_n)"
+printf 'OMCI_MCAST_VID=\n' > "$ODI"
+old_id=$(st id)
+done_n=$(grep -c 'event=reload_done' "$log")
+kill -HUP "$pid"
+wait_done "$old_id" 15 || bad "MCAST_VID cleared: the reload did not finish"
+wait_count "$log" 'event=reload_done' $((done_n + 1)) 15 || bad "MCAST_VID cleared: no end line of the reload"
+check "MCAST_VID cleared: the reload sees it" \
+	"event=reload changed=vlan action=rebuild keys=OMCI_MCAST_VID" \
+	"$(grep 'event=reload ' "$log" | tail -n 1)"
+stop_omcid
+rm -f "$ODI"
+
 # ------------------------------------------------ 2. identity: re-register
 clean_state
 store 1 11 0 "$(val GPON_PLOAM_PASSWD 3132333435)

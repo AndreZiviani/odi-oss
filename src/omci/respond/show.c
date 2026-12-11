@@ -923,7 +923,7 @@ uint32_t cli_vlan(void)
 		cfg_snap_take(&live);
 		cfg_load_vlan();
 		cfg_show_vlan();
-		show_not_applied(&live, CFGD_VLAN | CFGD_FWDOP | CFGD_EAPOL);
+		show_not_applied(&live, CFGD_VLAN | CFGD_FWDOP | CFGD_EAPOL | CFGD_MCAST_VID);
 		vlanCfg = live.vlan;
 	}
 	return OMCLI_OK;
