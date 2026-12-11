@@ -35,6 +35,10 @@ uint8_t serial[9];      /* 4 ASCII vendor id + 4 binary */
  *        own; the rest are pointers. The SIP credentials themselves are an
  *        authentication method (148) and the number a large string (157),
  *        both above
+ *   249  a private WAN connection in detail (WANConfigCataDeti): the
+ *        static address, mask, gateway and DNS servers, and the PPP user
+ *        name and password (attributes 4 to 12); the address mode, the
+ *        protocol and the status stay readable
  *
  * `last` is the last attribute masked; 0xff is every one from `first` on.
  * `log` keeps the contents of a Create, Set or Delete out of the log.
@@ -48,6 +52,7 @@ static const struct { uint16_t cls; uint8_t first, last, log; } secret_me[] = {
 	{ OMCI_ME_CTC_LOID_AUTH, 2, 3, 1 },
 	{ OMCI_ME_ONU_G, 10, 11, 0 },
 	{ OMCI_ME_SIP_USER_DATA, 3, 3, 1 },
+	{ OMCI_ME_PRIVATE_WAN_DETAIL, 4, 12, 1 },
 };
 
 int me_is_secret(uint16_t cls)
