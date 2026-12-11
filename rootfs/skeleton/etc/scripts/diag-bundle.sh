@@ -158,9 +158,13 @@ SHORT_LEN=8
 # VLAN tagging filter, 802.1p mapper, T-CONT, ANI-G, GEM interworking TP,
 # GEM port network CTP, priority queue, traffic scheduler, traffic
 # descriptor, multicast GEM interworking TP, multicast operations profile
-# and subscriber config, VEIP, extended VLAN tagging operation, and the
-# (non-extended) VLAN tagging operation configuration data, class 78.
-OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310 329 171"
+# and subscriber config, VEIP, extended VLAN tagging operation, the
+# (non-extended) VLAN tagging operation configuration data (78), and the
+# private classes some vendor firmware acts on and omcid only stores: 245
+# (default mode), 248 and 249 (WAN connections, with their VLANs; the
+# credentials and addresses of 249 are masked in a dump) and 65282
+# (multicast tag strip).
+OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310 329 171 245 248 249 65282"
 GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
 # Where rss.txt reads /proc/PID/status from; the test points it at a fixture.
 PROC_DIR=${PROC_DIR:-/proc}

@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the private WAN connection class 249 (`WANConfigCataDeti`, which
+  some vendor firmware acts on and omcid only stores) is now one of the
+  secret classes: its static address, mask, gateway, DNS servers and PPP
+  user name and password are masked in `omcli mib` and `omcli frames`, and
+  the contents of a Create or Set of it are kept out of the omcid log. The
+  diagnostics bundle collects the private classes 245, 248, 249 and 65282
+  too, so the VLANs an OLT sets in them can be seen. Refs #593
+
 - Diagnostics bundle: the stick MACs are masked wherever the config store
   writes them. The MACs derived from `ELAN_MAC_ADDR` (the WAN `MacAddr`
   and the `EPON_LLID_TBL` `macAddr` entries, base MAC plus 1 to 7), the

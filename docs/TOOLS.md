@@ -1097,8 +1097,10 @@ on), but the stock daemon wedges on it, so the web UI refuses it outright.
 Secrets in the MIB dump: the username, password and realm of an
 authentication security method (class 148), and the parts of a large string
 (157, which can hold a URL with `user:password@` in it) or an octet string
-(307), and the display name of a SIP user (153, the subscriber's own) are
-shown as `**` for every byte, in `omcli mib`, `omcicli mib get` and
+(307), the display name of a SIP user (153, the subscriber's own), and the
+static address, mask, gateway, DNS servers and PPP user name and password of
+a private WAN connection (249, a class some vendor firmware acts on and omcid
+only stores) are shown as `**` for every byte, in `omcli mib`, `omcicli mib get` and
 `mib getattr`. The line keeps its width and its key, so a parser sees the same
 fields; an attribute that was never set still shows its zeros. `--secrets`
 (anywhere on the command line, native or `--vendor`) prints the real bytes.
@@ -1118,7 +1120,8 @@ FILE as a pcap instead: each frame an Ethernet II frame with EtherType
 0x88B5, `02:00:00:00:00:01` (OLT) to `02:00:00:00:00:02` (ONU) or the
 reverse, which the common Wireshark OMCI Lua dissector (`omci.lua`) decodes.
 By default the export is the one to share: in the secret classes above, and
-in the TR-069 server, IP host, LOID authentication and SIP user classes,
+in the TR-069 server, IP host, LOID authentication, SIP user and private
+WAN connection classes,
 every attribute value a frame carries is overwritten with `0xee`, and so are
 the logical ONU id and password of ONU-G, the serial number (ONU-G and the
 circuit packs), the bridge and port MAC addresses and the MACs a bridge
