@@ -1894,6 +1894,12 @@ was masked. The web UI serves the same file as "Download a diagnostics
 bundle" on the Admin tab (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
 
+The MACs of the stick are masked in every spelling the store uses: with or
+without `:`, `-` or `.`, in groups of two or four digits, either case, and
+the seven MACs after `ELAN_MAC_ADDR` (the WAN `MacAddr` and the eight
+`EPON_LLID_TBL` entries count up from it) as well as the `MacAddr`,
+`macAddr` and `WLAN_MAC_ADDR` values of the config store.
+
 Two files at the top are the way in for someone who did not take the
 bundle. `README.md` names the image, says what is redacted and whether the
 identity is masked (with `--full`: that it is not, and to share the bundle
