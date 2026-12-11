@@ -208,6 +208,8 @@ sh $F set SYSLOG_SERVER "$nl" >/dev/null 2>&1
 t "a newline cannot smuggle a second key"   "NTP_SERVER=pool.ntp.org:123" "$(sh $F get NTP_SERVER)"
 t "the ONU-G hardware version is an odi key too" "ONU_HW_VERSION=TEST-HW-1" "$(sh $F set ONU_HW_VERSION TEST-HW-1)"
 t "and lands in odi.conf, where omcid reads it" "1" "$(grep -c '^ONU_HW_VERSION=TEST-HW-1$' "$ODI_CONF")"
+t "the ONU-G vendor id is an odi key too" "ONU_VENDOR_ID=HWTC" "$(sh $F set ONU_VENDOR_ID HWTC)"
+t "and lands in odi.conf as well" "1" "$(grep -c '^ONU_VENDOR_ID=HWTC$' "$ODI_CONF")"
 t "the device name is an odi key too" "ODI_DEVICE_NAME=Garage 2IY3" "$(sh $F set ODI_DEVICE_NAME 'Garage 2IY3')"
 t "and lands in odi.conf, not in the stock XML" "1" "$(grep -c '^ODI_DEVICE_NAME=Garage 2IY3$' "$ODI_CONF")"
 sh $F set ODI_DEVICE_NAME 'a"b' >/dev/null 2>&1

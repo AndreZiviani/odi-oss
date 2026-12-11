@@ -71,8 +71,8 @@ is still waiting after an omcid respawn that resumes its MIB:
   byte for byte).
 - **Anything the OLT must see again** changed (`GPON_SN`,
   `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`,
-  `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, the identity
-  switch, `OMCI_UNKNOWN_ME_OK`): **INTERRUPTS INTERNET**. omcid itself writes
+  `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
+  the identity switch, `OMCI_UNKNOWN_ME_OK`): **INTERRUPTS INTERNET**. omcid itself writes
   `gpondeact`, clears its MIB as a MIB reset does, holds three seconds, gives
   the driver the new serial number and password (`gponsn`, `gponpw`, the
   same verbs rcS writes at boot), writes `gponact`, and the OLT sees the ONU
@@ -172,6 +172,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `OMCC_VER` | OMCC version | ONU2-G attribute 2, decimal. Without `omci-identity.on` omcid reports `0x80` (128), the baseline message set only. omcid implements only the baseline set: a value copied from another ONU that advertises the extended set too lets the OLT send extended (device identifier `0x0b`) messages, which omcid drops and counts (`event=rx_reject reason=devid`, `omcli state`) and an OLT that does not fall back to baseline then never provisions the stick; keep a baseline-only value | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `OMCI_VENDOR_PRODUCT_CODE` | Vendor product code | ONU2-G attribute 3, decimal | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `ONU_HW_VERSION` | ONU hardware version (identity) | the Version in ONU-G (attribute 2, at most 14 printable ASCII characters), the hardware version some OLTs whitelist. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below) | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
+| `ONU_VENDOR_ID` | ONU vendor id (identity) | the Vendor id in ONU-G (attribute 1) and in the Circuit pack, exactly 4 printable ASCII characters. Unset, it is the first four characters of the serial number. The stock firmware answers its `PON_VENDOR_ID` key there when the store holds it, and an OLT can drop an ONU whose vendor id is not the one it expects. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below) | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `ELAN_MAC_ADDR` | UNI MAC address (identity) | the MAC of `eth0`, `eth0.2` and `br0` | `network.sh` at boot | REBOOT |
 | `GPON_SN` | ONU serial number (identity) | the serial the OLT authenticates; a wrong value means no service | the `gponsn` PON step in rcS (`rcs-lib.sh`, `pon_step_gponsn`); omcid on SIGHUP | INTERRUPTS INTERNET |
 | `SYSLOG_SERVER` | Remote syslog server | `host[:port]` syslogd forwards a copy of every message to, with `-R` -- kernel messages and the link and provisioning `event=` lines included (docs/TOOLS.md, "Link and provisioning events"); empty means local only (the circular buffer, `logread`). A host name needs `DNS_SERVERS`, and every server address, a literal or one a name resolves to, needs a route (on a management subnet, or via `LAN_ROUTES`); syslogd tries a name that does not resolve again when it next forwards a message, at most every two minutes, and never exits for it. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below). Set from the web UI (Config, other), which saves it and runs `apply.sh syslog`; an empty value clears it (clearing from the UI needs odi-ui v1.0.8) | `svc-syslogd.sh` | SERVICE RESTART |
@@ -203,7 +204,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `HOST_PAUSE` | PAUSE frames toward the host | `1` lets the host port send 802.3x PAUSE frames to the router again, as the stock image does (the port goes back to the negotiated PAUSE; in `HOST_SERDES=hisgmii`, where nothing negotiates it, it is forced on instead, #557): when the stick cannot drain the upstream as fast as the router sends, the router is told to wait instead of the stick dropping the excess. Measured by a user on an HSGQ v08 in a MikroTik RB5009 at `2500basex` over GPON: with the default, 2,027 port 0 discards in one upload test and about 800 Mbps; with `1`, no discards and about 1,055 Mbps (#546). `0`, empty, absent or any other value (the default) keep PAUSE toward the host off, which is how this image has always run: a host that honours PAUSE can be paused for as long as the stick upstream stops draining (no grants from the OLT, or a stalled PON), and a NIC that stalls its transmit queue may reset (seen on an Intel 10G NIC, [SWITCH.md](SWITCH.md#host-port-pause)). Receiving PAUSE is unchanged either way. Opt-in: set it only when the router honours flow control and upload is short of the line rate with port 0 discards. A safe-mode boot leaves it off. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh pause`, no reboot, and is written again at every boot after the host SerDes mode, so a mode change (`HOST_SERDES`, `HOST_AUTONEG`) keeps it | `host-pause.sh`: `network.sh` at boot, and `apply.sh pause`; the kernel does the rest (`odi_switch.host_pause`) | LIVE |
 | `ODI_DEVICE_NAME` | Device name | A name for this stick that the web UI shows in its header and in the browser tab title instead of the fixed `ODI DFP-34X-2C2`, for someone with a 2C3, a 2IY3 or several sticks. Up to 32 printable ASCII characters; a quote, `<` or `&` is refused (as for every odi value). Empty, absent or only spaces: the fixed text, exactly as before. The sign-in page keeps the fixed text, since it is served before anyone signs in. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below); not the stock `DEVICE_NAME` key, which is in `lastgood.xml` and which the stock firmware keeps for itself. Needs the odi-ui release that has the field (System, Access); the image alone shows nothing | confd (odi-ui), when the page loads and after a save; nothing else on the stick reads it | LIVE (the page, no apply) |
 
-Odi-only keys. `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`,
+Odi-only keys. `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
 `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`,
 `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `ODI_LASER_UNVERIFIED`,
 `HOST_AUTONEG`, `HOST_SERDES`, `IGMP_SNOOPING`, `IGMP_PON_DROP`, `MLD_SNOOPING`, `GPON_DYING_GASP`, `GPON_KEEP_DISABLE`, `GPON_MCAST_DROP`, `SFP_HOST_DDM`, `HOST_PAUSE`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`, `ODI_DEVICE_NAME` and `DNS_SERVERS` are the only
@@ -212,7 +213,7 @@ keys this image has that the stock firmware never had, so they are not in `lastg
 in `/etc/config/odi.conf` instead, a plain `KEY=value` file on the jffs2
 config partition, written by temp file and rename in the same directory.
 `flash set` / `flash get` and `svc-syslogd.sh` / `svc-ntpd.sh` / `svc-igmpd.sh` (which read
-through `flash get`) use it, and omcid reads `ONU_HW_VERSION` from it directly
+through `flash get`) use it, and omcid reads `ONU_HW_VERSION` and `ONU_VENDOR_ID` from it directly
 at start (the first `KEY=value` line for the key wins, as with `flash get`), for exactly the names in `ODI_KEYS` at the top of
 `rootfs/skeleton/etc/scripts/flash`; every other key still goes to
 `lastgood*.xml`, so the stock image reads its own keys and ignores this file.
@@ -520,7 +521,7 @@ Limits, and what is not known:
 ### The OLT identity keys, and their switch
 
 `OMCI_SW_VER1`, `OMCI_SW_VER2`, `GPON_ONU_MODEL`, `OMCC_VER`,
-`OMCI_VENDOR_PRODUCT_CODE` and `ONU_HW_VERSION` are reported to the OLT **only while
+`OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION` and `ONU_VENDOR_ID` are reported to the OLT **only while
 `/etc/config/omci-identity.on` exists** (the UI's "OLT identity" switch on the
 Config tab). Off, or with a key empty or absent, omcid answers what it always
 has:
@@ -532,6 +533,7 @@ has:
 | ONU2-G, OMCC version | 0x80 | `OMCC_VER` |
 | ONU2-G, Vendor product code | 15, the stock firmware's default for the key | `OMCI_VENDOR_PRODUCT_CODE` |
 | ONU-G, Version (hardware version) | the device id (`RTL9602C`) | `ONU_HW_VERSION` |
+| ONU-G and Circuit pack, Vendor id | the first four characters of the serial number | `ONU_VENDOR_ID` |
 
 `ONU_HW_VERSION` is odi-only (`/etc/config/odi.conf`, set with `flash set
 ONU_HW_VERSION <value>` or from the UI), so unlike the other five neither
@@ -541,10 +543,21 @@ cut: a truncated version is a different version to an OLT that whitelists it,
 so the device id is answered instead and `omcli ident` says why. The stock
 store keeps a key of its own, `HW_HWVER` (lastgood_hs.xml; on our sticks one
 of `RTL960x`, `TCG2232` or a 14-character vendor string, depending on which
-firmware wrote the store), which this image does not read: nothing on file
-shows which ONU-G value the stock firmware derives from it, and a value an ISP
+firmware wrote the store), which this image does not read. The stock firmware
+answers it as the ONU-G Version when the store holds it, but a value an ISP
 whitelists is better set on purpose than inherited. Copying it by hand is
 `flash set ONU_HW_VERSION "$(flash get HW_HWVER | cut -d= -f2)"`.
+
+`ONU_VENDOR_ID` is odi-only for the same reason. The stock firmware answers
+its `PON_VENDOR_ID` key (lastgood_hs.xml) as the ONU-G and Circuit pack Vendor
+id when the store holds it, and the serial prefix otherwise. This image does
+not read the stock key, so nothing changes for a stick that does not set the
+odi one: a store the stock firmware rebuilds after an erase holds its default
+`RTKG` there. Set it when the line worked on the stock firmware and the stock
+store's `PON_VENDOR_ID` differs from the first four characters of the serial:
+`flash set ONU_VENDOR_ID "$(flash get PON_VENDOR_ID | cut -d= -f2)"`. Anything
+but exactly four printable characters is ignored, and the serial prefix is
+answered.
 
 The switch exists because the plain rule -- an empty key keeps today's value
 -- does not keep today's value on our sticks: **both already store all five,
@@ -1562,7 +1575,7 @@ later, once NTP has set the clock, records a date; for an existing one
 that means `identity.sh replace --yes`.
 
 The keys: `GPON_SN`, `GPON_PLOAM_PASSWD`, `ELAN_MAC_ADDR`, `GPON_ONU_MODEL`,
-the four LOID keys, `ONU_HW_VERSION`, and the stock-only `MAC_KEY`,
+the four LOID keys, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, and the stock-only `MAC_KEY`,
 `PON_VENDOR_ID` and `GPON_PLOAM_FORMAT`. Each with the store that held it
 (`cs`, `hs` or `odi`) and its value as stored, or marked absent. The file is
 mode 600 and holds the passwords in clear, like the stores next to it; the

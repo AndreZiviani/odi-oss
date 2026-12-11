@@ -822,6 +822,7 @@ struct onu_vlan_cfg {
 #define REPORT_SW_VER_LEN       14       /* class 7 attribute 1 */
 #define REPORT_MODEL_LEN        20       /* class 257 attribute 1 */
 #define REPORT_HW_VER_LEN       14       /* class 256 attribute 2 */
+#define REPORT_VID_LEN          4        /* class 256 attribute 1 */
 #define REPORT_OMCC_VER_MAX     255      /* class 257 attribute 2, one byte */
 #define REPORT_PRODUCT_CODE_MAX 65535    /* class 257 attribute 3, two bytes */
 struct onu_report {
@@ -833,6 +834,10 @@ struct onu_report {
 	 * reportable (longer than 14 or not printable ASCII). */
 	char hwVer[REPORT_HW_VER_LEN + 1];
 	int  hwVerLen;
+	/* ONU_VENDOR_ID, odi.conf: -1 absent or empty, -2 set but not
+	 * reportable (not exactly four printable ASCII characters). */
+	char vid[REPORT_VID_LEN + 1];
+	int  vidLen;
 	int  omccVer;                        /* -1: absent, empty or not a number */
 	int  productCode;                    /* likewise */
 	uint8_t on;                          /* CFG_REPORT_SWITCH exists */
@@ -936,7 +941,8 @@ struct cfg_snap {
 #define CFGD_CUSTOM_ME  (1u << 20)
 #define CFGD_POTS_PORTS (1u << 21)
 #define CFGD_POTS_SLOT  (1u << 22)
-#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT)
+#define CFGD_VENDOR_ID  (1u << 26)
+#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID)
 /* Rebuild class, like the VLAN keys: what the bridge rules are built from. */
 #define CFGD_CUSTOM_MCAST (1u << 23)
 #define CFGD_FWDOP        (1u << 24)
@@ -1030,6 +1036,7 @@ void cfg_load_report_from(const char *cs, const char *hs, const char *sw,
 			  const char *odi);
 const char *report_sw_ver(uint16_t inst);
 const char *report_hw_ver(void);
+void report_vid(uint8_t out[4]);
 void cfg_show_vlan(void);
 int cfg_get(const char *path, const char *key, char *out, int max);
 /* The odi-only keys (docs/SETTINGS.md, "Odi-only keys"): KEY=value lines in

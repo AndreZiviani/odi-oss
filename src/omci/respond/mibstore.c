@@ -35,6 +35,10 @@ uint8_t serial[9];      /* 4 ASCII vendor id + 4 binary */
  *        own; the rest are pointers. The SIP credentials themselves are an
  *        authentication method (148) and the number a large string (157),
  *        both above
+ *   249  a private WAN connection in detail (WANConfigCataDeti): the
+ *        static address, mask, gateway and DNS servers, and the PPP user
+ *        name and password (attributes 4 to 12); the address mode, the
+ *        protocol and the status stay readable
  *
  * `last` is the last attribute masked; 0xff is every one from `first` on.
  * `log` keeps the contents of a Create, Set or Delete out of the log.
@@ -48,6 +52,7 @@ static const struct { uint16_t cls; uint8_t first, last, log; } secret_me[] = {
 	{ OMCI_ME_CTC_LOID_AUTH, 2, 3, 1 },
 	{ OMCI_ME_ONU_G, 10, 11, 0 },
 	{ OMCI_ME_SIP_USER_DATA, 3, 3, 1 },
+	{ OMCI_ME_PRIVATE_WAN_DETAIL, 4, 12, 1 },
 };
 
 int me_is_secret(uint16_t cls)
@@ -1405,8 +1410,9 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 		}
 	}
 	if (c->classId == OMCI_ME_CIRCUIT_PACK) { /* circuit pack */
-		/* The ONU identity and software, not a capture: the serial and
-		 * its vendor id are the configured serial, the version is the
+		/* The ONU identity and software, not a capture: the serial is
+		 * the configured serial, the vendor id the serial prefix or
+		 * ONU_VENDOR_ID (cfgstore.c: report), the version is the
 		 * active software image's. The operational state (7) is the
 		 * administrative state (6) the OLT set, as the stock
 		 * circuit_pack_check_cb copies it; the AVC follows (alarm.c). */
@@ -1416,7 +1422,7 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 			out[0] = r->data[attr_offset(c, 6)];
 		if (k == 3) for (int i = 0; i < 8 && i < n; i++) out[i] = serial[i];
 		else if (k == 4) put_str(out, n, report_sw_ver(sw_active_inst()));
-		else if (k == 5) for (int i = 0; i < 4 && i < n; i++) out[i] = serial[i];
+		else if (k == 5 && n >= 4) report_vid(out);
 		/* The phone ports' pack: type POTS, the ports; no T-CONT
 		 * buffer, queue or scheduler of its own (the zeros). */
 		else if (pots_card(inst) && k == 1) out[0] = CARD_TYPE_POTS;
@@ -1428,8 +1434,7 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 		else if (k == 3) out[0] = (uint8_t)pots_ports;
 	} else if (c->classId == OMCI_ME_ONU_G) { /* ONU-G */
 		serial_refresh(0);
-		if (k == 1) { out[0] = serial[0]; out[1] = serial[1];
-			      out[2] = serial[2]; out[3] = serial[3]; }
+		if (k == 1) report_vid(out);
 		else if (k == 2) put_str(out, n, report_hw_ver());
 		else if (k == 3) for (int i = 0; i < 8; i++) out[i] = serial[i];
 		/* Attribute 14, the ONT PON state: the O-state number. */

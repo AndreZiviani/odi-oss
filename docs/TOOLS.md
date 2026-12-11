@@ -183,9 +183,10 @@ with `VLAN_CFG_TYPE` other than 1 it applies the OLT's own class 171 rule when
 it has the one supported shape, otherwise the service is transparent,
 `docs/SETTINGS.md`, "VLAN handling"),
 the serial number until the kernel reports one (`GPON_SN`), the LOID keys
-(answered in the CTC LOID-authentication entity), the six OLT identity keys
-(the ONU-G hardware version, `ONU_HW_VERSION`, from `/etc/config/odi.conf`;
-all six reported only while `/etc/config/omci-identity.on` exists), and
+(answered in the CTC LOID-authentication entity), the seven OLT identity keys
+(the ONU-G hardware version, `ONU_HW_VERSION`, and vendor id, `ONU_VENDOR_ID`,
+from `/etc/config/odi.conf`; all seven reported only while
+`/etc/config/omci-identity.on` exists), and
 `DUAL_MGMT_MODE` and the `OMCI_CUSTOM_*` masks for display only; and, from
 `/etc/config/odi.conf`, `OMCI_UNKNOWN_ME_OK` (its start-up line `unknown
 entities: ...` says which way) `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS` and `OMCI_POTS_SLOT_ID` (the start-up
@@ -237,7 +238,7 @@ switch off the report keys do not count) and does the least that applies:
 |---|---|---|
 | nothing | logs `event=reload changed=none` | untouched |
 | only `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI` | tears the bridge connections down and builds them again from the MIB it holds, by the same `bdgconn_rebuild()` the first build uses | stays in O5, nothing re-ranged |
-| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, the identity switch, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
+| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the identity switch, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
 
 The re-registration is a state machine advanced by the main loop, so no step
 sleeps: the CLI, the queues and the watchdog ping are served while the ONU is
@@ -1096,8 +1097,10 @@ on), but the stock daemon wedges on it, so the web UI refuses it outright.
 Secrets in the MIB dump: the username, password and realm of an
 authentication security method (class 148), and the parts of a large string
 (157, which can hold a URL with `user:password@` in it) or an octet string
-(307), and the display name of a SIP user (153, the subscriber's own) are
-shown as `**` for every byte, in `omcli mib`, `omcicli mib get` and
+(307), the display name of a SIP user (153, the subscriber's own), and the
+static address, mask, gateway, DNS servers and PPP user name and password of
+a private WAN connection (249, a class some vendor firmware acts on and omcid
+only stores) are shown as `**` for every byte, in `omcli mib`, `omcicli mib get` and
 `mib getattr`. The line keeps its width and its key, so a parser sees the same
 fields; an attribute that was never set still shows its zeros. `--secrets`
 (anywhere on the command line, native or `--vendor`) prints the real bytes.
@@ -1117,7 +1120,8 @@ FILE as a pcap instead: each frame an Ethernet II frame with EtherType
 0x88B5, `02:00:00:00:00:01` (OLT) to `02:00:00:00:00:02` (ONU) or the
 reverse, which the common Wireshark OMCI Lua dissector (`omci.lua`) decodes.
 By default the export is the one to share: in the secret classes above, and
-in the TR-069 server, IP host, LOID authentication and SIP user classes,
+in the TR-069 server, IP host, LOID authentication, SIP user and private
+WAN connection classes,
 every attribute value a frame carries is overwritten with `0xee`, and so are
 the logical ONU id and password of ONU-G, the serial number (ONU-G and the
 circuit packs), the bridge and port MAC addresses and the MACs a bridge
@@ -1897,6 +1901,12 @@ exit status and size, which keys were redacted, and whether the identity
 was masked. The web UI serves the same file as "Download a diagnostics
 bundle" on the Admin tab (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
+
+The MACs of the stick are masked in every spelling the store uses: with or
+without `:`, `-` or `.`, in groups of two or four digits, either case, and
+the seven MACs after `ELAN_MAC_ADDR` (the WAN `MacAddr` and the eight
+`EPON_LLID_TBL` entries count up from it) as well as the `MacAddr`,
+`macAddr` and `WLAN_MAC_ADDR` values of the config store.
 
 Two files at the top are the way in for someone who did not take the
 bundle. `README.md` names the image, says what is redacted and whether the

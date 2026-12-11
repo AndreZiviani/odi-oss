@@ -793,6 +793,13 @@ void cfg_show_identity(void)
 		    "not printable; the device id)\n");
 	else
 		out("hw version  (not in odi.conf: the device id)\n");
+	if (report.vidLen > 0)
+		out_fmt("vendor id   %s%s\n", report.vid, report.on ? "" : " (not reported)");
+	else if (report.vidLen == -2)
+		out("vendor id   (ONU_VENDOR_ID ignored: not four printable characters; "
+		    "the serial)\n");
+	else
+		out("vendor id   (not in odi.conf: the serial)\n");
 	if (report.omccVer >= 0)
 		out_fmt("omcc ver    %d%s\n", (long)report.omccVer, report.on ? "" : " (not reported)");
 	else
@@ -805,7 +812,7 @@ void cfg_show_identity(void)
 
 /* ------------------------------------------------ what the OLT is told
  *
- * Six keys describe this ONU to the OLT, in three managed entities:
+ * Seven keys describe this ONU to the OLT, in three managed entities:
  *
  *     OMCI_SW_VER1, OMCI_SW_VER2   software image (class 7) instance 0 and 1,
  *                                  attribute 1 Version, 14 bytes
@@ -816,11 +823,20 @@ void cfg_show_identity(void)
  *                                  bytes: the hardware version some OLTs
  *                                  whitelist. An odi-only key, in odi.conf,
  *                                  not the XML store
+ *     ONU_VENDOR_ID                ONU-G attribute 1, Vendor id, and the
+ *                                  Circuit pack Vendor id (class 6 attribute
+ *                                  5), 4 bytes. Odi-only too. The stock stack
+ *                                  answers PON_VENDOR_ID there when the store
+ *                                  holds it, and the serial prefix otherwise;
+ *                                  a separate key keeps that change opt-in,
+ *                                  as a store the stock firmware rebuilds
+ *                                  after an erase holds RTKG there
  *     OMCC_VER                     ONU2-G attribute 2, one byte
  *     OMCI_VENDOR_PRODUCT_CODE     ONU2-G attribute 3, two bytes
  *
  * An empty or absent key keeps what omcid has always answered: "0.0.0", the
- * device id (both for ONU2-G and ONU-G), 0x80 and product code 15 -- the
+ * device id (both for ONU2-G and ONU-G), the serial prefix as the vendor
+ * id, 0x80 and product code 15 -- the
  * stock firmware's own default for OMCI_VENDOR_PRODUCT_CODE (the built-in
  * MIB table of bin/configd), so every stick of that firmware reports it.
  * So does an ONU_HW_VERSION that does not fit the attribute: more than 14
@@ -879,6 +895,17 @@ void cfg_load_report_from(const char *cs, const char *hs, const char *sw,
 			report.hwVerLen = -2;
 	for (int i = 0; i <= REPORT_HW_VER_LEN; i++)
 		report.hwVer[i] = (report.hwVerLen > 0 && i < n) ? buf[i] : 0;
+	/* ONU_VENDOR_ID: exactly four printable characters, the size of the
+	 * attribute; anything else is ignored whole, as ONU_HW_VERSION is. */
+	n = cfg_odi_get(odi, "ONU_VENDOR_ID", buf, sizeof buf);
+	report.vidLen = n > 0 ? n : -1;
+	if (n > 0 && n != REPORT_VID_LEN)
+		report.vidLen = -2;
+	for (int i = 0; report.vidLen > 0 && i < n; i++)
+		if (buf[i] < 0x20 || buf[i] > 0x7e)
+			report.vidLen = -2;
+	for (int i = 0; i <= REPORT_VID_LEN; i++)
+		report.vid[i] = (report.vidLen > 0 && i < n) ? buf[i] : 0;
 	{
 		long fd = sys_open(sw, 0);
 
@@ -914,6 +941,17 @@ const char *report_hw_ver(void)
 	if (report.on && report.hwVerLen > 0)
 		return report.hwVer;
 	return (const char *)devid;
+}
+
+/* ONU-G and Circuit pack Vendor id: ONU_VENDOR_ID when reported, else the
+ * first four bytes of the serial, the vendor part of it. */
+void report_vid(uint8_t out[4])
+{
+	if (!report.loaded)
+		cfg_load_report();
+	for (int i = 0; i < REPORT_VID_LEN; i++)
+		out[i] = report.on && report.vidLen > 0 ? (uint8_t)report.vid[i]
+							: serial[i];
 }
 
 /* ------------------------------------------------ OMCI_VEIP_SLOT_ID
@@ -1524,6 +1562,9 @@ unsigned cfg_snap_diff(const struct cfg_snap *o, const struct cfg_snap *n)
 		if (!opt_same(o->report.hwVer, o->report.hwVerLen,
 			      n->report.hwVer, n->report.hwVerLen))
 			m |= CFGD_HW_VER;
+		if (!opt_same(o->report.vid, o->report.vidLen,
+			      n->report.vid, n->report.vidLen))
+			m |= CFGD_VENDOR_ID;
 	}
 	if (o->unknown_me_ok != n->unknown_me_ok)
 		m |= CFGD_UNKNOWN_ME;
@@ -1592,6 +1633,7 @@ void cfg_diff_names(unsigned mask, char *out, int max)
 		{ CFGD_OMCC_VER, "OMCC_VER" },
 		{ CFGD_PRODUCT, "OMCI_VENDOR_PRODUCT_CODE" },
 		{ CFGD_HW_VER, "ONU_HW_VERSION" },
+		{ CFGD_VENDOR_ID, "ONU_VENDOR_ID" },
 		{ CFGD_SWITCH, "omci-identity.on" },
 		{ CFGD_UNKNOWN_ME, "OMCI_UNKNOWN_ME_OK" },
 		{ CFGD_FIXED_ME, "OMCI_FIXED_ME" },
