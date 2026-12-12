@@ -12,7 +12,8 @@
  *   a CIR below the floor, the PON or CPU port, a bad kind or slot, a second
  *     slot of the same kind on a port: refused, nothing written
  *   a delete releases the meter and the class; one that names nothing answers 15
- *   the pool of sixteen runs out with -12 and a delete gives a meter back
+ *   the pool (meters 0 to 14) runs out with -12 and a delete gives a meter back
+ *   meter 15, the CPU port queue meter, is never handed out, written or reset
  *   a MIB reset puts every slot back
  *
  * The starting words are what the other open implementation reads out of
@@ -87,6 +88,16 @@ static int first_write(uint32_t addr)
 		if (odi_mock.log[i].kind == 'W' && odi_mock.log[i].addr == addr)
 			return (int)i;
 	return -1;
+}
+
+static unsigned int odi_mock_writes_to(uint32_t addr)
+{
+	unsigned int i, n = 0;
+
+	for (i = 0; i < odi_mock.log_n; i++)
+		if (odi_mock.log[i].kind == 'W' && odi_mock.log[i].addr == addr)
+			n++;
+	return n;
 }
 
 static int rl_set(uint32_t slot, uint32_t mask, uint32_t kind, uint32_t cir)
@@ -182,19 +193,54 @@ static void test_pool(void)
 	int rc;
 
 	setup();
-	/* Fourteen UNI-port limiters would need distinct masks; one port only
-	 * has three kinds, so fill the pool with meters taken elsewhere. */
-	for (i = 0; i < 14; i++)
+	/* One port has only three kinds, so fill the pool with meters taken
+	 * elsewhere, leaving 13 and 14 to the limiters. */
+	for (i = 0; i < 13; i++)
 		CHECK(odi_sw_meter_alloc() == (int)i, "the pool hands out the lowest free meter");
-	CHECK(rl_set(0, 1, OMCI_DOT1RL_BC, 64000) == 0, "meter 14");
-	CHECK(rl_set(1, 1, OMCI_DOT1RL_UC_FLOOD, 64000) == 0, "meter 15");
-	CHECK(reg(BC_SEL) == 14U && reg(UC_SEL) == 15U, "selectors hold 14 and 15");
+	CHECK(rl_set(0, 1, OMCI_DOT1RL_BC, 64000) == 0, "meter 13");
+	CHECK(rl_set(1, 1, OMCI_DOT1RL_UC_FLOOD, 64000) == 0, "meter 14");
+	CHECK(reg(BC_SEL) == 13U && reg(UC_SEL) == 14U, "selectors hold 13 and 14");
 	rc = rl_set(2, 1, OMCI_DOT1RL_MC, 64000);
-	CHECK(rc == -12, "the seventeenth meter is refused");
+	CHECK(rc == -12, "the fifteenth meter is refused, meter 15 is not the pool");
 	CHECK(reg(MC_EN) == 0U, "and the class stays off");
 	CHECK(rl_del(0, 1, OMCI_DOT1RL_BC) == 0, "a delete gives a meter back");
 	CHECK(rl_set(2, 1, OMCI_DOT1RL_MC, 64000) == 0, "which the next set takes");
-	CHECK(reg(MC_SEL) == 14U, "it is meter 14");
+	CHECK(reg(MC_SEL) == 13U, "it is meter 13");
+}
+
+/* Meter 15 is the CPU port queue meter (rate 5000, packet mode after module
+ * load): never handed out, never written, whatever path runs. */
+static void test_reserved_meter(void)
+{
+	unsigned int i;
+
+	setup();
+	set_reg(HI(15), 0x1388U);
+	set_reg(LO(15), 0x00027fffU);
+	odi_mock.log_n = 0;
+	for (i = 0; i < 15; i++)
+		CHECK(odi_sw_meter_alloc() == (int)i, "meters 0 to 14 are handed out");
+	CHECK(odi_sw_meter_alloc() == -1, "the sixteenth allocation fails, 15 is never handed out");
+	odi_sw_meter_free(15);
+	odi_sw_meter_pps_set(15, 100);
+	for (i = 0; i < 15; i++)
+		odi_sw_meter_free(i);
+	CHECK(rl_set(0, 1, OMCI_DOT1RL_BC, 64000) == 0, "a limiter");
+	CHECK(rl_set(1, 1, OMCI_DOT1RL_UC_FLOOD, 64000) == 0, "another");
+	CHECK(rl_set(2, 1, OMCI_DOT1RL_MC, 64000) == 0, "a third");
+	CHECK(odi_switch_cmd(OMCI_MIB_RESET_CMD, NULL, 0) == 0, "MIB reset");
+	CHECK(odi_mock_writes_to(HI(15)) == 0U && odi_mock_writes_to(LO(15)) == 0U,
+	      "no write to meter 15 on any path");
+	CHECK(reg(HI(15)) == 0x1388U && reg(LO(15)) == 0x00027fffU, "meter 15 still reads as module load left it");
+	{
+		unsigned int k, bad = 0;
+
+		for (k = 0; k < odi_mock.log_n; k++)
+			if (odi_mock.log[k].kind == 'W' && odi_mock.log[k].addr == EXCEEDED &&
+			    (odi_mock.log[k].val & (1U << 15)))
+				bad++;
+		CHECK(bad == 0U, "its latch is never cleared either");
+	}
 }
 
 static void test_mib_reset(void)
@@ -232,6 +278,7 @@ int main(void)
 	test_in_place_and_unlimited();
 	test_refusals();
 	test_pool();
+	test_reserved_meter();
 	test_mib_reset();
 	test_neighbours();
 	if (failures) {

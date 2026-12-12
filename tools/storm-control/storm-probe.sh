@@ -52,14 +52,15 @@
 # SIGKILL): the broadcast class enable and selector words for port $PORT,
 # meter $METER (rate, bucket, unit) and its latch bit. Nothing else: no flash,
 # no config store, no boot slot variable, no service. Meter $METER defaults
-# to 15, the end of the pool the driver draws from the other end of; the run
+# to 14, the top of the pool the driver draws from the bottom of (meter 15 is
+# the CPU port queue meter, rate 5000 after module load); the run
 # refuses to start when any storm class is already on for the port or the
 # meter is not at its reset value, so it never takes over something the
 # driver or the other implementation set.
 #
 # Settings, from the environment:
 #   PORT        0 (UNI, host sends) or 3 (CPU, the stick sends); default 3
-#   METER       the meter to use (15)
+#   METER       the meter to use (14; never 15, the CPU port queue meter)
 #   RATE_PPS    the limit in packets a second (5)
 #   WIN_S       window length in seconds (20)
 #   WORKERS     parallel arping runs, PORT 3 only (20)
@@ -74,7 +75,7 @@
 set -u
 
 PORT=${PORT:-3}
-METER=${METER:-15}
+METER=${METER:-14}
 RATE_PPS=${RATE_PPS:-5}
 WIN_S=${WIN_S:-20}
 WORKERS=${WORKERS:-20}
@@ -195,7 +196,7 @@ run) ;;
 esac
 
 [ "$PORT" = 0 ] || [ "$PORT" = 3 ] || die "PORT must be 0 or 3"
-[ "$METER" -ge 0 ] && [ "$METER" -le 15 ] || die "METER must be 0 to 15"
+[ "$METER" -ge 0 ] && [ "$METER" -le 14 ] || die "METER must be 0 to 14 (15 is the CPU port queue meter)"
 [ ! -f "$STATE" ] || die "a state file is left from an earlier run: sh storm-probe.sh restore"
 
 # A run starts only from the reset state, so it cannot take over anything.

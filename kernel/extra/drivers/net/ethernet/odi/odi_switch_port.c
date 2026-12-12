@@ -512,6 +512,14 @@ void odi_sw_uni_shape_set(uint32_t port, uint32_t units)
 #define ODI_SW_METER_LO_PACKET		(1U << 17)
 #define ODI_SW_METER_BURST_DEFAULT	0x3fffU
 
+/* Meter 15 is not the pool: module load sets it to rate 0x1388 (5000) in
+ * packet mode (low word 0x00027fff, tools/regtrace/tables/modload.txt, the
+ * writes of 0x00025080 and 0x0002507c), the meter the CPU port queues are
+ * limited against. A storm class bound to it, or a reset of it, would change
+ * that limit, so the pool never hands it out and never writes it.
+ */
+#define ODI_SW_METER_RESERVED		(1U << 15)
+
 static uint32_t odi_sw_meter_used;	/* bit m: the pool holds meter m */
 
 /* Forget the pool without writing: a test, or a module starting over. */
@@ -537,7 +545,7 @@ int odi_sw_meter_alloc(void)
 	uint32_t m;
 
 	for (m = 0; m < ODI_SW_METER_COUNT; m++) {
-		if (odi_sw_meter_used & (1U << m))
+		if ((odi_sw_meter_used | ODI_SW_METER_RESERVED) & (1U << m))
 			continue;
 		odi_sw_meter_used |= 1U << m;
 		meter_reset(m);
@@ -549,7 +557,7 @@ int odi_sw_meter_alloc(void)
 
 void odi_sw_meter_free(uint32_t meter)
 {
-	if (meter >= ODI_SW_METER_COUNT)
+	if (meter >= ODI_SW_METER_COUNT || (ODI_SW_METER_RESERVED & (1U << meter)))
 		return;
 	meter_reset(meter);
 	odi_sw_meter_used &= ~(1U << meter);
@@ -559,7 +567,7 @@ void odi_sw_meter_pps_set(uint32_t meter, uint32_t pps)
 {
 	uint32_t hi, lo;
 
-	if (meter >= ODI_SW_METER_COUNT)
+	if (meter >= ODI_SW_METER_COUNT || (ODI_SW_METER_RESERVED & (1U << meter)))
 		return;
 	hi = odi_reg_read(ODI_SW_METER_HI(meter));
 	lo = odi_reg_read(ODI_SW_METER_LO(meter));

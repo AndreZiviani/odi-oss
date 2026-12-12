@@ -201,9 +201,10 @@ void odi_sw_uni_shape_set(uint32_t port, uint32_t units);
 /* Storm control (cmd 59 and 60, ME 298) and the sixteen meters it draws on.
  * A class has an enable word (one bit a port) and a meter-select word (four
  * bits a port); a port polices a class when its bit is set, against the
- * selected meter. Sixteen meters are one pool: _meter_alloc takes the lowest
- * free one (-1 when none is), leaving the high ones to a later user, and
- * clears its latched exceeded bit; _meter_free puts the meter back at the
+ * selected meter. Fifteen of the sixteen meters are one pool, meter 15 being
+ * the CPU port queue meter module load sets up and never handed out or
+ * written: _meter_alloc takes the lowest free one (-1 when none is), leaving
+ * the high ones to a later user, and clears its latched exceeded bit; _meter_free puts the meter back at the
  * reset state (no limit). _meter_pps_set programs packet mode at a rate in
  * packets a second (at most ODI_SW_METER_RATE_MAX) with the default bucket.
  * _storm_bind writes the selector before it sets the enable bit, so a class

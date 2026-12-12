@@ -615,14 +615,18 @@ the same chip, not yet read on a stick of this tree (the experiment is
   multicast class polices its own frames is inferred, not measured (the
   other implementation configured it and read it back, never offering
   traffic); the unknown-multicast class is not used.
-- **Meters.** `odi_sw_meter_alloc()` hands out the lowest free of the sixteen
-  and `odi_sw_meter_free()` puts one back at no limit, so the high meters
-  stay free for a later user. Nothing else in this tree takes one today.
+- **Meters.** Fifteen of the sixteen are the pool: `odi_sw_meter_alloc()`
+  hands out the lowest free of meters 0 to 14 and `odi_sw_meter_free()` puts
+  one back at no limit, so the high ones stay free for a later user. Meter 15
+  is not the pool: module load sets it to rate 5000 in packet mode (low word
+  `0x00027fff`, `tools/regtrace/tables/modload.txt`), the meter the CPU port
+  queues are limited against. The driver never hands it out, resets or writes
+  it, a MIB reset included. Nothing else in the driver takes a meter today.
 - **Refused, changing nothing:** a CIR below 640 bytes a second (10 packets a
   second: a malformed descriptor, not a plan, and it would cut the host off;
   a refusal fails open), a kind past 2, a slot past 16, a mask with the PON or
   CPU port, a second slot of the same kind on a port already limited (a class
-  has one selector a port), and no free meter (-12). A CIR of 0 or at or past
+  has one selector a port), and no free meter among 0 to 14 (-12). A CIR of 0 or at or past
   what the meter holds is "no limit": the slot is released. A delete of a slot
   that is not held answers 15, as the stock driver does.
 - A MIB reset releases every slot, the classes and the meters back at reset.
