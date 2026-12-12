@@ -30,7 +30,9 @@ listed here.
   changes for a stick that does not set the new one (a store the stock
   firmware rebuilds after an erase holds `RTKG` there). `omcli ident` shows
   it, a change re-registers like the other identity keys, and
-  `identity.sh` snapshots and restores it. Refs #589.
+  `identity.sh` snapshots and restores it. A snapshot taken by an earlier
+  image has no line for it and is still read: the key shows as absent there,
+  and restore keeps its current value. Refs #589, #590.
 
 - DNS: new odi-only key `DNS_SERVERS` (1 to 3 IPv4 addresses) so
   `NTP_SERVER` and `SYSLOG_SERVER` can be host names. `/etc/resolv.conf`
