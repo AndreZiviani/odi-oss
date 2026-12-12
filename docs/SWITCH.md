@@ -656,7 +656,7 @@ not:
 
 #### OLT requests the hardware path does not carry out
 
-Six things an OLT can provision reach the driver as a command the kernel
+Four things an OLT can provision reach the driver as a command the kernel
 refuses. omcid answers the OLT success, as it always did, stores the value,
 and changes nothing in the switch or the PON block. No capture shows an OLT
 reacting to a different answer, so the answer was left alone. What omcid
@@ -667,8 +667,6 @@ for the thing in the second column.
 
 | ME (class) | driver command | what the OLT asked | what it means for you |
 |---|---|---|---|
-| 130 and 171 | 52 | a DSCP to P-bit map (`what=dscp_pbit_map`) | the P-bit of an upstream frame is not taken from its DSCP; the priority follows the rest of the provisioning (#526) |
-| 298 | 59, 60 | a rate limit on broadcast, multicast or unknown unicast per port (`what=rate_limiter`) | nothing is limited upstream by it; other ONUs on the PON are not protected from a storm behind this one |
 | 11 | 34 | a maximum frame size for the UNI (`what=uni_max_frame_size`) | the UNI keeps the limit the switch gives it (two frame-length profiles, see the list above), whatever the OLT sets |
 | 11 | 36 | a loopback on the UNI (`what=uni_loopback`) | no loopback is made; a loopback test from the OLT sees none |
 | 131 | 70 | the time of day (`what=tod_info`) | the ONU takes no time from the OLT |
