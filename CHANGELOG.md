@@ -5,6 +5,19 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/TOOLS.md` said init restarts a daemon at once with no restart
+  budget (`respawn.sh` delays one that keeps dying), called the serial login
+  a respawn entry, named four of the eight daemon entries and one of the
+  two `once` entries beside `rcS.pon`, left the conditional PON steps and
+  the conditions of the watchdog confirmation out, and said registering
+  omcid with the watchdog arms nothing until it pings. It also left out
+  omcid options `-n -p -t -u -k`, the `bridge` arguments of `omcli`, the
+  `preview` refusal reason of `igmpd`, the LOID masking of `omcli mib`, the
+  `apply.sh` verbs past `omci`, the `/tmp/fwu.state` fields, two
+  `identity-trial.sh` state keys, four classes of the bundle, three of the
+  seven `/proc/odi_gpon` files, the PON-ID masking, and the `host_pause`,
+  `mgmt_vlan` and `/proc/odi_sw_mib` controls; and it put `timeout 10` diag
+  calls in `network.sh` and dropbear logins in `services.log`.
 - Help text: `igmpd -h` said the switch writes of `-w` had never run on a
   device; `svc-igmpd.sh` runs `igmpd -w` whenever snooping is on.
 - Docs: `docs/SETTINGS.md` said the web UI applies a VLAN save with
