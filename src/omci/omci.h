@@ -99,6 +99,7 @@ enum omci_me_class {
 	OMCI_ME_SIP_USER_DATA                 = 153, /* SIP user data */
 	OMCI_ME_LARGE_STRING                  = 157, /* large string */
 	OMCI_ME_OCTET_STRING                  = 307, /* octet string */
+	OMCI_ME_VLAN_TAGGING_OP_CFG_DATA      = 78,  /* VLAN tagging operation cfg data */
 	OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA  = 171, /* extended VLAN tagging op cfg */
 	OMCI_ME_ONU_G                         = 256, /* ONU-G */
 	OMCI_ME_ONU2_G                        = 257, /* ONU2-G */

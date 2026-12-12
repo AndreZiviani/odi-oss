@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an OLT that tags in class 78 (VLAN tagging operation configuration
+  data) instead of class 171 is followed in the automatic VLAN mode
+  (`VLAN_CFG_TYPE` other than 1). An instance on the Ethernet UNI with
+  upstream mode 0x0f, or mode 1 with downstream mode 1, makes the stick add
+  the VLAN and priority of its tag to untagged frames and remove it from the
+  frames coming back, the same rules `VLAN_MANU_TAG_VID` and
+  `VLAN_MANU_TAG_PRI` build, so those no longer have to be set by hand on such
+  a line. Class 171 on the UNI still takes precedence, an instance on the IP
+  host is not used, and the manual setting still wins when it is on. Mode 1
+  tags untagged frames only. Refs #530
 - Releases: confd v1.21.0. The web UI gains the management VLAN setting
   (`MGMT_VLAN`, `MGMT_VLAN_ADDR`, Config > Network) and the ONU vendor id
   (`ONU_VENDOR_ID`, Config > ONU identity), a *Keep the current values as the
@@ -12,7 +22,6 @@ listed here.
   drawing whose connectors no longer cross the boxes of a column they skip.
   The asset hashes in src/release-sha256.txt are the release SHA256SUMS,
   checked by `make releases`.
-
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
   the exporter on a VLAN of the host link, tagged, beside the untagged

@@ -1412,5 +1412,151 @@ check "VLAN from the OLT: the downstream half keeps priority 5" \
 check "VLAN from the OLT: nothing said about the manual tag" \
 	"$(grep -c "$SAID" /tmp/omcid-171-anypri-olt.log)" "0"
 
+# ---- the OLT's class 78 drives the tagging (issue #530) --------------------
+#
+# An OLT that sends no class 171 on the UNI can name the tag in class 78 (VLAN
+# tagging operation configuration data): UsTagOpMode 0x0f (not a G.988 value)
+# or 1 with DsTagOpMode 1, UsTagTci the tag, association type 0 (Ethernet
+# UNI). It is applied as the manual tag is, so the descriptors must be the
+# ones VLAN_MANU_TAG_VID builds. The values here are made up.
+#
+# The body of a class 78 Create: UsTagOpMode, UsTagTci, DsTagOpMode, type,
+# pointer.
+rm -f /var/config/odi.conf
+
+# session78 <isp> <class 78 frame body>...: the session of <isp> without its
+# class 171 frames, then each class 78 instance given as "<inst> <body>".
+session78() {
+	isp=$1; shift
+	grep -v '^#' "$FIX/omci-session-$isp.txt" |
+		awk 'substr($0, 7, 6) == "0a00ab" { next } { print }'
+	while [ $# -gt 0 ]; do
+		frame 44 004e "$1" "$2"
+		shift 2
+	done
+}
+# store78 <isp> <type> <mode>: the store of <isp> with VLAN_CFG_TYPE <type>
+store78() {
+	sed -e "s/\"VLAN_CFG_TYPE\" Value=\"1\"/\"VLAN_CFG_TYPE\" Value=\"$2\"/" \
+	    -e "s/\"VLAN_MANU_MODE\" Value=\"1\"/\"VLAN_MANU_MODE\" Value=\"$3\"/" \
+	    "$FIX/omci-store-$1.xml" > /var/config/lastgood.xml
+}
+SAID78='vlan tag 78'
+UNI78=0101
+HOST78=0000
+
+# 1. Mode 0x0f on the UNI, VID 100 priority 0: the add-tag rule, the rule
+#    downstream, and the log says where the tag came from.
+store78 isp2 0 0
+session78 isp2 $UNI78 "0f006400000101" > /tmp/s78-0f.txt
+run171 m78-0f /tmp/s78-0f.txt
+got=$(rebuild /tmp/omcid-171-m78-0f.log 0)
+check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule" "$got" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0"
+got=$(grep -c 'untagged frames get VLAN 100 pri 0 from the OLT' /tmp/omcid-171-m78-0f.log)
+check "and the log says where the tag came from" "$got" "1"
+
+# 2. Its priority is the TCI's (5 << 13 | 100).
+session78 isp2 $UNI78 "0fa06400000101" > /tmp/s78-p5.txt
+run171 m78-p5 /tmp/s78-p5.txt
+got=$(rebuild /tmp/omcid-171-m78-p5.log 0 | sed -n 2p)
+check "class 78 TCI priority 5 is kept" "$got" "47/1002 gem 657 rule manual-add vid 100 pri 5"
+
+# 3. G.988 mode 1 with DsTagOpMode 1: the same rule.
+session78 isp2 $UNI78 "01006401000101" > /tmp/s78-m1.txt
+run171 m78-m1 /tmp/s78-m1.txt
+got=$(rebuild /tmp/omcid-171-m78-m1.log 0)
+check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule" "$got" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0"
+
+# 3b. Mode 1 with a downstream mode that keeps the tag is not a rule this
+#     builds: transparent, said once.
+session78 isp2 $UNI78 "01006400000101" > /tmp/s78-m1d0.txt
+run171 m78-m1d0 /tmp/s78-m1d0.txt
+check "class 78 mode 1, DsTagOpMode 0: transparent" "$(rebuild /tmp/omcid-171-m78-m1d0.log 0)" "$TRANSPARENT"
+check "and said once" \
+	"$(grep -c "$SAID78: OLT tag not applied (a downstream mode that does not strip the tag)" /tmp/omcid-171-m78-m1d0.log)" "1"
+
+# 3c. Mode 0 (no tagging), mode 2 (not modelled), and a VID that is not a
+#     concrete one: transparent.
+for shape in "00006400000101" "02006400000101" "0f000000000101" "0f106400000101"; do
+	session78 isp2 $UNI78 "$shape" > /tmp/s78-bad.txt
+	run171 m78-bad /tmp/s78-bad.txt
+	check "class 78 body $shape: transparent" "$(rebuild /tmp/omcid-171-m78-bad.log 0)" "$TRANSPARENT"
+done
+
+# 4. The descriptors are the manual tag's: the manual store (VLAN_MANU_TAG_VID
+#    10) against the same session with class 78 naming VLAN 10, on both line
+#    shapes (ISP1 has class 84 lists, one of them naming the manual VID).
+eapol_run isp2 1 m78-man-isp2
+store78 isp2 0 0
+session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2.txt
+run171 m78-eq-isp2 /tmp/s78-eq2.txt
+check "ISP2: the class 78 tag has the descriptors of the manual tag" \
+	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log)" "$(dryblock /tmp/omcid-171-m78-man-isp2.log)"
+check "ISP2: and those are not empty" \
+	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log | grep -c 'manual-add')" "1"
+eapol_run isp1 1 m78-man-isp1
+store78 isp1 0 0
+session78 isp1 $UNI78 "0f000b00000101" > /tmp/s78-eq1.txt
+run171 m78-eq-isp1 /tmp/s78-eq1.txt
+check "ISP1: the class 78 tag has the descriptors of the manual tag" \
+	"$(dryblock /tmp/omcid-171-m78-eq-isp1.log)" "$(dryblock /tmp/omcid-171-m78-man-isp1.log)"
+check "ISP1: and the rules are the manual ones" \
+	"$(rebuild /tmp/omcid-171-m78-eq-isp1.log 0)" "$(rebuild /tmp/omcid-171-m78-man-isp1.log 0)"
+
+# 5. Class 171 on the UNI wins: its VLAN 100 stays with a class 78 naming 200.
+store 0 0
+{ session "$ADD100" "$DEF1" "$DEF2"; frame 44 004e $UNI78 "0f00c800000101"; } > /tmp/s78-171.txt
+run171 m78-171 /tmp/s78-171.txt
+got=$(rebuild /tmp/omcid-171-m78-171.log 0)
+check "class 171 and class 78 on the UNI: the class 171 tag" "$got" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0"
+check "and class 78 is not said" "$(grep -c "$SAID78" /tmp/omcid-171-m78-171.log)" "0"
+# A class 171 on the UNI that is not applied is still the class 171: transparent.
+{ session "$COPYVID" "$DEF1" "$DEF2"; frame 44 004e $UNI78 "0f00c800000101"; } > /tmp/s78-171b.txt
+run171 m78-171b /tmp/s78-171b.txt
+check "class 171 on the UNI not applied, class 78 present: still transparent" \
+	"$(rebuild /tmp/omcid-171-m78-171b.log 0)" "$TRANSPARENT"
+
+# 6. A class 78 on the IP host (association type 1) is the management path:
+#    nothing is built from it, nothing is said.
+session78 isp2 $HOST78 "0f006400010000" > /tmp/s78-host.txt
+run171 m78-host /tmp/s78-host.txt
+check "class 78 on an IP host only: transparent" "$(rebuild /tmp/omcid-171-m78-host.log 0)" "$TRANSPARENT"
+check "and nothing is said about it" "$(grep -c "$SAID78" /tmp/omcid-171-m78-host.log)" "0"
+# Beside the UNI's, the host's instance changes nothing: the UNI's tag is applied.
+session78 isp2 $HOST78 "0f00c800010000" $UNI78 "0f006400000101" > /tmp/s78-both.txt
+run171 m78-both /tmp/s78-both.txt
+check "class 78 on the IP host and the UNI: the UNI tag" "$(rebuild /tmp/omcid-171-m78-both.log 0 | sed -n 2p)" \
+	"47/1002 gem 657 rule manual-add vid 100 pri 0"
+
+# 7. The manual tag wins, and transparent mode reads no class 78 either.
+store78 isp2 1 1
+session78 isp2 $UNI78 "0f00c800000101" > /tmp/s78-man.txt
+run171 m78-man /tmp/s78-man.txt
+check "manual tag on: VLAN_MANU_TAG_VID 10 wins over class 78" "$(rebuild /tmp/omcid-171-m78-man.log 0 | sed -n 2p)" \
+	"47/1002 gem 657 rule manual-add vid 10 pri 0"
+store78 isp2 1 0
+run171 m78-trans /tmp/s78-man.txt
+check "transparent (type 1, mode 0): class 78 is not applied either" "$(rebuild /tmp/omcid-171-m78-trans.log 0)" "$TRANSPARENT"
+
+# 8. The OLT changes it under a running omcid: a Set of the TCI follows, a
+#    Delete goes back to transparent.
+store78 isp2 0 0
+session78 isp2 $UNI78 "0f006400000101" > /tmp/s78-a.txt
+frame 48 004e $UNI78 "400000c8" > /tmp/s78-b.txt
+frame 46 004e $UNI78 "" > /tmp/s78-c.txt
+run171 m78-live /tmp/s78-a.txt /tmp/s78-b.txt /tmp/s78-c.txt
+check "class 78 Create: VLAN 100" "$(rebuild /tmp/omcid-171-m78-live.log 1 | sed -n 2p)" \
+	"47/1002 gem 657 rule manual-add vid 100 pri 0"
+check "Set of the TCI: the rule follows to VLAN 200" "$(rebuild /tmp/omcid-171-m78-live.log 2 | sed -n 2p)" \
+	"47/1002 gem 657 rule manual-add vid 200 pri 0"
+check "Delete of the instance: back to transparent" "$(rebuild /tmp/omcid-171-m78-live.log 0 | sed -n 2p)" \
+	"47/1002 gem 657 rule forward-all vid -1 pri -1"
+
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED ($fail)"; fi
 suite_exit
