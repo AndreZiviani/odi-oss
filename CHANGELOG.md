@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Comments: the MIPS ioctl numbering is cited from mainline
+  `arch/mips/include/uapi/asm/ioctl.h`, not from `arch/rlx`, which this
+  kernel does not have; rcS no longer says `apply.sh` writes the GPON verbs
+  (omcid does), `rcS.dev` no longer says the soft-lockup default is 60 s,
+  the `panic=10` note of the kernel config names the hardware watchdog
+  window (about 42 s) and not a 44 s userland deadline, and the image build
+  points a locked root password at `docs/ACCESS.md`, which describes it.
 - Docs: `rootfs/README.md` still described the boot before the respawn
   entries (rcS starting omcid, `services` starting the daemons, `/var` on
   ramfs, `mount-config.sh` mounting the partition). `image/README.md` said
