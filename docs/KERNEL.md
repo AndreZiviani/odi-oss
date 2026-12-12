@@ -342,7 +342,7 @@ and GPON hardware are driven.
 | file | what it drives |
 |---|---|
 | `odi_nic.c` | the CPU-port Ethernet DMA engine (rings, NAPI, TX/RX) |
-| `odi_switch.c`, `odi_switch_{tbl,dal,cmd}.c` | the switch fabric: MMIO map, indirect table access, the OMCI command dispatch `omcid` drives it through |
+| `odi_switch.c`, `odi_switch_{tbl,cmd}.c`, `odi_switch_dal.h` | the switch fabric: MMIO map, indirect table access, the OMCI command dispatch `omcid` drives it through |
 | `odi_switch_l2.c` | the L2 lookup table: row readback and the valid-row walk (the MAC table), L2 multicast add/delete (igmpd), static unicast rows (the stick's MACs) |
 | `odi_switch_mcast.c` | IGMP snooping's half of the switch: the ACL rule that copies the host port's IGMP to the CPU, the drop of unregistered IPv4 multicast from the PON, and the lease that takes both back (`docs/SWITCH.md`, "Multicast") |
 | `odi_switch_pin.c` | the stick's MACs pinned to the CPU port as static L2 rows, kept in step by a netdevice notifier (`docs/SWITCH.md`, "The stick's MAC") |
@@ -824,10 +824,12 @@ it arms the watchdog itself at init, on every boot, at the same operating
 point U-Boot's own `en_wdt` sets, and — critically — it also tracks a
 **userland confirmation** deadline, not just "the kernel is alive." Unless
 something writes `1` to `/proc/odi_wdt/userland_ok` within 120 s of
-uptime, the kernel forces the reset itself. rcS writes it once its own
-steps have run (the network is not a condition; with the development
-flag `/etc/config/confirm-arp` it waits for an ARP reply from the address
-the file holds instead), so a kernel that boots fine but
+uptime, the kernel forces the reset itself. `rcS.pon` writes it once the
+required mounts, the config partition, a configured management address and
+the switch init are in place (`docs/BOOT.md`, stage 11; that anything
+answers on the network is not a condition, but with the development flag
+`/etc/config/confirm-arp` it also waits for an ARP reply from the address
+the file holds), so a kernel that boots fine but
 whose init scripts hang still gets reset. Before that
 forced reset, the watchdog calls `wdt_pre_reset_hook`, which `odi_nic.c`
 sets to its own quiesce function, so the NIC's DMA engine is stopped the

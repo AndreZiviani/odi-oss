@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/KERNEL.md` said rcS writes the watchdog confirmation with no
+  condition on the network (it is `rcS.pon`, and it needs a configured
+  management address, the mounts and the switch init), that `confirm-arp`
+  replaces those checks (it adds to them), and named an
+  `odi_switch_dal.c` that does not exist (`odi_switch_dal.h`).
 - Docs: `docs/BOOT.md` said registering omcid with the watchdog arms
   nothing until omcid pings (registering arms the 60 s deadline at once,
   which is why rcS registers only an omcid about to start), that `rcS.pon`
