@@ -1143,7 +1143,9 @@ uint32_t cli_check(void)
 uint32_t cli_help(void)
 {
 	out("omcid commands\n"
-	    "  mib [all|classId] [entityId]   the MIB this daemon has been told\n"
+	    "  mib [all|classId] [entityId] [--secrets]\n"
+	    "                                 the MIB this daemon has been told;\n"
+	    "                                 credentials masked unless --secrets\n"
 	    "  flows                          the gem flow tables, per direction\n"
 	    "  caps                           the device capability blob, decoded\n"
 	    "  tcont                          entity id to driver index\n"
@@ -1157,11 +1159,12 @@ uint32_t cli_help(void)
 	    "                                 GEM ports, VLANs, traffic descriptors\n"
 	    "  voip [--secrets|--secrets-list]  the voice lines the OLT provisioned,\n"
 	    "                                 number and login masked, no password\n"
+	    "  vlan [cs]                      the manual VLAN from the config store\n"
 	    "  ident [cs hs [odi]]            identity from the config store\n"
 	    "  cfgset <file> <dir> <key> <v>  write one key into a config store\n"
 	    "  frames [--pcap FILE] [--full]  the last OMCI frames as bytes, or as\n"
 	    "                                 a pcap; secrets and serial masked\n"
-	    "                                 unless --full"
+	    "                                 unless --full\n"
 	    "  help\n");
 	return OMCLI_OK;
 }

@@ -47,8 +47,8 @@ classes, in this document and beside it in the UI:
 
 | class | meaning | how it is applied |
 |---|---|---|
-| **LIVE** | takes effect at once, no interruption | `apply.sh network` (the management addresses), `apply.sh omci` (the four VLAN keys, rebuilt in place) `apply.sh sfp` (`SFP_HOST_DDM`), `apply.sh pause` (`HOST_PAUSE`), `apply.sh tz` (`POSIX_TZ_STRING`) or `apply.sh mcast` (`GPON_MCAST_DROP`); the UI runs it straight after the save |
-| **SERVICE RESTART** | a daemon restarts; the fibre service stays up | `apply.sh syslog`/`apply.sh ntp`/`apply.sh dns` |
+| **LIVE** | takes effect at once, no interruption | `apply.sh network` (the management addresses), `apply.sh mgmt-vlan` (the management VLAN), `apply.sh omci` (the VLAN keys, rebuilt in place), `apply.sh sfp` (`SFP_HOST_DDM`), `apply.sh pause` (`HOST_PAUSE`), `apply.sh tz` (`POSIX_TZ_STRING`) or `apply.sh mcast` (`GPON_MCAST_DROP`); the UI runs it straight after the save |
+| **SERVICE RESTART** | a daemon restarts; the fibre service stays up | `apply.sh syslog`/`apply.sh ntp`/`apply.sh dns`/`apply.sh igmp` |
 | **INTERRUPTS INTERNET** | applied without a reboot, but the fibre service drops while it is | `apply.sh omci`; the UI offers "Apply now" behind a confirmation |
 | **REBOOT** | read only at boot | a reboot; the UI offers "Reboot now" behind a confirmation |
 
@@ -61,9 +61,10 @@ what the store held when the process started: a change saved and not applied
 is still waiting after an omcid respawn that resumes its MIB:
 
 - **Nothing changed**: logged (`event=reload changed=none`), nothing done.
-- **Only the four VLAN keys changed** (`VLAN_CFG_TYPE`, `VLAN_MANU_MODE`
-  including transparent mode 0, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`),
-  or bit 1 of `OMCI_CUSTOM_MCAST`:
+- **Only the VLAN keys changed** (`VLAN_CFG_TYPE`, `VLAN_MANU_MODE`
+  including transparent mode 0, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`,
+  `VLAN_EAPOL_UNTAGGED`, `RTK_DEVINFO_SPECVER`), or bit 1 of
+  `OMCI_CUSTOM_MCAST`:
   omcid tears the bridge connections down and builds them again from the MIB
   it holds, by the same code as the first build. The ONU stays in O5 and is
   not re-ranged: **LIVE**. The rules it builds are the ones a fresh omcid
@@ -72,7 +73,9 @@ is still waiting after an omcid respawn that resumes its MIB:
 - **Anything the OLT must see again** changed (`GPON_SN`,
   `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`,
   `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
-  the identity switch, `OMCI_UNKNOWN_ME_OK`): **INTERRUPTS INTERNET**. omcid itself writes
+  the identity switch, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`,
+  `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` with
+  ports, `OMCI_VEIP_SLOT_ID`, bit 64 of `OMCI_CUSTOM_ME`): **INTERRUPTS INTERNET**. omcid itself writes
   `gpondeact`, clears its MIB as a MIB reset does, holds three seconds, gives
   the driver the new serial number and password (`gponsn`, `gponpw`, the
   same verbs rcS writes at boot), writes `gponact`, and the OLT sees the ONU
@@ -86,7 +89,7 @@ how long until the ONU was back in O5 with services; it waits 20 s by
 default (`APPLY_WAIT`, counted in one-second sleeps from its start, the wait for the lock included), meant to stay inside the 25 s the web UI gives it, and a
 re-registration still running then is reported as running, not as failed.
 Exit 1: no omcid running, no answer to the signal, or a `failed`, `timeout`,
-`refused`, `held`, `no_light`, `no_services`, `sn_not_applied` or `pw_not_applied` result (`docs/TOOLS.md`, "omcid"). Every
+`refused`, `held`, `no_light`, `no_services`, `sn_not_applied`, `pw_not_applied`, `no_serial` or `unreadable` result (`docs/TOOLS.md`, "omcid"). Every
 step is an `event=reload` line in syslog (`docs/TOOLS.md`, "Link and
 provisioning events").
 
@@ -367,8 +370,9 @@ omcid. Two ways, tried in this order:
    VID discarded: `docs/SWITCH.md`, "Extended VLAN rules", has every shape,
    what is done and what is refused. A discard is an ACL rule on the UNI
    ports; the priorities of its VID that another entry names are left out of
-   it, and `omcli bridge` shows it as `rule ext-vlan discard vid <v> pri
-   <p>`; an EtherType entry shows as `rule ext-vlan ethertype`, one a value
+   it, and the rebuild logs it (`/var/log/omcid.log`) as `rule ext-vlan
+   discard vid <v> pri <p>`; an EtherType entry shows as `rule ext-vlan
+   ethertype`, one a value
    (PPPoE two). The GEM port of a rule
    is the priority its result leaves with, through the 802.1p mapper (a rule
    that keeps the frame's priority on a mapper that splits them becomes one
@@ -386,8 +390,9 @@ omcid. Two ways, tried in this order:
 A table with no entry of either kind (no class 171 at all, or only default
 rules) stays transparent and omcid logs once `OLT rule not applied
 (<reason>), transparent`. The rules follow class 171 as the OLT changes it
-(Set, Create, Delete). `omcli bridge` lists them (`rule ext-vlan vid <v> pri
-<p>`, the VID and priority the rule matches).
+(Set, Create, Delete). Every rebuild logs them in `/var/log/omcid.log`
+(`rule ext-vlan vid <v> pri <p>`, the VID and priority the rule matches);
+`omcli bridge` does not list them, it builds one rule from its arguments.
 
 **Class 78 instead of class 171.** An OLT that sends no class 171 can name
 the tag in the VLAN tagging operation configuration data (class 78), as an
@@ -464,7 +469,7 @@ and "stick tags" would put the service VLAN on the EAPOL frames too. With
 `VLAN_EAPOL_UNTAGGED=1` and the manual tag on, three rules go beside the
 manual add-tag rule, on its GEM port:
 
-| `omcli bridge` rule | frames | what happens |
+| rule in `omcid.log` | frames | what happens |
 |---|---|---|
 | `eapol-up` | untagged EAPOL from the router | up the PON as they are, no tag |
 | `eapol-down` | untagged EAPOL from the OLT | to the router as they are |
@@ -883,7 +888,10 @@ port mode from that page (Linux phylink and its SFP driver, for example)
 may run its port at 1000BASE-X whatever `HOST_SERDES` says; a host whose
 port mode is set by hand (a router SFP port forced to 2.5G, as in the
 measurement above) is not affected. This is a caution, not a measured
-failure: no Linux host has been tried against `2500basex`.
+failure: the one Linux host that has been tried against `2500basex`, an
+OpenWrt router with the `mvpp2` driver and phylink (#554), linked at 2.5G
+while its `ethtool -m` read the 1300 MBd page of the board; whether phylink
+took the mode from that page or from the router configuration is not known.
 
 The HSGQ XPON stick is the same board as far as this image can see (the
 same U-Boot, environment and flash layout), and its stock firmware runs
@@ -1938,12 +1946,13 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   reporter's, read off a stock HSGQ stick. On this image 2500BASE-X linked an
   HSGQ stick to a 2.5G router port, and on a DFP-34X-2C2 `reapply` of Fiber
   1G, a 2500basex trial and its revert, and the boot watch falling back to
-  Fiber 1G with no 2.5G host left the SerDes and port words as before. Not run
-  on hardware: `hisgmii` with this image (only a downstream build that
-  carries the same sequence), the safe mode with the key set,
-  whether the HSGQ board links in Fiber 1G, and bit 17 of 0x214 as the sync
-  signal beyond those runs (`test/host_serdes_test.sh` and
-  `test/odi_host_forced_test.c` cover them as write sequences).
+  Fiber 1G with no 2.5G host left the SerDes and port words as before.
+  `hisgmii` has not been run on a stick of ours, only by community reporters
+  (2.5G media converters and a UniFi gateway: `docs/QUALIFICATION.md`), who ran
+  its trials and, in #478, its link watch. Not run on hardware: the safe
+  mode with the key set, whether the HSGQ board links in Fiber 1G, and bit 17
+  of 0x214 as the sync signal beyond those runs (`test/host_serdes_test.sh`
+  and `test/odi_host_forced_test.c` cover them as write sequences).
 - The host-side SFP EEPROM (`SFP_HOST_DDM`): how the host write protect
   packs its bits inside a word is taken from the register table and not
   checked; only A2h 224-255 depend on it. The rest has run on hardware: one

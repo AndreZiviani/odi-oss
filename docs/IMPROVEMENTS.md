@@ -212,7 +212,7 @@ an instruction audit (`packages/isa-audit.sh`, `packages/isa-allowlist.sh`)
 against what the RLX5281 actually implements, as a build gate rather than a
 report: a binary carrying an instruction this CPU traps on does not ship.
 `make test` runs lint, the host-side unit tests, `diag`'s tests (the
-exporter contract included) and the OMCI daemon under qemu (about 130
+exporter contract included) and the OMCI daemon under qemu (over 1,000
 checks) without touching a stick, and CI runs the same on every push and
 pull request (`.github/workflows/ci.yml`); `make test-qemu` goes further,
 booting the real rootfs full-system on a stock kernel and checking

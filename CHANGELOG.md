@@ -5,6 +5,64 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/TOOLS.md` listed the results that send an identity trial back
+  without `no_light` (the ONU still dark at the cap), which
+  `identity-trial.sh` handles like the others.
+- Docs: the `diag` command list of `docs/TOOLS.md` names
+  `pon get transceiver monitoring-type` and `limits`, which `diag` has and
+  `src/diag/README.md` describes. The comment of `gpon_proc_parse_state()`
+  pointed at a `gpon_state_name()` that does not exist; the names are
+  `gpon_states[]` in `commands.c`.
+- Docs: the size of the test suites is stated as it is. `docs/HACKING.md`,
+  `docs/BUILDING.md` and `docs/IMPROVEMENTS.md` said `make test-omci` runs
+  "about 130 checks" in "seven suites" and `make test-host` "about 60 host
+  tests"; `OMCI_SUITES` in the Makefile has 20 suites with over 1,000 checks
+  and `test-host` runs about 140 tests.
+- Docs: the tables of `docs/HACKING.md` (feature files, kernel parameters,
+  Kconfig symbols, build variables, `/proc` files) no longer cite source
+  line numbers: the ones checked (37 rows) pointed at a different line
+  than the one the row names, since the files changed (`odi_switch.c:200` for `host_pause`, which is at 248; `rcS:196`
+  for `modules.off`), so each row now names the file. The kernel parameter
+  table gains `odi_switch.ds_sched` and `odi_switch.ds_steer`, which the
+  driver has and `docs/SWITCH.md` describes.
+- Docs: the results of an omcid reload are listed in full wherever apply.sh
+  exit codes are described. `docs/TOOLS.md` left out `no_light` and `refused`
+  from the exit-1 results of `apply.sh omci`, and `docs/SETTINGS.md` left
+  out `no_serial` and `unreadable`; the `event=reload_done` entry did not
+  name `no_serial`, `unreadable` or `deferred`.
+- Docs: the `event=unsupported` entry of `docs/TOOLS.md` listed
+  `dscp_pbit_map`, which the kernel of this image no longer refuses (command
+  52 is carried out), and did not say why a `rate_limiter` line can still
+  appear (commands 59 and 60 limit the UNI port only; a request for another
+  port, or for a slot or class the switch has none of, is still refused).
+- Docs: `docs/SETTINGS.md` no longer says that no Linux host has been tried
+  against `HOST_SERDES=2500basex` (an OpenWrt RB5009 with phylink linked at
+  2.5G on v1.19.0, #554) or that `hisgmii` has not run on hardware with this
+  image (community reports in `docs/QUALIFICATION.md` ran its trials and, in
+  #478, its link watch). The phylink row of QUALIFICATION.md cites #554.
+- Docs: `docs/TOOLS.md` said `flash set` only changes a key already in the
+  XML files and that every key written is also what the stock image reads.
+  The odi-only keys go to `/etc/config/odi.conf` (created by `set`, removed
+  by an empty value) and the stock image ignores that file.
+- `omcli help` (omcid) lists `vlan [cs]`, which the dispatcher and
+  `docs/TOOLS.md` have, and `mib`'s `--secrets`; its last two lines ran into
+  one (`unless --full  help`). The usage of `omcli` run with no arguments no
+  longer ends with "Read commands only for now; the setters come with their
+  payloads", which has not been true since the setters were added.
+- Docs: `docs/SETTINGS.md` sent readers to `omcli bridge` to see the rules
+  omcid builds from a class 171 table and the `VLAN_EAPOL_UNTAGGED` rules.
+  `omcli bridge` builds one rule from its arguments and prints only that one;
+  the rules of every rebuild (`rule ext-vlan ...`, `rule eapol-up ...`) are
+  logged in `/var/log/omcid.log`, which is where the text now points.
+- Docs: the apply lists agreed with `omcid` and `apply.sh` again.
+  `docs/SETTINGS.md` and `docs/TOOLS.md` named four VLAN keys as the ones
+  omcid rebuilds in place; the code (`cfg_diff()` in `cfgstore.c`) also does
+  so for `VLAN_EAPOL_UNTAGGED`, `RTK_DEVINFO_SPECVER` and bit 1 of
+  `OMCI_CUSTOM_MCAST`. The list of what makes the ONU re-register left out
+  `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`,
+  `OMCI_POTS_SLOT_ID`, `OMCI_VEIP_SLOT_ID` and bit 64 of `OMCI_CUSTOM_ME`.
+  The apply classes table did not name `apply.sh mgmt-vlan` (LIVE) or
+  `apply.sh igmp` (SERVICE RESTART), which the keys it governs use.
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
