@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.21.0. The web UI gains the management VLAN setting
+  (`MGMT_VLAN`, `MGMT_VLAN_ADDR`, Config > Network) and the ONU vendor id
+  (`ONU_VENDOR_ID`, Config > ONU identity), a *Keep the current values as the
+  snapshot* action beside Restore on the identity panel, and a Topology
+  drawing whose connectors no longer cross the boxes of a column they skip.
+  The asset hashes in src/release-sha256.txt are the release SHA256SUMS,
+  checked by `make releases`.
+
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
   the exporter on a VLAN of the host link, tagged, beside the untagged
