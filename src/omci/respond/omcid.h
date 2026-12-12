@@ -396,6 +396,13 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst, unsigned k, uint8
 uint32_t row_u32(const struct mib_row *r, const struct omci_class *c, unsigned k);
 extern int apply_hw;
 int omci_drv_call(uint32_t cmd, void *buf, uint32_t len);
+/* 1 when the last omci_drv_call() was refused by the kernel as a command it
+ * has no handler for (-EOPNOTSUPP), 0 for success or any other failure. */
+int omci_drv_last_refused(void);
+/* After a driver call that failed: say once per class and command, in an
+ * event line, that the OLT asked for something the hardware path does not
+ * build, if the kernel refused it. `what` names the request. */
+void drv_note_refused(uint16_t cls, uint32_t cmd, const char *what);
 extern uint8_t pairbuf[8];
 void *pair(uint32_t port, uint32_t value);
 extern uint8_t caps[OMCI_CAPS_LEN];
