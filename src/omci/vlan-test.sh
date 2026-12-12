@@ -301,7 +301,7 @@ vstore() { # <name> <type> <mode> [drop-pri]
 	    "$FIX/omci-store-isp2.xml" > "/tmp/store-vlan-$1.xml"
 	[ -z "${4:-}" ] || sed -i '/VLAN_MANU_TAG_PRI/d' "/tmp/store-vlan-$1.xml"
 }
-OLTH="handling    OLT rules: the tagging the OLT provisions (class 171, or class 78) applies; none provisioned is transparent (omcli bridge)"
+OLTH="handling    OLT rules: the tagging the OLT provisions (class 171, or class 78) applies; none provisioned is transparent (omcli services)"
 vstore t0m1 0 1
 check "omcli vlan, type 0 mode 1: the mode is not used" \
       "$($Q cli/build/omcli vlan /tmp/store-vlan-t0m1.xml 2>&1 | sed -n '1p')" \
@@ -317,6 +317,21 @@ check "omcli vlan, type 0 mode 0: the OLT rules are in charge" \
 vstore t2m1 2 1
 check "omcli vlan, type 2 mode 1: the OLT rules are in charge" \
       "$($Q cli/build/omcli vlan /tmp/store-vlan-t2m1.xml 2>&1 | sed -n '6p')" "$OLTH"
+vstore t2m0 2 0
+check "omcli vlan, type 2 mode 0: the OLT rules are in charge" \
+      "$($Q cli/build/omcli vlan /tmp/store-vlan-t2m0.xml 2>&1 | sed -n '6p')" "$OLTH"
+check "omcli vlan, type 2 mode 0: the mode is not used" \
+      "$($Q cli/build/omcli vlan /tmp/store-vlan-t2m0.xml 2>&1 | sed -n '1p')" \
+      "vlan mode   0 (not used: VLAN_CFG_TYPE is not 1)"
+# A mode other than 0 and 1 is no manual tag: the mode line and the handling
+# line must agree (mode 2 used to read "manual tagging on" beside "transparent").
+vstore t1m2 1 2
+check "omcli vlan, type 1 mode 2: the mode line says off" \
+      "$($Q cli/build/omcli vlan /tmp/store-vlan-t1m2.xml 2>&1 | sed -n '1p')" \
+      "vlan mode   2 (manual tagging off)"
+check "omcli vlan, type 1 mode 2: transparent" \
+      "$($Q cli/build/omcli vlan /tmp/store-vlan-t1m2.xml 2>&1 | sed -n '6p')" \
+      "handling    transparent: no tag added or removed, the router tags"
 vstore t1m1 1 1
 check "omcli vlan, type 1 mode 1: the mode line says on" \
       "$($Q cli/build/omcli vlan /tmp/store-vlan-t1m1.xml 2>&1 | sed -n '1p')" \

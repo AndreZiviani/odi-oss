@@ -423,7 +423,7 @@ prints the mode in force on its `handling` line: `stick tags` (type 1, mode 1,
 a VID and a priority), `OLT rules` (any type but 1; the mode and the VID are
 not used, and the `vlan mode` line says so) or `transparent` (type 1 with mode
 0, or mode 1 without a VID or a priority). It shows the configured mode: the
-rules built from what the OLT sent are in `omcli bridge`. omcid's start-up line
+rules built from what the OLT sent are in `omcli services`. omcid's start-up line
 says `manual vlan off (OLT rules)` or `manual vlan off (transparent)` the same way.
 
 What passes in transparent mode is still what the OLT provisioned. On a line

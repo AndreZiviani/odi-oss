@@ -716,7 +716,7 @@ void cfg_show_vlan(void)
 	 * stock firmware reads the OLT, and a stored mode 1 does nothing. */
 	if (vlanCfg.type == VLAN_CFG_TYPE_MANUAL)
 		out_fmt("vlan mode   %d (manual tagging %s)\n", (long)vlanCfg.mode,
-			vlanCfg.mode ? "on" : "off");
+			vlanCfg.mode == VLAN_MANU_MODE_TAG ? "on" : "off");
 	else
 		out_fmt("vlan mode   %d (not used: VLAN_CFG_TYPE is not 1)\n",
 			(long)vlanCfg.mode);
@@ -737,13 +737,13 @@ void cfg_show_vlan(void)
 	 * class 78 when there is none), else transparent (type 1 without a
 	 * manual tag: the OLT is not read, the router tags, FwdOp of class 84
 	 * still applies). This is the configured mode: whether the OLT has sent
-	 * a rule that can be applied is in omcli bridge and the omcid log. */
+	 * a rule that can be applied is in omcli services and the omcid log. */
 	if (vlanCfg.manual)
 		out_fmt("handling    stick tags: vid %d added to untagged frames\n",
 			(long)vlanCfg.vid);
 	else if (cfg_olt_tagging())
 		out("handling    OLT rules: the tagging the OLT provisions (class 171, "
-		    "or class 78) applies; none provisioned is transparent (omcli bridge)\n");
+		    "or class 78) applies; none provisioned is transparent (omcli services)\n");
 	else if (vlanCfg.mode == VLAN_MANU_MODE_TAG)
 		out("handling    transparent: mode 1 needs a vid and a pri to tag; "
 		    "no tag added or removed, the OLT rules are not read with type 1\n");
