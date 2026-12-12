@@ -570,12 +570,15 @@ chip:
 - **cmd 40** with a pause time of 0 (flow control off) succeeds, the host
   port already never sends PAUSE; anything else is refused, that is the
   operator's switch (`odi_switch.host_pause`), not the OLT's.
+- **cmd 52** (the DSCP map of class 171 attribute 8 and class 130) writes
+  the switch-wide DSCP-to-priority table, [DSCP to
+  priority](#dscp-to-priority); a priority above 7 or a short buffer is
+  refused and writes nothing; a MIB reset puts the table back to 0, and
+  only when a map was written.
 - **Still refused**, each with its reason in the log line of the command:
   34 (max frame size: the switch has two frame-length profiles, profile 1
   is the PON port's at 2031 bytes and the host, UNI 1 and the CPU port
-  share profile 0 at 16368, so a per-UNI limit would move the CPU's), 52
-  (DSCP remap; the path from the priority to the P-bit of an upstream frame
-  is not understood), 54 and 55 (MAC filters, ACL rules; omcid does not send
+  share profile 0 at 16368, so a per-UNI limit would move the CPU's), 54 and 55 (MAC filters, ACL rules; omcid does not send
   them), 56 (S-VLAN TPID, not sent), 59 and 60 (the dot1 rate limiters, an
   ACL rule and a meter per GEM port, not built; omcid sends them for class
   298) and 71 (UNI QoS, not sent).
@@ -914,7 +917,7 @@ The action, 67 bits over three words (word 0 is bits 95..64):
 |---|---|
 | 66..61, 60 | DSCP value, DSCP remark enable (0 so far) |
 | 59..57, 56 | CF priority, its enable: the internal priority the frame takes, which picks its queue on the egress port. 0 in the captures; a downstream row takes the priority of its flow's queue ([Downstream queues](#downstream-queues)) |
-| 55..53, 52..50 | C-tag priority source, C-tag VID source (1: the values below, the only value used) |
+| 55..53, 52..50 | C-tag priority source, C-tag VID source (1: the values below, the value used for both; the priority source is 5, the DSCP map, for a treatment priority of 15, [DSCP to priority](#dscp-to-priority)) |
 | 49..47, 46..35 | C-tag priority, C-tag VID |
 | 34..33 | C-tag action: 0 none, 1 add, 2 delete, 3 transparent |
 | 32..31 | upstream: drop/trap (0 forward); downstream: UNI action (3 forward to the port mask, every service row; 1 the row-255 force forward) |
@@ -1031,7 +1034,8 @@ read has measured.
 | EtherType filter on untagged frames, downstream (only the EAPOL rule of `VLAN_EAPOL_UNTAGGED`) | done: the same row in the second layout with the direction bit set, forwarded to the UNI, no tag change; the bottom-region REST rule stays upstream only. Like every downstream row it matches the frames of every GEM port. **Not run on this image**: another implementation measured a downstream EtherType row on its own driver (the slot, above); this driver's row has not been run on a stick | the measured EtherType slot, above, with the direction bit |
 | EtherType filter on tagged frames | refused | the EtherType behind a tag is not known |
 | VID copied from a tag whose VID the filter does not name (any-VID priority remap) | refused | whether C-tag action 1 with no VID source keeps the VID is not known |
-| priority copied between the two tags, or from the DSCP | refused unless the source is named in the filter, then done with its value | the source codes other than keep and assign are not known; DSCP needs a DSCP match |
+| priority copied between the two tags | refused unless the source is named in the filter, then done with its value | the source codes other than keep and assign are not known |
+| priority from the DSCP (treatment priority 15 of an added or replaced C-tag) | done: the row's C-tag priority source is the DSCP map written by cmd 52; the way back matches the VID at any priority. Refused for an S-tag, on the host lane, and on a mapper that splits the priorities over several GEM ports (the GEM port would have to follow a priority nobody knows yet). **Not run on a stick yet**, [DSCP to priority](#dscp-to-priority) | the register facts below; what the chip does with a non-IP frame is not known |
 | entry that discards the C-tagged frames of one VID (RemoveTags 3, not a default rule), the priority named or not | done, one ACL row on the UNI ports (a row for each priority when the table has an entry of that VID naming some: those priorities are left out, since the ACL decides first); nothing downstream | the ACL drop above |
 | discard of untagged frames, of every VID, of S-tagged or double-tagged frames, one that names an EtherType, or in a table that acts on S-tags, or with a rule of the same filter or of a priority only beside it | refused | VID 0 reads like no tag; the C-tag field behind an S-tag is not known; nothing orders two rules of one filter |
 | default rules: single-tag discard | done: tagged frames the table does not name are not passed | no row matches them, so they have no stream and are dropped |
@@ -1112,12 +1116,52 @@ through an OLT by anyone yet; only the drop on a C-tag has.
   and upstream only; a downstream discard of DsMode 5 to 8 is not carried out);
 - the EtherType of a frame behind a tag, and what the ACL's C-tag field holds
   for the C-tag behind an S-tag;
-- the VID and priority source codes other than "keep" and "assign" (so no
-  priority copied between tags, and none from the DSCP);
+- the VID and priority source codes other than "keep", "assign" and, for the
+  C-tag priority, the DSCP map (so no priority copied between tags);
 - whether a C-tag action 1 with no VID source keeps the VID (so a priority
   remap whose filter does not name the VID is refused);
 - what `SVLAN_POLICY` does to an S-tagged frame whose S-VID has no VLAN row
   (rows for the VIDs a rule matches are made, tagged on both ports).
+
+### DSCP to priority
+
+An extended VLAN treatment priority of 15 ("derive from the DSCP") puts the
+priority on a frame from the 64-entry map of class 171 attribute 8 (class
+130 has the same map). Two pieces of the switch carry it, and omcid and the
+driver join them:
+
+| piece | where | facts |
+|---|---|---|
+| the map | the DSCP-to-priority table, seven words from `0x01c0d4` | 64 entries of 3 bits, ten to a word, entry n at bits 3(n mod 10)+2..3(n mod 10) of word n/10; the last word holds entries 60 to 63; bits 31:30 unused; one table for the whole switch; all 0 at reset (the module-load and platform-init replays write 0 to every word) |
+| the action | upstream `CLS_US_ACTION` bits 55..53, `CPRI_ACT` | 5 takes the priority from the DSCP map; 1 is the value in bits 49..47 |
+
+Cmd 52 (`odi_switch_cmd.c`, `cmd_dscp_remap()`) writes the table from the 64
+bytes omcid unpacks off the 24-byte attribute, three bits a code point, most
+significant first (`apply_uni.c`); a rule with `pri_op` `OMCI_PRIOP_FROM_DSCP`
+writes `CPRI_ACT` 5 (`gen_plane()` in `odi_switch_bdgconn.c`). The planner
+(`extvlan.c`) marks the plane (`pri_dscp`), the rule leaves with an unknown
+priority (the ignore sentinel in its out-style), and the downstream rule that
+undoes a pushed tag matches the VID at any priority. The rule log says
+`ext-vlan pri-from-dscp`, and `omcli dump conn` prints `priority: from the
+DSCP`.
+
+What the table does not do on its own: it sets the priority of a frame only
+where the DSCP weight of the priority-selection word (`0x01c0f4`, bits 8:6 of
+the table in force) is non-zero, and nothing here sets that weight, so the map
+changes no queue. That the CF action reads this table, and not only the
+internal priority a weight would derive from it, is what the register map's
+action list says; it has not been measured here. `tools/dscp-probe/dscp-probe.sh`
+is the experiment for the stick: it writes a known map and reads it back,
+writes the action row at a free index and reads it back, and puts both back.
+What a frame's P-bit is on the wire needs a tagged capture past the PON port
+(a tester on the line) and is not covered.
+
+Where the facts came from: the register addresses and the action codes are
+from the field lists of the chip's register map (the source the other names
+in this file use) and agree with another open implementation's measurements
+of the same table (word layout, 64 entries, all 0 at reset, the DSCP weight
+at bits 8:6). Set by a second class 171 instance with another map, the table
+is replaced: one map serves every rule.
 
 ### MIB counters
 

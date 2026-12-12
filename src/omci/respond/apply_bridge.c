@@ -1501,7 +1501,7 @@ static int plane_same(const struct evtocd_plane *a, const struct evtocd_plane *b
 {
 	return a->in == b->in && a->out == b->out && a->op == b->op &&
 	       a->f_vid == b->f_vid && a->f_pri == b->f_pri &&
-	       a->vid == b->vid && a->pri == b->pri;
+	       a->vid == b->vid && a->pri == b->pri && a->pri_dscp == b->pri_dscp;
 }
 
 static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
@@ -1690,7 +1690,10 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 		ev_match_of(u, &o->vid, &o->pri);
 		o->inst = er->inst;
 		o->entry = er->entry;
-		o->kind = u->et_n ? "ext-vlan ethertype" : "ext-vlan";
+		if (u->c.pri_dscp || u->s.pri_dscp)
+			o->kind = u->et_n ? "ext-vlan ethertype pri-from-dscp" : "ext-vlan pri-from-dscp";
+		else
+			o->kind = u->et_n ? "ext-vlan ethertype" : "ext-vlan";
 		n++;
 	}
 	return n;
@@ -1793,6 +1796,15 @@ static int ev_for_port(const struct ev_ing *ev, uint16_t bp, unsigned pmask,
 		if (pmask == 0xffu) {
 			if (ev_admits(bp, u.out_tags, u.out_vid, -1))
 				n = ev_add_out(n, er, &u, rest);
+			continue;
+		}
+		/* A priority from the DSCP is not known until a frame comes,
+		 * so a mapper that splits the priorities cannot pick the GEM
+		 * port for it. */
+		if (q && q->pri_dscp) {
+			if (once)
+				out_fmt("   ext vlan 171/%04x entry %d: not applied, its priority comes from the DSCP and the mapper splits the priorities over GEM ports\n",
+					(long)er->inst, (long)er->entry);
 			continue;
 		}
 		{

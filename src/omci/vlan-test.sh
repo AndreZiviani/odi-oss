@@ -462,6 +462,29 @@ check "IPoE, PPPoE and ARP of untagged frames each to a VLAN, and the rest to VI
 got=$(grep -c 'OLT rule not applied' /tmp/omcid-171-ev-et.log)
 check "and nothing is said about a rule not applied" "$got" "0"
 
+# ---- the priority from the DSCP (issue #526) --------------------------------
+#
+# The table an OLT of issue #526 provisions on the Ethernet UNI (DsMode 0):
+#   0  single tag, VID 0, any priority   replace with VID 2, priority kept
+#   1  double-tag default                discard
+#   2  single-tag default                discard
+#   3  untagged                          add VID 2, priority 0
+#   4  untagged, IPoE                    add VID 2, priority from the DSCP
+# Entry 4 used to refuse the whole table ("a priority taken from the DSCP").
+VID0TO2=f800000080000000400f800000080014
+ADD2=f8000000f8000000000f800000000014
+ADD2DSCP=f8000000f8000001000f8000000a0014
+sessionx 8100 8100 "$VID0TO2" "$DEF2" "$DEF1" "$ADD2" "$ADD2DSCP" > /tmp/s171-dscp.txt
+run171 ev-dscp /tmp/s171-dscp.txt
+got=$(rebuild /tmp/omcid-171-ev-dscp.log 0)
+check "the #526 table: every entry with a rule is applied, the DSCP one too" "$got" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan ethertype pri-from-dscp vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 0 pri -1"
+got=$(grep -c 'OLT rule not applied' /tmp/omcid-171-ev-dscp.log)
+check "and nothing is said about a rule not applied" "$got" "0"
+
 # ---- an entry that discards ---------------------------------------------------
 #
 # A discard of VID 20 and a translation of VID 20 priority 5: the ACL decides
