@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: the results of an omcid reload are listed in full wherever apply.sh
+  exit codes are described. `docs/TOOLS.md` left out `no_light` and `refused`
+  from the exit-1 results of `apply.sh omci`, and `docs/SETTINGS.md` left
+  out `no_serial` and `unreadable`; the `event=reload_done` entry did not
+  name `no_serial`, `unreadable` or `deferred`.
 - Docs: the `event=unsupported` entry of `docs/TOOLS.md` showed
   `class=298 cmd=59 what=rate_limiter` as its example and listed
   `dscp_pbit_map` among the refused requests. The kernel of this image
