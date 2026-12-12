@@ -36,7 +36,7 @@ in `odi_replay.h`):
 | board init | `odi_board_data.c`, compiled in | write | SoC |
 | sdkinit, one verb at a time | `sdkinit.bin` | read, then write | SoC, table rows, table fills |
 | module load | `modload.bin` | read, then write | table rows, table fills |
-| GPON boot init | `gpon_init.bin` | write, serial-number words substituted | table rows |
+| GPON boot init | `gpon_init.bin` | write, serial-number words substituted | none: the GPON table cleans are code ([GPON boot init](#gpon-boot-init)) |
 
 The read before a register write is the full-mask read-modify-write the
 capture shows (`reg = (reg & 0) | value`). It is kept as a real read: it
@@ -401,18 +401,20 @@ garbage and this one does not.
 ## Command leaves
 
 `odi_switch_dal.h` declares one leaf per group of switch-core writes an
-OMCI driver command makes; `odi_switch_cmd.c` calls them. Each leaf is the
-register sequence of the stock image for that command, captured on ISP1
-during provisioning (`test/fixtures/isp1-260922-boot5.txt`), with the
-fields that vary between instances as parameters.
-`test/odi_switch_dal_test.sh` replays each leaf into a bracket and
-compares it with the matching `test/fixtures/dal-cmd*.txt`, whose header
-names the capture lines it came from. The stock driver names of the
+OMCI driver command makes; `odi_switch_cmd.c` calls them. The leaves of
+commands 10, 23, 25, 30, 32, 51, 62 and 64 are the register sequence of the
+stock image for that command, captured on ISP1 during provisioning
+(`test/fixtures/isp1-260922-boot5.txt`), with the fields that vary between
+instances as parameters. `test/odi_switch_dal_test.sh` replays each of
+them into a bracket and compares it with the matching
+`test/fixtures/dal-cmd*.txt`, whose header names the capture lines it came
+from. The capture has no write of commands 11, 24, 53 or 67; where their
+registers come from is in their own sections. The stock driver names of the
 commands, from the command table of the shipped binary:
 
 | cmd | stock name | leaf | file |
 |---|---|---|---|
-| 10 | getTransceiverStatus | `odi_ddm_get` | `odi_ddm.c` |
+| 10 | getTransceiverStatus | `odi_ddm_get_stock` | `odi_ddm.c` |
 | 23 | setPriQueue | `odi_sw_ponmac_queue_add` (downstream), `odi_sw_ponq_queue_add` (upstream) | `odi_switch_qos.c` |
 | 24 | clearPriQueue | `odi_sw_ponq_queue_del` | `odi_switch_qos.c` |
 | 25 | cfgGemFlow | `odi_sw_gpon_usflow_set` (downstream), `odi_sw_ponq_us_gem_set`, `_sidvalid_set`, `_glb_th_set`, `_sid2qid_set` (upstream) | `odi_switch_ds_gem.c`, `odi_switch_qos.c` |
@@ -425,8 +427,9 @@ commands, from the command table of the shipped binary:
 | 67 | setUniPortRate | `odi_sw_uni_police_set`, `odi_sw_uni_shape_set` | `odi_switch_port.c` |
 | 64 | setFloodingPortMask | `odi_sw_l2_flood_mask_set` | `odi_switch_port.c` |
 
-- **cmd 62**: one write of `L2_LOOKUP_SETUP`, AGE_TICKS 3000 and
-  AGE_ON_LINK_DOWN 1. The leaf is a read-modify-write, because the
+- **cmd 62**: one write of `L2_LOOKUP_SETUP`, AGE_TICKS the value omcid
+  sends (the OLT ageing time in tenths of a second, 3000 for the 300 s
+  default; 3000 as well for a 0, as captured) and AGE_ON_LINK_DOWN 1. The leaf is a read-modify-write, because the
   register also holds CAM_FULL_ACTION, ARP_AS_KNOWN, the two multicast
   hash-mode bits and CAM_OFF; the capture shows one write because the
   register reads 0 at that point.
@@ -493,8 +496,9 @@ commands, from the command table of the shipped binary:
   sends `{type, data[32]}` with the type (2 temperature, 3 supply voltage,
   4 bias current, 5 Tx power, 6 Rx power, the `odi_ddm.h` selectors) as a
   big-endian word at bytes 0-3, and reads the A2h word back, big-endian,
-  at `data[0..1]`. The command is a DDM read through `odi_ddm_get()`,
-  both bytes under `odi_i2c_lock`. Its writes are the capture's: the
+  at `data[0..1]`. The command is a DDM read through `odi_ddm_get_stock()`
+  (each byte read once, as the capture has it), both bytes under
+  `odi_i2c_lock`. Its writes are the capture's: the
   A2h device select (0x234413a in `I2C_MASTER_SETUP`, port 1), the byte
   address in `I2C_BYTE_ADDR` (0xbc) and START in `I2C_CMD` (0xc4), once
   per byte; the five captured instances are A2h 98, 104, 102, 100 and 96,
@@ -673,7 +677,12 @@ for the thing in the second column.
 | 263 | 18 | the GEM block length (`what=gem_block_length`) | the PON block keeps its own block length |
 
 The other refused commands of the list above (54, 55, 56, 71) are never sent
-by omcid and have no line.
+by omcid and have no line. Two more lines can appear though their command is
+carried out: `what=rate_limiter` (class 298, command 59 or 60) when the OLT
+asks for a limit the switch cannot give: on the PON or CPU port or on no
+port, in a slot past the last or of a kind past 2
+([Storm control](#storm-control)); `what=dscp_pbit_map` (command 52) only
+under a kernel without the DSCP map, never this one.
 
 ### Downstream queues
 
@@ -1971,8 +1980,9 @@ signal, the holder of the probes ending) leaves the switch as found;
 #### What is not known
 
 The copy rule follows another implementation's decoded layout and the one
-rule the stock replay writes; it has not been run here, and neither has a
-frame been matched against a static multicast row (the row layout was
+rule the stock replay writes; the probe run below copied the host IGMP to
+the CPU with it, but no frame has been matched against a static multicast
+row yet (the row layout was
 checked by reading it back, `docs/KERNEL.md`). Whether the lookup is keyed
 on the MAC or on the group address follows `L2_LOOKUP_SETUP` bit 23, which
 reads 0 here (MAC); another implementation measured the MAC-keyed row

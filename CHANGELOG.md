@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SWITCH.md` said every command leaf is a captured stock
+  sequence replayed by the leaf test; commands 11, 24, 53 and 67 are not in
+  the capture. It gave cmd 62 a fixed ageing value of 3000 (omcid sends ten
+  times the OLT ageing time), named `odi_ddm_get` for cmd 10 (it is
+  `odi_ddm_get_stock`), listed table rows in the GPON boot replay (it has
+  register writes only), said the multicast copy rule had not been run (the
+  probe run copied the host IGMP with it), and its table of refused OLT
+  requests did not say when `what=rate_limiter` can still appear.
 - Docs: the time zone was described as not yet run on a stick, and the DSCP
   row of the extended VLAN shapes in `docs/SWITCH.md` as not run on a stick
   at all. On the ISP2 test stick a new `POSIX_TZ_STRING` reached `date` and
