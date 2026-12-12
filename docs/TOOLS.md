@@ -955,7 +955,8 @@ Our own CLI over our kernel's interfaces. `src/diag/README.md` is the full
 reference; the commands:
 
     pon get transceiver vendor-name|part-number|temperature|voltage|
-                        bias-current|tx-power|rx-power|all|alarm-status
+                        bias-current|tx-power|rx-power|all|alarm-status|
+                        monitoring-type|limits
     gpon get onu-state                GPON state machine state, O1-O7
     gpon get alarm-status             LOS, LOF and LOM, live; SF and SD
     gpon get flows                    GEM flows omcid programmed

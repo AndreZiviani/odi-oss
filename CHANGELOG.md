@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: the `diag` command list of `docs/TOOLS.md` names
+  `pon get transceiver monitoring-type` and `limits`, which `diag` has and
+  `src/diag/README.md` describes. The comment of `gpon_proc_parse_state()`
+  pointed at a `gpon_state_name()` that does not exist; the names are
+  `gpon_states[]` in `commands.c`.
 - Docs: the size of the test suites is stated as it is. `docs/HACKING.md`,
   `docs/BUILDING.md` and `docs/IMPROVEMENTS.md` said `make test-omci` runs
   "about 130 checks" in "seven suites" and `make test-host` "about 60 host
