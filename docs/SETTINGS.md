@@ -888,7 +888,10 @@ port mode from that page (Linux phylink and its SFP driver, for example)
 may run its port at 1000BASE-X whatever `HOST_SERDES` says; a host whose
 port mode is set by hand (a router SFP port forced to 2.5G, as in the
 measurement above) is not affected. This is a caution, not a measured
-failure: no Linux host has been tried against `2500basex`.
+failure: the one Linux host that has been tried against `2500basex`, an
+OpenWrt router with the `mvpp2` driver and phylink (#554), linked at 2.5G
+while its `ethtool -m` read the 1300 MBd page of the board; whether phylink
+took the mode from that page or from the router configuration is not known.
 
 The HSGQ XPON stick is the same board as far as this image can see (the
 same U-Boot, environment and flash layout), and its stock firmware runs
@@ -1943,12 +1946,13 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   reporter's, read off a stock HSGQ stick. On this image 2500BASE-X linked an
   HSGQ stick to a 2.5G router port, and on a DFP-34X-2C2 `reapply` of Fiber
   1G, a 2500basex trial and its revert, and the boot watch falling back to
-  Fiber 1G with no 2.5G host left the SerDes and port words as before. Not run
-  on hardware: `hisgmii` with this image (only a downstream build that
-  carries the same sequence), the safe mode with the key set,
-  whether the HSGQ board links in Fiber 1G, and bit 17 of 0x214 as the sync
-  signal beyond those runs (`test/host_serdes_test.sh` and
-  `test/odi_host_forced_test.c` cover them as write sequences).
+  Fiber 1G with no 2.5G host left the SerDes and port words as before.
+  `hisgmii` has not been run on a stick of ours, only by community reporters
+  (2.5G media converters, a UniFi gateway and an RB5009: `docs/QUALIFICATION.md`),
+  who also ran its trial, boot watch and keeper. Not run on hardware: the safe
+  mode with the key set, whether the HSGQ board links in Fiber 1G, and bit 17
+  of 0x214 as the sync signal beyond those runs (`test/host_serdes_test.sh`
+  and `test/odi_host_forced_test.c` cover them as write sequences).
 - The host-side SFP EEPROM (`SFP_HOST_DDM`): how the host write protect
   packs its bits inside a word is taken from the register table and not
   checked; only A2h 224-255 depend on it. The rest has run on hardware: one

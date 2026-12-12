@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md` no longer says that no Linux host has been tried
+  against `HOST_SERDES=2500basex` (an OpenWrt RB5009 with phylink linked at
+  2.5G on v1.19.0, #554) or that `hisgmii` has not run on hardware with this
+  image (community reports in `docs/QUALIFICATION.md` ran its trial, boot watch
+  and keeper). #554 is a new row in QUALIFICATION.md.
 - Docs: `docs/TOOLS.md` said `flash set` only changes a key already in the
   XML files and that every key written is also what the stock image reads.
   The odi-only keys go to `/etc/config/odi.conf` (created by `set`, removed
