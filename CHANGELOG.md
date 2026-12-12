@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: FLASHING.md says what an erase of the config partition under the
+  stock firmware does to the identity snapshot (it is taken from the stock
+  defaults at the first boot of this image) and how to make it hold the
+  identity set afterwards (`identity.sh replace --yes`, or the web UI).
+  Refs #590
+
 - OMCI: the private WAN connection class 249 (`WANConfigCataDeti`, which
   some vendor firmware acts on and omcid only stores) is now one of the
   secret classes: its static address, mask, gateway, DNS servers and PPP

@@ -234,6 +234,21 @@ at a time and verify each before the next:
   identity: with it, `GPON_SN`, `ELAN_MAC_ADDR` and `MAC_KEY` can be read back
   out and typed in again if the partition is ever lost.
 
+An erase under the stock firmware, before this image is installed, leaves a
+different trap. The stock firmware recreates the store with its own default
+serial, so the first boot of this image finds a store that carries a
+`GPON_SN` and takes the identity snapshot from it (`docs/SETTINGS.md`, "The
+identity snapshot"): the snapshot then holds the stock defaults, not the
+identity of the line. Once the serial, password and LOID are set and the
+line registers, make the snapshot hold them, with "Keep the current values
+as the snapshot" on the Config, ONU identity page or over ssh:
+
+    identity.sh replace --yes
+
+Until then, "Restore first captured identity" would write the stock
+defaults back. An erase under this image leaves `GPON_SN` empty, and no
+snapshot is taken before the first boot after a serial is set.
+
 ## Before anything
 
 1. **Find out which slot is running**, and flash the *other* one:
