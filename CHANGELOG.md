@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/COMPARISON.md` called three things not yet trialled on
+  hardware that were: the separate OMCI receive ring (run live on a stick,
+  and under a host flood with it off and on), the kernel hardening (an
+  overnight run) and the hardened daemons (on the test sticks since
+  v1.16.0). It counted 12 keys in the identity snapshot (13 since
+  `ONU_VENDOR_ID`) and said release images boot 15 of 15 in a row (that was
+  the first release). `docs/IMPROVEMENTS.md` gave an older kernel size,
+  described `igmpd` as never started and said `apply.sh` re-ranges the ONU
+  for every OMCI setting. `docs/QUALIFICATION.md` named an OLT make in the
+  section that names none.
 - Docs: `docs/SETTINGS.md`, `docs/COMPARISON.md` and `docs/QUALIFICATION.md`
   said the pinned confd (named as v1.19.0) does not read `login=` or
   `exit_at=`, so the web UI opened `admin` / `admin` on every safe-mode boot
