@@ -595,9 +595,12 @@ else
 	fail=$((fail + 1))
 fi
 
-# dryblock <log>: the descriptors of the last rebuild, as the dry run prints them
+# dryblock <log>: the descriptors of the last rebuild, as the dry run prints
+# them. The offset is spelled out as three classes: the mawk of the test
+# image (1.3.4 20200120) does not match a {3} interval, so with it only
+# the header lines were compared.
 dryblock() {
-	awk '/\[dry\] (serv|47\/)|^   [0-9a-f]{3}  / { cur = cur $0 "\n" }
+	awk '/\[dry\] (serv|47\/)|^   [0-9a-f][0-9a-f][0-9a-f]  / { cur = cur $0 "\n" }
 	     /bridge connections rebuilt/ { last = cur; cur = "" }
 	     END { printf "%s", last }' "$1"
 }

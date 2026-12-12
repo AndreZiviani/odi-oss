@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Tests: `src/omci/vlan-test.sh` compares whole bridge descriptors again
+  where it says it does. The helper that cuts the last rebuild out of a dry
+  run used an awk `{3}` interval, which the mawk of the test image does not
+  match, so those checks compared only the header lines.
+
 - Docs: FLASHING.md says what an erase of the config partition under the
   stock firmware does to the identity snapshot (it is taken from the stock
   defaults at the first boot of this image) and how to make it hold the
