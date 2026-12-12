@@ -230,6 +230,7 @@ test-host:
 	bash test/odi_switch_cmd_test.sh
 	bash test/odi_switch_flood_test.sh
 	bash test/odi_switch_uni_limits_test.sh
+	bash test/odi_switch_storm_test.sh
 	bash test/odi_switch_dsq_test.sh
 	bash test/odi_switch_dssteer_test.sh
 	bash test/odi_switch_cmd10_test.sh
@@ -388,6 +389,7 @@ DEVICE_SCRIPTS = rootfs/skeleton/etc/init.d/* rootfs/skeleton/etc/scripts/*.sh \
 	rootfs/skeleton/etc/scripts/flash tools/regdump/dump.sh \
 	tools/mcast-probe/mcast-probe.sh tools/mcast-probe/count-proof.sh \
 	tools/mgmt-vlan/vlan-probe.sh \
+	tools/storm-control/storm-probe.sh \
 	test/qemu/diag-stub.sh test/qemu/memhog.sh
 
 # busybox is built from packages/busybox/applets.txt, and an applet missing

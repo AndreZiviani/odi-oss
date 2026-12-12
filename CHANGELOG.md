@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- ME 298 (Dot1 rate limiter) now limits the upstream unicast flood, broadcast
+  and multicast rates the OLT provisions, as storm control on the UNI port:
+  the switch has a per-port storm control block with sixteen shared meters,
+  and driver commands 59 and 60, which the kernel used to refuse, program
+  it. The CIR of the traffic descriptor (bytes a second) becomes packets a
+  second at 64 bytes a frame, the smallest frame, so small broadcasts such
+  as ARP are not starved and larger frames pass at more bytes a second than
+  the CIR; the CBS is not used. A CIR of 0, or a deleted or null descriptor,
+  removes the limit; a CIR under 640 bytes a second is refused and the slot
+  keeps what it had. The PON and CPU ports cannot be limited. Measured on a
+  stick (`tools/storm-control/storm-probe.sh`): the broadcast class on the UNI
+  port holds 100 host broadcasts a second to a 5 a second limit (107 reached
+  the PON in 20 s); the unknown-unicast and multicast classes and the 64-byte
+  conversion are not measured. `docs/SWITCH.md#storm-control`.
 - Time zone: the stock key `POSIX_TZ_STRING` (a POSIX TZ string, for example
   `ICT-7` for UTC+7 or `CET-1CEST,M3.5.0,M10.5.0/3`) now sets the zone of
   `date`, `logread` and the timestamps syslogd puts on its lines, including

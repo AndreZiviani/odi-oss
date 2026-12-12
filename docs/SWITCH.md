@@ -576,9 +576,79 @@ chip:
   share profile 0 at 16368, so a per-UNI limit would move the CPU's), 52
   (DSCP remap; the path from the priority to the P-bit of an upstream frame
   is not understood), 54 and 55 (MAC filters, ACL rules; omcid does not send
-  them), 56 (S-VLAN TPID, not sent), 59 and 60 (the dot1 rate limiters, an
-  ACL rule and a meter per GEM port, not built; omcid sends them for class
-  298) and 71 (UNI QoS, not sent).
+  them), 56 (S-VLAN TPID, not sent) and 71 (UNI QoS, not sent).
+
+### Storm control
+
+Commands 59 and 60 are ME 298, the Dot1 rate limiter: three upstream rates a
+bridge (unknown-unicast flood, broadcast, multicast), each the CIR of a
+traffic descriptor. The chip has a storm control block per ingress port, so
+no ACL rule is involved: each class has an enable word (one bit a port) and a
+meter-select word (four bits a port), and one of sixteen shared meters does
+the policing. The registers are another open implementation's measurements of
+the same chip; the broadcast class on the UNI port was then measured on a
+stick of this tree (below, `tools/storm-control/storm-probe.sh`), the rest was
+not:
+
+| what | register | out of reset |
+|---|---|---|
+| unknown unicast, enable / meter select | `0x017040` / `0x017050` | 0 |
+| multicast, enable / meter select | `0x017044` / `0x017054` | 0 |
+| broadcast, enable / meter select | `0x017048` / `0x017058` | 0 |
+| meter m, high word, bits 18..0 the rate | `0x025004 + 8m` | `0x7ffff`, no limit |
+| meter m, low word, bits 16..1 the bucket, bit 17 the unit (1: packets) | `0x025008 + 8m` | bucket `0x3fff`, bytes |
+| meter exceeded latches, one bit a meter, write one to clear | `0x025084` | 0 |
+
+- **Unit.** G.988 gives the CIR in bytes a second; the meters measured to
+  drop a storm class count packets (a byte-mode meter bound to a class set
+  its latch with no drop seen). The driver divides the CIR by 64, the
+  smallest frame, which is a choice and not a measurement: a limit never
+  starves small broadcasts such as ARP, and larger frames pass at more bytes
+  a second than the CIR. The CBS is not used: every meter has the default
+  bucket.
+- **Which port.** The ME's ingress is the frames entering the UNI port (port
+  0, the host). The PON and CPU ports are refused. The other implementation
+  saw broadcasts that the switch hands to the CPU held back by neither storm
+  control nor its CPU limit, so the stick's own ARP and management are not
+  affected by a limit.
+- **Measured on the ISP2 test stick, 2026-12-12** (`storm-probe.sh`, meter 14 at 5 packets/s,
+  20 s windows, every register put back at the end):
+  - **UNI port (port 0), broadcast class: drops.** The host (the home router)
+    sent about 100 UDP broadcasts a second with a 40-byte payload. Without a
+    limit 1965 entered port 0 and 1965 left the PON port; with the meter bound
+    (enable word 0x1, select word 0xe, rate 5, unit bit 17 read back) 1968
+    entered and 107 left (100 expected), and the latch set. A packet-mode
+    meter bound to the broadcast class of port 0 holds the host broadcasts to
+    its rate.
+  - **CPU port (port 3), broadcast class: not policed.** The meter latched
+    but 400 of 400 broadcasts the stick sent still left, as without a limit.
+    The frames carry a CPU tag naming their destination ports, which may be
+    why: inferred.
+  - No global enable or action register is involved: the stock rate module
+    writes only the per-port enable, the selector and the meter.
+  - Not measured: the unknown-unicast and multicast classes on a stick of
+    this tree, the multicast class policing its own frames, and the
+    conversion from the CIR (below).
+- **Which classes.** Kind 0 (unicast flood) is the unknown-unicast class,
+  kind 1 broadcast, kind 2 (multicast payload) the multicast class. That the
+  multicast class polices its own frames is inferred, not measured (the
+  other implementation configured it and read it back, never offering
+  traffic, and it was not offered any here either); the unknown-multicast class is not used.
+- **Meters.** Fifteen of the sixteen are the pool: `odi_sw_meter_alloc()`
+  hands out the lowest free of meters 0 to 14 and `odi_sw_meter_free()` puts
+  one back at no limit, so the high ones stay free for a later user. Meter 15
+  is not the pool: module load sets it to rate 5000 in packet mode (low word
+  `0x00027fff`, `tools/regtrace/tables/modload.txt`), the meter the CPU port
+  queues are limited against. The driver never hands it out, resets or writes
+  it, a MIB reset included. Nothing else in the driver takes a meter today.
+- **Refused, changing nothing:** a CIR below 640 bytes a second (10 packets a
+  second: a malformed descriptor, not a plan, and it would cut the host off;
+  a refusal fails open), a kind past 2, a slot past 16, a mask with the PON or
+  CPU port, a second slot of the same kind on a port already limited (a class
+  has one selector a port), and no free meter among 0 to 14 (-12). A CIR of 0 or at or past
+  what the meter holds is "no limit": the slot is released. A delete of a slot
+  that is not held answers 15, as the stock driver does.
+- A MIB reset releases every slot, the classes and the meters back at reset.
 
 #### OLT requests the hardware path does not carry out
 
