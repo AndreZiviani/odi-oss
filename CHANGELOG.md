@@ -5,6 +5,24 @@ listed here.
 
 ## Unreleased
 
+- Multicast profile selection (OMCI): the subscriber (ME 310) now resolves
+  its profile pointer to an ME 309 or, when no 309 has that instance, to an
+  ME 65531, the extended (CTC) multicast operations profile. Its scalar
+  attributes and its 30-byte access control rows (row part 0 the GEM port,
+  VLAN and imputed bandwidth, parts 1 and 2 the destination range, IPv4 or
+  IPv6) are exported to igmpd's policy like a 309's. The service package
+  table (310 attribute 6), which used to be logged and ignored, is read:
+  every profile its rows name is exported, the scalars those of the row with
+  the lowest key, and a join is allowed when any named profile allows it (the
+  VLAN of a join cannot select among them, igmpd has no such input). The
+  private multicast tag ME 65282 with TagStrip 1 strips the downstream
+  multicast tag as bit 1 of `OMCI_CUSTOM_MCAST` does; that meaning is
+  inferred, and no OLT on file sends 65531 or 65282: the frame layouts come
+  from G.988 and from reading the stock profile handler, and the tests use
+  frames built from them (`mcast-test.sh`, `vlan-test.sh`). The extended
+  profile's querier address is not exported, and its ACL GEM ports do not yet
+  create extra multicast flows as a 309's do.
+
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
   the exporter on a VLAN of the host link, tagged, beside the untagged

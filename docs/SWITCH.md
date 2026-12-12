@@ -1617,7 +1617,7 @@ chip apply the profile's treatment on the ACL VLANs too.
 | 3 | C-tag rewritten with the TCI's VID and priority |
 | 4 | C-tag VID rewritten, its own priority (and DEI) kept |
 | 2 | the C-tag kept and an S-tag (TPID 0x88a8) with the TCI pushed in front: the classifier replaces a C-tag, it does not stack a second one |
-| 5, 6, 7 | none, logged: the service package table does not select by VID here (`docs/TOOLS.md`) |
+| 5, 6, 7 | none, logged: these use the service package VID, and the service package table does not select a profile by VID here (`docs/TOOLS.md`) |
 
 Left out, each logged once: VLAN (ANI) 0 (untagged groups) and 4097 (any
 tagged frame), since a rule on them would take unicast frames too, and
@@ -1627,6 +1627,18 @@ rule; a TCI with DEI 1 for types 2 and 3 (no DEI field in the classifier),
 and VID 4095. `OMCI_CUSTOM_MCAST` bit 1 reads the type as 1 whatever the
 OLT set, as its stock plugin (`cf_force_ds_mcast_untagged`) does by writing
 1 over the first byte; omcid keeps the attribute as the OLT set it.
+
+The profile is the ME 309 the subscriber (ME 310) points at, or the ME 65531
+(the extended, CTC multicast operations profile) when no 309 has that
+instance; with a service package table the profile is the first row's and the
+VLANs are those of every named profile's lists (`docs/TOOLS.md`, "Which
+profile is used"). The private multicast tag ME 65282, attribute 1
+`TagStrip`, reads as the same override as `OMCI_CUSTOM_MCAST` bit 1: a row
+of 1 strips the downstream multicast tag on the VLANs the profile names (and
+the VID 0 row of the manual mode), a row of 0 says nothing, and a Delete of
+the row takes the strip away. That reading is inferred from the name of the
+class and the stock firmware's string for it; no OLT on file sends one, and
+the dry-run descriptors of the test are the ones the override makes.
 
 The rules go in front of the port's own rules, which stay: the manual tag's
 removal (`manual-remove`, the stock rule: C-tag VID 0 priority 0, both tags

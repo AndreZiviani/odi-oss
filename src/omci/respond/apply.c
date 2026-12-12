@@ -87,7 +87,9 @@ void apply_delete(const struct omci_class *c, uint16_t inst)
 		  c->classId == OMCI_ME_GEM_IW_TP ||
 		  c->classId == OMCI_ME_GEM_PORT_CTP ||
 		  c->classId == OMCI_ME_MCAST_GEM_IW_TP ||
-		  c->classId == 309 || c->classId == 310))
+		  c->classId == 309 || c->classId == 310 ||
+		  c->classId == CLS_EXT_MCAST_OPER_PROFILE ||
+		  c->classId == CLS_PRIVATE_MCAST_TAG))
 		conn_dirty = 1;
 	/* Which IP host is the voice one follows these two (iphost_is_voice()). */
 	if (c && pots_ports && (c->classId == OMCI_ME_SIP_AGENT_CFG_DATA ||
@@ -218,11 +220,14 @@ void apply_entity(const struct omci_class *c, uint16_t inst,
 	      (creating || (mask & (1u << (16 - 4)))))))
 		conn_dirty = 1;
 	/* The multicast bridge rule follows the profile's downstream tag
-	 * control (309 attribute 16) on the VLANs its access control lists
-	 * (7, 8) name, and the profile the subscriber points at (310
-	 * attribute 2): apply_bridge.c, mcast_tag_plan(). */
-	if (c && ((c->classId == 309 && (creating || (mask & 0x0301))) ||
-		  (c->classId == 310 && (creating || (mask & 0x4000)))))
+	 * control (309 or 65531 attribute 16) on the VLANs its access control
+	 * lists (7, 8) name, the profiles the subscriber names (310 attributes 2
+	 * and 6) and the private tag strip (65282 attribute 1): apply_bridge.c,
+	 * mcast_tag_plan(). */
+	if (c && (((c->classId == 309 || c->classId == CLS_EXT_MCAST_OPER_PROFILE) &&
+		   (creating || (mask & 0x0301))) ||
+		  (c->classId == 310 && (creating || (mask & 0x4400))) ||
+		  (c->classId == CLS_PRIVATE_MCAST_TAG && (creating || (mask & 0x8000)))))
 		conn_dirty = 1;
 	if (c && mcast_policy_class(c->classId))
 		mcast_dirty = 1;

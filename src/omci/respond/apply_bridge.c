@@ -1872,7 +1872,8 @@ static void mcast_tag_plan(void)
 
 	mcv_vid0_strip = 1;          /* no profile: the strip the row always had */
 
-	in.force_strip = (custom_mcast & CUSTOM_MCAST_DS_UNTAGGED) != 0;
+	in.force_strip = (custom_mcast & CUSTOM_MCAST_DS_UNTAGGED) != 0 ||
+			 mcast_tagstrip();
 	in.ani = ani;
 	in.unicast = uc_vids;
 	if (mcast_ds_tag_input(in.tci, ani, 32, &in.nani)) {
@@ -1891,7 +1892,7 @@ static void mcast_tag_plan(void)
 	mcv_said = mcv;
 	mcv_said_valid = 1;
 	if (mcv.why)
-		out_fmt("   mcast: downstream tag control %d (309 attribute 16) not "
+		out_fmt("   mcast: downstream tag control %d (309 or 65531 attribute 16) not "
 			"applied: %s\n", (long)mcv.type, mcv.why);
 	for (int i = 0; i < mcv.nskip; i++)
 		out_fmt("   mcast: downstream tag control %d, VLAN %d left to the "

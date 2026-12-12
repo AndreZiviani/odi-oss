@@ -668,14 +668,32 @@ nothing. Every defined value is accepted whether or
 not it is done: function 1 and 2 are stored and the multicast stays
 transparent.
 
-**Not supported yet: the multicast service package table.** G.988 lets the
-service package table of ME 310 (attribute 6) choose the profile by the VLAN
-of the join, and says the profile pointer (attribute 2) is then ignored. This
-daemon does not do that: the profile named by the pointer is always the one
-exported, whatever the table holds, and an OLT that gives several profiles to
-one UNI by VLAN gets the pointer's profile for every join. omcid logs
-`mcast: 310/<id> has a multicast service package table, which does not select
-a profile by VID here` once when the OLT first provisions the table.
+**Which profile is used.** The subscriber (ME 310) names its profile by the
+pointer (attribute 2) and, when the OLT fills it, by the rows of the service
+package table (attribute 6). A profile is an ME 309, or, when no 309 has that
+instance, an ME 65531, the extended (CTC) multicast operations profile; its
+attributes 1 to 16 are 309's, and its access control rows are 30 bytes with
+the destination range in row parts 1 (start) and 2 (end), the GEM port, VLAN,
+imputed bandwidth and preview fields in part 0, as the stock profile handler
+lays them out. IPv4 and IPv6 ranges are exported (`allow=`, `static=`,
+`allow6=`, `static6=`, `bw=`); the querier address of a 65531 profile is not
+(its width is not settled). No OLT on file sends a 65531: it is covered by
+the test frames of `src/omci/mcast-test.sh` and `vlan-test.sh`, not by a
+capture.
+
+With rows in the service package table, G.988 has the profile chosen by the
+VLAN of the join and the pointer ignored. igmpd has one policy and no VLAN
+for a join to select by, so choosing by VID is not done. Instead every
+profile the rows name is exported (the pointer's only when no row names an
+existing profile): the scalars (version, function, timers, upstream tag) are
+those of the row with the lowest key, the lists of all of them are
+concatenated, and a join is allowed when any of the profiles allows it, so a
+named profile with no access control list leaves the multicast open and one
+that lets unauthorized joins through lets them through. The downstream tag
+control (attribute 16) is the first profile's, applied on the VLANs of every
+profile's lists. A row naming no profile is left out, and omcid logs `mcast:
+310/<id> has a service package row that names no multicast profile (309 or
+65531); it is left out` once.
 
 An IGMP function other than 0 (snooping with proxy reporting, proxy) is not
 done: the OLT then expects the ONU to answer its queries, which this one

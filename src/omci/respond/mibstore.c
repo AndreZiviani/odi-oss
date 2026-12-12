@@ -495,6 +495,8 @@ uint16_t set_reject_mask(const struct omci_class *c, uint16_t mask)
  *                part bits count only when the reported OMCC version is 0xA1
  *                or later: before that G.988 had one-part rows and the bits
  *                were reserved. (AclTableEntryOper.)
+ *                65531's rows carry the part in bits 13-12, so bit 11 is always
+ *                clear there; a (part, key) pair is told apart all the same.
  *   TBL_MCADDR   281/9 (12 bytes) and /10 (24): keyed by the GEM port and the
  *                secondary key, bytes 0..3; a row whose address bytes (the
  *                rest) are all zero deletes, anything else adds or replaces.
@@ -530,16 +532,12 @@ uint16_t set_reject_mask(const struct omci_class *c, uint16_t mask)
 #define TBL_INDEX16   7
 #define TBL_DIALPLAN  8
 
-/* The extended multicast operations profile, 65531 once the model has its
- * true class id. */
-#define OMCI_ME_EXT_MCAST_OPER_PROFILE 65531
-
 static const struct { uint16_t cls; uint8_t attr, kind; } tbl_defs[] = {
 	{ OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA, 6, TBL_EVTOCD },
 	{ 309, 7, TBL_CTRL_PART },               /* dynamic access control list */
 	{ 309, 8, TBL_CTRL_PART },               /* static access control list */
-	{ OMCI_ME_EXT_MCAST_OPER_PROFILE, 7, TBL_CTRL_PART },
-	{ OMCI_ME_EXT_MCAST_OPER_PROFILE, 8, TBL_CTRL_PART },
+	{ CLS_EXT_MCAST_OPER_PROFILE, 7, TBL_CTRL_PART },
+	{ CLS_EXT_MCAST_OPER_PROFILE, 8, TBL_CTRL_PART },
 	{ 310, 6, TBL_CTRL },                    /* multicast service package */
 	{ 310, 7, TBL_CTRL_PART },               /* allowed preview groups */
 	{ OMCI_ME_MCAST_GEM_IW_TP, 9, TBL_MCADDR },  /* IPv4 address table */

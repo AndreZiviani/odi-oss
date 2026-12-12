@@ -1047,7 +1047,7 @@ check "ISP1 01 00 00, no ACL row: the rules are the manual ones" \
 check "ISP1 01 00 00: every descriptor as without the attribute" \
 	"$(dryblock /tmp/omcid-171-tci-isp1.log)" "$(dryblock /tmp/omcid-171-tci-isp1-none.log)"
 check "and it says once why nothing was applied" \
-	"$(grep -c 'downstream tag control 1 (309 attribute 16) not applied: no access control list row' \
+	"$(grep -c 'downstream tag control 1 (309 or 65531 attribute 16) not applied: no access control list row' \
 		/tmp/omcid-171-tci-isp1.log)" "1"
 tci_store isp2 1
 grep -v '^#' "$FIX/omci-session-isp2.txt" > /tmp/s-tci-none.txt
@@ -1130,7 +1130,7 @@ run171 tci-isp2-pkg /tmp/s-tci.txt
 check "ISP2 05 00 64 (service package VID): no rule" \
 	"$(rebuild /tmp/omcid-171-tci-isp2-pkg.log 0)" "$ISP2_STRIP"
 check "and it says why" \
-	"$(grep -c 'downstream tag control 5 (309 attribute 16) not applied: types 5 to 7' \
+	"$(grep -c 'downstream tag control 5 (309 or 65531 attribute 16) not applied: types 5 to 7' \
 		/tmp/omcid-171-tci-isp2-pkg.log)" "1"
 
 # 8. The VID 0 multicast row of the manual mode follows the profile of the
@@ -1156,6 +1156,81 @@ tci_session isp2 8005 000000 > /tmp/s-tci.txt
 run171 tci-isp2-t0force /tmp/s-tci.txt
 check "ISP2 00 00 00 under OMCI_CUSTOM_MCAST=1: the VID 0 row strips" \
 	"$(rebuild /tmp/omcid-171-tci-isp2-t0force.log 0)" "$ISP2_STRIP"
+
+# 9. The private multicast tag ME (65282, 0xff02), attribute 1 TagStrip. A row
+#    of 1 strips the downstream tag as OMCI_CUSTOM_MCAST bit 1 does; a row of 0
+#    says nothing; the row going away, or going back to 0, takes the strip
+#    away. No OLT on file sends the class: what TagStrip means is inferred.
+tci_store isp2 1
+{ tci_session isp2 8005 000000 4000; frame 44 ff02 0001 "01"; } > /tmp/s-tci.txt
+run171 tci-isp2-tagstrip /tmp/s-tci.txt
+check "ISP2 00 00 00, VLAN 4000, a 65282 row of TagStrip 1: stripped on 4000" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-tagstrip.log 0)" "47/0ffe gem 4094 rule manual-remove vid 10 pri 0
+47/0ffe gem 4094 rule mcast-strip vid 4000 pri -1
+47/1002 gem 657 rule manual-add vid 10 pri 0"
+check "and it is the same descriptors as the OMCI_CUSTOM_MCAST override makes" \
+	"$(dryblock /tmp/omcid-171-tci-isp2-tagstrip.log)" "$(dryblock /tmp/omcid-171-tci-isp2-force.log)"
+{ tci_session isp2 8005 000000 4000; frame 44 ff02 0001 "00"; } > /tmp/s-tci.txt
+run171 tci-isp2-tagstrip0 /tmp/s-tci.txt
+check "TagStrip 0: no strip, the manual rules" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-tagstrip0.log 0)" "$ISP2_MANUAL"
+{ tci_session isp2 8005 000000 4000; frame 44 ff02 0001 "00"; frame 48 ff02 0001 "800001"; } > /tmp/s-tci.txt
+run171 tci-isp2-tagstrip-set /tmp/s-tci.txt
+check "a Set of TagStrip to 1 alone rebuilds with the strip" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-tagstrip-set.log 0 | grep -c mcast-strip)" "1"
+{ tci_session isp2 8005 000000 4000; frame 44 ff02 0001 "01"; frame 46 ff02 0001 ""; } > /tmp/s-tci.txt
+run171 tci-isp2-tagstrip-del /tmp/s-tci.txt
+check "a Delete of the 65282 row rebuilds without it" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-tagstrip-del.log 0)" "$ISP2_MANUAL"
+{ tci_session isp2 8005 000000; frame 44 ff02 0001 "01"; } > /tmp/s-tci.txt
+run171 tci-isp2-tagstrip-v0 /tmp/s-tci.txt
+check "TagStrip 1 with no VLAN named: the VID 0 row strips, as under the override" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-tagstrip-v0.log 0)" "$ISP2_STRIP"
+
+# 10. ME 310 pointing at a 65531 profile (the extended multicast operations
+#     profile) when no 309 has that instance. the subscriber of ISP2 is 310/0005,
+#     pointing at 309/8005, which names no VLAN here. Instance 9001 of 65531:
+#     strip (01 00 00) and one dynamic row on VLAN 4000 (30-byte rows, row part
+#     in bits 13-12 of the control word: part 0 the GEM port and VLAN, part 1
+#     the start of the range, part 2 its end).
+X12=000000000000000000000000
+# r30 <hex> [bytes]: the row padded with zeros to 30 bytes, or to [bytes].
+r30() { printf '%s' "$1"; n=${#1}; while [ "$n" -lt $((${2:-30} * 2)) ]; do printf 0; n=$((n + 1)); done; }
+ext_session() {
+	tci_session isp2 8005 000000
+	frame 44 fffb 9001 "020001"
+	frame 48 fffb 9001 "0001010000"
+	frame 48 fffb 9001 "0200$(r30 40010fff0fa0)"
+	frame 48 fffb 9001 "0200$(r30 5001${X12}e1010000)"
+	frame 48 fffb 9001 "0200$(r30 6001${X12}e101ffff)"
+}
+# An OLT that sends row parts reports OMCC 0xB0: with an older version the part
+# bits of the table control do not count and the three parts of a row are one.
+omcc_b0() {
+	: > /var/config/omci-identity.on
+	sed -i "s|</Dir>|\t\t<Value Name=\"OMCC_VER\" Value=\"176\"/>\n\t</Dir>|" /var/config/lastgood.xml
+}
+tci_store isp2 1
+omcc_b0
+{ ext_session; } > /tmp/s-tci.txt
+run171 tci-isp2-ext-nopointer /tmp/s-tci.txt
+check "a 65531 profile nobody points at: the manual rules" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-ext-nopointer.log 0)" "$ISP2_MANUAL"
+{ ext_session; frame 48 0136 0005 "40009001"; } > /tmp/s-tci.txt
+run171 tci-isp2-ext /tmp/s-tci.txt
+check "310 pointing at 65531: its strip on the VLAN of its row" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-ext.log 0)" "47/0ffe gem 4094 rule manual-remove vid 10 pri 0
+47/0ffe gem 4094 rule mcast-strip vid 4000 pri -1
+47/1002 gem 657 rule manual-add vid 10 pri 0"
+check "and it is the descriptors a 309 profile with the same strip and VLAN makes" \
+	"$(dryblock /tmp/omcid-171-tci-isp2-ext.log)" "$(dryblock /tmp/omcid-171-tci-isp2-force.log)"
+# The service package table (attribute 6) names the profile instead: a row
+# for 9001, and the pointer left at 309/8005.
+{ ext_session; frame 48 0136 0005 "0400$(r30 400100000000000000009001 20)"; } > /tmp/s-tci.txt
+run171 tci-isp2-ext-svc /tmp/s-tci.txt
+check "a service package row naming 65531: the same rules" \
+	"$(rebuild /tmp/omcid-171-tci-isp2-ext-svc.log 0)" "$(rebuild /tmp/omcid-171-tci-isp2-ext.log 0)"
+rm -f /var/config/omci-identity.on
 
 # ---- VLAN_EAPOL_UNTAGGED (odi.conf) -------------------------------------------
 # With the manual tag on and the key 1, 802.1X EAPOL crosses untagged: three
