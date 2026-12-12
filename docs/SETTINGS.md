@@ -84,7 +84,7 @@ how long until the ONU was back in O5 with services; it waits 20 s by
 default (`APPLY_WAIT`, counted in one-second sleeps from its start, the wait for the lock included), meant to stay inside the 25 s the web UI gives it, and a
 re-registration still running then is reported as running, not as failed.
 Exit 1: no omcid running, no answer to the signal, or a `failed`, `timeout`,
-`refused`, `held`, `no_services`, `sn_not_applied` or `pw_not_applied` result (`docs/TOOLS.md`, "omcid"). Every
+`refused`, `held`, `no_light`, `no_services`, `sn_not_applied` or `pw_not_applied` result (`docs/TOOLS.md`, "omcid"). Every
 step is an `event=reload` line in syslog (`docs/TOOLS.md`, "Link and
 provisioning events").
 
@@ -92,7 +92,13 @@ provisioning events").
 change back.** omcid records every re-registration and whether the OLT took
 it (`/etc/config/odi-reregister`, `omcli state`); three Deactivate_ONU-IDs
 before O5, or a disabled serial number (O7), are a refusal, and so is no O5 at
-all. After the first refusal `apply.sh omci` warns; after two in a row, within
+all. The wait does not run while the fibre is dark: every second the
+downstream LOS reads set moves the deadline out by a second, so only time in
+which the OLT could answer counts (a stick whose LOS cannot be read waits as
+before). The extension is capped at four times the wait (600 s from the
+activation); a stick still in O1 with LOS set then ends as `no_light`, the OLT
+never saw the ONU, and that counts as neither a refusal nor an accepted
+change. After the first refusal `apply.sh omci` warns; after two in a row, within
 24 h, omcid does not re-register for a changed identity until the reload is
 confirmed with `apply.sh omci --confirm`, and the ONU stays on the identity it
 runs (`result=held`). While that holds, `flash set` refuses to store a
@@ -103,6 +109,15 @@ again is fine. `identity-trial.sh try --confirm` (below) is the way through:
 it stores the values once the OLT accepts them. Only Deactivate_ONU-IDs for
 the stick's own ONU-ID count, never a broadcast or one for another ONU on the
 PON. Details in `docs/TOOLS.md` ("omcid", "Re-registrations are counted").
+
+**How a hold ends.** With the clock set, a refusal stops counting 24 h after
+it. A record with no time (the stick had no NTP yet), and every record while
+the clock is still not set, stops counting after 2 boots instead: omcid adds
+one to the boots of each line at the first start of every boot. Or confirm the
+change (`apply.sh omci --confirm`). Removing `/etc/config/odi-reregister` and
+rebooting is also safe: only the history is lost, no setting, and the next
+re-registration starts a new record. The `held` text of `omcli state` and the
+`flash` refusal say the same.
 
 **A refused PLOAM password.** In `/proc/odi_gpon/ploam` it shows as a
 Request_Password, the three Password messages in reply, and a

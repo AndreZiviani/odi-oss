@@ -420,6 +420,7 @@ omci() {
 		case $result in
 		failed)         say "the driver refused a step; the ONU may be off the line until the next reload or a reboot" >&2 ;;
 		timeout)        say "the ONU did not reach O5 in time; the OLT may not know the new identity" >&2 ;;
+		no_light)       say "the ONU was still dark (no light from the OLT) when the wait gave up; the OLT never saw it, so this is not counted as a refusal. Check the fibre and the module" >&2 ;;
 		refused)        say "the OLT refused the new identity ($(snap_get refusals) deactivation(s), or disabled the ONU)" >&2 ;;
 		no_services)    say "the ONU is in O5 but the OLT built no services" >&2 ;;
 		sn_not_applied) say "the ONU is back, but the driver did not take the new serial number" >&2 ;;

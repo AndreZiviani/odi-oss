@@ -289,15 +289,23 @@ credential down for a few discovery windows before it admits it. Every
 re-registration is one line in `/etc/config/odi-reregister` on the config
 partition, the newest 16 kept: the wall clock (0 while it is not set), `c` for
 a change or `r` for a revert (`apply.sh omci --revert`, the identity trial
-going back), the result, the deactivations and the key names, never values.
-From that record:
+going back), the result, the deactivations and the key names, never values;
+a sixth field, the boots the line has lived through (up to 2), appears once it
+is not 0. From that record:
 
 - `refused` and `timeout` (an unknown serial number is never ranged) are
-  refusals; `ok`, `no_services`, `sn_not_applied` and `pw_not_applied` are accepted (the OLT
-  ranged the ONU); `failed` (a local driver step) and `no_serial` (no serial
-  number to range with) are neither.
+  refusals; `no_light` (the ONU still in O1 with the downstream LOS set when the
+  dark-extended wait hit its cap, 4 times the 150 s wait: the OLT never saw it) is
+  not one; `ok`, `no_services`, `sn_not_applied` and `pw_not_applied` are accepted (the OLT
+  ranged the ONU); `failed` (a local driver step), `no_serial` (no serial
+  number to range with) and `no_light` are neither.
 - **streak**, the refused changes in a row, newest first, within 24 h when the
-  clock is set: an accepted change ends it, reverts are skipped.
+  clock is set: an accepted change ends it, reverts are skipped. A line with no
+  time, or any line while the clock is not set, counts for 2 boots instead (omcid
+  adds one at its first start per boot, marked by
+  `/var/run/omcid-reregister.boot`), so a hold never outlives a stick that has
+  no clock. `rm /etc/config/odi-reregister` and a reboot clears the whole record
+  too: only the history is lost.
 - From one refusal on `apply.sh omci` warns; from **two**, omcid holds a
   changed identity back: `event=reload changed=identity action=held`,
   `result=held`, the ONU stays on the identity it runs and nothing reaches the
@@ -2240,7 +2248,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `omcid: event=vlan_fwdop code=0x10 inst=4354 result=override built_as=0x00` | notice | a class 84 port built with the FwdOp the owner set in `RTK_DEVINFO_SPECVER` (docs/SETTINGS.md) instead of the code the OLT wrote; once per port and pair of codes per omcid run |
 | `omcid: event=reload changed=vlan action=rebuild keys=VLAN_MANU_TAG_VID` | notice | omcid took a SIGHUP (`apply.sh omci`) and reread the store: `changed` is `none`, `vlan` (bridge connections rebuilt in place, the ONU stays in O5) or `identity` (`action=reregister`: the ONU is deactivated and ranged again); `keys` names the store keys that differ, never their values. Never rate limited |
 | `omcid: event=reload_step verb=gponsn rc=0` | info, notice when `rc` is not 0 | one driver verb of a re-registration (`gpondeact`, `gponsn`, `gponpw`, `gponact`) and its errno (0 is success) |
-| `omcid: event=reload_done changed=identity action=reregister result=ok duration_s=44.700 o5_s=41.310 services=6` | notice | the reload ended. `result` is `ok`; `failed` (the driver refused `gpondeact`, nothing touched, or `gponact`, the ONU left off the line); `timeout` (O5 not reached in 150 s); `refused` (three Deactivate_ONU-IDs before O5, or O7); `held` (the identity change was held back after two refused ones, `action=held`); `no_services` (O5, but none built); `sn_not_applied` (back, on the old serial number); `pw_not_applied` (back, on the old PLOAM password). `o5_s` is the time from `gponact` to O5 with services; `refusals`, on a re-registration, the Deactivate_ONU-IDs while it waited ("omcid", "Re-registrations are counted") |
+| `omcid: event=reload_done changed=identity action=reregister result=ok duration_s=44.700 o5_s=41.310 services=6` | notice | the reload ended. `result` is `ok`; `failed` (the driver refused `gpondeact`, nothing touched, or `gponact`, the ONU left off the line); `timeout` (O5 not reached in 150 s); `no_light` (still dark at the cap: the wait does not run while the downstream LOS is set, each second of LOS moves the deadline out, up to 600 s from `gponact`; then O1 with LOS set; not counted either way); `refused` (three Deactivate_ONU-IDs before O5, or O7); `held` (the identity change was held back after two refused ones, `action=held`); `no_services` (O5, but none built); `sn_not_applied` (back, on the old serial number); `pw_not_applied` (back, on the old PLOAM password). `o5_s` is the time from `gponact` to O5 with services; `refusals`, on a re-registration, the Deactivate_ONU-IDs while it waited ("omcid", "Re-registrations are counted") |
 | `host-autoneg: event=fallback setting=off running=on ...` | notice | the host-port auto-negotiation (`HOST_AUTONEG`): the boot watch, the fallback and every trial; the events are listed under `host-autoneg.sh` above |
 | `host-serdes: event=fallback setting=2500basex running=fiber1g ...` | notice | the host SerDes mode (`HOST_SERDES`): the boot watch, the fallback, every trial and reapply; the events are listed under `host-serdes.sh` above |
 | `mcast-drop: event=applied setting=drop ...` | notice | the GPON multicast filter bit (`GPON_MCAST_DROP`): `applied` (the word and what it held before), `unchanged`, `safe_mode_boot`, `not_booted` (the boot replay has not finished, nothing written), `bad_value`, and `apply_failed` |

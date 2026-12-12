@@ -747,10 +747,12 @@ void reload_poll(void);
 #define REREG_PATH          "/var/config/odi-reregister"
 #define REREG_TMP_PATH      "/var/config/odi-reregister.tmp"
 #define REREG_CONFIRM_PATH  "/var/run/omcid-reregister.confirm"
+#define REREG_BOOT_PATH     "/var/run/omcid-reregister.boot"
 #define REREG_HOLD_PATH     "/var/run/omcid-reregister.hold"
 #define REREG_HOLD_TMP_PATH "/var/run/omcid-reregister.hold.tmp"
 #define REREG_MAX       16  /* lines kept */
 #define REREG_REFUSALS   3  /* Deactivate_ONU-IDs before O5 that make a refusal */
+#define REREG_BOOTS      2  /* boots after which a refusal with no usable clock stops counting */
 #define REREG_HOLD       2  /* refused changes in a row that need a confirmation */
 #define REREG_DAY_WARN   5  /* accepted changes in 24 h that apply.sh warns about */
 void rereg_load(void);

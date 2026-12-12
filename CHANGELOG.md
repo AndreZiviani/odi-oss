@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the wait for O5 after a re-registration no longer runs while the
+  fibre is dark: every second the downstream LOS reads set moves the deadline
+  out by a second, so a late light with a late O5 is not a `timeout` (a
+  refusal toward the hold on identity changes) any more. The extension is
+  capped at 600 s from `gponact`; an ONU still in O1 with LOS set then ends
+  as `result=no_light`, which is neither refused nor accepted, like `failed`.
+  A stick whose LOS line cannot be read waits as before. A hold on
+  changes also ends by itself now when the stick has no clock: a record with
+  no time (no NTP yet), and every record while the clock is not set, counts
+  for 2 boots (a sixth, optional field in `/etc/config/odi-reregister`; old
+  files read as before), where it used to hold across reboots and reflashes
+  for good. The `held` text of `omcli state` and the `flash` refusal now say
+  how it ends, and the docs say that removing `/etc/config/odi-reregister`
+  and rebooting is safe (only the history is lost).
+  Refs #591
+
 - Docs: FLASHING.md says what an erase of the config partition under the
   stock firmware does to the identity snapshot (it is taken from the stock
   defaults at the first boot of this image) and how to make it hold the
