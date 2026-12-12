@@ -638,10 +638,11 @@ void ev_tick(void);
 void alarm_init(void);
 void alarm_tick(void);
 /* Performance monitoring history data (pm.c): the 15-minute intervals and
- * ME 312 on them. pm_attr answers a PM attribute from them, 1 when it is
+ * ME 312, 341 and 267 on them. pm_attr answers a PM attribute from them, 1 when it is
  * one; pm_view(1) makes the calls that follow answer the interval in
  * progress (Get current data), pm_view(0) the completed one. */
 extern const char *pm_counters_path;
+extern const char *pm_flows_path;
 extern const char *pm_clock_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
