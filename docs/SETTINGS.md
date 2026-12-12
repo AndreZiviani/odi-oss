@@ -802,7 +802,7 @@ port mode from that page (Linux phylink and its SFP driver, for example)
 may run its port at 1000BASE-X whatever `HOST_SERDES` says; a host whose
 port mode is set by hand (a router SFP port forced to 2.5G, as in the
 measurement above) is not affected. This is a caution, not a measured
-failure: no Linux host has been tried against `2500basex`.
+failure. One Linux host has been tried against `2500basex`: a MikroTik RB5009 on OpenWrt 25.12 (`mvpp2`, phylink) with an HSGQ v08 ([#554](https://github.com/AndreZiviani/odi-oss/issues/554)). It read `HSGQ` / `HSGQ-XPON-Stick` at 1300 MBd (1000BASE-LX) from the module and still linked at 2500baseX with auto-negotiation on. The report does not say whether the host selected 2.5G itself or was told to; mainline Linux (`drivers/net/phy/sfp.c`, 6.18.63) has a quirk that adds 2500baseX for exactly that vendor and model string pair, which would explain it, but whether the OpenWrt kernel carries it was not checked. So the caution stands for a module that reports any other vendor and model.
 
 The HSGQ XPON stick is the same board as far as this image can see (the
 same U-Boot, environment and flash layout), and its stock firmware runs

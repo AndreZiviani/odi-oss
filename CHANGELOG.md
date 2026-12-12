@@ -8,6 +8,9 @@ listed here.
 - Docs: QUALIFICATION.md adds #554, an HSGQ v08 in a MikroTik RB5009 on
   OpenWrt at 2.5G on v1.19.0: the board, the host, `2500basex`, the
   host-side diagnostics and the reporter's line.
+  The phylink row (a Linux host that picks its mode from the module EEPROM)
+  is Community-reported now, with what is and is not known about why that
+  host chose 2.5G, and SETTINGS.md no longer says no Linux host was tried.
 
 - Tests: two flaky checks made deterministic. `mcast-test.sh` derives a
   group's join time from omcid's own clock (ONU2-G SysUpTime, which counts
