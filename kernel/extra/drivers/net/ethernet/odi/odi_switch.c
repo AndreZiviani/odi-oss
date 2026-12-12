@@ -31,6 +31,7 @@
 #include "odi_nic.h"
 #include "odi_wdt.h"
 #include "odi_sfp_mirror.h"
+#include "odi_switch_mgmt.h"
 
 #define DRV_NAME "odi_switch"
 
@@ -161,6 +162,9 @@ void odi_reg_write(uint32_t off, uint32_t val)
  */
 static bool odi_switch_platform_done;
 
+/* odi_switch.mgmt_vlan, below: the VID asked for, which the boot applies. */
+static unsigned int odi_sw_mgmt_want;
+
 /* The L2 table survives a warm restart, the CAM included (the SoC reset is
  * not a power cycle), so the rows of whatever ran before this image (the
  * stock firmware's static groups, an earlier pin of a MAC that changed)
@@ -201,6 +205,13 @@ int odi_switch_boot_init(void)
 	odi_replay_fw_release(&fw);
 	/* After the replay, which writes SA_MOVED back to 0 (move). */
 	odi_sw_sa_moved_apply();
+	/* The management VLAN (odi_switch.mgmt_vlan, as network.sh set it
+	 * before this): after the ACL clean of the platform step and the
+	 * replay, before omcid starts. A failure is logged and leaves the
+	 * rules out; the boot goes on.
+	 */
+	if (odi_sw_mgmt_boot(odi_sw_mgmt_want))
+		odi_sw_mgmt_want = 0;
 	/* Again before omcid starts, should the write at network.sh time have
 	 * failed: the stick's MACs static on the CPU port (odi_switch_pin.c).
 	 */
@@ -268,6 +279,42 @@ static const struct kernel_param_ops odi_switch_pon_isolate_param_ops = {
 };
 module_param_cb(pon_isolate, &odi_switch_pon_isolate_param_ops, &odi_sw_pon_isolate, 0644);
 MODULE_PARM_DESC(pon_isolate, "never forward a frame from the PON port to the CPU, nor one from the CPU to the PON by lookup (default: yes; no leaves the port isolation open, as stock)");
+
+/* odi_switch.mgmt_vlan: the VID of the management VLAN of the host link,
+ * 0 (the default) for none (odi_switch_mgmt.h, docs/SWITCH.md). network.sh
+ * writes it from MGMT_VLAN. Written before the platform settings it is kept
+ * and applied by odi_switch_boot_init(), after the ACL tables are emptied;
+ * after them it is applied at once, the old rules out first. 1 and anything
+ * past 4094 are refused; a write the switch could not take fails, and the
+ * value reads 0 again.
+ */
+static int odi_switch_mgmt_vlan_param_set(const char *val, const struct kernel_param *kp)
+{
+	unsigned int vid;
+	int rc;
+
+	rc = kstrtouint(val, 0, &vid);
+	if (rc)
+		return rc;
+	if (vid && (vid < ODI_SW_MGMT_VID_MIN || vid > ODI_SW_MGMT_VID_MAX))
+		return -EINVAL;
+	mutex_lock(&odi_switch_lock);
+	odi_sw_mgmt_want = vid;
+	if (odi_switch_platform_done) {
+		rc = odi_sw_mgmt_apply(vid);
+		if (rc)
+			odi_sw_mgmt_want = odi_sw_mgmt_vid;
+	}
+	mutex_unlock(&odi_switch_lock);
+	return rc;
+}
+
+static const struct kernel_param_ops odi_switch_mgmt_vlan_param_ops = {
+	.set = odi_switch_mgmt_vlan_param_set,
+	.get = param_get_uint,
+};
+module_param_cb(mgmt_vlan, &odi_switch_mgmt_vlan_param_ops, &odi_sw_mgmt_want, 0644);
+MODULE_PARM_DESC(mgmt_vlan, "VID of the management VLAN of the host link: its tagged frames from the host port go to the CPU alone, from the PON are dropped (default: 0, none)");
 
 /* odi_switch.ds_sched: whether cmd 23 schedules the UNI's downstream queues
  * (docs/SWITCH.md#downstream-queues): strict or weighted, and the weight,

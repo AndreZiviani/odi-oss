@@ -23,6 +23,16 @@
 #                        a trial that reverts by itself, and runs this only in
 #                        a safe-mode boot.
 #
+#     apply.sh mgmt-vlan LIVE. Re-apply the management VLAN from odi.conf
+#                        (MGMT_VLAN, MGMT_VLAN_ADDR, docs/SETTINGS.md):
+#                        network.sh vlan puts the switch rule of the VID in,
+#                        then the VLAN device and its address, or takes them
+#                        out; the addresses of br0 are not touched. Prints the
+#                        plan, then applies it one second later, in the
+#                        background, as network does: a client on the VLAN
+#                        loses the connection that asked for the change.
+#                        `apply.sh network` applies the VLAN too.
+#
 #     apply.sh omci [--confirm|--revert] [SECONDS]
 #     apply.sh omci-live [SECONDS]
 #                        Tells the running omcid to reread the config store
@@ -198,6 +208,14 @@ network() {
 	# The plan, synchronously, so the caller sees what will change.
 	sh "$NETWORK" addr -n || die "network.sh could not work out the addresses"
 	setsid sh -c 'sleep 1; exec sh "$1" addr' apply "$NETWORK" \
+		< /dev/null >> "$SERVICES_LOG" 2>&1 &
+	say "applying in one second"
+}
+
+mgmt_vlan() {
+	[ -x "$NETWORK" ] || die "no $NETWORK"
+	sh "$NETWORK" vlan -n || die "network.sh could not work out the management VLAN"
+	setsid sh -c 'sleep 1; exec sh "$1" vlan' apply "$NETWORK" \
 		< /dev/null >> "$SERVICES_LOG" 2>&1 &
 	say "applying in one second"
 }
@@ -534,6 +552,7 @@ mcast() {
 
 case "${1:-}" in
 network) network ;;
+mgmt-vlan) mgmt_vlan ;;
 omci)    shift; omci "" "$@" || exit $? ;;
 omci-live) shift; omci live "$@" || exit $? ;;
 syslog)  syslog || exit 1 ;;
@@ -543,6 +562,6 @@ igmp)    igmp || exit 1 ;;
 sfp)     sfp || exit 1 ;;
 pause)   pause || exit 1 ;;
 mcast)   mcast || exit 1 ;;
-*)       echo "usage: $0 network|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|dns|igmp|sfp|pause|mcast" >&2; exit 1 ;;
+*)       echo "usage: $0 network|mgmt-vlan|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|dns|igmp|sfp|pause|mcast" >&2; exit 1 ;;
 esac
 exit 0
