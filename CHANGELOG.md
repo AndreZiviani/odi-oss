@@ -195,6 +195,21 @@ listed here.
   identity set afterwards (`identity.sh replace --yes`, or the web UI).
   Refs #590
 
+- OMCI: new odi-only key `OMCI_MCAST_VID` (a VID 2 to 4094, off by default)
+  for an OLT that creates the multicast GEM (class 281) and never attaches it
+  to the bridge with a MAC bridge port of TP type 6: omcid had no rule for
+  that GEM, so its frames were dropped at the PON port. With the key set, and
+  only for such a class 281, omcid adds one downstream-only rule from that
+  GEM to the UNI that matches that VID alone and forwards the frames with the
+  tag unchanged, and the VLAN row of the VID with the UNI and PON ports as
+  members; the CPU port is in neither, and nothing goes upstream. A class 281
+  the OLT bridges is left alone, and with the key unset the switch is
+  programmed exactly as before. VID 1 is refused like 0 (the switch derives a
+  VLAN row only for VIDs 2 to 4094), and a value that is not a VID is ignored
+  whole, logged once. Applied by `apply.sh omci` as a rebuild in place, no
+  re-registration; a change of the key to or from an invalid value is seen by
+  that reload too. Refs #593
+
 - OMCI: the private WAN connection class 249 (`WANConfigCataDeti`, which
   some vendor firmware acts on and omcid only stores) is now one of the
   secret classes: its static address, mask, gateway, DNS servers and PPP
