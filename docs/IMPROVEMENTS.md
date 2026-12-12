@@ -168,7 +168,7 @@ shapes as `omcli`.
 
 **Settings that say what they cost.** Of the 184 keys in the config store
 the stock firmware shares with this image, the UI offers for editing only
-the 22 stock keys this image acts on (and its own), each marked with what applying it costs:
+the 24 stock keys of the table this image acts on (and its own), each marked with what applying it costs:
 LIVE, SERVICE RESTART, INTERRUPTS INTERNET or REBOOT, the last two behind a
 confirmation. The rest are shown read-only and still round-trip
 through backup and restore. `apply.sh` applies the management addresses

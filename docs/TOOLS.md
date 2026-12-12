@@ -453,11 +453,18 @@ here.
 ### `metricsd` -- the Prometheus exporter
 
 The separate odi-sfp-exporter project, fetched as a release. `metricsd [port]`,
-default 9100, any path answers. One scrape runs one `diag` batch (optics,
-ONU state, alarms, per-port MIB counters) and one `omcicli dump srvflow`,
-and reads `/proc/meminfo`, `/proc/net/dev`, `/proc/loadavg`,
-`/proc/uptime`, `/etc/odi-build` and, once per boot,
-`/proc/odi_ramlog_prev`. `gpon_omci_services` -- how many
+default 9100, any path answers. One scrape (the pinned v1.12.0) forks one
+`diag` batch (optics, ONU state, alarms, per-port MIB counters), `omcicli
+dump srvflow` and `omcicli provision` (skipped when the first timed out),
+`omcicli mib get 131` (the OLT-G) only once per registration and again
+after an hour, and `md5sum` of the config files only when a `stat` of one
+changed, normally once per boot. It reads `/proc/meminfo`,
+`/proc/net/dev`, `/proc/loadavg`, `/proc/stat`, `/proc/uptime`,
+`status`, `counters`, `flows` and `ploam` of `/proc/odi_gpon`, the die temperature (`/sys/class/hwmon/hwmon0`), the
+host link state (`odi_switch.host_link`, `/var/run/host-autoneg`, the
+safe-mode flags), `/var/run/odi-slot`, `/var/run/respawn/`,
+`/etc/odi-build`, a `stat` of `lastgood.xml`, `lastgood_hs.xml` and
+`odi.conf`, and, once per boot, `/proc/odi_ramlog_prev`. `gpon_omci_services` -- how many
 services the OLT provisioned -- is what tells "reachable but unconfigured"
 apart from a working ONU; `gpon_image_info` says which image is running.
 Its `path` label is `argv[0]`, so a hand-started copy is visible as such.
@@ -2053,7 +2060,7 @@ environment copies (`nv getenv` and `nv fallback`), one scrape of the
 exporter, and the config store. `MANIFEST.txt` lists every step with its
 exit status and size, which keys were redacted, and whether the identity
 was masked. The web UI serves the same file as "Download a diagnostics
-bundle" on the Admin tab (odi-ui `GET /api/diag`, which only runs this and
+bundle" on System > Logs & tools (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
 
 The MACs of the stick are masked in every spelling the store uses: with or

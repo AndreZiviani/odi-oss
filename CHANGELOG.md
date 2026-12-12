@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md` counted 24 stock keys this image acts on, 22 of
+  them offered by the web UI (26 and 24; `docs/HACKING.md` and
+  `docs/IMPROVEMENTS.md` gave the same old numbers), named web UI places
+  that moved (Config, other and the Admin tab are now Config > Services,
+  System > Access, System > Backup & reset and System > Logs & tools; also
+  in `docs/TOOLS.md` and `docs/COMPARISON.md`), left Get current data out
+  of what `OMCI_UNKNOWN_ME_OK` answers, cited a section title that does not
+  exist, called `VLAN_MANU_MODE` 0 transparent whatever `VLAN_CFG_TYPE`
+  says (with a type other than 1 the OLT's class 171 rule applies; so in
+  `docs/COMPARISON.md`), and said metricsd bounds every child's whole run,
+  which the pinned v1.12.0 does for one of them only. `docs/TOOLS.md` gave
+  a short list of what a metricsd scrape reads and runs.
 - Docs: `src/diag/README.md` listed nine of the eleven commands the exporter
   sends (`pon get transceiver limits` and `monitoring-type` too; they are
   pinned by `make transceiver-test`, not by the exporter batch), and named
