@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- The management VLAN (`MGMT_VLAN`) can no longer take a VLAN the OLT uses
+  for a service. A stick lost its internet service when `MGMT_VLAN=2` was set
+  on a line whose OLT adds VLAN 2 to the untagged frames: the management
+  rules trap that VID from the host port and drop it from the PON. omcid now
+  writes the VIDs its bridge rules name (filters, tags added or rewritten to,
+  the tag left on the PON side, the multicast VLANs) to the new switch
+  parameter `odi_switch.service_vids` after every rebuild; `network.sh` and
+  the web UI (odi-ui) refuse a `MGMT_VLAN` in that list; and the driver keeps
+  the rules out while the VID asked for is in it, whatever set the VLAN
+  (`odi_sw_mgmt_apply()`), putting them back when the service goes, with the
+  key untouched. `odi_switch.mgmt_vlan_clash` reads the VID held out,
+  `network.sh vlan-status` and `omcli vlan` say so, and omcid logs
+  `event=mgmt_vlan` once per change (docs/TOOLS.md). Host tests:
+  `odi_switch_mgmt_test` (the driver), `network_vlan_test.sh`, `vlan-test.sh`
+  (omcid); **the driver and omcid parts have not run on a stick yet**.
+  Refs #457.
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
