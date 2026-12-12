@@ -149,6 +149,8 @@ static void apply_olt_g(const struct omci_class *c, const struct mib_row *r,
 		rc = omci_setTodInfo(tod);
 	}
 	out_fmt("   [hw] %s -> %d\n", "tod info", (long)rc);
+	if (rc)
+		drv_note_refused(131, 70, "tod_info");
 }
 
 /* Class 263, ANI-G: the GEM block length, attribute 3 (G.988 9.2.1; index
@@ -171,6 +173,8 @@ static void apply_ani_g(const struct omci_class *c, const struct mib_row *r,
 		return;
 	rc = omci_setGemBlkLen(row_u32(r, c, k));
 	out_fmt("   [hw] %s -> %d\n", "gem block length", (long)rc);
+	if (rc)
+		drv_note_refused(263, 18, "gem_block_length");
 }
 
 /* Whether a Set moved any attribute it carried (mib_changed(), against the

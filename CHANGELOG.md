@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- omcid: the OLT requests that reach a driver command the kernel refuses (the
+  DSCP to P-bit map, the dot1 rate limiter of ME 298, the UNI maximum frame
+  size and loopback of ME 11, the ToD info of ME 131, the GEM block length of
+  ME 263) were answered success with only the kernel log saying nothing
+  happened. omcid now logs one `event=unsupported class=... cmd=... what=...`
+  line per class and command for the life of the process, and
+  docs/SWITCH.md lists these requests and what each means. The answer to the
+  OLT is unchanged. Refs #526.
+
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
   the exporter on a VLAN of the host link, tagged, beside the untagged
