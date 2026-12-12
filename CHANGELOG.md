@@ -10,6 +10,35 @@ listed here.
   run used an awk `{3}` interval, which the mawk of the test image does not
   match, so those checks compared only the header lines.
 
+- Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
+  `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
+  the exporter on a VLAN of the host link, tagged, beside the untagged
+  management, which is unchanged. Off by default. The new kernel parameter
+  `odi_switch.mgmt_vlan` puts two fixed ACL rules of its own in the switch
+  (entries 6 and 7, template 0), which no OLT provisioning writes: the
+  frames of the VID from the host go to the CPU and nowhere else, so none
+  goes up the fibre, and the frames of the VID from the PON are dropped
+  (that second rule is not measured). `network.sh` sets the parameter and a
+  Linux VLAN device `mgmt` on `eth0.2` at boot, before omcid starts, and
+  live through the new `apply.sh mgmt-vlan` (and `apply.sh network`); a
+  safe-mode boot applies none. The igmpd hook leaves frames of the VLAN to
+  the device, so a report sent on it is never sent toward the fibre.
+  Neither layer of the PON isolation changes. Measured on ISP2 with the
+  rule written by hand (`tools/mgmt-vlan/vlan-probe.sh`): every frame
+  trapped reached the stick with its tag, and the stick reached the router
+  tagged with the VLAN table as the OLT left it. Refs #457.
+
+- `tools/mgmt-vlan/vlan-probe.sh`: a measurement, run by hand on a
+  provisioned stick, of what an opt-in management VLAN on the host link
+  rests on: whether a frame of the VLAN that an ACL trap on the UNI hands
+  the CPU keeps its tag, whether a tagged frame the stick sends reaches the
+  router tagged while the OLT provisioning holds the VLAN table, and
+  whether the trap keeps the VLAN off the PON port. It writes one ACL rule
+  through `diag register set` (no kernel change), refuses beside igmpd, an
+  ACL probe or a group counter, and puts everything back on every way out.
+  Nothing in the image uses it, and nothing in the image changes.
+  `docs/SWITCH.md` has what is not known. Refs #457.
+
 - Docs: FLASHING.md says what an erase of the config partition under the
   stock firmware does to the identity snapshot (it is taken from the stock
   defaults at the first boot of this image) and how to make it hold the
