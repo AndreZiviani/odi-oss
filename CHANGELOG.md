@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/TOOLS.md` said `flash set` only changes a key already in the
+  XML files and that every key written is also what the stock image reads.
+  The odi-only keys go to `/etc/config/odi.conf` (created by `set`, removed
+  by an empty value) and the stock image ignores that file.
 - `omcli help` (omcid) lists `vlan [cs]`, which the dispatcher and
   `docs/TOOLS.md` have, and `mib`'s `--secrets`; its last two lines ran into
   one (`unless --full  help`). The usage of `omcli` run with no arguments no

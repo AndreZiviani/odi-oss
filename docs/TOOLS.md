@@ -1501,16 +1501,19 @@ config partition, `/var/config/lastgood.xml` (CS, the service keys) and
     flash set KEY VALUE      change an existing key, print KEY=VALUE back
     flash default cs         merge /etc/config_default.xml into CS
 
-`set` only changes a key that already exists, refuses values carrying a
-quote, `<` or `&`, and installs the file by rename (the new copy is written
+`set` only changes a key that already exists in the XML files, except for the
+odi-only keys (`docs/SETTINGS.md`, "Odi-only keys"), which it writes to
+`/etc/config/odi.conf`, where an empty value removes the key. It refuses
+values carrying a quote, `<` or `&`, and installs the file by rename (the new copy is written
 beside the target, compared with the source, then renamed over it) so a power
 cut leaves the old one whole. It changes the file and nothing else: whatever reads the key reads
 it at its own time, or when `apply.sh` makes it. confd writes every setting
 through it. `default cs` sets every key the image defaults file names to its
 default (adding one that is in neither file) and leaves every other key, and
 the HS file, alone; `docs/SETTINGS.md` has what that resets.
-The partition is shared with the other slot, so a key written here is also
-what the stock image reads if the stick falls back to it.
+The partition is shared with the other slot, so a stock key written here is
+also what the stock image reads if the stick falls back to it; the stock image
+ignores `odi.conf`.
 
 ### `fwu.sh` -- flash one slot
 
