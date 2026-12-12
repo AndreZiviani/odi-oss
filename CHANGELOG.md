@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- docs/TOOLS.md: how to give the stick NTP when the router serves NTP only on
+  its LAN segments and reaches the stick through an address on its WAN port: a
+  host route to one public NTP server, and source NAT plus one firewall rule
+  on the router (worked out by a reporter on a Keenetic). Refs #562
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
