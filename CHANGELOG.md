@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: `src/diag/README.md` listed nine of the eleven commands the exporter
+  sends (`pon get transceiver limits` and `monitoring-type` too; they are
+  pinned by `make transceiver-test`, not by the exporter batch), and named
+  `rcS` and `network.sh` as the callers of `register get`
+  (`host-serdes.sh`, `mcast-drop.sh`, `diag-bundle.sh` and `rcS.dev`).
 - Docs: the watchdog rules of `docs/SETTINGS.md` said any one of three
   rules resets the board; its table has four (the boot confirmation, the
   client deadlines, the memory floor and the CPU-port RX stall), and the
