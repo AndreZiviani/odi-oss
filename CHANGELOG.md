@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Tests: `src/omci/vlan-test.sh` compares whole bridge descriptors again
+  where it says it does. The helper that cuts the last rebuild out of a dry
+  run used an awk `{3}` interval, which the mawk of the test image does not
+  match, so those checks compared only the header lines.
 - OMCI: the GEM port network CTP PM (ME 341) and the GEM port PM (ME 267)
   report real downstream frames. They answered 0 for every attribute; the
   Received GEM frames of ME 341 (attribute 4) and the Received packets of
