@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- Help text: the omcid command list (`omcli help`) gave `mib` a class id
+  only, though a class name is taken too, and `bridge` three arguments and
+  an "all-pass" rule; it takes a fourth (`vid` or `transparent`) and builds
+  the manual-tag rule by default. `omcid -h` left `-l file` out of its
+  synopsis, `nv` did not say that `setenv sw_tryactive` with no value is
+  refused too, and `network.sh` did not name `boot` in its usage line.
+  `src/diag/README.md` counted 31 commands; there are 43 besides `help` and
+  `exit`. Comments that cited a removed test (`regmap_test.c`), a harness
+  that never existed (`flash_harness_test.sh`) or a capture not in the tree
+  say so, and the storm control comment says the broadcast class was
+  measured on a stick.
 - Docs: four field notes in `docs/kb` said things about this firmware that
   are no longer so. The OMCI reapply note said `apply.sh omci` deactivates
   the ONU and restarts `omcid -r`; it sends SIGHUP and restarts nothing, and

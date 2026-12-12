@@ -21,7 +21,7 @@ runs keep the stock syntax and output (see [the contract](#the-exporter-contract
 |  | before | now |
 |---|---|---|
 | size | 373,280 bytes | 21,208 bytes |
-| commands | 1,973 parsed, 929 wired, a handful working on 6.18 | 31, all working on 6.18 |
+| commands | 1,973 parsed, 929 wired, a handful working on 6.18 | 43 (and `help`, `exit`), all working on 6.18 |
 | links | nothing | nothing |
 
 ## Commands

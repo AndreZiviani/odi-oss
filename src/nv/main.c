@@ -621,8 +621,8 @@ static void usage(void)
 	    "  for an ARP reply, and a committed slot has no trial to fall back to);\n"
 	    "  --force (or -f) commits anyway\n"
 	    "  setenv refuses the keys U-Boot boots by (sw_commit, sw_active, bootcmd,\n"
-	    "  boot_by_*, b0, b1, set_act*, en_wdt, mupgrade_en, and sw_tryactive other\n"
-	    "  than 0, 1 or 2); --force (or -f) writes them anyway\n");
+	    "  boot_by_*, b0, b1, set_act*, en_wdt, mupgrade_en, and sw_tryactive with no\n"
+	    "  value or other than 0, 1 or 2); --force (or -f) writes them anyway\n");
 }
 
 int main(int argc, char **argv)
