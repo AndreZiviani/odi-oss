@@ -359,6 +359,7 @@ uint16_t mcast_value_reject(const struct omci_class *c, uint16_t mask,
  * active group list as 24-byte table rows (G.988 9.3.29), returning the
  * byte length written: from igmpd's meter file when there is one (client,
  * time since the join, bandwidth), else from the state file. */
+#define CLS_OMCI 287
 #define CLS_MCAST_MONITOR 311
 uint32_t mcast_state_get(const char *key);
 uint16_t mcast_active_groups(uint8_t *out, uint16_t max);
@@ -374,9 +375,17 @@ uint16_t mcast_lost_groups(uint16_t inst, uint8_t *out, uint16_t max);
 int mcast_lost_alarm(uint16_t *inst);
 /* What the bridge connection's multicast rule takes from the subscriber's
  * profile (../mcastvlan.h): attribute 16, the downstream IGMP and multicast
- * TCI, and the VLAN (ANI) of each part 0 row of both access control lists,
+ * TCI, of the first profile it names (a 309 or a 65531), and the VLAN (ANI)
+ * of each part 0 row of both access control lists of every profile it names,
  * each value once, up to max. Returns 0 when the subscriber has no profile. */
 int mcast_ds_tag_input(uint8_t tci[3], uint16_t *ani, int max, int *nani);
+/* The extended (CTC) multicast operations profile, which ME 310 can point at
+ * in place of a 309, and the private multicast tag ME (attribute 1, TagStrip).
+ * Both reach the policy igmpd reads and the bridge rules through mcast.c.
+ * mcast_tagstrip(): whether a 65282 row says to strip the downstream tag. */
+#define CLS_EXT_MCAST_OPER_PROFILE 65531
+#define CLS_PRIVATE_MCAST_TAG 65282
+int mcast_tagstrip(void);
 /* The next us_qos_rebuild() tears everything down first: set when the
  * PLOAM Alloc-ID list changed, since the T-CONT indexes (the CAM rows) may
  * have moved. */
@@ -395,6 +404,13 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst, unsigned k, uint8
 uint32_t row_u32(const struct mib_row *r, const struct omci_class *c, unsigned k);
 extern int apply_hw;
 int omci_drv_call(uint32_t cmd, void *buf, uint32_t len);
+/* 1 when the last omci_drv_call() was refused by the kernel as a command it
+ * has no handler for (-EOPNOTSUPP), 0 for success or any other failure. */
+int omci_drv_last_refused(void);
+/* After a driver call that failed: say once per class and command, in an
+ * event line, that the OLT asked for something the hardware path does not
+ * build, if the kernel refused it. `what` names the request. */
+void drv_note_refused(uint16_t cls, uint32_t cmd, const char *what);
 extern uint8_t pairbuf[8];
 void *pair(uint32_t port, uint32_t value);
 extern uint8_t caps[OMCI_CAPS_LEN];
@@ -638,11 +654,13 @@ void ev_tick(void);
 void alarm_init(void);
 void alarm_tick(void);
 /* Performance monitoring history data (pm.c): the 15-minute intervals and
- * ME 312 on them. pm_attr answers a PM attribute from them, 1 when it is
+ * ME 312, 341, 267, 24, 296, 321, 322 and 334 on them. pm_attr answers a PM attribute from them, 1 when it is
  * one; pm_view(1) makes the calls that follow answer the interval in
  * progress (Get current data), pm_view(0) the completed one. */
 extern const char *pm_counters_path;
+extern const char *pm_flows_path;
 extern const char *pm_clock_path;
+extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
 void pm_delete(uint16_t cls, uint16_t inst);
@@ -652,10 +670,18 @@ void pm_tick(void);
 void pm_view(int current);
 int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n);
 void alarm_mib_reset(void);
+/* The threshold crossing alerts of a PM entity (pm.c): alarm `num` of the
+ * entity set or cleared in its bitmap, which the next alarm_tick sends. The
+ * entity gets a bitmap when it first has an alarm up; clear drops every bit
+ * (the end of an interval), forget the whole bitmap without a message (the
+ * entity is gone). */
+void alarm_pm_set(uint16_t cls, uint16_t inst, unsigned num, int on);
+void alarm_pm_clear(uint16_t cls, uint16_t inst);
+void alarm_pm_forget(uint16_t cls, uint16_t inst);
 /* The alarm state a respawned omcid takes over with the MIB snapshot: the
  * bitmaps the OLT was told, the sequence number of the next notification and
  * the table a Get All Alarms in progress reads from. */
-#define ALARM_ENT_MAX 8
+#define ALARM_ENT_MAX 16
 #define ALARM_BITMAP_BYTES 28
 struct alarm_rec {
 	uint16_t cls, inst;
@@ -747,10 +773,12 @@ void reload_poll(void);
 #define REREG_PATH          "/var/config/odi-reregister"
 #define REREG_TMP_PATH      "/var/config/odi-reregister.tmp"
 #define REREG_CONFIRM_PATH  "/var/run/omcid-reregister.confirm"
+#define REREG_BOOT_PATH     "/var/run/omcid-reregister.boot"
 #define REREG_HOLD_PATH     "/var/run/omcid-reregister.hold"
 #define REREG_HOLD_TMP_PATH "/var/run/omcid-reregister.hold.tmp"
 #define REREG_MAX       16  /* lines kept */
 #define REREG_REFUSALS   3  /* Deactivate_ONU-IDs before O5 that make a refusal */
+#define REREG_BOOTS      2  /* boots after which a refusal with no usable clock stops counting */
 #define REREG_HOLD       2  /* refused changes in a row that need a confirmation */
 #define REREG_DAY_WARN   5  /* accepted changes in 24 h that apply.sh warns about */
 void rereg_load(void);

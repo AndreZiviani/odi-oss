@@ -699,6 +699,91 @@ static int olt_tag(int *pri, const char **why_out)
 	return -1;
 }
 
+/* The tag the OLT provisions in class 78 (VLAN tagging operation
+ * configuration data) on the Ethernet UNI, for an OLT that sends no class 171
+ * there. Class 78 is the older G.988 way to the same thing: UsTagOpMode and
+ * UsTagTci (attributes 1 and 2) name the tag an upstream frame gets, and
+ * DsTagOpMode (3) what happens to it downstream. Two modes are applied, both
+ * as the add-tag rule of the manual tag, which is what a line of this kind
+ * needs set by hand otherwise (VLAN_MANU_TAG_VID):
+ *   1     G.988 "add a tag": with DsTagOpMode 1 (strip it downstream).
+ *   0x0f  not a G.988 value; one OLT make provisions it on its UNI, and the
+ *         stock stack reads it as untagged frames get the tag in UsTagTci,
+ *         both ways.
+ * Mode 1 as G.988 words it also tags frames that arrive tagged; the rules
+ * here tag untagged ones only, as the class 171 shape does, and the tagged
+ * ones go by the class 84 rules of the line. Mode 0 (no tagging) and any
+ * other mode are left alone, and the same goes for an instance on an IP host
+ * (association type 1): that is the management path, not the UNI.
+ * Class 171 on the Ethernet UNI wins: this is not read when one is there, nor
+ * when another class 171 table is applied (ev_build()). Returns the VID with
+ * *pri set, or -1 for none. The tag is built as the manual one is (the same
+ * rules, so the same downstream strip), not as a tag from class 171. */
+#define VLANTAG78_ASSOC_ETH_UNI   0
+#define VLANTAG78_MODE_ADD        1
+#define VLANTAG78_MODE_UNTAGGED   0x0f
+#define VLANTAG78_DS_STRIP        1
+
+static const char *me78_logged;
+static int me78_logged_vid = -1, me78_logged_pri = -1;
+
+static int me78_tag(int *pri)
+{
+	const struct omci_class *c78 = find_class(OMCI_ME_VLAN_TAGGING_OP_CFG_DATA);
+	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+	const char *why = 0;
+	int vid = -1;
+
+	if (!c78 || !cfg_olt_tagging())
+		return -1;
+	for (int i = 0; c171 && i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i);
+
+		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
+		    row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI)
+			return -1;
+	}
+	for (int i = 0; i < MIB_ROWS && vid < 0; i++) {
+		struct mib_row *r = mib_row_at(i);
+		uint32_t mode, tci;
+
+		if (!r || r->classId != OMCI_ME_VLAN_TAGGING_OP_CFG_DATA ||
+		    row_u32(r, c78, 4) != VLANTAG78_ASSOC_ETH_UNI)
+			continue;
+		mode = row_u32(r, c78, 1);
+		tci = row_u32(r, c78, 2);
+		if (mode == 0)
+			continue;
+		if (mode != VLANTAG78_MODE_ADD && mode != VLANTAG78_MODE_UNTAGGED)
+			why = "an upstream mode the add-tag rule does not follow";
+		else if (mode == VLANTAG78_MODE_ADD && row_u32(r, c78, 3) != VLANTAG78_DS_STRIP)
+			why = "a downstream mode that does not strip the tag";
+		else if ((tci & 0xfff) < 1 || (tci & 0xfff) > 4094)
+			why = "the added VID is not a concrete 1..4094";
+		else if (tci & 0x1000)
+			why = "a drop-eligible tag";
+		else {
+			vid = (int)(tci & 0xfff);
+			*pri = (int)(tci >> 13);
+			if (me78_logged || me78_logged_vid != vid || me78_logged_pri != *pri)
+				out_fmt("   vlan tag 78/%04x: untagged frames get VLAN %d pri %d from the OLT\n",
+					(long)r->inst, (long)vid, (long)*pri);
+			me78_logged = 0;
+			me78_logged_vid = vid;
+			me78_logged_pri = *pri;
+			return vid;
+		}
+	}
+	if (why && why != me78_logged) {
+		out_fmt("   vlan tag 78: OLT tag not applied (%s), transparent\n", why);
+		me78_logged = why;
+		me78_logged_vid = me78_logged_pri = -1;
+	} else if (!why) {
+		me78_logged = 0;
+	}
+	return -1;
+}
+
 /* The rules of one GEM-side bridge port: at most one per filter entry, one
  * for untagged frames, one for tagged ones. */
 #define BP_RULES_MAX 14
@@ -1501,7 +1586,7 @@ static int plane_same(const struct evtocd_plane *a, const struct evtocd_plane *b
 {
 	return a->in == b->in && a->out == b->out && a->op == b->op &&
 	       a->f_vid == b->f_vid && a->f_pri == b->f_pri &&
-	       a->vid == b->vid && a->pri == b->pri;
+	       a->vid == b->vid && a->pri == b->pri && a->pri_dscp == b->pri_dscp;
 }
 
 static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
@@ -1690,7 +1775,10 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 		ev_match_of(u, &o->vid, &o->pri);
 		o->inst = er->inst;
 		o->entry = er->entry;
-		o->kind = u->et_n ? "ext-vlan ethertype" : "ext-vlan";
+		if (u->c.pri_dscp || u->s.pri_dscp)
+			o->kind = u->et_n ? "ext-vlan ethertype pri-from-dscp" : "ext-vlan pri-from-dscp";
+		else
+			o->kind = u->et_n ? "ext-vlan ethertype" : "ext-vlan";
 		n++;
 	}
 	return n;
@@ -1795,6 +1883,15 @@ static int ev_for_port(const struct ev_ing *ev, uint16_t bp, unsigned pmask,
 				n = ev_add_out(n, er, &u, rest);
 			continue;
 		}
+		/* A priority from the DSCP is not known until a frame comes,
+		 * so a mapper that splits the priorities cannot pick the GEM
+		 * port for it. */
+		if (q && q->pri_dscp) {
+			if (once)
+				out_fmt("   ext vlan 171/%04x entry %d: not applied, its priority comes from the DSCP and the mapper splits the priorities over GEM ports\n",
+					(long)er->inst, (long)er->entry);
+			continue;
+		}
 		{
 			const struct evtocd_plane *oth = q == &u.s ? &u.c : &u.s;
 
@@ -1872,7 +1969,8 @@ static void mcast_tag_plan(void)
 
 	mcv_vid0_strip = 1;          /* no profile: the strip the row always had */
 
-	in.force_strip = (custom_mcast & CUSTOM_MCAST_DS_UNTAGGED) != 0;
+	in.force_strip = (custom_mcast & CUSTOM_MCAST_DS_UNTAGGED) != 0 ||
+			 mcast_tagstrip();
 	in.ani = ani;
 	in.unicast = uc_vids;
 	if (mcast_ds_tag_input(in.tci, ani, 32, &in.nani)) {
@@ -1891,7 +1989,7 @@ static void mcast_tag_plan(void)
 	mcv_said = mcv;
 	mcv_said_valid = 1;
 	if (mcv.why)
-		out_fmt("   mcast: downstream tag control %d (309 attribute 16) not "
+		out_fmt("   mcast: downstream tag control %d (309 or 65531 attribute 16) not "
 			"applied: %s\n", (long)mcv.type, mcv.why);
 	for (int i = 0; i < mcv.nskip; i++)
 		out_fmt("   mcast: downstream tag control %d, VLAN %d left to the "
@@ -2206,6 +2304,10 @@ static int bdgconn_plan(void)
 			else if (why)
 				olt_note(why);
 		}
+		/* No class 171 applied: the OLT may say it in class 78. Built
+		 * as the manual tag is (tag_from_olt stays 0). */
+		if (mvid < 0 && !nev)
+			mvid = me78_tag(&tag_pri);
 	}
 	/* The loop above set the first ning entries. */
 	for (int g = 0; g < ning; g++)

@@ -289,15 +289,23 @@ credential down for a few discovery windows before it admits it. Every
 re-registration is one line in `/etc/config/odi-reregister` on the config
 partition, the newest 16 kept: the wall clock (0 while it is not set), `c` for
 a change or `r` for a revert (`apply.sh omci --revert`, the identity trial
-going back), the result, the deactivations and the key names, never values.
-From that record:
+going back), the result, the deactivations and the key names, never values;
+a sixth field, the boots the line has lived through (up to 2), appears once it
+is not 0. From that record:
 
 - `refused` and `timeout` (an unknown serial number is never ranged) are
-  refusals; `ok`, `no_services`, `sn_not_applied` and `pw_not_applied` are accepted (the OLT
-  ranged the ONU); `failed` (a local driver step) and `no_serial` (no serial
-  number to range with) are neither.
+  refusals; `no_light` (the ONU still in O1 with the downstream LOS set when the
+  dark-extended wait hit its cap, 4 times the 150 s wait: the OLT never saw it) is
+  not one; `ok`, `no_services`, `sn_not_applied` and `pw_not_applied` are accepted (the OLT
+  ranged the ONU); `failed` (a local driver step), `no_serial` (no serial
+  number to range with) and `no_light` are neither.
 - **streak**, the refused changes in a row, newest first, within 24 h when the
-  clock is set: an accepted change ends it, reverts are skipped.
+  clock is set: an accepted change ends it, reverts are skipped. A line with no
+  time, or any line while the clock is not set, counts for 2 boots instead (omcid
+  adds one at its first start per boot, marked by
+  `/var/run/omcid-reregister.boot`), so a hold never outlives a stick that has
+  no clock. `rm /etc/config/odi-reregister` and a reboot clears the whole record
+  too: only the history is lost.
 - From one refusal on `apply.sh omci` warns; from **two**, omcid holds a
   changed identity back: `event=reload changed=identity action=held`,
   `result=held`, the ONU stays on the identity it runs and nothing reaches the
@@ -317,6 +325,86 @@ From that record:
 
 `omcli state` shows the record (`reregister`). The numbers are starting
 values: no operator's real limit is known here.
+
+**Performance monitoring history data.** An OLT creates the PM entities and
+reads them every 15 minutes; omcid keeps the 15-minute intervals (Get returns
+the completed one, Get current data the one in progress, Synchronize time
+places the boundaries) and fills these from real counters:
+
+| class | attribute | source |
+|---|---|---|
+| 312 FEC PM | corrected bytes, corrected code words, uncorrectable code words, total code words, FEC seconds | `/proc/odi_gpon/counters` (`ds_fec_*`) |
+| 341 GEM port network CTP PM | 4 Received GEM frames | `/proc/odi_gpon/flows`, `gem_frames` of the downstream flows of the port of the GEM port network CTP with the same instance id |
+| 267 GEM port PM | 5 Received packets (8 bytes) | the same count |
+
+The Ethernet classes count the one Ethernet UNI of the stick, switch port 0,
+from `/proc/odi_sw_mib`: the hardware counters `diag mib dump counter port 0`
+shows, under the same names, listed by `odi_switch_mib.c`. The counters are
+32-bit and wrap (the two octet counters are 64-bit), so omcid reads them once a
+second while one of these entities exists and keeps the difference. The UNI is
+the host side: what port 0 receives is upstream, what the switch sends out of it
+is downstream. A PM entity has the instance id of the PPTP Ethernet UNI it
+measures (an instance with no such UNI answers 0, as does a provisioning with
+only a VEIP). The names below are the diag counter names; "RX" is a counter of
+what the port received, "TX" of what it sent.
+
+| class | attribute | source |
+|---|---|---|
+| 24 Ethernet PM | 3 FCS errors | RX `etherStatsCRCAlignErrors` (frames of 64 to 1518 octets with a bad FCS; the counter does not separate alignment errors, attribute 15, so it includes them) |
+| | 4 excessive, 5 late, 9 single and 10 multiple collisions, 12 deferred | `dot3StatsExcessiveCollisions`, `LateCollisions`, `SingleCollisionFrames`, `MultipleCollisionFrames`, `DeferredTransmissions` |
+| 296 Ethernet PM 3 (received) | 3 drop events | RX `etherStatsDropEvents`, a count of frames where G.988 says events, as the RMON counter does |
+| | 4 octets, 6 broadcast, 7 multicast | RX `ifInOctets`, `ifInBroadcastPkts`, `ifInMulticastPkts` |
+| | 5 packets | the sum of the RX frames by size: undersize, fragments, the six size buckets and 1519 to maximum |
+| | 8 undersize, 9 fragments, 10 jabbers | RX `etherStatsRxUndersizePkts`, `etherStatsFragments`, `etherStatsJabbers` |
+| | 11 to 16 size buckets | RX `etherStatsRxPkts<size>Octets` |
+| 322 frame PM upstream, 334 with direction 0 | 3 to 7 and 11 to 16 | as 296 |
+| | 8 CRC errored frames, 9 undersize, 10 oversize | RX `etherStatsCRCAlignErrors`, `etherStatsRxUndersizePkts`, `etherStatsRxOversizePkts` |
+| 321 frame PM downstream, 334 with direction 1 | 4 octets, 6 broadcast, 7 multicast | TX `etherStatsTxOctets`, `etherStatsTxBroadcastPkts`, `etherStatsTxMulticastPkts` |
+| | 5 frames | the sum of the TX frames by size: undersize, the six buckets and 1519 to maximum |
+| | 9 undersize, 10 oversize, 11 to 16 size buckets | TX `etherStatsTxUndersizePkts`, `etherStatsTxOversizePkts`, `etherStatsTxPkts<size>Octets` |
+
+ME 334 names its parent in its control block. It counts when that is a PPTP
+Ethernet UNI, or a MAC bridge port whose termination point is one, with no VID
+or priority filter, no accumulation control (the accumulation disable word is
+0) and the interval, not the continuous, mode; the direction is bit 2 of the
+control fields (1 is downstream). Any other control block, and every other
+parent (the GEM ports have no counter of this kind), answers 0. A Set of the
+control block starts the entity again.
+
+Left at 0 for want of a counter whose meaning is the attribute's: in 24, frames
+too long (the oversize counter counts tagged frames of 1522 octets too, and no
+counter holds the maximum frame size of the port), the buffer overflows, SQE,
+internal MAC errors, carrier sense and alignment errors; in 321, 322 and 334
+downstream, the drop events (the one outbound discard counter also counts
+frames discarded by policy) and the CRC errored frames. Every other attribute
+of the GEM classes answers 0 too, and so does every attribute of 52, 89 and 255.
+Upstream GEM frames (341 attribute 3, 267 attribute 9) stay 0 because the
+upstream `gem_frames` of a flow has been seen at 6.6 times its Ethernet
+frames, which is not one count per frame; the byte counts (341 attributes 5
+and 6) because it is not measured whether the GEM header is in the registers;
+the block counts of 267 because bytes divided by 48 is an estimate. The count
+of the GEM classes is per GEM port, over every downstream flow that names it; a
+flow that is created again counts from zero, and nothing is carried across a
+respawn of omcid (the entity starts again at interval 0).
+
+Two things in the sums are inferred, not measured: that the 1519-to-maximum
+bucket holds the oversize and jabber frames (its description says it holds bad
+frames), and that the octet counters include the FCS. A wrong sum would be an
+over- or under-count of bad frames only.
+
+**Threshold crossing alerts.** For 24, 296, 321, 322 and 334, the count of the
+interval in progress is compared, every second, with the threshold of the same
+position in the threshold data the entity points to (ME 273 holds thresholds 1
+to 7, ME 274 8 to 14, both of the same instance id; ME 334 takes the id from its
+control block). A count that has reached it sets the alarm of that attribute in
+the entity's alarm bitmap and omcid sends the alarm notification; the alarms
+end with the interval and on Synchronize time, as a notification with the bit
+cleared. A threshold of 0 or 4 294 967 295 is off, as in the stock stack. The
+alarms: ME 24, alarm n is attribute n + 3; ME 296, 0 drop events, 1 undersize, 2
+fragments, 3 jabbers; ME 321 and 322, 0 drop events, 1 CRC errored frames, 2
+undersize, 3 oversize; ME 334 the same four numbered 1 to 4. An ME 334 whose TCA
+disable word is not 0 raises nothing. The attributes left at 0 never cross, and
+the GEM classes and ME 312 raise no alert.
 
 ### `confd` -- the web UI
 
@@ -668,14 +756,32 @@ nothing. Every defined value is accepted whether or
 not it is done: function 1 and 2 are stored and the multicast stays
 transparent.
 
-**Not supported yet: the multicast service package table.** G.988 lets the
-service package table of ME 310 (attribute 6) choose the profile by the VLAN
-of the join, and says the profile pointer (attribute 2) is then ignored. This
-daemon does not do that: the profile named by the pointer is always the one
-exported, whatever the table holds, and an OLT that gives several profiles to
-one UNI by VLAN gets the pointer's profile for every join. omcid logs
-`mcast: 310/<id> has a multicast service package table, which does not select
-a profile by VID here` once when the OLT first provisions the table.
+**Which profile is used.** The subscriber (ME 310) names its profile by the
+pointer (attribute 2) and, when the OLT fills it, by the rows of the service
+package table (attribute 6). A profile is an ME 309, or, when no 309 has that
+instance, an ME 65531, the extended (CTC) multicast operations profile; its
+attributes 1 to 16 are 309's, and its access control rows are 30 bytes with
+the destination range in row parts 1 (start) and 2 (end), the GEM port, VLAN,
+imputed bandwidth and preview fields in part 0, as the stock profile handler
+lays them out. IPv4 and IPv6 ranges are exported (`allow=`, `static=`,
+`allow6=`, `static6=`, `bw=`); the querier address of a 65531 profile is not
+(its width is not settled). No OLT on file sends a 65531: it is covered by
+the test frames of `src/omci/mcast-test.sh` and `vlan-test.sh`, not by a
+capture.
+
+With rows in the service package table, G.988 has the profile chosen by the
+VLAN of the join and the pointer ignored. igmpd has one policy and no VLAN
+for a join to select by, so choosing by VID is not done. Instead every
+profile the rows name is exported (the pointer's only when no row names an
+existing profile): the scalars (version, function, timers, upstream tag) are
+those of the row with the lowest key, the lists of all of them are
+concatenated, and a join is allowed when any of the profiles allows it, so a
+named profile with no access control list leaves the multicast open and one
+that lets unauthorized joins through lets them through. The downstream tag
+control (attribute 16) is the first profile's, applied on the VLANs of every
+profile's lists. A row naming no profile is left out, and omcid logs `mcast:
+310/<id> has a service package row that names no multicast profile (309 or
+65531); it is left out` once.
 
 An IGMP function other than 0 (snooping with proxy reporting, proxy) is not
 done: the OLT then expects the ONU to answer its queries, which this one
@@ -1449,6 +1555,7 @@ the exporter describes the slot as it is now. Never writes
 ### `apply.sh` -- apply saved settings without a reboot
 
     /etc/scripts/apply.sh network      LIVE
+    /etc/scripts/apply.sh mgmt-vlan    LIVE
     /etc/scripts/apply.sh omci         INTERRUPTS INTERNET
 
 `network` runs `network.sh addr -n` to print the plan, then `network.sh addr`
@@ -1456,7 +1563,11 @@ one second later, detached -- moving the primary address drops the
 connection that asked for it, so the answer leaves first. It applies what the
 store holds, at once and with no way back; the web UI changes the management
 addresses through `mgmt-addr.sh` instead (below), and uses this only in a
-safe-mode boot. `omci [seconds]`
+safe-mode boot. It applies the management VLAN too. `mgmt-vlan` is the
+same for the management VLAN alone (`MGMT_VLAN`, `MGMT_VLAN_ADDR`,
+`docs/SETTINGS.md`): `network.sh vlan -n`, then `network.sh vlan` a second
+later, detached, since a client on the VLAN loses the connection that asked
+for a change of it; the addresses of `br0` are not touched. `omci [seconds]`
 sends SIGHUP to the running omcid (`pidof omcid`; with more than one it
 refuses, since init runs one and a confirmation can go to one only) and
 waits for its answer in
@@ -2030,7 +2141,8 @@ that `--full` keeps the identifiers but still no secret; and that the
 | `/etc/scripts/mcast-drop.sh status\|apply` | the GPON multicast filter bit (`GPON_MCAST_DROP`, `docs/SETTINGS.md`): `status` is the key and bit 0 of `0x704080` as the chip holds it; `apply` is `apply.sh mcast` (read-modify-write, read back; exit 1 when it could not be confirmed) | `status` yes; `apply` writes the word |
 | `/etc/scripts/sfp-host-ddm.sh status\|apply` | the host-side SFP EEPROM (`SFP_HOST_DDM`, `docs/SETTINGS.md`): `status` is the key, the kernel request and its state; `apply` is `apply.sh sfp` (on or off from the key, waits up to 10 s for the kernel). The boot runs `sfp-host-ddm.sh boot` as a PON step | `status` yes: read-only; `apply` yes |
 | `/etc/scripts/safe-mode.sh status` | the safe mode: this boot, the record, the boot count | yes: read-only |
-| `/etc/scripts/network.sh addr [-n]` | only the addresses: the primary and the second one (`br0:2`), live; `-n` says what it would change | yes; this is `apply.sh network` |
+| `/etc/scripts/network.sh addr [-n]` | only the addresses: the primary and the second one (`br0:2`), and the management VLAN, live; `-n` says what it would change | yes; this is `apply.sh network` |
+| `/etc/scripts/network.sh vlan [-n]` | only the management VLAN (`MGMT_VLAN`, `MGMT_VLAN_ADDR`): the switch rule of the VID (`odi_switch.mgmt_vlan`) and the VLAN device `mgmt` on `eth0.2` with its address, put in, moved or taken out, live; `-n` says what it would change | yes; this is `apply.sh mgmt-vlan` |
 | `/etc/scripts/gpon-hold.sh status\|clear` | the kept Emergency Stop (`GPON_KEEP_DISABLE`, `docs/SETTINGS.md`): `status` is key, marker file and what the driver holds; `clear` removes `/etc/config/gpon-hold` and releases the hold now. The kernel runs `gpon-hold.sh sync` itself to write or remove the marker | `status` yes: read-only; `clear` yes |
 | `/etc/scripts/mount-config.sh [name] [dir]` | find mtd `config` by name, mount it jffs2 | only if it is not mounted |
 | `/etc/scripts/respawn.sh <oom> <log> <cmd...>` | not run directly: exec-ed by each `svc-*.sh` inittab entry, sets `oom_score_adj` then execs the daemon in place | n/a |
@@ -2229,6 +2341,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `gpon-hold: event=marker action=written` | notice | the marker file `/etc/config/gpon-hold` was written, `removed` or `failed what=write` (or `remove`) |
 | `omcid: event=olt_reboot class=256 inst=0 result=refused` | notice | the OLT asked for a reboot: `result=refused` (`OMCI_ACCEPT_REBOOT` off, answered "command not supported"), `accepted` (answered success, the stick reboots a second later), `acknowledged` (`OMCI_ACCEPT_REBOOT=2`, answered success, no reboot) or, for any class but ONU-G, `not_supported` (docs/SETTINGS.md) |
 | `omcid: event=uni_lock inst=257 port=0 action=applied effect=host_link_down_until_unlock` | warning (`applied`), notice | the OLT locked or unlocked an Ethernet UNI (ME 11 AdministrativeState), once per change of the port's state. `action=ignored`: a lock answered and stored, the port kept up (the default, `OMCI_UNI_LOCK` not `1`). `action=applied`: `OMCI_UNI_LOCK=1`, the host link goes down now and with it the web UI, ssh, syslog and metrics; sent before the port is touched, so it is the last line a host sees. `action=unlocked`: the OLT unlocked it. `action=cleared` (`inst=0`): a MIB reset or an omcid start unlocked a port a lock had taken down (docs/SETTINGS.md) |
+| `omcid: event=unsupported class=298 cmd=59 what=rate_limiter` | notice | the OLT provisioned something omcid sends to the driver and the kernel refuses as not implemented (`class` is the managed entity, `cmd` the driver command, `what` names the request: `dscp_pbit_map`, `rate_limiter`, `uni_max_frame_size`, `uni_loopback`, `tod_info`, `gem_block_length`). The OLT was answered success and nothing changed in the hardware; the line is sent once per class and command for the life of omcid, not per Set. What each one means is in docs/SWITCH.md, "OLT requests the hardware path does not carry out" |
 | `omcid: event=snapshot_fail rows=161` | notice | omcid could not write its MIB snapshot (`/var/run/omcid-mib.snap`: a full tmpfs, a failed write or rename); `rows` is the MIB rows held. The previous snapshot is removed with it, so a respawn re-registers instead of resuming from an older MIB than the OLT was told about |
 | `omcid: event=sw_image op=download_start inst=1 size=2621440 window=32 result=ok` | notice | a software download step from the OLT: `op=download_start` (the image size and sections per window), `download_end` (`sections=N`, the sections accepted, and `crc=ok` or `bad`), `activate`, `commit`. `result` is `ok`; `not_supported` with `OLT_SW_DOWNLOAD=reject`; `refused_active` (a download to the image that is active or committed), `refused_invalid` (activate or commit of an image that is not valid), `crc_error`, `size_mismatch`, `short` or `no_download` otherwise. Accepted or not, the image is discarded and nothing is flashed (docs/SETTINGS.md, "Software download from the OLT") |
 | `omcid: event=unknown_me class=351 op=create mt=4` | notice | the first request this boot for a managed entity class omcid has no model for, per class and operation (`op` is `create`, `set`, `get`, `delete`, `get_next` or `test`; `mt` the message type); answered "unknown entity" unless `OMCI_UNKNOWN_ME_OK=1` (docs/SETTINGS.md) |
@@ -2240,7 +2353,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `omcid: event=vlan_fwdop code=0x10 inst=4354 result=override built_as=0x00` | notice | a class 84 port built with the FwdOp the owner set in `RTK_DEVINFO_SPECVER` (docs/SETTINGS.md) instead of the code the OLT wrote; once per port and pair of codes per omcid run |
 | `omcid: event=reload changed=vlan action=rebuild keys=VLAN_MANU_TAG_VID` | notice | omcid took a SIGHUP (`apply.sh omci`) and reread the store: `changed` is `none`, `vlan` (bridge connections rebuilt in place, the ONU stays in O5) or `identity` (`action=reregister`: the ONU is deactivated and ranged again); `keys` names the store keys that differ, never their values. Never rate limited |
 | `omcid: event=reload_step verb=gponsn rc=0` | info, notice when `rc` is not 0 | one driver verb of a re-registration (`gpondeact`, `gponsn`, `gponpw`, `gponact`) and its errno (0 is success) |
-| `omcid: event=reload_done changed=identity action=reregister result=ok duration_s=44.700 o5_s=41.310 services=6` | notice | the reload ended. `result` is `ok`; `failed` (the driver refused `gpondeact`, nothing touched, or `gponact`, the ONU left off the line); `timeout` (O5 not reached in 150 s); `refused` (three Deactivate_ONU-IDs before O5, or O7); `held` (the identity change was held back after two refused ones, `action=held`); `no_services` (O5, but none built); `sn_not_applied` (back, on the old serial number); `pw_not_applied` (back, on the old PLOAM password). `o5_s` is the time from `gponact` to O5 with services; `refusals`, on a re-registration, the Deactivate_ONU-IDs while it waited ("omcid", "Re-registrations are counted") |
+| `omcid: event=reload_done changed=identity action=reregister result=ok duration_s=44.700 o5_s=41.310 services=6` | notice | the reload ended. `result` is `ok`; `failed` (the driver refused `gpondeact`, nothing touched, or `gponact`, the ONU left off the line); `timeout` (O5 not reached in 150 s); `no_light` (still dark at the cap: the wait does not run while the downstream LOS is set, each second of LOS moves the deadline out, up to 600 s from `gponact`; then O1 with LOS set; not counted either way); `refused` (three Deactivate_ONU-IDs before O5, or O7); `held` (the identity change was held back after two refused ones, `action=held`); `no_services` (O5, but none built); `sn_not_applied` (back, on the old serial number); `pw_not_applied` (back, on the old PLOAM password). `o5_s` is the time from `gponact` to O5 with services; `refusals`, on a re-registration, the Deactivate_ONU-IDs while it waited ("omcid", "Re-registrations are counted") |
 | `host-autoneg: event=fallback setting=off running=on ...` | notice | the host-port auto-negotiation (`HOST_AUTONEG`): the boot watch, the fallback and every trial; the events are listed under `host-autoneg.sh` above |
 | `host-serdes: event=fallback setting=2500basex running=fiber1g ...` | notice | the host SerDes mode (`HOST_SERDES`): the boot watch, the fallback, every trial and reapply; the events are listed under `host-serdes.sh` above |
 | `mcast-drop: event=applied setting=drop ...` | notice | the GPON multicast filter bit (`GPON_MCAST_DROP`): `applied` (the word and what it held before), `unchanged`, `safe_mode_boot`, `not_booted` (the boot replay has not finished, nothing written), `bad_value`, and `apply_failed` |

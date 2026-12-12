@@ -282,7 +282,7 @@ void ev_start(int restart, int resumed, const char *why, uint32_t onu_state)
  *   event=reload changed=<none|vlan|identity> action=<none|rebuild|reregister|
  *                held> keys=<store key names>
  *   event=reload_step verb=<gpondeact|gponsn|gponpw|gponact> rc=<errno>
- *   event=reload_done changed=.. action=.. result=<ok|failed|timeout|
+ *   event=reload_done changed=.. action=.. result=<ok|failed|timeout|no_light|
  *                no_services|sn_not_applied|pw_not_applied|refused|held> duration_s=..
  *                [o5_s=..] services=.. [refusals=..]
  *
@@ -1241,6 +1241,35 @@ void ev_uni_lock(uint16_t inst, int port, const char *action)
 	if (action[0] == 'a')
 		ev_str(&e, "effect", "host_link_down_until_unlock");
 	ev_emit(&e, action[0] == 'a' ? EV_SEV_WARNING : EV_SEV_NOTICE);
+}
+
+/* A driver command the kernel refuses as not implemented, for a request the
+ * OLT made (a Set of the DSCP map, the rate limiter, the UNI frame size or
+ * loopback, the ToD info, the GEM block length). The OLT is answered success
+ * and nothing changes in the switch, so this line is the only trace of it in
+ * omcid: one per class and command for the life of the process, not one per
+ * Set. */
+void drv_note_refused(uint16_t cls, uint32_t cmd, const char *what)
+{
+	static struct { uint16_t cls; uint16_t cmd; } seen[16];
+	static unsigned n;
+	struct evline e;
+
+	if (!omci_drv_last_refused())
+		return;
+	for (unsigned i = 0; i < n; i++)
+		if (seen[i].cls == cls && seen[i].cmd == cmd)
+			return;
+	if (n < sizeof seen / sizeof seen[0]) {
+		seen[n].cls = cls;
+		seen[n].cmd = (uint16_t)cmd;
+		n++;
+	}
+	ev_begin(&e, "unsupported");
+	ev_num(&e, "class", cls);
+	ev_num(&e, "cmd", cmd);
+	ev_str(&e, "what", what);
+	ev_emit(&e, EV_SEV_NOTICE);
 }
 
 /* Once a second, from the main loop. */

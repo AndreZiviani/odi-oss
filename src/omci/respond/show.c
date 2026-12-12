@@ -640,6 +640,9 @@ uint32_t cli_conn(void)
 			(long)r->vlan_op.out.tag_count,
 			(long)r->vlan_op.out.out_tag.pri,
 			(long)r->vlan_op.out.out_tag.vid);
+		if (r->vlan_op.inner_act.pri_op == OMCI_PRIOP_FROM_DSCP ||
+		    r->vlan_op.outer_act.pri_op == OMCI_PRIOP_FROM_DSCP)
+			out("    priority: from the DSCP (map of class 171 attribute 8)\n");
 		n++;
 	}
 	out_fmt("%d service%s\n", (long)n, n == 1 ? "" : "s");
