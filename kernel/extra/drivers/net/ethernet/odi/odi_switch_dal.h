@@ -118,7 +118,8 @@ extern bool odi_sw_stag8100;
 /* Whether the registers held what odi_sw_stag8100 asks for when
  * odi_sw_stag8100_apply() last read them back: true only with
  * odi_sw_stag8100 set and both registers verified. The one fact omcid may
- * rely on to plan an S-tag over a C-tag (/proc/odi_omci, "stag8100").
+ * rely on to plan an S-tag over a C-tag (/proc/odi_omci, "stag8100"), once it
+ * does; the svlan verb of odi_init clears it (odi_switch_sdkinit.c).
  */
 extern bool odi_sw_stag8100_active;
 

@@ -111,7 +111,7 @@ static inline int pp_redirect_holder(const char *buf, unsigned len, unsigned typ
  * /proc/odi_omci: 1 when the driver wrote the two registers and read them
  * back as written, 0 when the setting is off or did not take, -1 when there
  * is no such line (a driver without the setting, or a truncated read). A
- * caller plans an S-tag over a C-tag only on 1; -1 is "cannot tell" and
+ * caller (omcid has none yet) would plan an S-tag over a C-tag only on 1; -1 is "cannot tell" and
  * means the same as 0. */
 static inline int pp_stag8100(const char *buf, unsigned len)
 {

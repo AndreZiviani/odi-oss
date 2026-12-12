@@ -1341,18 +1341,14 @@ undo the setting, so the apply runs at the end of `odi_switch_boot_init()`,
 after the replay (next to `odi_sw_sa_moved_apply()`), and a second
 `switch_init` runs it again. The parameter write itself applies at once when
 `switch_init` has already run, and is stored for the end of `switch_init`
-otherwise, so `network.sh` need not be ordered against it. Nothing else in
-the driver writes either register; the OMCI commands do not touch them
-(command 56, `setSvlanTpid`, is not sent by omcid and is refused as before).
+otherwise, so `network.sh` need not be ordered against it. Apart from that, the one other writer is the `svlan` verb of `/proc/odi_init` (`odi_switch_sdkinit_verb()`), whose replay of `sdkinit.bin` writes `SVLAN_UPLINK_PORTS` as 0 four times (`tools/regtrace/tables/sdkinit.txt`) and leaves the TPID alone. It runs in the boot steps before `switch_init`; by hand or from `pon-steps` it undoes the setting, so the verb sets the flag to 0 and `/proc/odi_omci` says `stag8100 0` until `switch_init` or a write of the parameter applies and verifies it again. The OMCI commands do not touch the registers (command 56, `setSvlanTpid`, is not sent by omcid and is refused as before).
 `test/odi_switch_init_platform_test.c` covers the writes, the idempotence,
 the defaults put back and a readback that fails.
 
 **What omcid reads.** The `stag8100` line of `/proc/odi_omci`
 (`pp_stag8100()` in `src/omci/procparse.h` parses it): `1` only with the
 setting on and both registers verified; `0` otherwise; no line on a driver
-without the setting, which is the same as `0`. omcid may plan an S-tag over
-a C-tag only on `1`, and must read it when it plans (at the OLT's
-provisioning), not once at start.
+without the setting, which is the same as `0`. omcid may plan an S-tag over a C-tag only on `1`, and must read it when it plans (at the OLT's provisioning), not once at start. **omcid does not do this yet**: nothing in `src/omci` calls `pp_stag8100()` (only its unit test does), and `extvlan.c` still refuses a rule that leaves two tags of one kind ("a rule that leaves two tags of one kind, or a C-tag outside an S-tag"), which is what a 0x8100 S-tag over a 0x8100 C-tag is. The switch side is in place; OMCI support for stacked 0x8100 tags is pending.
 
 **Limits.** Only for a line where both tags are 0x8100. With the TPID at
 0x8100 the PON port should also read a downstream frame with one 0x8100 tag

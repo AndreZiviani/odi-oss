@@ -15,8 +15,11 @@ listed here.
   uplink again (so a later `switch_init` keeps them), reads both back, and
   puts them back as found if they do not read as written. `/proc/odi_omci`
   has a new line `stag8100 <0|1>`, 1 only when the setting is on and
-  verified: it is what omcid reads before it plans an S-tag over a C-tag
-  (the planning itself is not in this change). Off, nothing is written. Only
+  verified: it is the signal omcid is to plan an S-tag over a C-tag on.
+  Only the switch side is in place: omcid does not read the line yet and
+  still refuses a rule that leaves two 0x8100 tags, so OMCI support for
+  stacked tags is pending. Replaying the `svlan` verb of `/proc/odi_init`
+  (it writes `SVLAN_UPLINK_PORTS` as 0) puts the line back to `stag8100 0`. Off, nothing is written. Only
   for such lines: on a single-tagged line every downstream frame was dropped
   with the TPID at 0x8100. It does not work with IGMP snooping or with the
   stick tags. Refs #586.
