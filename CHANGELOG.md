@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an OLT that tags in class 78 (VLAN tagging operation configuration
+  data) instead of class 171 is followed in the automatic VLAN mode
+  (`VLAN_CFG_TYPE` other than 1). An instance on the Ethernet UNI with
+  upstream mode 0x0f, or mode 1 with downstream mode 1, makes the stick add
+  the VLAN and priority of its tag to untagged frames and remove it from the
+  frames coming back, the same rules `VLAN_MANU_TAG_VID` and
+  `VLAN_MANU_TAG_PRI` build, so those no longer have to be set by hand on such
+  a line. Class 171 on the UNI still takes precedence, an instance on the IP
+  host is not used, and the manual setting still wins when it is on. Mode 1
+  tags untagged frames only. Refs #530
+
 - Docs: FLASHING.md says what an erase of the config partition under the
   stock firmware does to the identity snapshot (it is taken from the stock
   defaults at the first boot of this image) and how to make it hold the

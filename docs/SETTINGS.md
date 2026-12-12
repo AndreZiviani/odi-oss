@@ -369,6 +369,24 @@ rules) stays transparent and omcid logs once `OLT rule not applied
 (Set, Create, Delete). `omcli bridge` lists them (`rule ext-vlan vid <v> pri
 <p>`, the VID and priority the rule matches).
 
+**Class 78 instead of class 171.** An OLT that sends no class 171 can name
+the tag in the VLAN tagging operation configuration data (class 78), as an
+older OMCI profile does. When no class 171 table is applied, the instance
+associated with the Ethernet UNI (association type 0) is read: upstream mode
+1 (add the tag in `UsTagTci`) with downstream mode 1 (remove it), or upstream
+mode 0x0f, which is not a G.988 value and which one OLT make provisions for
+the same thing, gives the same rule as the manual tag with that VID and
+priority. G.988 mode 1 tags every upstream frame; this adds the tag to
+untagged frames only, and frames the router already tags go by the class 84
+rules of the line. Any other mode, a VID outside 1 to 4094, a drop-eligible
+tag, or a downstream mode that keeps the tag leaves the stick transparent,
+and omcid logs once `vlan tag 78: OLT tag not applied (<reason>),
+transparent`; an instance associated with an IP host (type 1) is the
+management path and is never read. A class 171 instance on the UNI wins over
+class 78, whether or not its table is applied, and the manual tag wins over
+both. omcid logs `untagged frames get VLAN <vid> pri <p> from the OLT` with
+`vlan tag 78/<instance>`.
+
 The manual tag is checked first and never yields: with `VLAN_CFG_TYPE` 1 the
 table is not read, whatever `VLAN_MANU_MODE` says. That matters on ISP1,
 whose UNI instance adds VLAN 1 while its service VID is 11, and on ISP2,
