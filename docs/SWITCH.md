@@ -1143,6 +1143,14 @@ TxCRCAlignErrors, RxUndersizeDropPkts), and the counters no register row
 names at all (dot1dPortDelayExceedDiscards, dot1dTpHcPortInDiscards,
 dot3StatsAlignmentErrors, dot3StatsFrameTooLongs, dot3OutPauseOnFrames).
 
+`/proc/odi_sw_mib` (odi_reg.c) lists the 33 counters of port 0, the UNI, that
+omcid builds the Ethernet PM classes from (`odi_sw_uni_mib[]` in
+`odi_switch_mib.c`; `docs/TOOLS.md`, "Performance monitoring history data"), as
+`ctr <name> <value>` lines like `/proc/odi_gpon/counters`: the raw hardware
+values, 32-bit ones wrapping, never cleared by the driver. The receive
+counters are what the UNI took in from the host (upstream), the transmit
+counters what the switch sent to it (downstream).
+
 ## Downstream AES
 
 The OLT encrypts the data GEM ports: downstream frames on them are AES-CTR

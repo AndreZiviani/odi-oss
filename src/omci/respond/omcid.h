@@ -638,12 +638,13 @@ void ev_tick(void);
 void alarm_init(void);
 void alarm_tick(void);
 /* Performance monitoring history data (pm.c): the 15-minute intervals and
- * ME 312, 341 and 267 on them. pm_attr answers a PM attribute from them, 1 when it is
+ * ME 312, 341, 267, 24, 296, 321, 322 and 334 on them. pm_attr answers a PM attribute from them, 1 when it is
  * one; pm_view(1) makes the calls that follow answer the interval in
  * progress (Get current data), pm_view(0) the completed one. */
 extern const char *pm_counters_path;
 extern const char *pm_flows_path;
 extern const char *pm_clock_path;
+extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
 void pm_delete(uint16_t cls, uint16_t inst);
@@ -653,10 +654,18 @@ void pm_tick(void);
 void pm_view(int current);
 int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n);
 void alarm_mib_reset(void);
+/* The threshold crossing alerts of a PM entity (pm.c): alarm `num` of the
+ * entity set or cleared in its bitmap, which the next alarm_tick sends. The
+ * entity gets a bitmap when it first has an alarm up; clear drops every bit
+ * (the end of an interval), forget the whole bitmap without a message (the
+ * entity is gone). */
+void alarm_pm_set(uint16_t cls, uint16_t inst, unsigned num, int on);
+void alarm_pm_clear(uint16_t cls, uint16_t inst);
+void alarm_pm_forget(uint16_t cls, uint16_t inst);
 /* The alarm state a respawned omcid takes over with the MIB snapshot: the
  * bitmaps the OLT was told, the sequence number of the next notification and
  * the table a Get All Alarms in progress reads from. */
-#define ALARM_ENT_MAX 8
+#define ALARM_ENT_MAX 16
 #define ALARM_BITMAP_BYTES 28
 struct alarm_rec {
 	uint16_t cls, inst;

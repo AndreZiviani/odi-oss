@@ -329,20 +329,74 @@ places the boundaries) and fills these from real counters:
 | 341 GEM port network CTP PM | 4 Received GEM frames | `/proc/odi_gpon/flows`, `gem_frames` of the downstream flows of the port of the GEM port network CTP with the same instance id |
 | 267 GEM port PM | 5 Received packets (8 bytes) | the same count |
 
-Every other attribute of these classes answers 0, and so does every attribute
-of 24, 52, 89, 255, 296, 321, 322 and 334, which have no source wired in yet.
+The Ethernet classes count the one Ethernet UNI of the stick, switch port 0,
+from `/proc/odi_sw_mib`: the hardware counters `diag mib dump counter port 0`
+shows, under the same names, listed by `odi_switch_mib.c`. The counters are
+32-bit and wrap (the two octet counters are 64-bit), so omcid reads them once a
+second while one of these entities exists and keeps the difference. The UNI is
+the host side: what port 0 receives is upstream, what the switch sends out of it
+is downstream. A PM entity has the instance id of the PPTP Ethernet UNI it
+measures (an instance with no such UNI answers 0, as does a provisioning with
+only a VEIP). The names below are the diag counter names; "RX" is a counter of
+what the port received, "TX" of what it sent.
+
+| class | attribute | source |
+|---|---|---|
+| 24 Ethernet PM | 3 FCS errors | RX `etherStatsCRCAlignErrors` (frames of 64 to 1518 octets with a bad FCS; the counter does not separate alignment errors, attribute 15, so it includes them) |
+| | 4 excessive, 5 late, 9 single and 10 multiple collisions, 12 deferred | `dot3StatsExcessiveCollisions`, `LateCollisions`, `SingleCollisionFrames`, `MultipleCollisionFrames`, `DeferredTransmissions` |
+| 296 Ethernet PM 3 (received) | 3 drop events | RX `etherStatsDropEvents`, a count of frames where G.988 says events, as the RMON counter does |
+| | 4 octets, 6 broadcast, 7 multicast | RX `ifInOctets`, `ifInBroadcastPkts`, `ifInMulticastPkts` |
+| | 5 packets | the sum of the RX frames by size: undersize, fragments, the six size buckets and 1519 to maximum |
+| | 8 undersize, 9 fragments, 10 jabbers | RX `etherStatsRxUndersizePkts`, `etherStatsFragments`, `etherStatsJabbers` |
+| | 11 to 16 size buckets | RX `etherStatsRxPkts<size>Octets` |
+| 322 frame PM upstream, 334 with direction 0 | 3 to 7 and 11 to 16 | as 296 |
+| | 8 CRC errored frames, 9 undersize, 10 oversize | RX `etherStatsCRCAlignErrors`, `etherStatsRxUndersizePkts`, `etherStatsRxOversizePkts` |
+| 321 frame PM downstream, 334 with direction 1 | 4 octets, 6 broadcast, 7 multicast | TX `etherStatsTxOctets`, `etherStatsTxBroadcastPkts`, `etherStatsTxMulticastPkts` |
+| | 5 frames | the sum of the TX frames by size: undersize, the six buckets and 1519 to maximum |
+| | 9 undersize, 10 oversize, 11 to 16 size buckets | TX `etherStatsTxUndersizePkts`, `etherStatsTxOversizePkts`, `etherStatsTxPkts<size>Octets` |
+
+ME 334 names its parent in its control block. It counts when that is a PPTP
+Ethernet UNI, or a MAC bridge port whose termination point is one, with no VID
+or priority filter, no accumulation control (the accumulation disable word is
+0) and the interval, not the continuous, mode; the direction is bit 2 of the
+control fields (1 is downstream). Any other control block, and every other
+parent (the GEM ports have no counter of this kind), answers 0. A Set of the
+control block starts the entity again.
+
+Left at 0 for want of a counter whose meaning is the attribute's: in 24, frames
+too long (the oversize counter counts tagged frames of 1522 octets too, and no
+counter holds the maximum frame size of the port), the buffer overflows, SQE,
+internal MAC errors, carrier sense and alignment errors; in 321, 322 and 334
+downstream, the drop events (the one outbound discard counter also counts
+frames discarded by policy) and the CRC errored frames. Every other attribute
+of the GEM classes answers 0 too, and so does every attribute of 52, 89 and 255.
 Upstream GEM frames (341 attribute 3, 267 attribute 9) stay 0 because the
 upstream `gem_frames` of a flow has been seen at 6.6 times its Ethernet
 frames, which is not one count per frame; the byte counts (341 attributes 5
 and 6) because it is not measured whether the GEM header is in the registers;
-the block counts of 267 because bytes divided by 48 is an estimate. Threshold
-data (273, 274) are held and never compared, and no threshold crossing alert
-is raised: the counters those thresholds guard (lost, misinserted and impaired
-for 267, encryption key errors for 341, and the errors and drops of the
-Ethernet classes) are the ones nothing counts yet. The count is per GEM port,
-over every downstream flow that names it; a flow that is created again counts
-from zero, and nothing is carried across a respawn of omcid (the entity
-starts again at interval 0).
+the block counts of 267 because bytes divided by 48 is an estimate. The count
+of the GEM classes is per GEM port, over every downstream flow that names it; a
+flow that is created again counts from zero, and nothing is carried across a
+respawn of omcid (the entity starts again at interval 0).
+
+Two things in the sums are inferred, not measured: that the 1519-to-maximum
+bucket holds the oversize and jabber frames (its description says it holds bad
+frames), and that the octet counters include the FCS. A wrong sum would be an
+over- or under-count of bad frames only.
+
+**Threshold crossing alerts.** For 24, 296, 321, 322 and 334, the count of the
+interval in progress is compared, every second, with the threshold of the same
+position in the threshold data the entity points to (ME 273 holds thresholds 1
+to 7, ME 274 8 to 14, both of the same instance id; ME 334 takes the id from its
+control block). A count that has reached it sets the alarm of that attribute in
+the entity's alarm bitmap and omcid sends the alarm notification; the alarms
+end with the interval and on Synchronize time, as a notification with the bit
+cleared. A threshold of 0 or 4 294 967 295 is off, as in the stock stack. The
+alarms: ME 24, alarm n is attribute n + 3; ME 296, 0 drop events, 1 undersize, 2
+fragments, 3 jabbers; ME 321 and 322, 0 drop events, 1 CRC errored frames, 2
+undersize, 3 oversize; ME 334 the same four numbered 1 to 4. An ME 334 whose TCA
+disable word is not 0 raises nothing. The attributes left at 0 never cross, and
+the GEM classes and ME 312 raise no alert.
 
 ### `confd` -- the web UI
 
