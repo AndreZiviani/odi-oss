@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- Extended VLAN treatment priority 15, "priority from the DSCP", is applied
+  instead of refusing the whole class 171 table (the table of issue #526
+  was one such). Command 52 now writes the switch-wide DSCP-to-priority
+  table (`0x01c0d4`, seven words, 64 entries of 3 bits; a priority above 7
+  is refused and writes nothing; a MIB reset puts it back to 0), and a rule
+  that takes its priority from the DSCP sets the upstream C-tag priority
+  source of its classifier row to the DSCP map. The downstream rule that
+  undoes the tag matches the VID at any priority. Refused, with the reason
+  in the log: an S-tag priority from the DSCP, one on the IP host lane, and
+  one on a mapper that spreads the priorities over several GEM ports. The
+  rule log says `pri-from-dscp` and `omcli dump conn` prints `priority: from
+  the DSCP`. Written from the register map and another open
+  implementation's measurements of the same table; **not run on a stick
+  yet**: `tools/dscp-probe/dscp-probe.sh` is the experiment, and the P-bit
+  on the wire needs a tagged capture from a line that provisions it.
+  Refs #526.
 - Multicast profile selection (OMCI): the subscriber (ME 310) now resolves
   its profile pointer to an ME 309 or, when no 309 has that instance, to an
   ME 65531, the extended (CTC) multicast operations profile. Its scalar

@@ -16,6 +16,7 @@
 #include "odi_switch_cmd.h"
 #include "odi_switch_dal.h"
 #include "odi_switch_l2.h"
+#include "odi_switch_reg.h"
 #include "odi_gpon.h"
 #include "odi_ddm.h"
 
@@ -189,6 +190,9 @@ void odi_switch_cmd_set_flow_ops(const struct odi_switch_flow_ops *ops)
 	odi_sw_flow_ops = ops;
 }
 
+/* Whether cmd 52 wrote the DSCP map since the last MIB reset. */
+static int odi_sw_dscp_map_dirty;
+
 void odi_switch_cmd_reset_state(void)
 {
 	unsigned int i;
@@ -209,6 +213,7 @@ void odi_switch_cmd_reset_state(void)
 	}
 	memset(odi_sw_rl, 0, sizeof(odi_sw_rl));
 	odi_sw_meter_pool_reset();
+	odi_sw_dscp_map_dirty = 0;
 	odi_switch_bdgconn_reset();
 	for (i = 0; i < sizeof(odi_sw_gem_ds_used) / sizeof(odi_sw_gem_ds_used[0]); i++)
 		odi_sw_gem_ds_used[i] = 0;
@@ -963,6 +968,70 @@ static int cmd_pri_queue_del(void *buf, uint32_t len)
 static int us_flow_delete(uint32_t slot);
 static int ds_flow_delete(uint32_t idx);
 
+/* ---- cmd 52, the DSCP map ----------------------------------------------
+ *
+ * 64 bytes, byte n the priority (0..7) the class 171 or class 130 of the OLT
+ * attribute gives DSCP n; omcid unpacks the 24-byte attribute. It goes into
+ * the switch-wide DSCP-to-priority table (DSCP_TABLE), the
+ * table the classifier action "C-tag priority from the DSCP" reads
+ * (odi_switch_bdgconn.c, OMCI_PRIOP_FROM_DSCP). Seven words, each written
+ * whole but for the two bits above the last entry, which are kept. A value
+ * above 7 refuses the whole map and writes nothing.
+ *
+ * One map serves every rule, so a second instance with another map replaces
+ * the first. A MIB reset puts the reset value (all 0) back, and only when
+ * a map was ever written, so a line that never sends one writes nothing.
+ */
+/* The DSCP-to-priority table: seven words from 0x01c0d4, entry n at bits
+ * 3 * (n mod 10) + 2 .. 3 * (n mod 10) of word n / 10; all 0 at reset. It
+ * sets the priority of a frame only where the DSCP weight of the priority
+ * selection word (0x01c0f4, bits 8:6 of the table in force) is non-zero,
+ * which nothing of ours sets; the classifier action "priority from the DSCP"
+ * reads the table on its own (docs/SWITCH.md, "DSCP to priority"). The
+ * address is a literal here because the replay tables name it by address. */
+#define DSCP_TABLE(w)	(0x1c0d4U + 4U * (uint32_t)(w))
+#define DSCP_WORDS	7U	/* words of the table */
+#define DSCP_PER_WORD	10U	/* entries a word */
+#define DSCP_ENTRY_BITS	3U
+#define DSCP_WORD_MASK	0x3fffffffU	/* bits 31:30 hold no entry */
+
+static int cmd_dscp_remap(void *buf, uint32_t len)
+{
+	const uint8_t *m = (const uint8_t *)buf;
+	uint32_t w, i;
+
+	if (!buf || len < OMCI_DSCP_REMAP_LEN)
+		return -1;
+	for (i = 0; i < OMCI_DSCP_REMAP_LEN; i++)
+		if (m[i] > 7U)
+			return -1;
+	for (w = 0; w < DSCP_WORDS; w++) {
+		uint32_t reg = DSCP_TABLE(w);
+		uint32_t v = odi_reg_read(reg) & ~DSCP_WORD_MASK;
+		uint32_t k;
+
+		for (k = 0; k < DSCP_PER_WORD; k++) {
+			uint32_t n = w * DSCP_PER_WORD + k;
+
+			if (n < OMCI_DSCP_REMAP_LEN)
+				v |= (uint32_t)m[n] << (DSCP_ENTRY_BITS * k);
+		}
+		odi_reg_write(reg, v);
+	}
+	odi_sw_dscp_map_dirty = 1;
+	return 0;
+}
+
+static void dscp_map_restore(void)
+{
+	uint8_t zero[OMCI_DSCP_REMAP_LEN] = { 0 };
+
+	if (!odi_sw_dscp_map_dirty)
+		return;
+	(void)cmd_dscp_remap(zero, sizeof zero);
+	odi_sw_dscp_map_dirty = 0;
+}
+
 static int cmd_mib_reset(void *buf, uint32_t len)
 {
 	uint32_t i, t, ord;
@@ -971,6 +1040,7 @@ static int cmd_mib_reset(void *buf, uint32_t len)
 	uni_limits_restore();
 	rl_restore();
 	dsq_restore();
+	dscp_map_restore();
 	odi_switch_bdgconn_ds_pri_clear();
 	for (i = 0; i < ODI_SW_CMD_GEM_US_MAX; i++)
 		(void)us_flow_delete(i);
@@ -1432,8 +1502,6 @@ static const char *unsupported_why(uint32_t cmd)
 	switch (cmd) {
 	case 34:
 		return "max frame size: the switch has two frame-length profiles, the PON port uses one and the host and CPU ports share the other, so a per-UNI limit cannot be set without moving the CPU's";
-	case 52:
-		return "DSCP remap: not built, the path from the priority it sets to the P-bit of an upstream frame is not understood";
 	case 54:
 	case 55:
 		return "MAC filters: need ACL rules; omcid does not send them";
@@ -1646,6 +1714,9 @@ int odi_switch_cmd(uint32_t cmd, void *buf, uint32_t len)
 
 	case OMCI_PORT_BRIDGING_CMD:	/* 63, setPortBridging */
 		return cmd_port_bridging(buf, len);
+
+	case OMCI_DSCP_REMAP_CMD:	/* 52, setDscpRemap */
+		return cmd_dscp_remap(buf, len);
 
 	case OMCI_PAUSE_CONTROL_CMD:	/* 40, setPauseControl */
 		return cmd_pause_control(buf, len);

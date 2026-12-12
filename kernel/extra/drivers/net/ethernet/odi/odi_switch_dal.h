@@ -470,6 +470,10 @@ struct odi_sw_vlan_override {
 #define ODI_SW_CF_CSACT_TRANSPARENT	4U
 #define ODI_SW_CF_DS_UNI_ACT_FWD	3U	/* forward to UNI_PMSK */
 #define ODI_SW_CF_TAG_SRC_ASSIGN	1U	/* the *_VID_ACT / *_PRI_ACT value */
+/* Upstream C-tag priority source (CPRI_ACT, 3 bits): 0 none, 1 the value in
+ * C_PRI, 2 the first tag, 3 the second tag, 4 the internal priority, 5 the
+ * DSCP map. Only 1 and 5 are written. */
+#define ODI_SW_CF_TAG_SRC_DSCP		5U
 
 /* The last VLAN row the second pass of cmd 51 rewrites; 4095 keeps the
  * first-pass sentinel. */
