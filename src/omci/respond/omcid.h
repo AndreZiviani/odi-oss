@@ -375,9 +375,17 @@ uint16_t mcast_lost_groups(uint16_t inst, uint8_t *out, uint16_t max);
 int mcast_lost_alarm(uint16_t *inst);
 /* What the bridge connection's multicast rule takes from the subscriber's
  * profile (../mcastvlan.h): attribute 16, the downstream IGMP and multicast
- * TCI, and the VLAN (ANI) of each part 0 row of both access control lists,
+ * TCI, of the first profile it names (a 309 or a 65531), and the VLAN (ANI)
+ * of each part 0 row of both access control lists of every profile it names,
  * each value once, up to max. Returns 0 when the subscriber has no profile. */
 int mcast_ds_tag_input(uint8_t tci[3], uint16_t *ani, int max, int *nani);
+/* The extended (CTC) multicast operations profile, which ME 310 can point at
+ * in place of a 309, and the private multicast tag ME (attribute 1, TagStrip).
+ * Both reach the policy igmpd reads and the bridge rules through mcast.c.
+ * mcast_tagstrip(): whether a 65282 row says to strip the downstream tag. */
+#define CLS_EXT_MCAST_OPER_PROFILE 65531
+#define CLS_PRIVATE_MCAST_TAG 65282
+int mcast_tagstrip(void);
 /* The next us_qos_rebuild() tears everything down first: set when the
  * PLOAM Alloc-ID list changed, since the T-CONT indexes (the CAM rows) may
  * have moved. */
