@@ -59,7 +59,7 @@ DMA windows and the two ramlog pages, and the drivers under
 modules). `/etc/init.d/rcS` then mounts the config partition, writes the
 switch SDK-init verbs to `/proc/odi_init`, brings up `br0` with
 `/etc/scripts/network.sh` and returns. Init then starts the daemons (syslogd,
-klogd, ntpd, metricsd, confd, dropbear, omcid) as `respawn` entries, and
+klogd, ntpd, metricsd, confd, dropbear, omcid, the opt-in igmpd) as `respawn` entries, and
 `/etc/init.d/rcS.pon` runs beside them: it drives the optics and the PON
 steps, **confirms userland to the watchdog** after the switch init, and
 activates the GPON MAC once `omcid` has registered.
@@ -160,7 +160,7 @@ takes about a minute. `docs/BUILDING.md` has the per-step timings.
 | `make releases` | `src/fetch-releases.sh` | `out/bin/{metricsd,confd}`, `out/confd-assets/` |
 | `make image` | `image/build.sh` (runs `make src` first; names every other missing input and stops) | `out/image/<version>.tar`, `root-password-<version>.txt` |
 | `make image-all` | all of the above, in order, from a clean clone | |
-| `make test` | `lint`, `test-host`, `test-diag`, `test-omci` | [Testing](#testing) |
+| `make test` | `lint`, `test-host`, `test-diag`, `test-omci-respond`, `test-igmp`, `test-omci` | [Testing](#testing) |
 | `make clean` / `distclean` | `build/` and `out/`; also the kernel tree and `dl/` | the Docker volumes survive both |
 
 ### Docker volumes and images
@@ -253,8 +253,9 @@ in odi-ui `schema/settings.tsv` and `docs/SETTINGS.md` together.
 `.github/workflows/ci.yml`, on pull requests and pushes to `main`: a
 `changelog` check (a pull request has to touch `CHANGELOG.md`, unless it is
 docs or CI only, or labelled `no-changelog`), `make lint`, `make
-cppcheck`, `make test-host`, `make test-diag` and `make test-omci`, each as its own parallel
-job; `test-omci` is a matrix with one job per suite
+cppcheck`, `make test-host`, `host-asan` (`make test-host-asan`), `make
+test-diag`, `mips-units` (`make test-omci-respond` and `make test-igmp`) and
+`make test-omci`, each as its own parallel job; `test-omci` is a matrix with one job per suite
 (`make test-omci-<suite>`, after `make test-omci-build`). Two more jobs
 run on every push: `clean-build` (`make kernel-tree` and `make src`, then
 checks that `make image` on a partial tree fails closed and names what is
@@ -413,10 +414,10 @@ target and the boot confirms as usual. The confirmation and the
 deadline are one mechanism; change neither without reading `rcs-lib.sh`,
 `rcS.dev` and `odi_wdt.c` together.
 
-This one-shot boot deadline is one of three independent rules odi_wdt
+This one-shot boot deadline is one of four independent rules odi_wdt
 enforces after boot too -- a per-client ping deadline (omcid pings its own
-60 s deadline from its own main loop, `/proc/odi_wdt/ping`) and a
-kernel-side `MemAvailable` floor -- `docs/SETTINGS.md`, "Watchdog rules"
+60 s deadline from its own main loop, `/proc/odi_wdt/ping`), a
+kernel-side `MemAvailable` floor and the CPU-port RX stall -- `docs/SETTINGS.md`, "Watchdog rules"
 has the full design and why a v1.0.2 userland version of the second rule
 was withdrawn.
 
@@ -501,8 +502,7 @@ bit of information. Four records survive a revert:
 - **Boot breadcrumbs on flash.** `: > /etc/config/breadcrumbs.on`, set from
   the running image before the trial, makes rcS (through `rcS.dev`) append one timestamped line
   per stage to `/etc/config/breadcrumbs`, write a network snapshot to
-  `/etc/config/trial-diag.txt`, log a heartbeat and lower the lockup
-  thresholds. The config partition is shared and never written by
+  `/etc/config/trial-diag.txt` and log a heartbeat. The config partition is shared and never written by
   `fwu.sh`, so read them from the image you land back on.
 
 A trick for telling a timed event (a deadline, a watchdog) from a stalled
@@ -559,8 +559,8 @@ In order:
 | `make test-diag` | diag's parser and conversions natively, then under qemu: the conversion vectors, the L2 listing golden, **the exporter contract** | Docker |
 | `make test-omci` | builds `src/`, runs `omcid` under qemu-user (over 1,000 checks in 20 suites, `OMCI_SUITES` in the Makefile), the suites side by side | Docker |
 | `make test-qemu` | boots the real rootfs (busybox, inittab, services, dropbear, confd, metricsd) full-system under `qemu-system-mips -M malta`; checks ssh/web UI/exporter and the resilience scenarios (see below) | Docker, `qemu-system-mips`, `busybox`/`packages`/`src`/`releases` already built |
-| `make test-rcs` | the rcS action trace (what rcS executes and writes under `/proc`, for three flag sets) against its goldens; not part of `make test` | Docker with ptrace, `out/busybox` |
-| `make test` | `lint`, `test-host`, `test-diag`, `test-omci` (not `test-qemu`, which needs a built rootfs), run side by side: about a minute on a native x86_64 host | |
+| `make test-rcs` | the rcS action trace (what rcS executes and writes under `/proc`, for four flag sets) against its goldens; not part of `make test` | Docker with ptrace, `out/busybox` |
+| `make test` | `lint`, `test-host`, `test-diag`, `test-omci-respond`, `test-igmp`, `test-omci` (not `test-qemu`, which needs a built rootfs), run side by side: about a minute on a native x86_64 host | |
 | kernel build | `BUILD OK: <n> warnings`: 22 today, all GCC 16 "retain attribute ignored" in mainline networking files; any other warning is ours and a regression | toolchain |
 | kernel ISA and footprint | `packages/isa-audit.sh build/kernel-618/vmlinux` finds nothing; `objdump -d vmlinux` has no `eret` and no `tne`; `tools/kernel-footprint.sh` does not grow without a stated reason | kernel build |
 | image build | every ELF in the rootfs passes `isa-audit.sh` and `isa-allowlist.sh`; uImage and rootfs fit their partitions | full build |
@@ -679,7 +679,7 @@ pid across every apply, a child of init, no second `event=start`.
 #### Running the suites, and writing one
 
 `make test` builds omcli and omcid, then runs its legs (`lint`, `test-host`,
-`test-diag` and one per OMCI suite) side by side with `tools/test-legs.sh`,
+`test-diag`, `test-omci-respond`, `test-igmp` and one per OMCI suite) side by side with `tools/test-legs.sh`,
 `TEST_JOBS` of them at once (default: the CPUs; `TEST_JOBS=1` is one by one).
 It is `xargs -P` and not `make -j` because the make 3.81 macOS ships hangs at
 the end of a `-j` run while a process a test left in the background is alive.
@@ -902,8 +902,8 @@ on a bench fibre.
   new warning, `/etc/odi-build` names your build.
 - **A boot loop**: repeat the trial from the committed image, one
   `sw_tryactive` per boot, and record each boot (ramlog counter, time to
-  confirm, ONU state). The releases are qualified with 15 consecutive
-  trials; bugs that live in the boot (the NIC DMA one hit one boot in six)
+  confirm, ONU state). The first release was qualified with 15
+  consecutive trials; bugs that live in the boot (the NIC DMA one hit one boot in six)
   need that many.
 - **A soak**: hours with a sample every few minutes: ONU state, the switch
   MIB counters (`diag mib dump counter port all`), `ip -s link` errors,
@@ -977,7 +977,8 @@ Each of these has cost real time. The pointer says where the evidence is.
   modules, no kallsyms, `SLUB_TINY`, a list of unreachable syscalls off).
   Before turning an option off, map it to every syscall it removes and
   scan the rootfs ELFs for the o32 number (4000 + N) loaded before
-  `syscall`. Three must stay on: `POSIX_TIMERS` (on 6.18 it also builds
+  `syscall`. Five must stay on (`docs/KERNEL.md` has `SYSVIPC` and
+  `MULTIUSER` too): `POSIX_TIMERS` (on 6.18 it also builds
   `itimer.c`; off, `alarm`/`setitimer` return ENOSYS and busybox `arping`,
   `ping` and `timeout` never time out, which rcS depends on),
   `FILE_LOCKING` (busybox `flock`, iproute2, and `fcntl` locks a scan
@@ -1049,7 +1050,7 @@ Each of these has cost real time. The pointer says where the evidence is.
   not run it on the stock slot. `omcicap` and `omciprobe -f` interfere with
   a running `omcid` (`docs/TOOLS.md`).
 - **Daemons are `respawn` entries, not sessions.** syslogd, klogd, ntpd,
-  metricsd, confd, dropbear and omcid are forked by busybox init itself and restarted
+  metricsd, confd, dropbear, omcid and igmpd are forked by busybox init itself and restarted
   as soon as one exits; `kill` alone brings a new one back within seconds
   (after a wait of a few seconds if it keeps dying young, and
   `/var/run/respawn/<name>` says so, `docs/SETTINGS.md` "Restart budget"), no
@@ -1097,14 +1098,11 @@ Each of these has cost real time. The pointer says where the evidence is.
 
 ## Feature toggles
 
-Every switch, parameter and build variable, from the code on `k618`. The
+Every switch, parameter and build variable, from the code. The
 **class** column says who it is for: *prod* (a supported setting) or *dev*
 (a development aid, safe but not for a production stick).
 `docs/SETTINGS.md` remains the user-facing description of the switch files
 a user may set; this table adds where each one is read.
-
-Line numbers are for `k618` at the time of writing and drift; grep for the
-name.
 
 ### Switch files on the config partition
 
@@ -1115,16 +1113,16 @@ read at boot unless stated. rcS paths are
 
 | file | read at | effect | default | class |
 |---|---|---|---|---|
-| `syslogd.off`, `klogd.off`, `ntpd.off`, `metricsd.off`, `confd.off`, `dropbear.off`, `omcid.off` | the first lines of each `etc/scripts/svc-<name>.sh` (`omcid.off` also gates the watchdog registration in rcS); written by `services stop <name>` | that daemon's respawn entry runs a placeholder (`respawn-off.sh`) instead | absent: all run | prod |
+| `syslogd.off`, `klogd.off`, `ntpd.off`, `metricsd.off`, `confd.off`, `dropbear.off`, `omcid.off`, `igmpd.off` | the first lines of each `etc/scripts/svc-<name>.sh` (`omcid.off` also gates the watchdog registration in rcS); written by `services stop <name>` (`igmpd.off` by hand: `services` does not take `igmpd`) | that daemon's respawn entry runs a placeholder (`respawn-off.sh`) instead | absent: all run | prod |
 | `lan-ip` | `etc/scripts/network.sh` (`OVERRIDE`) | management address, one line; overrides `LAN_IP_ADDR`, netmask then 255.255.255.0; live with `apply.sh network` | absent: `LAN_IP_ADDR`, else 192.168.1.1/24 | prod |
 | `sds.off` | `etc/scripts/host-serdes.sh` (`SDS_OFF`), from `network.sh` | skip the host SerDes check and fix, and refuse a `HOST_SERDES` trial | absent | prod (escape hatch) |
 | `optics.off` | `pon_step_laser()`, `etc/scripts/rcs-lib.sh` | skip the `laser` verb, so the laser TX enable (GPIO 13) is never driven: **laser off, `gponact` refused, no service**. The `optics` verb (`PIN_GPIO_SELECT`) still runs | absent | prod (escape hatch) |
 | `modules.off` | `rcS`, `omci_start()` and `svc-omcid.sh`; `etc/scripts/apply.sh` | skip the switch init (platform settings and module-load replay) and `omcid`: **no OMCI**; `apply.sh omci` refuses | absent | prod (escape hatch) |
-| `pon-steps` | `etc/init.d/rcS.dev` | replaces the built-in PON steps: one verb per line, or `omcimods` (switch init, then the watchdog confirmation), `gponsn auto`, `gponpw auto`, `gponact` (`docs/BOOT.md`); a plain `laser` line ignores `optics.off` and `ODI_LASER_UNVERIFIED`; a wrong list means no PON | absent | dev |
+| `pon-steps` | `etc/init.d/rcS.dev` | replaces the built-in PON steps: one verb per line, or `omcimods` (switch init, then the watchdog confirmation), `gponsn auto`, `gponpw auto`, `gponkeep auto`, `gponact` (`docs/BOOT.md`); a plain `laser` line ignores `optics.off` and `ODI_LASER_UNVERIFIED`; a wrong list means no PON | absent | dev |
 | `omci-identity.on` | `src/omci/respond/omcid.h` (`CFG_REPORT_SWITCH`), `cfgstore.c` | omcid reports the OLT identity keys (`OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, ...); `apply.sh omci` | absent: built-in values | prod |
-| `breadcrumbs.on` | `rcS.dev` | boot crumbs to `breadcrumbs`, `trial-diag.txt`, a 30 s heartbeat to the kernel log, soft-lockup 20 s and hung-task 30 s | absent | dev |
+| `breadcrumbs.on` | `rcS.dev` | boot crumbs to `breadcrumbs`, `trial-diag.txt`, a 30 s heartbeat to the kernel log (its soft-lockup and hung-task writes change nothing on 6.18, `docs/BOOT.md`) | absent | dev |
 | `confirm-arp` | `rcS.dev`, `dev_confirm_ok()`; `nv commit` (`src/nv/commit.c`); `slot-state.sh` | the file holds one IPv4 address: confirm the watchdog only after an ARP reply from it; **resets every 120 s if the host stops answering**; `nv commit` refuses while it exists (`--force`) and the login banner names it | absent, empty or not an IPv4 address: confirm unconditionally | dev |
-| `odi.conf` | `etc/scripts/flash` (`ODI_KEYS`), written by `flash set`; `ODI_LASER_UNVERIFIED` is read by `pon_step_laser()` | odi-only keys: `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `HOST_AUTONEG`, `HOST_SERDES`, `LAN_ROUTES`, `ODI_DEVICE_NAME`, `DNS_SERVERS`, `ODI_LASER_UNVERIFIED` (`docs/SETTINGS.md`); `ODI_LASER_UNVERIFIED=1` lights the laser on an unvalidated laser driver | absent: none set | prod |
+| `odi.conf` | `etc/scripts/flash` (`ODI_KEYS`), written by `flash set`; `ODI_LASER_UNVERIFIED` is read by `pon_step_laser()` | odi-only keys: `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `HOST_AUTONEG`, `HOST_SERDES`, `IGMP_SNOOPING`, `IGMP_PON_DROP`, `MLD_SNOOPING`, `GPON_DYING_GASP`, `GPON_KEEP_DISABLE`, `GPON_MCAST_DROP`, `SFP_HOST_DDM`, `HOST_PAUSE`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`, `ODI_DEVICE_NAME`, `DNS_SERVERS`, `ODI_LASER_UNVERIFIED` (`docs/SETTINGS.md`); `ODI_LASER_UNVERIFIED=1` lights the laser on an unvalidated laser driver | absent: none set | prod |
 | `confd.auth`, `confd/`, `dropbear.d/authorized_keys` | confd (odi-ui); dropbear via `svc-dropbear.sh` (`-D`) | UI credential, UI overrides, root SSH keys | admin/admin; image assets; none | prod |
 
 State files, not switches: `seedrng/` (entropy seed, rcS),
@@ -1145,7 +1143,7 @@ added to `CONFIG_CMDLINE` takes effect after a kernel rebuild; U-Boot's
 | parameter | defined | effect | default | when | class |
 |---|---|---|---|---|---|
 | `odi_nic.debug` | `odi_nic.c` (bool, 0644) | trace the first interrupts and RX descriptors to the console; at the first open (so only when set on the command line) also the ring register read-backs and a NIC state dump 15 s and 45 s later | off | boot, or live for the traces | dev |
-| `odi_nic.omci_ring` | `odi_nic.c` (bool, 0644) | run a second receive ring and route the OMCI frames the switch traps to the CPU (internal priority 7) to it, so a flood from the host side cannot fill the ring OMCI needs (`kernel/extra/drivers/net/ethernet/odi/README.md`); `N` (the default) runs one ring with the register values the NIC always had. Both rings are served either way, so a change loses nothing in flight. `/proc/odi_nic` `omci_ring` shows what is in effect | off | boot, or live: applied at once | experimental: not yet trialled on hardware; turn it on live from a script that turns it off again unless told to keep it |
+| `odi_nic.omci_ring` | `odi_nic.c` (bool, 0644) | run a second receive ring and route the OMCI frames the switch traps to the CPU (internal priority 7) to it, so a flood from the host side cannot fill the ring OMCI needs (`kernel/extra/drivers/net/ethernet/odi/README.md`); `N` (the default) runs one ring with the register values the NIC always had. Both rings are served either way, so a change loses nothing in flight. `/proc/odi_nic` `omci_ring` shows what is in effect | off | boot, or live: applied at once | experimental: run live on a stick (`docs/COMPARISON.md`, "OMCI under a flood from the host side"); turn it on live from a script that turns it off again unless told to keep it |
 | `odi_switch.host_pause` | `odi_switch.c` (bool, 0644) | let the host port send PAUSE frames to the host, as the stock image does (`docs/SWITCH.md`, "Host port PAUSE"); off, the switch drops at its own buffers instead | off | boot, or live: applied at once; `host-pause.sh` writes it from `HOST_PAUSE=1` | prod (through `HOST_PAUSE`) |
 | `odi_switch.pon_isolate` | `odi_switch.c` (bool, 0644) | clear the CPU side from the PON port's isolation mask and the PON port from the CPU port's, so the switch never forwards a frame from the fibre to the CPU, nor one from the CPU to the fibre by lookup (`docs/SWITCH.md`, "PON port isolation"); `N` leaves both masks open, as the stock image does. The NIC drops non-OMCI frames from the PON port either way | on | boot (with the platform settings), or live: applied at once | prod (escape hatch) |
 | `odi_switch.mgmt_vlan` | `odi_switch.c` (uint, 0644) | the VID of the management VLAN of the host link, 0 none (`docs/SWITCH.md`, "The management VLAN"): ACL entry 6 takes the frames of that VID from the UNI to the CPU alone, entry 7 drops them from the PON; 1 and past 4094 are refused, and a write the switch could not take fails and reads 0. Written by `network.sh` from `MGMT_VLAN` | 0 | boot (after the ACL clean of the platform step, before omcid), or live: applied at once, the old rules out first | prod |
@@ -1157,13 +1155,13 @@ added to `CONFIG_CMDLINE` takes effect after a kernel rebuild; U-Boot's
 | `odi_switch.sfp_mirror` | `odi_switch.c` (bool, 0644) | the host-side SFP EEPROM (`odi_sfp_mirror.c`, `docs/SETTINGS.md` "Host-side diagnostics"): `Y` fills the SoC SFP slave from the module and turns it on, in a work item, and refreshes A2h 96-119 every second; `N` turns it off before the write returns. `sfp-host-ddm.sh` drives it from `SFP_HOST_DDM`; set by hand it lasts until the next boot | off until written; the boot writes `Y` unless `SFP_HOST_DDM=0` or a safe-mode boot | live; refused on the command line (the optics I2C answers only after the PON steps) | prod (through `SFP_HOST_DDM`) |
 | `odi_switch.sfp_mirror_state` | `odi_switch.c` (read-only) | `off`, `filling`, `on` (the host is served) or `failed` (the kernel log says why) | -- | read at any time | prod |
 | `print-fatal-signals=1` | `kernel/618/config` (mainline) | register dump of any process killed by SIGSEGV/SIGBUS/SIGILL, into the ramlog | on | boot | prod (debug aid) |
-| `panic=10` | `kernel/618/config` (mainline) | restart 10 s after a panic, through the watchdog restart handler, instead of waiting for the userland watchdog deadline (about 44 s) | on | boot | prod (availability) |
+| `panic=10` | `kernel/618/config` (mainline) | restart 10 s after a panic, through the watchdog restart handler, instead of waiting for the hardware watchdog window (about 42 s) | on | boot | prod (availability) |
 | `sysctl.kernel.kptr_restrict=2`, `sysctl.fs.protected_{symlinks,hardlinks,fifos,regular}=1` | `kernel/618/config` (mainline) | the hardening sysctls, set by the kernel before init; `tools/check-kernel-hardening.sh` fails the build without them (`docs/KERNEL.md`, "Hardening") | on | boot, or live through `/proc/sys` | prod (hardening) |
 
 ### Kconfig
 
 Our symbols; the seed config (`kernel/618/config`) sets each one. The
-four driver symbols sit in one menu that depends on `MACH_RTL8686`
+five driver symbols sit in one menu that depends on `MACH_RTL8686`
 (`olddefconfig` silently drops a symbol whose dependency is off; the build
 prints the `CONFIG_ODI_*` it got).
 
@@ -1175,6 +1173,7 @@ prints the `CONFIG_ODI_*` it got).
 | `ODI_NIC` | `drivers/net/ethernet/odi/Kconfig` | `odi_nic.c`, the CPU-port NIC | y | prod |
 | `ODI_SWITCH` | `drivers/net/ethernet/odi/Kconfig` | the switch core, the OMCI transport and `/proc/odi_omci`, the GPON MAC and the switch interrupt, `/proc/odi_init` and the SDK-init replay, the board-init replay, `/dev/odi_sw`, I2C/DDM and the i2c adapter `i2c-0` (selects `FW_LOADER`, `CRC32`, `I2C`) | y | prod |
 | `ODI_WDT` | `drivers/net/ethernet/odi/Kconfig` | the watchdog kicker, the userland deadline and the restart handler | y | prod |
+| `ODI_HWMON` | `drivers/net/ethernet/odi/Kconfig` | the die temperature sensor (depends on `ODI_SWITCH`, selects `HWMON`) | y | prod |
 | `ODI_RAMLOG` | `drivers/net/ethernet/odi/Kconfig` | the DRAM ramlog console and `/proc/odi_ramlog_prev*` | y | prod |
 
 ### Build variables
@@ -1203,7 +1202,7 @@ prints the `CONFIG_ODI_*` it got).
 | `GITHUB_TOKEN`, `USE_CURL=1` | `src/fetch-releases.sh`, `tools/remote-build.sh` | optional token, raises the anonymous rate limit for the curl download; skip `gh` even when present | none; 0 |
 | `METRICSD_TAG`, `CONFD_TAG`, `*_REPO` | `src/fetch-releases.sh` | releases to fetch; `CONFD_TAG=` (empty) with `CONFD_BIN` for a local confd | pinned in the script |
 | `METRICSD_BIN` | `src/fetch-releases.sh` | local metricsd binary instead of the release | none |
-| `CONFD_BIN`, `CONFD_ASSETS` | `src/fetch-releases.sh:`, `:` | local confd binary and its odi-ui checkout or assets tarball | none; `$(dirname $CONFD_BIN)/..` |
+| `CONFD_BIN`, `CONFD_ASSETS` | `src/fetch-releases.sh` | local confd binary and its odi-ui checkout or assets tarball | none; `$(dirname $CONFD_BIN)/..` |
 | `ODI_REMOTE`, `ODI_REMOTE_DIR`, `ODI_REMOTE_DL` | `tools/remote-build.sh` | remote build host, directory, and download cache (exported there as `DL`) | required; `/root/odi/odi-oss`; `dl/` beside it |
 
 ### /proc and /dev control files
@@ -1223,7 +1222,7 @@ read side.
 | `/proc/odi_wdt/clients` | `odi_wdt.c` | none | one line per client: `name=... deadline=... armed=... last_ping_age=...` | dev (debugging) |
 | `/proc/odi_gpon/status`, `counters`, `ploam` | `odi_gpon.c` | none | `status`: ONU state and `in_state_s` (seconds in it), `o7_hold keep X held Y` (GPON_KEEP_DISABLE: the feature is on, a kept Emergency Stop is in force), `boot_replay not_run|done|failed <errno>` (the boot replay; `failed -5`/`-145` after a GPON table clean that failed, another errno when the boot `gponact` was refused), ONU id, serial, Alloc-IDs, the laser line (`laser on X ldd_id Y unverified Z`), alarm and state times; `counters`: the GPON link counters; `ploam`: PLOAM counters (`ploam_us_dropped`: upstream replies that found no room) and the ring (`docs/TOOLS.md`) | prod (`diag`, `omcid` and `metricsd` read it; its format is an interface) |
 | `/proc/odi_ramlog_prev`, `_raw` | `odi_ramlog.c` | none | the previous boot's ramlog (root only) | prod (debug aid) |
-| `/dev/odi_sw` | `odi_reg.c` | ioctls `REG_SET`, `L2_MC_ADD`/`DEL`, `MC_SNOOP` (the snooping lease, held by the open file), `ACL_PROBE` set and delete (`diag acl-probe`, held by the open file the same way) | ioctls `REG_GET`, `MIB_GET`, `DDM_GET`, `L2_GET`/`NEXT`, `L2_MODE`, `ACL_PROBE` get (`odi_reg.h`) | prod; the probes are a measuring aid nothing in the image uses |
+| `/dev/odi_sw` | `odi_reg.c` | ioctls `REG_SET`, `L2_MC_ADD`/`DEL`, `MC_SNOOP` (the snooping lease, held by the open file), `ACL_PROBE` set and delete (`diag acl-probe`, held by the open file the same way), `MC_SEND` (igmpd's re-sent report, the lease holder only), `MC_COUNT` set and delete (`diag mc-count`) | ioctls `REG_GET`, `MIB_GET`, `DDM_GET`, `L2_GET`/`NEXT`, `L2_MODE`, `ACL_PROBE` get, `MC_ROUTE` (the flow igmpd's re-sent report goes up on), `MC_COUNT` get (`odi_reg.h`) | prod; the probes are a measuring aid nothing in the image uses |
 
 The `odi_omci` netlink transport rides on its own private protocol number
 (`NETLINK_ODI`; the stock firmware used `NETLINK_USERSOCK`) and refuses

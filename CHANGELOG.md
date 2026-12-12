@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/HACKING.md` listed seven respawn daemons (igmpd is the
+  eighth), three watchdog rules after boot (four), three flag sets for
+  `make test-rcs` (four), three kernel options that must stay on
+  (`docs/KERNEL.md` has five), four driver Kconfig symbols (five, with
+  `ODI_HWMON`), 23 odi-only keys (33), and `make test` and CI without the
+  `test-omci-respond`, `test-igmp` and `host-asan` legs. It called the OMCI
+  receive ring not trialled on hardware, said every release is qualified
+  with 15 consecutive trials (the first was), gave the panic restart a
+  44 s alternative named the userland deadline (the hardware watchdog
+  window, about 42 s), said `breadcrumbs.on` lowers the lockup thresholds,
+  cited a `k618` branch that no longer exists, and left `igmpd.off`,
+  `gponkeep auto` and three `/dev/odi_sw` ioctls out of its tables.
 - Docs: `docs/KERNEL.md` said rcS writes the watchdog confirmation with no
   condition on the network (it is `rcS.pon`, and it needs a configured
   management address, the mounts and the switch init), that `confirm-arp`
