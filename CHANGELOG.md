@@ -5,14 +5,6 @@ listed here.
 
 ## Unreleased
 
-- OMCI: `OMCI_MCAST_VID` accepts only VIDs 2 to 4094, and a change of the key
-  to or from an invalid value is now seen by the reload. VID 1 is refused like
-  0 (the switch derives a VLAN row only for VIDs 2 to 4094, so a rule on VID 1
-  would have had no UNI and PON row). The reload compared only the VID, and an
-  unset key and an invalid value both leave it at 0, so empty to `abc` and
-  `apply.sh omci` reported changed=none and the "ignored" line waited for a
-  later rebuild; the flag is compared too. Review of #596.
-
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
@@ -212,8 +204,11 @@ listed here.
   tag unchanged, and the VLAN row of the VID with the UNI and PON ports as
   members; the CPU port is in neither, and nothing goes upstream. A class 281
   the OLT bridges is left alone, and with the key unset the switch is
-  programmed exactly as before. Applied by `apply.sh omci` as a rebuild in
-  place, no re-registration. Refs #593
+  programmed exactly as before. VID 1 is refused like 0 (the switch derives a
+  VLAN row only for VIDs 2 to 4094), and a value that is not a VID is ignored
+  whole, logged once. Applied by `apply.sh omci` as a rebuild in place, no
+  re-registration; a change of the key to or from an invalid value is seen by
+  that reload too. Refs #593
 
 - OMCI: the private WAN connection class 249 (`WANConfigCataDeti`, which
   some vendor firmware acts on and omcid only stores) is now one of the
