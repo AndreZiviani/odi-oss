@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: `AGENTS.md` said `make help` lists every target (it lists the main
+  ones), gave `make test-rcs` three flag sets (four), left
+  `test-omci-respond` and `test-igmp` out of `make test` (so did
+  `docs/BUILDING.md`), left `docs/QUALIFICATION.md` out of the docs list and
+  five checks out of what `make lint` runs.
 - Docs: `docs/FLASHING.md` said nothing on the stick can check the uImage
   CRCs (`nv slotcheck` does, running this image) and that `services` writes
   boot breadcrumbs (`rcS` and `rcS.pon` do; `services` writes none);
