@@ -37,14 +37,18 @@
 #                control. They carry a CPU tag naming their destination ports
 #                (odi_nic_hw.h, odi_nic_tx_pack), which may be why; that is an
 #                inference. This mode therefore only shows that a meter counts
-#                a class, never that it drops. Use PORT 0 for a drop.
+#                a class, never that it drops: not policed. Use PORT 0 for a drop.
 #   0            the UNI: the host has to send the broadcasts. Run on the host,
 #                on the interface that faces the stick, for the whole run
 #                (about 2 * WIN_S + 30 s):
 #
 #                  python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1); s.setsockopt(socket.SOL_SOCKET,socket.SO_BINDTODEVICE,b"IFACE\0"); [(s.sendto(b"x"*40,("255.255.255.255",9)),time.sleep(0.01)) for _ in range(6000)]'
 #
-#                that is 100 broadcasts a second. While meter $METER is bound
+#                that is 100 broadcasts a second. Measured on vero with the
+#                router sending 100 a second (5 packets/s, meter 14, 20 s):
+#                1965 entered port 0 and 1965 left the PON port with no
+#                limit; with the meter 1968 entered and 107 left, latch set.
+#                While meter $METER is bound
 #                to port 0 the host broadcasts above $RATE_PPS a second are
 #                dropped, ARP from the router included, for WIN_S seconds.
 #                A frame to the CPU from the host was held back by neither

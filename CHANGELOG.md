@@ -14,10 +14,11 @@ listed here.
   as ARP are not starved and larger frames pass at more bytes a second than
   the CIR; the CBS is not used. A CIR of 0, or a deleted or null descriptor,
   removes the limit; a CIR under 640 bytes a second is refused and the slot
-  keeps what it had. The PON and CPU ports cannot be limited. The register
-  facts come from another open implementation's measurements and are not yet
-  read on a stick of this tree (`tools/storm-control/storm-probe.sh` does
-  that). `docs/SWITCH.md#storm-control`.
+  keeps what it had. The PON and CPU ports cannot be limited. Measured on a
+  stick (`tools/storm-control/storm-probe.sh`): the broadcast class on the UNI
+  port holds 100 host broadcasts a second to a 5 a second limit (107 reached
+  the PON in 20 s); the unknown-unicast and multicast classes and the 64-byte
+  conversion are not measured. `docs/SWITCH.md#storm-control`.
 
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and

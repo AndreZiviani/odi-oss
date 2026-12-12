@@ -586,8 +586,9 @@ traffic descriptor. The chip has a storm control block per ingress port, so
 no ACL rule is involved: each class has an enable word (one bit a port) and a
 meter-select word (four bits a port), and one of sixteen shared meters does
 the policing. The registers are another open implementation's measurements of
-the same chip, not yet read on a stick of this tree (the experiment is
-`tools/storm-control/storm-probe.sh`):
+the same chip; the broadcast class on the UNI port was then measured on a
+stick of this tree (below, `tools/storm-control/storm-probe.sh`), the rest was
+not:
 
 | what | register | out of reset |
 |---|---|---|
@@ -610,19 +611,29 @@ the same chip, not yet read on a stick of this tree (the experiment is
   saw broadcasts that the switch hands to the CPU held back by neither storm
   control nor its CPU limit, so the stick's own ARP and management are not
   affected by a limit.
-- **Measured on vero, 2026-12-12** (`storm-probe.sh`, port 3, the CPU port,
-  meter 14 at 5 packets/s, 20 s): the meter latch set, but 400 of 400 stick
-  broadcasts still left, as in the window without a limit. Frames the CPU
-  sends are not dropped by storm control (they carry a CPU tag naming their
-  destination ports, which may be why: inferred). The drop on the UNI port
-  (port 0, frames from the host) is therefore still unmeasured on this tree.
-  No global enable or action register is involved: the stock rate module
-  writes only the per-port enable, the selector and the meter.
+- **Measured on vero, 2026-12-12** (`storm-probe.sh`, meter 14 at 5 packets/s,
+  20 s windows, every register put back at the end):
+  - **UNI port (port 0), broadcast class: drops.** The host (the home router)
+    sent about 100 UDP broadcasts a second with a 40-byte payload. Without a
+    limit 1965 entered port 0 and 1965 left the PON port; with the meter bound
+    (enable word 0x1, select word 0xe, rate 5, unit bit 17 read back) 1968
+    entered and 107 left (100 expected), and the latch set. A packet-mode
+    meter bound to the broadcast class of port 0 holds the host broadcasts to
+    its rate.
+  - **CPU port (port 3), broadcast class: not policed.** The meter latched
+    but 400 of 400 broadcasts the stick sent still left, as without a limit.
+    The frames carry a CPU tag naming their destination ports, which may be
+    why: inferred.
+  - No global enable or action register is involved: the stock rate module
+    writes only the per-port enable, the selector and the meter.
+  - Not measured: the unknown-unicast and multicast classes on a stick of
+    this tree, the multicast class policing its own frames, and the
+    conversion from the CIR (below).
 - **Which classes.** Kind 0 (unicast flood) is the unknown-unicast class,
   kind 1 broadcast, kind 2 (multicast payload) the multicast class. That the
   multicast class polices its own frames is inferred, not measured (the
   other implementation configured it and read it back, never offering
-  traffic); the unknown-multicast class is not used.
+  traffic, and it was not offered any here either); the unknown-multicast class is not used.
 - **Meters.** Fifteen of the sixteen are the pool: `odi_sw_meter_alloc()`
   hands out the lowest free of meters 0 to 14 and `odi_sw_meter_free()` puts
   one back at no limit, so the high ones stay free for a later user. Meter 15
