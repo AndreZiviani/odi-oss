@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Docs: the apply lists agreed with `omcid` and `apply.sh` again.
+  `docs/SETTINGS.md` and `docs/TOOLS.md` named four VLAN keys as the ones
+  omcid rebuilds in place; the code (`cfg_diff()` in `cfgstore.c`) also does
+  so for `VLAN_EAPOL_UNTAGGED`, `RTK_DEVINFO_SPECVER` and bit 1 of
+  `OMCI_CUSTOM_MCAST`. The list of what makes the ONU re-register left out
+  `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`,
+  `OMCI_POTS_SLOT_ID`, `OMCI_VEIP_SLOT_ID` and bit 64 of `OMCI_CUSTOM_ME`.
+  The apply classes table did not name `apply.sh mgmt-vlan` (LIVE) or
+  `apply.sh igmp` (SERVICE RESTART), which the keys it governs use.
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
