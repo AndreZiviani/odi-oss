@@ -1573,7 +1573,9 @@ that means `identity.sh replace --yes`.
 The keys: `GPON_SN`, `GPON_PLOAM_PASSWD`, `ELAN_MAC_ADDR`, `GPON_ONU_MODEL`,
 the four LOID keys, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, and the stock-only `MAC_KEY`,
 `PON_VENDOR_ID` and `GPON_PLOAM_FORMAT`. Each with the store that held it
-(`cs`, `hs` or `odi`) and its value as stored, or marked absent. The file is
+(`cs`, `hs` or `odi`) and its value as stored, or marked absent. A snapshot taken
+by an image older than `ONU_VENDOR_ID` has no line for it and is still read:
+the key shows as absent there, and `restore` keeps its current value. The file is
 mode 600 and holds the passwords in clear, like the stores next to it; the
 diagnostics bundle does not collect it, and the web UI backup does not carry
 it (a backup restored onto another stick must not bring this stick's
