@@ -5,6 +5,19 @@ listed here.
 
 ## Unreleased
 
+- Docs: `rootfs/README.md` still described the boot before the respawn
+  entries (rcS starting omcid, `services` starting the daemons, `/var` on
+  ramfs, `mount-config.sh` mounting the partition). `image/README.md` said
+  rcS gates the switch init on `/etc/kernel-config` (nothing reads it),
+  that `mount-config.sh` looks up `/proc/mtd`, and that `modules.off` keeps
+  a trial from talking to the OLT (the ONU still ranges; only OMCI is off).
+  `toolchain/README.md` and the pull error of `toolchain/image.sh` said the
+  toolchain packages may be private (they are public). The NIC driver
+  README gave the state dump at 15 s and 30 s, always on (15 s and 45 s,
+  with `odi_nic.debug=1`), and it and `kernel/extra/README.md` said
+  GPL-2.0 (GPL-2.0-or-later). `packages/bridge-utils/README.md` left out
+  the `showmacs` verb `rcS.dev` uses, and `src/omci/test/README.md` the C
+  unit tests beside the fixtures.
 - Docs: `AGENTS.md` said `make help` lists every target (it lists the main
   ones), gave `make test-rcs` three flag sets (four), left
   `test-omci-respond` and `test-igmp` out of `make test` (so did
