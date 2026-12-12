@@ -911,6 +911,14 @@ if [ -f "$DNS_SH" ]; then
 	sh "$DNS_SH" boot > /dev/null 2>&1 || echo "network: dns.sh boot failed" >&2
 fi
 
+# The time zone (POSIX_TZ_STRING, docs/SETTINGS.md): /etc/TZ is written here,
+# before init starts the respawn entries, so the first syslog line already
+# carries it. Bounded and returns at once; it needs only the store.
+TZ_SH=${TZ_SH:-/etc/scripts/tz.sh}
+if [ -f "$TZ_SH" ]; then
+	sh "$TZ_SH" boot > /dev/null 2>&1 || echo "network: tz.sh boot failed" >&2
+fi
+
 # The MAC, before the interface comes up.
 #
 # Whatever the EEPROM holds, every interface the NIC driver creates starts

@@ -189,6 +189,7 @@ test-host:
 	bash test/sfp_host_ddm_test.sh
 	bash test/host_pause_test.sh
 	bash test/dns_test.sh
+	bash test/tz_test.sh
 	bash test/mcast_drop_test.sh
 	bash test/mgmt_addr_test.sh
 	bash test/identity_trial_test.sh
@@ -468,8 +469,9 @@ lint:
 	@# Internal plan/task IDs (R1.1, D3, M9, U1, G-trace, T2, "batch A"):
 	@# a goldens name is described by what it is, not by its gate name; a
 	@# milestone by what it does, not by a trial image name. CHANGELOG.md
-	@# is the one place a release name belongs.
-	@if git grep -n -I -E '(^|[^A-Za-z0-9_.])R[1-4]\.[0-9]+([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])D[1-9]([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])M(1[0-3]|[1-9])([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])U1([^A-Za-z0-9_]|$$)|G-(trace|drv|rcs|host|ident|size|hw)|(^|[^A-Za-z0-9_.])T[1-4]([^A-Za-z0-9_]|$$)|\bbatch [AB]\b|since (the )?(step )?(R[1-4]\.[0-9]+|D[1-9]|M[1-9][0-3]?|U1|T[1-4])\b' \
+	@# is the one place a release name belongs. An M after a comma is the month
+	@# rule of a POSIX TZ string (CET-1CEST,M3.5.0,M10.5.0/3), not a milestone.
+	@if git grep -n -I -E '(^|[^A-Za-z0-9_.])R[1-4]\.[0-9]+([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])D[1-9]([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.,])M(1[0-3]|[1-9])([^A-Za-z0-9_]|$$)|(^|[^A-Za-z0-9_.])U1([^A-Za-z0-9_]|$$)|G-(trace|drv|rcs|host|ident|size|hw)|(^|[^A-Za-z0-9_.])T[1-4]([^A-Za-z0-9_]|$$)|\bbatch [AB]\b|since (the )?(step )?(R[1-4]\.[0-9]+|D[1-9]|M[1-9][0-3]?|U1|T[1-4])\b' \
 		-- kernel/extra rootfs/skeleton src tools test docs '*.md' \
 		':!Makefile' ':!CHANGELOG.md' ':!src/omci/test' ':!src/omci/generated' \
 		':!*.golden' ':!*fixtures*'; then \

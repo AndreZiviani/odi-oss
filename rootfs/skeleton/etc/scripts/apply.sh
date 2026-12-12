@@ -159,6 +159,16 @@
 #                        counts as a name. Exit 1 when the file could not be
 #                        written or a process could not be signalled.
 #
+#     apply.sh tz        LIVE. Writes /etc/TZ from POSIX_TZ_STRING (tz.sh
+#                        apply), the time zone of date, logread and the log
+#                        lines syslogd stamps from then on. Nothing is
+#                        restarted: uClibc-ng reads the file again at each
+#                        conversion of a time unless built without
+#                        UCLIBC_HAS_TZ_FILE_READ_MANY, which this build does
+#                        not set (docs/SETTINGS.md). Exit 1
+#                        when the value is not usable, the key could not be
+#                        read or the file could not be written.
+#
 #     syslog, igmp and ntp exit 1 when a process they had to signal is
 #     still alive and could not be signalled.
 #
@@ -192,6 +202,7 @@ SERVICES_LOG=${SERVICES_LOG:-/var/log/services.log}
 SFP_HOST_DDM_SH=${SFP_HOST_DDM_SH:-/etc/scripts/sfp-host-ddm.sh}
 HOST_PAUSE_SH=${HOST_PAUSE_SH:-/etc/scripts/host-pause.sh}
 DNS_SH=${DNS_SH:-/etc/scripts/dns.sh}
+TZ_SH=${TZ_SH:-/etc/scripts/tz.sh}
 FLASH=${FLASH:-/etc/scripts/flash}
 MCAST_DROP_SH=${MCAST_DROP_SH:-/etc/scripts/mcast-drop.sh}
 
@@ -533,6 +544,10 @@ dns() {
 	return $rc
 }
 
+tz() {
+	sh "$TZ_SH" apply
+}
+
 igmp() {
 	restart_respawn igmpd
 }
@@ -557,10 +572,11 @@ omci-live) shift; omci live "$@" || exit $? ;;
 syslog)  syslog || exit 1 ;;
 ntp)     ntp || exit 1 ;;
 dns)     dns || exit 1 ;;
+tz)      tz || exit 1 ;;
 igmp)    igmp || exit 1 ;;
 sfp)     sfp || exit 1 ;;
 pause)   pause || exit 1 ;;
 mcast)   mcast || exit 1 ;;
-*)       echo "usage: $0 network|mgmt-vlan|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|dns|igmp|sfp|pause|mcast" >&2; exit 1 ;;
+*)       echo "usage: $0 network|mgmt-vlan|omci [--confirm|--revert] [seconds]|omci-live [seconds]|syslog|ntp|dns|tz|igmp|sfp|pause|mcast" >&2; exit 1 ;;
 esac
 exit 0
