@@ -1245,8 +1245,8 @@ void ev_uni_lock(uint16_t inst, int port, const char *action)
 
 /* A driver command the kernel refuses as not implemented, for a request the
  * OLT made (a Set of the UNI frame size or loopback, the ToD info, the GEM
- * block length; the DSCP map and the rate limiter too, on a kernel that does
- * not carry them out). The OLT is answered success
+ * block length, or a rate limiter the switch cannot give: another port than
+ * the UNI, or a slot or class it has none of; the DSCP map is carried out). The OLT is answered success
  * and nothing changes in the switch, so this line is the only trace of it in
  * omcid: one per class and command for the life of the process, not one per
  * Set. */
