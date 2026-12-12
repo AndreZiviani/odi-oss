@@ -1245,8 +1245,12 @@ internal priority a weight would derive from it, is what the register map's
 action list says; it has not been measured here. `tools/dscp-probe/dscp-probe.sh`
 is the experiment for the stick: it writes a known map and reads it back,
 writes the action row at a free index and reads it back, and puts both back.
-What a frame's P-bit is on the wire needs a tagged capture past the PON port
-(a tester on the line) and is not covered.
+**Measured on the ISP2 test stick** (PR #611, the probe, everything put back):
+the map written through the registers read back word for word, the port
+priority and the weights were unchanged, and an action row with C-tag priority
+source 5 was stored and read back with its rule row invalid. What a
+frame's P-bit is on the wire needs a tagged capture past the PON port (a
+tester on the line) and is not measured.
 
 Where the facts came from: the register addresses and the action codes are
 from the field lists of the chip's register map (the source the other names

@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SWITCH.md` and the changelog entry of the DSCP priority said
+  that `tools/dscp-probe/dscp-probe.sh` had not run on a stick. It ran on the
+  ISP2 test stick with PR #611: the DSCP map read back word for word, an
+  action row with C-tag priority source 5 read back, the port priority and
+  the weights unchanged. The P-bit on the wire stays unmeasured. The
+  `event=unsupported` entry no longer lists the DSCP map and the rate
+  limiter as refused. Refs #526.
 - Docs: `docs/TOOLS.md` listed the results that send an identity trial back
   without `no_light` (the ONU still dark at the cap), which
   `identity-trial.sh` handles like the others.
@@ -79,9 +86,11 @@ listed here.
   one on a mapper that spreads the priorities over several GEM ports. The
   rule log says `pri-from-dscp` and `omcli dump conn` prints `priority: from
   the DSCP`. Written from the register map and another open
-  implementation's measurements of the same table; **not run on a stick
-  yet**: `tools/dscp-probe/dscp-probe.sh` is the experiment, and the P-bit
-  on the wire needs a tagged capture from a line that provisions it.
+  implementation's measurements of the same table. Run on the ISP2 test
+  stick with `tools/dscp-probe/dscp-probe.sh`: the map and an action row with
+  priority source 5 read back as written, and the port priority and the
+  weights were unchanged; the P-bit on the wire is **not measured** (it needs
+  a tagged capture from a line that provisions it).
   Refs #526.
 - Multicast profile selection (OMCI): the subscriber (ME 310) now resolves
   its profile pointer to an ME 309 or, when no 309 has that instance, to an
@@ -177,7 +186,9 @@ listed here.
   happened. omcid now logs one `event=unsupported class=... cmd=... what=...`
   line per class and command for the life of the process, and
   docs/SWITCH.md lists these requests and what each means. The answer to the
-  OLT is unchanged. Refs #526.
+  OLT is unchanged. The DSCP map (command 52) and the dot1 rate limiter
+  (59, 60) are carried out since, see the entries above; the others are
+  still refused. Refs #526.
 - OMCI: a Get of the ME type table of the OMCI entity (ME 287, attribute 1)
   now answers the class ids omcid supports, two bytes each, instead of an
   empty list that an OLT could read as "this ONU supports nothing". The list
