@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Docs: four field notes in `docs/kb` said things about this firmware that
+  are no longer so. The OMCI reapply note said `apply.sh omci` deactivates
+  the ONU and restarts `omcid -r`; it sends SIGHUP and restarts nothing, and
+  a VLAN-only change is rebuilt with the ONU in O5. The IGMP redirect note
+  said our kernel delivers only OMCI frames and `igmpd` is never started;
+  `odi_omci.c` delivers the host IGMP and MLD to `igmpd`, which runs with
+  `IGMP_SNOOPING=1`. The freestanding note called a property test of the
+  formatter the next step; `src/diag/test/fmt_prop.h` is that test. The
+  index of `docs/kb/README.md` lacked the G.988 model note.
 - Docs: `docs/SWITCH.md` and the changelog entry of the DSCP priority said
   that `tools/dscp-probe/dscp-probe.sh` had not run on a stick. It ran on the
   ISP2 test stick with PR #611: the DSCP map read back word for word, an
