@@ -107,7 +107,7 @@ static inline int pp_redirect_holder(const char *buf, unsigned len, unsigned typ
 }
 
 /* Whether the switch runs the S-VLAN TPID 0x8100 setting (odi_switch.stag8100,
- * docs/SWITCH.md#s-vlan-tpid-8100), from the "stag8100" line of
+ * docs/SWITCH.md#s-vlan-tpid-0x8100), from the "stag8100" line of
  * /proc/odi_omci: 1 when the driver wrote the two registers and read them
  * back as written, 0 when the setting is off or did not take, -1 when there
  * is no such line (a driver without the setting, or a truncated read). A

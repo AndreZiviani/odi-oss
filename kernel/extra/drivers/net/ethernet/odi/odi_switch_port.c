@@ -346,6 +346,8 @@ void odi_sw_sa_moved_apply(void)
 #define ODI_SW_SVLAN_TPID_PRIMARY_MASK	0xffffU
 #define ODI_SW_STAG_TPID_DEFAULT	0x88a8U
 #define ODI_SW_STAG_TPID_8100		0x8100U
+/* The PON port, switch port 2: it must stay an S-VLAN uplink. */
+#define ODI_SW_STAG_PON_PORT		2U
 
 bool odi_sw_stag8100;
 bool odi_sw_stag8100_active;
@@ -359,6 +361,18 @@ void odi_sw_stag8100_apply(void)
 	uint32_t want_up = ODI_SW_SVLAN_UPLINK_PORTS_UPLINK_SET(up0, ODI_SW_HOST_PORT,
 								odi_sw_stag8100 ? 0U : 1U);
 	uint32_t tpid, up;
+
+	/* The PON port has to be an uplink for this setting to mean anything.
+	 * After the svlan verb of /proc/odi_init, SVLAN_UPLINK_PORTS is 0 and
+	 * the UNI bit would already read as wanted, so the readback below would
+	 * pass with the PON port not an uplink. Only a switch_init replay sets
+	 * the uplink bits again; until then nothing is written. */
+	if (odi_sw_stag8100 && !(up0 & (1U << ODI_SW_STAG_PON_PORT))) {
+		odi_sw_stag8100_active = false;
+		ODI_SW_WARN("S-VLAN TPID 0x8100 not applied: SVLAN_UPLINK_PORTS 0x%x has the PON port out of uplink mode (run switch_init); registers untouched\n",
+			    (unsigned int)up0);
+		return;
+	}
 
 	if (odi_sw_stag8100) {
 		if (tpid0 != want_tpid)

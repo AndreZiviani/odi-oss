@@ -165,6 +165,8 @@ static void test_switch_verb_soc_enable_before_pbo_write(void)
 static void test_svlan_verb_clears_stag8100(void)
 {
 	odi_mock_reset();
+	odi_reg_write(0x230ccU, 0x810088a8U);
+	odi_reg_write(0x230c4U, 0xfU);
 	odi_sw_stag8100 = true;
 	odi_sw_stag8100_apply();
 	CHECK(odi_sw_stag8100_active, "test setup: the setting is active");
@@ -173,8 +175,16 @@ static void test_svlan_verb_clears_stag8100(void)
 	CHECK(odi_switch_sdkinit_verb("svlan") == 0, "svlan verb replays");
 	CHECK(odi_reg_read(0x230c4U) == 0U, "svlan verb: SVLAN_UPLINK_PORTS is 0 again");
 	CHECK(!odi_sw_stag8100_active, "svlan verb: stag8100 no longer reads 1");
+	/* The PON bit is out too, so writing the parameter again must not
+	 * report the setting as verified, and writes nothing. */
 	odi_sw_stag8100_apply();
-	CHECK(odi_sw_stag8100_active, "applied again: verified, 1 again");
+	CHECK(!odi_sw_stag8100_active, "applied again with the PON port not an uplink: stays 0");
+	CHECK(odi_reg_read(0x230c4U) == 0U && odi_reg_read(0x230ccU) == 0x81008100U,
+	      "applied again with the PON port not an uplink: registers untouched (TPID as the verb left it)");
+	/* switch_init sets the uplink bits again; then the setting applies. */
+	odi_reg_write(0x230c4U, 0xfU);
+	odi_sw_stag8100_apply();
+	CHECK(odi_sw_stag8100_active && odi_reg_read(0x230c4U) == 0xeU, "uplink bits set again: verified, 1 again");
 	odi_sw_stag8100 = false;
 	odi_sw_stag8100_active = false;
 }

@@ -413,7 +413,7 @@ static void tpid_reads_default(uint32_t off)
 		odi_mock.regs[odi_mock_slot(0x230ccU)] = 0x810088a8U;
 }
 
-/* odi_switch.stag8100 (docs/SWITCH.md#s-vlan-tpid-8100). */
+/* odi_switch.stag8100 (docs/SWITCH.md#s-vlan-tpid-0x8100). */
 static void test_stag8100(void)
 {
 	odi_sw_stag8100 = false;

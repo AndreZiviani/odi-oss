@@ -109,7 +109,7 @@ void odi_sw_sa_moved_apply(void);
 
 /* Whether the S-VLAN TPID is 0x8100 and the UNI is not an S-VLAN uplink
  * port, for a line whose two tags both carry TPID 0x8100
- * (docs/SWITCH.md#s-vlan-tpid-8100). false (the default) leaves both
+ * (docs/SWITCH.md#s-vlan-tpid-0x8100). false (the default) leaves both
  * registers as the boot sets them. The kernel parameter
  * odi_switch.stag8100 (odi_switch.c) sets it.
  */

@@ -19,7 +19,7 @@ listed here.
   Only the switch side is in place: omcid does not read the line yet and
   still refuses a rule that leaves two 0x8100 tags, so OMCI support for
   stacked tags is pending. Replaying the `svlan` verb of `/proc/odi_init`
-  (it writes `SVLAN_UPLINK_PORTS` as 0) puts the line back to `stag8100 0`. Off, nothing is written. Only
+  (it writes `SVLAN_UPLINK_PORTS` as 0) puts the line back to `stag8100 0`, and writing the parameter again does not bring it back until `switch_init` has set the PON port an uplink again (the driver now requires that bit before it sets the flag). Off, nothing is written. Only
   for such lines: on a single-tagged line every downstream frame was dropped
   with the TPID at 0x8100. It does not work with IGMP snooping or with the
   stick tags. Refs #586.
