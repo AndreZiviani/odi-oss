@@ -367,7 +367,7 @@ static void test_bridge_table(void)
 
 static void test_refusals(void)
 {
-	static const uint32_t cmds[] = { 34, 52, 54, 55, 56, 59, 60, 71 };
+	static const uint32_t cmds[] = { 34, 52, 54, 55, 56, 71 };
 	uint8_t buf[80] = { 0 };
 	unsigned int i;
 

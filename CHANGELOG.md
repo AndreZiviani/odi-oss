@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- ME 298 (Dot1 rate limiter) now limits the upstream unicast flood, broadcast
+  and multicast rates the OLT provisions, as storm control on the UNI port:
+  the switch has a per-port storm control block with sixteen shared meters,
+  and driver commands 59 and 60, which the kernel used to refuse, program
+  it. The CIR of the traffic descriptor (bytes a second) becomes packets a
+  second at 64 bytes a frame, the smallest frame, so small broadcasts such
+  as ARP are not starved and larger frames pass at more bytes a second than
+  the CIR; the CBS is not used. A CIR of 0, or a deleted or null descriptor,
+  removes the limit; a CIR under 640 bytes a second is refused and the slot
+  keeps what it had. The PON and CPU ports cannot be limited. The register
+  facts come from another open implementation's measurements and are not yet
+  read on a stick of this tree (`tools/storm-control/storm-probe.sh` does
+  that). `docs/SWITCH.md#storm-control`.
+
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
   the exporter on a VLAN of the host link, tagged, beside the untagged

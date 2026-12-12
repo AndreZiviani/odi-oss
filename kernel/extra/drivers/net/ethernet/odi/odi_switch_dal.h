@@ -198,6 +198,37 @@ void odi_sw_uni_police_set(uint32_t port, uint32_t units);
 uint32_t odi_sw_uni_shape_get(uint32_t port);
 void odi_sw_uni_shape_set(uint32_t port, uint32_t units);
 
+/* Storm control (cmd 59 and 60, ME 298) and the sixteen meters it draws on.
+ * A class has an enable word (one bit a port) and a meter-select word (four
+ * bits a port); a port polices a class when its bit is set, against the
+ * selected meter. Sixteen meters are one pool: _meter_alloc takes the lowest
+ * free one (-1 when none is), leaving the high ones to a later user, and
+ * clears its latched exceeded bit; _meter_free puts the meter back at the
+ * reset state (no limit). _meter_pps_set programs packet mode at a rate in
+ * packets a second (at most ODI_SW_METER_RATE_MAX) with the default bucket.
+ * _storm_bind writes the selector before it sets the enable bit, so a class
+ * is never live against another meter; _storm_unbind clears the enable first.
+ * _storm_on reads the enable bit and _meter_exceeded the latch (nonzero when
+ * the meter has dropped a frame since it was cleared). All are
+ * read-modify-writes that keep the neighbours. The caller holds
+ * odi_switch_lock.
+ */
+#define ODI_SW_METER_COUNT		16U
+#define ODI_SW_METER_RATE_MAX		0x7ffffU
+#define ODI_SW_STORM_UC			0U	/* unknown unicast */
+#define ODI_SW_STORM_BC			1U	/* broadcast */
+#define ODI_SW_STORM_MC			2U	/* multicast */
+#define ODI_SW_STORM_CLASSES		3U
+void odi_sw_meter_pool_reset(void);
+int odi_sw_meter_alloc(void);
+void odi_sw_meter_free(uint32_t meter);
+void odi_sw_meter_pps_set(uint32_t meter, uint32_t pps);
+uint32_t odi_sw_meter_pps_get(uint32_t meter);
+uint32_t odi_sw_meter_exceeded(uint32_t meter);
+void odi_sw_storm_bind(uint32_t cls, uint32_t port, uint32_t meter);
+void odi_sw_storm_unbind(uint32_t cls, uint32_t port);
+int odi_sw_storm_on(uint32_t cls, uint32_t port);
+
 /* --- odi_switch_qos.c ----------------------------------------------------- */
 
 /* cmd 23, a downstream queue: one write of PORT_QUEUE_MAP. */
