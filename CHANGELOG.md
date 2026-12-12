@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/BOOT.md` said registering omcid with the watchdog arms
+  nothing until omcid pings (registering arms the 60 s deadline at once,
+  which is why rcS registers only an omcid about to start), that `rcS.pon`
+  runs stages 6 onward (11 onward), and that the confirmation has three
+  checks (four). It left `igmpd` out of the respawn entries, `trial-guard.sh`
+  out of the `once` entries and `gponkeep auto` out of the `pon-steps`
+  words, and said `breadcrumbs.on` lowers the soft-lockup threshold from 60
+  s to 20 s: on this kernel it is already 20 s and the file written does not
+  exist.
 - Docs: `docs/TOOLS.md` said init restarts a daemon at once with no restart
   budget (`respawn.sh` delays one that keeps dying), called the serial login
   a respawn entry, named four of the eight daemon entries and one of the
