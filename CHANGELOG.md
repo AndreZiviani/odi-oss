@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: the `event=unsupported` entry of `docs/TOOLS.md` showed
+  `class=298 cmd=59 what=rate_limiter` as its example and listed
+  `dscp_pbit_map` among the refused requests. The kernel of this image
+  carries out both (commands 59 and 60, command 52), so the example is now a
+  request it still refuses (`class=11 cmd=34 what=uni_max_frame_size`) and the
+  text says which two requests only an older kernel refuses.
 - Docs: `docs/SETTINGS.md` no longer says that no Linux host has been tried
   against `HOST_SERDES=2500basex` (an OpenWrt RB5009 with phylink linked at
   2.5G on v1.19.0, #554) or that `hisgmii` has not run on hardware with this
