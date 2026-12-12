@@ -611,7 +611,7 @@ not:
   saw broadcasts that the switch hands to the CPU held back by neither storm
   control nor its CPU limit, so the stick's own ARP and management are not
   affected by a limit.
-- **Measured on vero, 2026-12-12** (`storm-probe.sh`, meter 14 at 5 packets/s,
+- **Measured on the ISP2 test stick, 2026-12-12** (`storm-probe.sh`, meter 14 at 5 packets/s,
   20 s windows, every register put back at the end):
   - **UNI port (port 0), broadcast class: drops.** The host (the home router)
     sent about 100 UDP broadcasts a second with a 40-byte payload. Without a

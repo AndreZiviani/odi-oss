@@ -31,7 +31,7 @@
 #
 #   3 (default)  the stick itself: WORKERS parallel busybox arping runs send
 #                broadcast ARP requests of their own, which enter the switch
-#                from the CPU port. Measured on vero (5 packets/s, meter 14,
+#                from the CPU port. Measured on the ISP2 test stick (5 packets/s, meter 14,
 #                20 s windows): the meter latched but 400 of 400 broadcasts
 #                still left, so frames the CPU sends are NOT dropped by storm
 #                control. They carry a CPU tag naming their destination ports
@@ -44,7 +44,7 @@
 #
 #                  python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1); s.setsockopt(socket.SOL_SOCKET,socket.SO_BINDTODEVICE,b"IFACE\0"); [(s.sendto(b"x"*40,("255.255.255.255",9)),time.sleep(0.01)) for _ in range(6000)]'
 #
-#                that is 100 broadcasts a second. Measured on vero with the
+#                that is 100 broadcasts a second. Measured on the ISP2 test stick with the
 #                router sending 100 a second (5 packets/s, meter 14, 20 s):
 #                1965 entered port 0 and 1965 left the PON port with no
 #                limit; with the meter 1968 entered and 107 left, latch set.
