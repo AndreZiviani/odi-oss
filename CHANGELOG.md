@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- tools/mcast-learn/acl-vs-discards.sh: a read-only measurement (count-only
+  switch rules, removed on exit) of whether the switch rules on the PON port
+  still count frames that the switch drops later, the precondition for
+  learning the multicast VLAN from the stream. Not part of the image.
 - OMCI: new odi-only key `OMCI_MCAST_VID` (a VID 1 to 4094, off by default)
   for an OLT that creates the multicast GEM (class 281) and never attaches it
   to the bridge with a MAC bridge port of TP type 6: omcid had no rule for
