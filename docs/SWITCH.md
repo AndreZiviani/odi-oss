@@ -610,6 +610,14 @@ the same chip, not yet read on a stick of this tree (the experiment is
   saw broadcasts that the switch hands to the CPU held back by neither storm
   control nor its CPU limit, so the stick's own ARP and management are not
   affected by a limit.
+- **Measured on vero, 2026-12-12** (`storm-probe.sh`, port 3, the CPU port,
+  meter 14 at 5 packets/s, 20 s): the meter latch set, but 400 of 400 stick
+  broadcasts still left, as in the window without a limit. Frames the CPU
+  sends are not dropped by storm control (they carry a CPU tag naming their
+  destination ports, which may be why: inferred). The drop on the UNI port
+  (port 0, frames from the host) is therefore still unmeasured on this tree.
+  No global enable or action register is involved: the stock rate module
+  writes only the per-port enable, the selector and the meter.
 - **Which classes.** Kind 0 (unicast flood) is the unknown-unicast class,
   kind 1 broadcast, kind 2 (multicast payload) the multicast class. That the
   multicast class polices its own frames is inferred, not measured (the

@@ -31,10 +31,13 @@
 #
 #   3 (default)  the stick itself: WORKERS parallel busybox arping runs send
 #                broadcast ARP requests of their own, which enter the switch
-#                from the CPU port. Nothing is needed beside the stick. That
-#                is not the port the driver limits (the UNI, port 0), so this
-#                answers "does a meter drop a class at all on this chip"
-#                and not "does the host path hold".
+#                from the CPU port. Measured on vero (5 packets/s, meter 14,
+#                20 s windows): the meter latched but 400 of 400 broadcasts
+#                still left, so frames the CPU sends are NOT dropped by storm
+#                control. They carry a CPU tag naming their destination ports
+#                (odi_nic_hw.h, odi_nic_tx_pack), which may be why; that is an
+#                inference. This mode therefore only shows that a meter counts
+#                a class, never that it drops. Use PORT 0 for a drop.
 #   0            the UNI: the host has to send the broadcasts. Run on the host,
 #                on the interface that faces the stick, for the whole run
 #                (about 2 * WIN_S + 30 s):
