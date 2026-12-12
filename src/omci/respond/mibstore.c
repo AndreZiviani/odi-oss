@@ -603,6 +603,43 @@ int attr_is_big(const struct omci_class *c, unsigned k)
 	return c->attrs[k].type == OMCI_OCTETS || attr_width(c, k) >= 26;
 }
 
+/* Whether the ME type table lists a class: the classes a MIB upload can
+ * report an entity of, so with the same gates as the upload. The VoIP classes
+ * count only while OMCI_POTS_PORTS is on (as handle() treats them), the
+ * private classes 350, 370 and 373 only while OMCI_PRIVATE_ME is on, and the
+ * ONU capability class only with its custom ME bit. Classes the upload leaves
+ * out because they are private or not uploaded (class 287 itself) are listed:
+ * the table is the list of classes the ONU supports, not of those it uploads. */
+static int me_type_listed(const struct omci_class *c)
+{
+	if (!pots_ports && voip_class(c->classId))
+		return 0;
+	if (!private_me && private_class(c->classId))
+		return 0;
+	if (c->classId == OMCI_ME_ONU_CAPABILITY &&
+	    !(custom_me & CUSTOM_ME_ONU_CAPABILITY))
+		return 0;
+	return 1;
+}
+
+/* The class ids of the model, two bytes each, big endian, in the order of
+ * omci_classes[] (the find_class walk). Stops at max rather than cut a
+ * class in half. */
+static uint16_t me_type_table(uint8_t *out, uint16_t max)
+{
+	uint16_t n = 0;
+
+	for (unsigned i = 0; i < omci_class_count; i++) {
+		if (!me_type_listed(&omci_classes[i]))
+			continue;
+		if (n + 2 > max)
+			break;
+		nl_put16(out + n, omci_classes[i].classId);
+		n = (uint16_t)(n + 2);
+	}
+	return n;
+}
+
 /* The whole of a big attribute, laid out as the OLT will read it back.
  *
  * For a table that is every row of it, head to tail -- newest first, which is
@@ -618,6 +655,11 @@ uint16_t tbl_serialise(const struct omci_class *c, uint16_t inst, unsigned k,
 	uint16_t w = attr_width(c, k);
 	uint16_t n = 0;
 
+	/* The ME type table of the OMCI entity (G.988 9.12.8, attribute 1) has
+	 * no row to read: it is the model, so it is answered before the row
+	 * test. */
+	if (c->classId == CLS_OMCI && k == 1 && w)
+		return me_type_table(out, max);
 	if (!r || !w)
 		return 0;
 	/* The bridge table of a port is the switch's, not the store's. */
