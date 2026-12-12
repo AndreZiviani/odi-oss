@@ -1127,7 +1127,7 @@ read has measured.
 | EtherType filter on tagged frames | refused | the EtherType behind a tag is not known |
 | VID copied from a tag whose VID the filter does not name (any-VID priority remap) | refused | whether C-tag action 1 with no VID source keeps the VID is not known |
 | priority copied between the two tags | refused unless the source is named in the filter, then done with its value | the source codes other than keep and assign are not known |
-| priority from the DSCP (treatment priority 15 of an added or replaced C-tag) | done: the row's C-tag priority source is the DSCP map written by cmd 52; the way back matches the VID at any priority. Refused for an S-tag, on the host lane, and on a mapper that splits the priorities over several GEM ports (the GEM port would have to follow a priority nobody knows yet). **Not run on a stick yet**, [DSCP to priority](#dscp-to-priority) | the register facts below; what the chip does with a non-IP frame is not known |
+| priority from the DSCP (treatment priority 15 of an added or replaced C-tag) | done: the row's C-tag priority source is the DSCP map written by cmd 52; the way back matches the VID at any priority. Refused for an S-tag, on the host lane, and on a mapper that splits the priorities over several GEM ports (the GEM port would have to follow a priority nobody knows yet). **The register path read back on a stick**; a rule provisioned by an OLT and the P-bit on the wire are not run, [DSCP to priority](#dscp-to-priority) | the register facts below; what the chip does with a non-IP frame is not known |
 | entry that discards the C-tagged frames of one VID (RemoveTags 3, not a default rule), the priority named or not | done, one ACL row on the UNI ports (a row for each priority when the table has an entry of that VID naming some: those priorities are left out, since the ACL decides first); nothing downstream | the ACL drop above |
 | discard of untagged frames, of every VID, of S-tagged or double-tagged frames, one that names an EtherType, or in a table that acts on S-tags, or with a rule of the same filter or of a priority only beside it | refused | VID 0 reads like no tag; the C-tag field behind an S-tag is not known; nothing orders two rules of one filter |
 | default rules: single-tag discard | done: tagged frames the table does not name are not passed | no row matches them, so they have no stream and are dropped |
@@ -1289,7 +1289,9 @@ omcid builds the Ethernet PM classes from (`odi_sw_uni_mib[]` in
 `ctr <name> <value>` lines like `/proc/odi_gpon/counters`: the raw hardware
 values, 32-bit ones wrapping, never cleared by the driver. The receive
 counters are what the UNI took in from the host (upstream), the transmit
-counters what the switch sent to it (downstream).
+counters what the switch sent to it (downstream). On the ISP2 test stick
+every one of the 33 equalled what `diag mib dump counter port 0` showed, and
+over 10 s the frames by size added up to the frames by kind, both ways.
 
 ## Downstream AES
 

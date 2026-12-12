@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: the time zone was described as not yet run on a stick, and the DSCP
+  row of the extended VLAN shapes in `docs/SWITCH.md` as not run on a stick
+  at all. On the ISP2 test stick a new `POSIX_TZ_STRING` reached `date` and
+  `logread` at once and an invalid one left UTC, and the DSCP map and action
+  row were read back (the P-bit on the wire is still not measured). The
+  Ethernet PM counters of `/proc/odi_sw_mib` were equal to `diag` there,
+  which the docs now say.
 - Help text: the omcid command list (`omcli help`) gave `mib` a class id
   only, though a class name is taken too, and `bridge` three arguments and
   an "all-pass" rule; it takes a fourth (`vid` or `transparent`) and builds
@@ -154,8 +161,10 @@ listed here.
   characters; a value that fails is not used and the kernel log says why
   (`tz: event=invalid`). The quoted form `<-03>3` cannot be stored, as the
   store refuses a `<`; use letters (`BRT3`). Nothing restarts: uClibc-ng
-  reads `/etc/TZ` again at every conversion of a time (source read, not yet
-  run on a stick). confd, omcid and metricsd keep UTC. Refs #606.
+  reads `/etc/TZ` again at every conversion of a time (source read; on the
+  ISP2 test stick `date` and the next `logread` line took a new zone at
+  once, and an invalid value left UTC). confd, omcid and metricsd keep UTC.
+  Refs #606.
 - OMCI: the Ethernet PM classes report the UNI counters, with threshold
   crossing alerts. Ethernet PM (ME 24), Ethernet PM 3 (ME 296), Ethernet frame
   PM downstream and upstream (ME 321, 322) and Ethernet frame extended PM
@@ -167,7 +176,8 @@ listed here.
   hardware counter whose meaning is the attribute's, upstream from what the port
   received and downstream from what it sent. The counters come from the new
   read-only `/proc/odi_sw_mib` of the switch driver (the counters
-  `diag mib dump counter port 0` shows). An attribute with no such counter (the
+  `diag mib dump counter port 0` shows; on the ISP2 test stick all 33 were
+  equal to diag). An attribute with no such counter (the
   buffer overflows, SQE, the internal MAC errors, frames too long, the
   downstream drop events) stays 0 on purpose, a wrong counter being worse than a
   zero; `docs/TOOLS.md` gives the source of every attribute. ME 334 counts when
