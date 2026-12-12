@@ -395,6 +395,14 @@ t "apply network prints the plan first" "^network.sh addr -n" "$(sed -n 1p "$T/n
 t "then applies it, detached" "^network.sh addr$" "$(sed -n 2p "$T/netcalls")"
 t "and returns at once" "applying in one second" "$out"
 
+: > "$T/netcalls"
+out=$(run mgmt-vlan); rc=$?
+_i=0
+while [ "$(wc -l < "$T/netcalls" 2>/dev/null | tr -d ' ')" -lt 2 ] && [ "$_i" -lt 100 ]; do sleep 0.1; _i=$((_i + 1)); done
+t "apply mgmt-vlan prints the plan first" "^network.sh vlan -n" "$(sed -n 1p "$T/netcalls")"
+t "then applies it, detached" "^network.sh vlan$" "$(sed -n 2p "$T/netcalls")"
+t "and returns at once" "applying in one second" "$out"
+
 # A disabled service has no daemon pid. All anonymous placeholders must
 # be woken, rather than selecting an unrelated first match. No real pid
 # is signalled: the shell builtin is replaced in the child shell.

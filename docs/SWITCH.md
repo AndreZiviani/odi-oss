@@ -1923,8 +1923,10 @@ its alarm 0 and the bandwidth of ME 311 (`docs/TOOLS.md`, `igmpd`).
 | the count | 32 bits in the switch, folded into 64 by the kernel on every read (a byte counter wraps in 13.8 s at the full downstream rate; igmpd reads each second) |
 | hold | the open file of `/dev/odi_sw` that installed the first: its close removes them all; the probes and these exclude each other |
 
-The ACL map, then: entry 1 and template 3 the module-load replay, entry 8
-and template 6 the snooping copy, entries 16 to 47 and template 5 the
+The ACL map, then: entry 1 and template 3 the module-load replay, entries 6
+and 7 and template 0 the management VLAN ([The management
+VLAN](#the-management-vlan)), entry 8 and template 6 the snooping copy
+(entries 9 to 11 and template 2 its MLD rules), entries 16 to 47 and template 5 the
 extended VLAN discards, entries 48 to 63 and template 1 these counters,
 entries 88 to 95 and template 4 the probes; log counters 0 to 15 these, 16
 to 31 the probes. `test/odi_switch_mc_count_test.c` checks each rule by what
@@ -2166,3 +2168,128 @@ stick (an OMCI frame and host frames), and checks the port mask and
 `test/odi_switch_l2_test.c` checks the static row against the row the
 stick learned for its own MAC and against the static bit as igmpd's row
 showed it, and pins, moves and unpins MACs through its model of the table.
+
+
+## The management VLAN
+
+An opt-in way into the stick on a VLAN of the host link, tagged, beside the
+untagged management of `br0`: the router reaches the web UI, ssh and the
+exporter on that VLAN, and no frame of it goes up the fibre. Two odi-only
+keys turn it on (`MGMT_VLAN`, `MGMT_VLAN_ADDR`, docs/SETTINGS.md); off by
+default. It lives in fixed rules of its own, never in the rules omcid builds
+from the OLT's provisioning, and changes neither layer of [PON port
+isolation](#pon-port-isolation).
+
+### The rules
+
+`odi_switch_mgmt.c`, driven by `odi_switch.mgmt_vlan` (the VID, 0 none):
+
+| entry | ingress | match | action |
+|---|---|---|---|
+| 6 | UNI (port 0) | C-tag VID X, any priority | trap: forwarding decision 3, empty mask: to the CPU and nowhere else |
+| 7 | PON (port 2) | C-tag VID X, any priority | drop: forwarding decision 1, empty mask |
+
+Both on template 0, slot 0 the C-tag field (code 0x09, VID in bits 11:0, 0
+for an untagged frame); the rules compare no other slot. Only slot 0 is
+written, the other slots and the top bits of the word left as they are
+(the boot writes field codes into the template, and no other rule names
+it), and the code slot 0 held is put back when the VLAN goes off; a change
+of VID keeps it. The code kept is the one the boot left: the boot applies
+the parameter after the platform step and the replay. Each class word is 0x10, the forwarding decision
+alone. Both rules go in with the valid bit last and out valid bit first,
+the UNI rule last in and first out, and the ACL lookup and the permit for
+unmatched frames are turned on for their ports, never off (the boot already
+has both on for the UNI and the PON). A change of VID takes the old rules
+out first.
+
+Why these entries: the lowest matching entry decides, so they sit below the
+snooping copy (8 to 11, a mirror: the copy of a management VLAN IGMP frame
+would still go up the fibre) and the extended VLAN discards (16 to 47); the
+replayed rule (entry 1) applies no forwarding decision. Nothing the OLT's
+provisioning drives writes entries 0 to 7 or template 0: cmd 51 writes the
+classifier rows, VLAN rows 2 to 4094, the egress tag modes and the discards
+(16 to 47, template 5); snooping writes 8 to 11 and templates 6 and 2, the
+group counters 48 to 63 and template 1, the probes 88 to 95 and template 4.
+The boot empties the ACL tables (the platform step) and replays entry 1;
+`odi_switch_boot_init()` then writes the management rules again from the
+parameter, which `network.sh` set before, so they are in before omcid
+starts.
+
+**Entry 7 is not measured.** Whether an ACL rule on the PON ingress matches
+at all is open here (the probe run in [ACL probes](#acl-probes) saw two PON
+rules count nothing while the port received multicast, most likely not
+IPv4), and no line here sends a frame of the management VID from the OLT.
+It rests on another open implementation's measurements, which had an ACL
+drop act on each of the two ports and their own rule keep their management
+VLAN off the PON both ways. If it does not match, a frame of the VID from
+the fibre reaches the router as it would without the rule; the stick
+itself is cut from the fibre by the two isolation layers either way.
+
+### The CPU side
+
+A frame entry 6 takes arrives at the CPU with source port 0 and receive
+reason 134 (128 plus the entry), its tag still in the frame, so it reaches
+`eth0.2`, and a Linux 802.1Q device on `eth0.2` (`mgmt`, made by
+`network.sh`) takes it before the bridge `br0` does. What the stick sends on
+`mgmt` is tagged by the kernel in the frame and leaves through `eth0.2`'s
+transmit, port mask 0x1 and no VLAN operation in the descriptor ([Frames the
+stick sends](#frames-the-stick-sends)): no change to the NIC driver either
+way. The igmpd hook (`odi_omci.c`) leaves a frame of the management VLAN to
+the net device: igmpd would otherwise take a report the router sends on it
+and send it on toward the fibre. The web UI, ssh and the exporter listen on
+every address, so they answer on the VLAN address with no change.
+
+### Measured on a stick
+
+ISP2, 2026-12-09, `tools/mgmt-vlan/vlan-probe.sh` on an image without these
+rules (the probe writes the same rule by hand), the router on a VLAN device
+of its host port with `192.168.40.1/30`, the stick `192.168.40.2/30`, VID
+4000, the ONU provisioned (O5):
+
+- The rule (entry 6, template 0 slot 0 the C-tag, UNI ingress, VID 4000)
+  matched the router's frames: 321 in the first window, 376 in the second.
+- Counting only (forwarding as without the rule), 312 of the 321 already
+  reached the VLAN device on `eth0.2`, tag kept.
+- As a trap (class word 0x18 with the count, decision 3), 376 of 376
+  reached the VLAN device. The RX descriptor said reason 134 and source
+  port 0, its C-tag flag 0, and the frame bytes 12 to 15 were 0x8100 and
+  the TCI: the tag stays in the frame.
+- The stick reached the router on the VLAN: 20 of 20 pings, neighbour
+  REACHABLE, with VLAN row 4000 at 0 and every egress tag mode 0 as the
+  provisioning leaves them. No VLAN row is needed, and none is written.
+- Port 2 sent out 6 broadcast and multicast frames in the first window and
+  9 in the second: on this line the frames of VID 4000 did not go up
+  without the trap either, so that the trap keeps them off the PON is not
+  shown by contrast here. `rx_pon_dropped` stayed 0 and the ONU in O5.
+- The zeros plane of an ACL entry reads back with the valid bit of its
+  ones plane in word 0. Nothing in the kernel reads a rule back to compare
+  it (the boot clean reads only the ones plane for the valid bit, and
+  counts any non-zero word as a row in use, which a cleared entry has
+  none of).
+
+Not measured: entry 7 (above).
+
+The image with these rules, trialled on ISP2 the same day: the VLAN on
+(4000), moved to 4001 and off, live; from the router on the VLAN, ping 10
+of 10, the web UI, the exporter and ssh answered; `rx_pon_dropped` stayed 0
+and the ONU in O5. That trial found the template write too wide: template 0
+word 0 read 0x0100c101 before and 0x00000009 with the VLAN on, and stayed
+so after it went off. It now writes slot 0 alone and puts its code back.
+
+### Checking it on a stick
+
+- `cat /sys/module/odi_switch/parameters/mgmt_vlan`: the VID, 0 when off;
+  the kernel log has one `odi_switch: management VLAN` line a change.
+- `ip -d link show mgmt` and `ip -4 addr show dev mgmt`: the device, its
+  VID and address.
+- From the router, on the VLAN: ping, ssh and the web UI answer; from the
+  untagged side as before.
+- `/proc/odi_nic`: `rx_pon_dropped` 0 as always.
+
+`test/odi_switch_mgmt_test.c` checks each rule by what it matches (the
+management VID from each port, other VIDs, untagged, the CPU), its action
+by bit, the order of the writes, a change of VID, the refusals, every
+failed write and the frame test of the hook; `test/network_vlan_test.sh`
+the keys, the order of the switch rule and the device, and every refusal.
+`tools/mgmt-vlan/vlan-probe.sh` stays: it measures the same on any image,
+and `test/vlan_probe_test.sh` runs it against a stub switch.
