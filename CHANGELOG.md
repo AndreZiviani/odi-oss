@@ -5,6 +5,19 @@ listed here.
 
 ## Unreleased
 
+- Time zone: the stock key `POSIX_TZ_STRING` (a POSIX TZ string, for example
+  `ICT-7` for UTC+7 or `CET-1CEST,M3.5.0,M10.5.0/3`) now sets the zone of
+  `date`, `logread` and the timestamps syslogd puts on its lines, including
+  the copy sent to `SYSLOG_SERVER`. `/etc/TZ` is a link in the image to
+  `/var/run/TZ`, written at boot by `network.sh` and live by the new
+  `apply.sh tz` (new `tz.sh`), and removed when the key is empty, which is
+  the old behaviour: UTC, so nothing changes for anyone who does not set
+  it. Only letters, digits and `+ - , . / :` are accepted, at most 64
+  characters; a value that fails is not used and the kernel log says why
+  (`tz: event=invalid`). The quoted form `<-03>3` cannot be stored, as the
+  store refuses a `<`; use letters (`BRT3`). Nothing restarts: uClibc-ng
+  reads `/etc/TZ` again at every conversion of a time (source read, not yet
+  run on a stick). confd, omcid and metricsd keep UTC. Refs #606.
 - OMCI: the Ethernet PM classes report the UNI counters, with threshold
   crossing alerts. Ethernet PM (ME 24), Ethernet PM 3 (ME 296), Ethernet frame
   PM downstream and upstream (ME 321, 322) and Ethernet frame extended PM
