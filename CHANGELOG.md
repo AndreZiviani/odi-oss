@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md` said the web UI applies a VLAN save with
+  `apply.sh omci` (it sends `apply.sh omci-live`, which defers while an
+  identity change waits), counted six keys behind the OLT identity switch
+  (seven, with `ONU_VENDOR_ID`, which the `identity.sh restore` note also
+  left out), said omcid reads only two odi keys directly, listed no reader
+  of `IGMP_SNOOPING` but `svc-igmpd.sh` (omcid checks multicast profiles
+  while it is `1`), left `igmpd.off` out of the switch files and
+  `marker_not_synced` out of the `event=o7_hold` actions, put
+  `sds_read`/`sds_write` in `network.sh` (they are in `host-serdes.sh`), and
+  did not say that an `OMCI_VEIP_SLOT_ID` of 255 is taken as unset.
 - Docs: `docs/COMPARISON.md` called three things not yet trialled on
   hardware that were: the separate OMCI receive ring (run live on a stick,
   and under a host flood with it off and on), the kernel hardening (an
