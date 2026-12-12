@@ -1167,20 +1167,22 @@ partition is there, and a missing `confd.auth` means what it means on any
 boot: nobody set a password yet.
 
 The web UI half of all this is confd's, and confd is released apart from
-this image (odi-ui). It needs a confd release that reads `login=`; none
-exists yet, and this image pins one that does not. **Until the image pins
-such a release, the web UI still accepts `admin` / `admin` on every
-safe-mode boot**, whatever `login=` says. What already holds with the
-pinned confd: root over ssh (the account file and dropbear follow
-`login=`), and the timed exit, which bounds that open web login to 30
-minutes.
+this image (odi-ui). The pinned confd (v1.22.0; `login=` is read since
+v1.20.0) opens `admin` / `admin` only with `login=default`, keeps the saved
+credential with `login=stored`, and with `cause=config` and no usable
+`confd.auth` refuses every web login until a power cycle. **A confd older
+than v1.20.0 still accepts `admin` / `admin` on every safe-mode boot**,
+whatever `login=` says. What holds with any confd: root over ssh (the
+account file and dropbear follow `login=`), and the timed exit, which
+bounds an open web login to 30 minutes.
 
-**The pinned confd (v1.19.0) shows no countdown either.** It does not read
-`exit_at=` or `exit=`, so its banner never says that the boot reboots by
-itself at 1800 s of uptime, and its Acknowledge button reads as the
-dismissal of a record, not as what keeps the boot up. It is both: pressing
-it (or `safe-mode.sh ack` from a shell) is the only way to keep a
-safe-mode boot past the 30 minutes. Someone who power-cycled into the safe
+**The pinned confd shows the countdown.** It reads `exit_at=` and `exit=`:
+its banner says that the boot reboots by itself at 1800 s of uptime unless
+acknowledged, offers Acknowledge even with no record, and says when the
+reboot has already begun (`exit=exiting`), with no Acknowledge then. A confd
+older than v1.20.0 does not, and its Acknowledge button reads as the
+dismissal of a record. Pressing it (or `safe-mode.sh ack` from a shell) is
+the only way to keep a safe-mode boot past the 30 minutes. Someone who power-cycled into the safe
 mode to fix a password or a host port setting, and does not press it, has
 the stick reboot under them. The ssh login banner (`/var/run/motd`,
 written by `slot-state.sh`) does say it on a safe-mode boot: a `SAFE MODE`
@@ -1197,12 +1199,12 @@ watchdog counter). An acknowledgement
 before that (the banner button, or `safe-mode.sh ack` from a shell) says a
 person is there: the flag changes from `exit=timed` to `exit=held`, and the
 boot stays up until that person reboots it. It works with no record on
-flash (`cause=config`), since it is kept in the flag. With the confd this
-image pins (v1.19.0) that case has no button: its banner offers
-Acknowledge only while there is a record, so with `cause=config` the only
-acknowledgement is `safe-mode.sh ack` from a shell, and where that banner
-says "Acknowledged" because it finds no record, nothing was acknowledged
-and the timer runs on. The exit covers all
+flash (`cause=config`), since it is kept in the flag. The pinned confd
+offers Acknowledge in that case too. A confd older than v1.20.0 offers it
+only while there is a record, so with `cause=config` the only
+acknowledgement there is `safe-mode.sh ack` from a shell, and where that
+banner says "Acknowledged" because it finds no record, nothing was
+acknowledged and the timer runs on. The exit covers all
 three causes. After short boots a person is usually there, and
 acknowledges; but five power cuts in a row also happen to a stick on a
 failing supply, and then the exit is what lets the PON come back and
@@ -1262,8 +1264,8 @@ safe-mode boot.
 
 Why 30 minutes: long enough for a person to notice the line is down, find
 the rescue address and sign in, with a banner saying when it reboots (the
-ssh one does; the web UI one does only with a confd that reads `exit_at=`,
-which this image does not pin yet, see above);
+ssh one does, and so does the web UI one with the pinned confd, which reads
+`exit_at=`, see above);
 short enough that an unattended stick tries its PON again within the hour.
 What follows the reboot depends on the fault, and neither case is a way
 out by itself:
@@ -1373,8 +1375,8 @@ unexplained reason is a poor ground for turning the PON off.
 The dead-config rule opens no password by itself: a boot that finds the
 partition unusable after a reset of its own keeps the saved login
 (`login=stored`), confd then refuses every web login when it finds no
-`confd.auth` (a confd release that knows `login=`; see "The login" above
-for the one this image pins), and one power cycle is what opens the
+`confd.auth` (a confd release that knows `login=`, v1.20.0 or later, as the
+pinned one is), and one power cycle is what opens the
 default. Each such boot lasts 30 minutes unless acknowledged, and the next
 one tries the partition again.
 

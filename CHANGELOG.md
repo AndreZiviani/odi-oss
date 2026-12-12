@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md`, `docs/COMPARISON.md` and `docs/QUALIFICATION.md`
+  said the pinned confd (named as v1.19.0) does not read `login=` or
+  `exit_at=`, so the web UI opened `admin` / `admin` on every safe-mode boot
+  and showed no countdown. The image pins confd v1.22.0, and confd reads both
+  since v1.20.0: the saved login holds on a safe mode the stick entered by
+  itself, and the banner says when the boot reboots and offers Acknowledge
+  with no record too. What an older confd does is still said.
 - Docs: `docs/SWITCH.md` said every command leaf is a captured stock
   sequence replayed by the leaf test; commands 11, 24, 53 and 67 are not in
   the capture. It gave cmd 62 a fixed ageing value of 3000 (omcid sends ten
