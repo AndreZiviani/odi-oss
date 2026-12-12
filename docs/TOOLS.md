@@ -326,6 +326,32 @@ is not 0. From that record:
 `omcli state` shows the record (`reregister`). The numbers are starting
 values: no operator's real limit is known here.
 
+**Performance monitoring history data.** An OLT creates the PM entities and
+reads them every 15 minutes; omcid keeps the 15-minute intervals (Get returns
+the completed one, Get current data the one in progress, Synchronize time
+places the boundaries) and fills these from real counters:
+
+| class | attribute | source |
+|---|---|---|
+| 312 FEC PM | corrected bytes, corrected code words, uncorrectable code words, total code words, FEC seconds | `/proc/odi_gpon/counters` (`ds_fec_*`) |
+| 341 GEM port network CTP PM | 4 Received GEM frames | `/proc/odi_gpon/flows`, `gem_frames` of the downstream flows of the port of the GEM port network CTP with the same instance id |
+| 267 GEM port PM | 5 Received packets (8 bytes) | the same count |
+
+Every other attribute of these classes answers 0, and so does every attribute
+of 24, 52, 89, 255, 296, 321, 322 and 334, which have no source wired in yet.
+Upstream GEM frames (341 attribute 3, 267 attribute 9) stay 0 because the
+upstream `gem_frames` of a flow has been seen at 6.6 times its Ethernet
+frames, which is not one count per frame; the byte counts (341 attributes 5
+and 6) because it is not measured whether the GEM header is in the registers;
+the block counts of 267 because bytes divided by 48 is an estimate. Threshold
+data (273, 274) are held and never compared, and no threshold crossing alert
+is raised: the counters those thresholds guard (lost, misinserted and impaired
+for 267, encryption key errors for 341, and the errors and drops of the
+Ethernet classes) are the ones nothing counts yet. The count is per GEM port,
+over every downstream flow that names it; a flow that is created again counts
+from zero, and nothing is carried across a respawn of omcid (the entity
+starts again at interval 0).
+
 ### `confd` -- the web UI
 
 The separate odi-ui project, fetched as a release. Serves the UI and its

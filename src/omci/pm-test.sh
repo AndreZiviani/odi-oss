@@ -20,6 +20,17 @@
 # 32 bits; a second entity with its own baseline; Delete, MIB reset and a new
 # Create starting from zero.
 #
+# GEM port network CTP PM (class 341) and GEM port PM (class 267) count from
+# the flows file (-p, the shape of /proc/odi_gpon/flows): Received GEM frames
+# (341 attr 4) and Received packets (267 attr 5) are the downstream gem_frames
+# of the flows of the port the GEM port network CTP of the same instance id
+# names; the rest stay 0. Covered: a count since Create over two intervals,
+# a second flow of the port adding in, flows of other ports and every upstream
+# line ignored, a flow created again (its total falls) counting from zero
+# without touching the other flow, a flow gone and back, a flow that existed
+# before the entity not counted, no flows file at all, the unmapped attributes
+# at 0, and Synchronize time clearing the history.
+#
 # Run from src/omci, inside the toolchain image (make test-omci-pm):
 #   docker run --rm -v "$PWD/../..":/src -w /src/src/omci "$(../../toolchain/image.sh diag)" \
 #          sh pm-test.sh
@@ -92,10 +103,11 @@ rm -f /var/config/odi.conf /var/config/lastgood.xml /var/config/lastgood_hs.xml 
 printf 'state 5 (O5)\nonu_id 1\nsn 4f44495400000001\nalloc_ids 0\n' > /tmp/pm-gpon
 ctrs 1000 100 5
 clock 1000
+printf 'flow_ack_timeouts 0\nflow_saturated 0\n' > /tmp/pm-flows
 
 log=/tmp/omcid-pm.log
 : > "$log"
-$Q respond/build/omcid -d -g /tmp/pm-gpon -n /tmp/pm-ctr -t /tmp/pm-clk > "$log" 2>&1 &
+$Q respond/build/omcid -d -g /tmp/pm-gpon -n /tmp/pm-ctr -p /tmp/pm-flows -t /tmp/pm-clk > "$log" 2>&1 &
 pid=$!
 omcid_up "$log"
 send "$(tci)" 4f 0002 0000 ""                      # MIB reset, as the OLT starts
@@ -202,6 +214,158 @@ ctrs 9000000010 141 9 99000000000
 clock 5205
 check "total code words: a count past 32 bits stops at 4294967295" \
       "$(get $I1 cur)" "00${Z}${Z}${Z}ffffffff0000"
+
+
+# ---------------------------------------------------------------- GEM classes
+# flows <lines>: the flows file, by rename like the counters. A line is
+# "ds <flow> <port> <gem_frames>" or "us <flow> <port> <gem_frames>".
+flows() {
+	{
+		printf 'flow_ack_timeouts 0\nflow_saturated 0\n'
+		for l in "$@"; do
+			set -- $l
+			if [ "$1" = ds ]; then
+				printf 'ds %s gem %s gem_frames %s bytes %s eth_rx %s eth_fwd %s\n' "$2" "$3" "$4" "$(($4 * 1400))" "$4" "$4"
+			else
+				printf 'us %s gem %s gem_frames %s eth_frames 1 bytes %s\n' "$2" "$3" "$4" "$(($4 * 90))"
+			fi
+		done
+	} > /tmp/pm-flows.new
+	mv /tmp/pm-flows.new /tmp/pm-flows
+}
+# gget <class hex> <inst> <hist|cur> <mask>: the values of the Get as hex.
+gget() {
+	_t=$(tci)
+	if [ "$3" = cur ]; then _ty=5c; else _ty=49; fi
+	send "$_t" "$_ty" "$1" "$2" "$4"
+	answer "$_t" | cut -c7-56
+}
+C341=0155
+C267=010b
+C268=010c
+
+send "$(tci)" 4f 0002 0000 ""
+# Flows that exist before any entity does: a port the OLT has not made a
+# GEM port network CTP for yet, flow 0 on port 1434 with 1000 frames already.
+flows "ds 0 1434 1000" "ds 1 1435 500" "us 0 1434 9999"
+clock 6000
+# GEM port network CTP 1 on port 1434 (0x059a), 2 on port 1435 (0x059b).
+send "$(tci)" 44 $C268 0001 "059a8000038006"
+send "$(tci)" 44 $C268 0002 "059b8000038006"
+send "$(tci)" 44 $C341 0001 000a
+send "$(tci)" 44 $C341 0002 000b
+send "$(tci)" 44 $C267 0001 000a
+send "$(tci)" 44 $C341 0003 000c            # no GEM port network CTP of its own
+# Synchronize time, 10:00:00: the interval ends at 6900.
+send "$(tci)" 58 0100 0000 "07ea0a140a0000"
+
+# Attributes 1 and 4 of class 341 (mask 9000): end time and Received GEM
+# frames. Attributes 1 and 5 of class 267 (mask 8800): end time and Received
+# packets, 8 bytes.
+check "341: nothing counted at Create, 1000 frames before it are not its" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "0000000000"
+flows "ds 0 1434 1030" "ds 1 1435 500" "us 0 1434 20000"
+clock 6001
+check "341: 30 downstream frames of the port, upstream lines ignored" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "000000001e"
+check "341: the other port saw no frames" \
+      "$(gget $C341 0002 cur 9000 | cut -c1-10)" "0000000000"
+check "267: the same 30, in the 8-byte Received packets" \
+      "$(gget $C267 0001 cur 8800 | cut -c1-18)" "00000000000000001e"
+check "341: the completed interval is still empty" \
+      "$(gget $C341 0001 hist 9000 | cut -c1-10)" "0000000000"
+check "341 without a GEM port network CTP: 0" \
+      "$(gget $C341 0003 cur 9000 | cut -c1-10)" "0000000000"
+
+# A second flow of the port is created and adds in; it starts at 0 whatever
+# its total says it has, and the first one goes on counting.
+flows "ds 0 1434 1040" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6002
+check "341: a second flow of the port adds its 5 to the first one 10" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "000000002d"
+
+# The interval ends at 6900: the count is the completed interval, and the
+# interval in progress starts from 0.
+flows "ds 0 1434 1090" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6900
+check "341: interval end: end time 1 and 95 frames (45 + 50)" \
+      "$(gget $C341 0001 hist 9000 | cut -c1-10)" "010000005f"
+check "341: interval end: Get current data starts again from 0" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "0100000000"
+check "267: interval end: 95 in Received packets" \
+      "$(gget $C267 0001 hist 8800 | cut -c1-18)" "01000000000000005f"
+
+# Flow 0 is created again on the same port (its registers cleared, so its
+# total falls to 7): its 7 count, and flow 7 is not counted twice.
+flows "ds 0 1434 7" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6901
+check "341: a flow created again counts its new total, the other flow nothing" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "0100000007"
+# Flow 0 gone (the flow state emptied) and back on the port with 3 frames.
+flows "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6902
+check "341: a flow that is gone adds nothing" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "0100000007"
+flows "ds 0 1434 3" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6903
+check "341: the flow back counts from zero" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "010000000a"
+# Index 0 now carries another port: not the first one, a new flow of it.
+flows "ds 0 1435 40" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6904
+check "341: a flow index that names another port is a new flow of that port" \
+      "$(gget $C341 0002 cur 9000 | cut -c1-10)" "0100000028"
+check "341: and counts nothing for the port it left" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "010000000a"
+
+# A step that cannot read the flows file adds nothing: the 5 frames of the
+# step before are not counted again.
+flows "ds 0 1435 45" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6904
+check "341: a step that adds 5 frames" \
+      "$(gget $C341 0002 cur 9000 | cut -c1-10)" "010000002d"
+rm -f /tmp/pm-flows
+clock 6904
+check "341: a missing flows file does not repeat the last step" \
+      "$(gget $C341 0002 cur 9000 | cut -c1-10)" "010000002d"
+flows "ds 0 1435 45" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6904
+
+# The attributes with no source stay 0 whatever the flows do: 341 attributes
+# 3, 5 and 6 (Transmitted frames, both byte counts) and 7 (key errors), 267
+# attributes 3, 4, 6, 7 (lost, misinserted, blocks).
+check "341: transmitted frames and both payload byte counts stay 0" \
+      "$(gget $C341 0001 cur 2c00 | cut -c1-40)" "$(printf '%08x%016x%016x' 0 0 0)"
+check "341: encryption key errors stay 0" \
+      "$(gget $C341 0001 cur 0200 | cut -c1-8)" "$Z"
+check "267: lost, misinserted packets and both block counts stay 0" \
+      "$(gget $C267 0001 cur 3600 | cut -c1-48)" "$(printf '%08x%08x%016x%016x' 0 0 0 0)"
+
+# Synchronize time clears every count.
+flows "ds 0 1434 9" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6905
+send "$(tci)" 58 0100 0000 "07ea0a140a0000"
+check "Synchronize time: the history of the GEM entity is cleared" \
+      "$(gget $C341 0001 hist 9000 | cut -c1-10)" "0000000000"
+check "Synchronize time: counting resumes from the sync, not from before it" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "0000000000"
+
+# A count past 32 bits holds at 4294967295 in the 4-byte attribute, and is
+# whole in the 8-byte one.
+flows "ds 0 1434 5000000009" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6906
+check "341: 32-bit attribute stops at the most it holds" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "00ffffffff"
+check "267: the 8-byte attribute is whole" \
+      "$(gget $C267 0001 cur 8800 | cut -c1-18)" "00000000012a05f200"
+
+# No flows file: nothing advances.
+rm -f /tmp/pm-flows
+clock 6907
+check "no flows file: the last count stands and nothing is invented" \
+      "$(gget $C341 0001 cur 9000 | cut -c1-10)" "00ffffffff"
+flows "ds 0 1434 5000000009" "ds 1 1435 500" "ds 7 1434 5"
+send "$(tci)" 4f 0002 0000 ""
 
 # An entity that does not exist answers nothing it was not given.
 check "a Get of an instance that was never created: zeros" \

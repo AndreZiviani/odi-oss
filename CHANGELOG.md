@@ -5,6 +5,23 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the GEM port network CTP PM (ME 341) and the GEM port PM (ME 267)
+  report real downstream frames. They answered 0 for every attribute; the
+  Received GEM frames of ME 341 (attribute 4) and the Received packets of
+  ME 267 (attribute 5) now count the downstream frames of the flows of the
+  GEM port the GEM port network CTP of the same instance id names, from
+  `/proc/odi_gpon/flows`, per 15-minute interval like ME 312 (Get returns the
+  completed one, Get current data the one running). A flow created again
+  counts from zero and never takes counts from another, and a port with
+  several flows sums them. A look that cannot read the flows file adds nothing.
+  Everything else in these classes still answers 0
+  on purpose: the upstream frame count (the register runs at several times
+  the Ethernet frames, so it is not one count per GEM frame), the byte counts
+  (whether the GEM header is in them is not measured), the block counts and
+  the error counts, which nothing counts. No threshold crossing alert is
+  raised for them: the counters the thresholds guard are the ones still at 0.
+  The Ethernet classes (24, 52, 89, 296, 321, 322, 334) and ME 255 are
+  unchanged. `docs/TOOLS.md` lists which classes report what. Refs #562.
 - omcid: the OLT requests that reach a driver command the kernel refuses (the
   DSCP to P-bit map, the dot1 rate limiter of ME 298, the UNI maximum frame
   size and loopback of ME 11, the ToD info of ME 131, the GEM block length of
