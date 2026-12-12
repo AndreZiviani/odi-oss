@@ -370,8 +370,9 @@ omcid. Two ways, tried in this order:
    VID discarded: `docs/SWITCH.md`, "Extended VLAN rules", has every shape,
    what is done and what is refused. A discard is an ACL rule on the UNI
    ports; the priorities of its VID that another entry names are left out of
-   it, and `omcli bridge` shows it as `rule ext-vlan discard vid <v> pri
-   <p>`; an EtherType entry shows as `rule ext-vlan ethertype`, one a value
+   it, and the rebuild logs it (`/var/log/omcid.log`) as `rule ext-vlan
+   discard vid <v> pri <p>`; an EtherType entry shows as `rule ext-vlan
+   ethertype`, one a value
    (PPPoE two). The GEM port of a rule
    is the priority its result leaves with, through the 802.1p mapper (a rule
    that keeps the frame's priority on a mapper that splits them becomes one
@@ -389,8 +390,9 @@ omcid. Two ways, tried in this order:
 A table with no entry of either kind (no class 171 at all, or only default
 rules) stays transparent and omcid logs once `OLT rule not applied
 (<reason>), transparent`. The rules follow class 171 as the OLT changes it
-(Set, Create, Delete). `omcli bridge` lists them (`rule ext-vlan vid <v> pri
-<p>`, the VID and priority the rule matches).
+(Set, Create, Delete). Every rebuild logs them in `/var/log/omcid.log`
+(`rule ext-vlan vid <v> pri <p>`, the VID and priority the rule matches);
+`omcli bridge` does not list them, it builds one rule from its arguments.
 
 **Class 78 instead of class 171.** An OLT that sends no class 171 can name
 the tag in the VLAN tagging operation configuration data (class 78), as an
@@ -467,7 +469,7 @@ and "stick tags" would put the service VLAN on the EAPOL frames too. With
 `VLAN_EAPOL_UNTAGGED=1` and the manual tag on, three rules go beside the
 manual add-tag rule, on its GEM port:
 
-| `omcli bridge` rule | frames | what happens |
+| rule in `omcid.log` | frames | what happens |
 |---|---|---|
 | `eapol-up` | untagged EAPOL from the router | up the PON as they are, no tag |
 | `eapol-down` | untagged EAPOL from the OLT | to the router as they are |

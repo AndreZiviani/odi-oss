@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md` sent readers to `omcli bridge` to see the rules
+  omcid builds from a class 171 table and the `VLAN_EAPOL_UNTAGGED` rules.
+  `omcli bridge` builds one rule from its arguments and prints only that one;
+  the rules of every rebuild (`rule ext-vlan ...`, `rule eapol-up ...`) are
+  logged in `/var/log/omcid.log`, which is where the text now points.
 - Docs: the apply lists agreed with `omcid` and `apply.sh` again.
   `docs/SETTINGS.md` and `docs/TOOLS.md` named four VLAN keys as the ones
   omcid rebuilds in place; the code (`cfg_diff()` in `cfgstore.c`) also does
