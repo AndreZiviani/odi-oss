@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.22.0. The web UI gains the time zone setting
+  (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
+  through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
+  release SHA256SUMS, checked by `make releases`.
 - Extended VLAN treatment priority 15, "priority from the DSCP", is applied
   instead of refusing the whole class 171 table (the table of issue #526
   was one such). Command 52 now writes the switch-wide DSCP-to-priority
