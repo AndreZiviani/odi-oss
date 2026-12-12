@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- `make lint` checks the documentation references (`tools/check-doc-links.py`,
+  tested by `test/check_doc_links_test.sh`): markdown links and `file.md#anchor`
+  references in docs, READMEs, code comments and scripts must reach an existing
+  file and heading (GitHub slug rules), and a `FILE.md, "Section title"`
+  reference must name a title that is in that file. It found one reference cut
+  by a line wrap in the QoS driver comment, fixed.
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
