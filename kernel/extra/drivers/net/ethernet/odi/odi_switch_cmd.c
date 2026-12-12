@@ -16,6 +16,7 @@
 #include "odi_switch_cmd.h"
 #include "odi_switch_dal.h"
 #include "odi_switch_l2.h"
+#include "odi_switch_reg.h"
 #include "odi_gpon.h"
 #include "odi_ddm.h"
 
