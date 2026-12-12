@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: the tables of `docs/HACKING.md` (feature files, kernel parameters,
+  Kconfig symbols, build variables, `/proc` files) no longer cite source
+  line numbers: the ones checked (37 rows) pointed at a different line
+  than the one the row names, since the files changed (`odi_switch.c:200` for `host_pause`, which is at 248; `rcS:196`
+  for `modules.off`), so each row now names the file. The kernel parameter
+  table gains `odi_switch.ds_sched` and `odi_switch.ds_steer`, which the
+  driver has and `docs/SWITCH.md` describes.
 - Docs: the results of an omcid reload are listed in full wherever apply.sh
   exit codes are described. `docs/TOOLS.md` left out `no_light` and `refused`
   from the exit-1 results of `apply.sh omci`, and `docs/SETTINGS.md` left
