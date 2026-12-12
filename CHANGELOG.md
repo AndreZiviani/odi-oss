@@ -5,6 +5,28 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the Ethernet PM classes report the UNI counters, with threshold
+  crossing alerts. Ethernet PM (ME 24), Ethernet PM 3 (ME 296), Ethernet frame
+  PM downstream and upstream (ME 321, 322) and Ethernet frame extended PM
+  (ME 334) answered 0 for every attribute. They now count the Ethernet UNI of
+  the stick, switch port 0, per 15-minute interval like ME 312 (Get returns the
+  completed interval, Get current data the one running): octets, frames,
+  broadcast and multicast frames, size buckets, undersize, oversize, fragments,
+  jabbers, CRC errors, drop events and the collision counters, each from the
+  hardware counter whose meaning is the attribute's, upstream from what the port
+  received and downstream from what it sent. The counters come from the new
+  read-only `/proc/odi_sw_mib` of the switch driver (the counters
+  `diag mib dump counter port 0` shows). An attribute with no such counter (the
+  buffer overflows, SQE, the internal MAC errors, frames too long, the
+  downstream drop events) stays 0 on purpose, a wrong counter being worse than a
+  zero; `docs/TOOLS.md` gives the source of every attribute. ME 334 counts when
+  its control block names the UNI (or a bridge port of it) with no VLAN or
+  priority filter and the interval mode; any other control block answers 0.
+  The thresholds of ME 273 and 274 are now compared with the count of the
+  interval in progress, and a threshold crossing alert goes out as an alarm
+  notification, cleared at the end of the interval and on Synchronize time.
+  omcid takes room for 16 alarm bitmaps (it was 8) and a respawn from an older
+  snapshot starts from the MIB again. Refs #562.
 - Tests: `src/omci/vlan-test.sh` compares whole bridge descriptors again
   where it says it does. The helper that cuts the last rebuild out of a dry
   run used an awk `{3}` interval, which the mawk of the test image does not
@@ -24,8 +46,8 @@ listed here.
   (whether the GEM header is in them is not measured), the block counts and
   the error counts, which nothing counts. No threshold crossing alert is
   raised for them: the counters the thresholds guard are the ones still at 0.
-  The Ethernet classes (24, 52, 89, 296, 321, 322, 334) and ME 255 are
-  unchanged. `docs/TOOLS.md` lists which classes report what. Refs #562.
+  ME 52, 89 and 255 are unchanged. `docs/TOOLS.md` lists which classes
+  report what. Refs #562.
 - omcid: the OLT requests that reach a driver command the kernel refuses (the
   DSCP to P-bit map, the dot1 rate limiter of ME 298, the UNI maximum frame
   size and loopback of ME 11, the ToD info of ME 131, the GEM block length of

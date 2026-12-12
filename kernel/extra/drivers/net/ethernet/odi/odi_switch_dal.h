@@ -542,4 +542,16 @@ int odi_sw_reg_set(uint32_t addr, uint32_t value);
  */
 int odi_sw_mib_get(uint32_t port, uint32_t counter, uint64_t *value);
 
+/* The counters of the UNI port (port 0) that /proc/odi_sw_mib lists, for
+ * the OMCI Ethernet performance monitoring (src/omci/respond/pm.c): the
+ * name is the one of src/diag/src/mib.h at `counter`. Every entry resolves
+ * through odi_sw_mib_get(); test/odi_reg_test.c checks both.
+ */
+struct odi_sw_mib_name {
+	const char *name;
+	uint8_t counter;
+};
+extern const struct odi_sw_mib_name odi_sw_uni_mib[];
+extern const unsigned int odi_sw_uni_mib_n;
+
 #endif /* ODI_SWITCH_DAL_H */

@@ -77,7 +77,7 @@ static void catch_signals(int fd, uint32_t tid)
 static void usage(void)
 {
 	out("usage: omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state]\n"
-	    "             [-g file] [-m file] [-n file] [-p file] [-t file] [-i file] [-j seconds] [-k pid] [-h]\n"
+	    "             [-g file] [-m file] [-n file] [-p file] [-t file] [-u file] [-i file] [-j seconds] [-k pid] [-h]\n"
 	    "\n"
 	    "The OMCI responder: registers for redirect type 1 and answers the\n"
 	    "OLT, and serves the omcli and omcicli queues.\n"
@@ -102,6 +102,8 @@ static void usage(void)
 	    "              of /proc/odi_gpon/flows (test only)\n"
 	    "  -t file     take the PM interval clock, in seconds, from this\n"
 	    "              file instead of the monotonic clock (test only)\n"
+	    "  -u file     read the UNI port counters from this file instead of\n"
+	    "              /proc/odi_sw_mib (test only)\n"
 	    "  -i file     append the driver verbs of a reload to this file\n"
 	    "              instead of /proc/odi_init (test only)\n"
 	    "  -j seconds  how long a reload waits for O5 (test only)\n"
@@ -222,6 +224,10 @@ int main(int argc, char **argv)
 		}
 		else if (str_eq(argv[i], "-t") && i + 1 < argc) {
 			pm_clock_path = argv[++i];
+		}
+		/* -u file: the UNI port counters (the /proc/odi_sw_mib shape). */
+		else if (str_eq(argv[i], "-u") && i + 1 < argc) {
+			pm_eth_path = argv[++i];
 		}
 		else if (str_eq(argv[i], "-m") && i + 1 < argc) {
 			bridge_mac_path = argv[++i];
