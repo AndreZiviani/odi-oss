@@ -287,6 +287,10 @@ static void flows_step(void)
 	long fd = sys_open(pm_flows_path, O_RDONLY);
 	unsigned len = 0;
 
+	/* A step that cannot read adds nothing: the deltas of the one before
+	 * must not be folded in again. */
+	for (unsigned i = 0; i < FLOW_MAX; i++)
+		fl_delta[i] = 0;
 	if (fd < 0)
 		return;
 	for (;;) {

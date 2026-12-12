@@ -13,7 +13,8 @@ listed here.
   `/proc/odi_gpon/flows`, per 15-minute interval like ME 312 (Get returns the
   completed one, Get current data the one running). A flow created again
   counts from zero and never takes counts from another, and a port with
-  several flows sums them. Everything else in these classes still answers 0
+  several flows sums them. A look that cannot read the flows file adds nothing.
+  Everything else in these classes still answers 0
   on purpose: the upstream frame count (the register runs at several times
   the Ethernet frames, so it is not one count per GEM frame), the byte counts
   (whether the GEM header is in them is not measured), the block counts and

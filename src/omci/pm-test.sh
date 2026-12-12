@@ -318,6 +318,19 @@ check "341: a flow index that names another port is a new flow of that port" \
 check "341: and counts nothing for the port it left" \
       "$(gget $C341 0001 cur 9000 | cut -c1-10)" "010000000a"
 
+# A step that cannot read the flows file adds nothing: the 5 frames of the
+# step before are not counted again.
+flows "ds 0 1435 45" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6904
+check "341: a step that adds 5 frames" \
+      "$(gget $C341 0002 cur 9000 | cut -c1-10)" "010000002d"
+rm -f /tmp/pm-flows
+clock 6904
+check "341: a missing flows file does not repeat the last step" \
+      "$(gget $C341 0002 cur 9000 | cut -c1-10)" "010000002d"
+flows "ds 0 1435 45" "ds 1 1435 500" "ds 7 1434 5" "us 0 1434 20000"
+clock 6904
+
 # The attributes with no source stay 0 whatever the flows do: 341 attributes
 # 3, 5 and 6 (Transmitted frames, both byte counts) and 7 (key errors), 267
 # attributes 3, 4, 6, 7 (lost, misinserted, blocks).
