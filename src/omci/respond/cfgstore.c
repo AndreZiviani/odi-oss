@@ -705,8 +705,8 @@ int cfg_eapol_untagged(void)
 	return vlanCfg.eapol;
 }
 
-/* OMCI_MCAST_VID in CFG_ODI_PATH, odi-only: a decimal VID 1 to 4094, no sign,
- * no spaces. Empty or absent is off. Anything else is ignored whole (0, 4095,
+/* OMCI_MCAST_VID in CFG_ODI_PATH, odi-only: a decimal VID 2 to 4094, no sign,
+ * no spaces. Empty or absent is off. Anything else is ignored whole (0, 1, 4095,
  * text, a longer number) and flagged for the plan to say so once. Held in
  * vlanCfg with the other bridge keys, so a rebuild keeps the value omcid runs
  * with and an edited file takes effect on the reload (cfg_snap_diff()). */
@@ -731,7 +731,7 @@ static void mcast_vid_load(void)
 		}
 		vid = vid * 10 + (v[i] - '0');
 	}
-	if (vid < 1 || vid > 4094)
+	if (vid < 2 || vid > 4094)
 		vlanCfg.mcast_vid_bad = 1;
 	else
 		vlanCfg.mcast_vid = (uint16_t)vid;
@@ -791,7 +791,7 @@ void cfg_show_vlan(void)
 		out_fmt("mcast vid   %d (OMCI_MCAST_VID: an unbridged multicast GEM, that VID only)\n",
 			(long)vlanCfg.mcast_vid);
 	else if (vlanCfg.mcast_vid_bad)
-		out("mcast vid   OMCI_MCAST_VID is not a VID 1 to 4094, ignored\n");
+		out("mcast vid   OMCI_MCAST_VID is not a VID 2 to 4094, ignored\n");
 	if (vlanCfg.eapol)
 		out(vlanCfg.manual ?
 		    "eapol       untagged both ways (VLAN_EAPOL_UNTAGGED)\n" :
@@ -1653,7 +1653,10 @@ unsigned cfg_snap_diff(const struct cfg_snap *o, const struct cfg_snap *n)
 		m |= CFGD_CUSTOM_MCAST;
 	if (o->vlan.eapol != n->vlan.eapol)
 		m |= CFGD_EAPOL;
-	if (o->vlan.mcast_vid != n->vlan.mcast_vid)
+	/* The flag too: an unset key and an invalid value both leave the VID at 0,
+	 * and the rebuild is what says once that the value is ignored. */
+	if (o->vlan.mcast_vid != n->vlan.mcast_vid ||
+	    o->vlan.mcast_vid_bad != n->vlan.mcast_vid_bad)
 		m |= CFGD_MCAST_VID;
 	if (o->vlan.nfwdop != n->vlan.nfwdop)
 		m |= CFGD_FWDOP;

@@ -839,7 +839,7 @@ struct onu_vlan_cfg {
 	uint8_t loaded;
 	uint8_t eapol;                       /* VLAN_EAPOL_UNTAGGED=1 in odi.conf */
 	/* OMCI_MCAST_VID in odi.conf: the VID of an unbridged multicast GEM,
-	 * 1 to 4094, 0 off. mcast_vid_bad: the key is set to something else
+	 * 2 to 4094, 0 off. mcast_vid_bad: the key is set to something else
 	 * and is ignored (said once, by the plan). */
 	uint16_t mcast_vid;
 	uint8_t mcast_vid_bad;
@@ -1064,7 +1064,7 @@ int cfg_olt_tagging(void);
  * untagged under the manual tag. Whether it applies is up to the caller, which
  * needs cfg_manual_vid() >= 0. */
 int cfg_eapol_untagged(void);
-/* OMCI_MCAST_VID (odi.conf), loaded with the VLAN keys: the VID 1 to 4094 of
+/* OMCI_MCAST_VID (odi.conf), loaded with the VLAN keys: the VID 2 to 4094 of
  * the frames of a multicast GEM the OLT never attached to the bridge, 0 when
  * off. cfg_mcast_vid_bad() is 1 when the key is set to anything else (it is
  * then ignored whole). */

@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- OMCI: `OMCI_MCAST_VID` accepts only VIDs 2 to 4094, and a change of the key
+  to or from an invalid value is now seen by the reload. VID 1 is refused like
+  0 (the switch derives a VLAN row only for VIDs 2 to 4094, so a rule on VID 1
+  would have had no UNI and PON row). The reload compared only the VID, and an
+  unset key and an invalid value both leave it at 0, so empty to `abc` and
+  `apply.sh omci` reported changed=none and the "ignored" line waited for a
+  later rebuild; the flag is compared too. Review of #596.
+
 - Releases: confd v1.22.0. The web UI gains the time zone setting
   (`POSIX_TZ_STRING`, Config > Services) beside the NTP server, applied at once
   through `apply.sh tz`. The asset hashes in src/release-sha256.txt are the
@@ -195,7 +203,7 @@ listed here.
   identity set afterwards (`identity.sh replace --yes`, or the web UI).
   Refs #590
 
-- OMCI: new odi-only key `OMCI_MCAST_VID` (a VID 1 to 4094, off by default)
+- OMCI: new odi-only key `OMCI_MCAST_VID` (a VID 2 to 4094, off by default)
   for an OLT that creates the multicast GEM (class 281) and never attaches it
   to the bridge with a MAC bridge port of TP type 6: omcid had no rule for
   that GEM, so its frames were dropped at the PON port. With the key set, and

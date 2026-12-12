@@ -415,6 +415,20 @@ wait_count "$log" 'event=reload_done' $((done_n + 1)) 15 || bad "MCAST_VID clear
 check "MCAST_VID cleared: the reload sees it" \
 	"event=reload changed=vlan action=rebuild keys=OMCI_MCAST_VID" \
 	"$(grep 'event=reload ' "$log" | tail -n 1)"
+# Empty to an invalid value: the VID stays 0, but the reload must still see the
+# edit and rebuild, since the rebuild is what says the value is ignored.
+printf 'OMCI_MCAST_VID=abc\n' > "$ODI"
+old_id=$(st id)
+done_n=$(grep -c 'event=reload_done' "$log")
+kill -HUP "$pid"
+wait_done "$old_id" 15 || bad "MCAST_VID invalid: the reload did not finish"
+wait_count "$log" 'event=reload_done' $((done_n + 1)) 15 || bad "MCAST_VID invalid: no end line of the reload"
+check "MCAST_VID empty to invalid: the reload sees it" \
+	"event=reload changed=vlan action=rebuild keys=OMCI_MCAST_VID" \
+	"$(grep 'event=reload ' "$log" | tail -n 1)"
+check "MCAST_VID invalid: said once that it is ignored" "1" \
+	"$(grep -c 'OMCI_MCAST_VID is not a VID 2 to 4094, ignored' "$log" | tr -d ' ')"
+check "MCAST_VID invalid: no rule" "1" "$(mcv_n)"
 stop_omcid
 rm -f "$ODI"
 

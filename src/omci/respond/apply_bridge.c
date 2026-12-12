@@ -2190,7 +2190,7 @@ static int mcast_vid_install(const struct omci_class *c47, const struct omci_cla
 
 	if (!vid) {
 		if (cfg_mcast_vid_bad() && !mcast_vid_bad_said)
-			out("   mcast: OMCI_MCAST_VID is not a VID 1 to 4094, ignored\n");
+			out("   mcast: OMCI_MCAST_VID is not a VID 2 to 4094, ignored\n");
 		mcast_vid_bad_said = cfg_mcast_vid_bad();
 		mcast_vid_skip_said = 0;
 		return 0;
