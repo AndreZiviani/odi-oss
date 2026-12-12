@@ -359,6 +359,7 @@ uint16_t mcast_value_reject(const struct omci_class *c, uint16_t mask,
  * active group list as 24-byte table rows (G.988 9.3.29), returning the
  * byte length written: from igmpd's meter file when there is one (client,
  * time since the join, bandwidth), else from the state file. */
+#define CLS_OMCI 287
 #define CLS_MCAST_MONITOR 311
 uint32_t mcast_state_get(const char *key);
 uint16_t mcast_active_groups(uint8_t *out, uint16_t max);

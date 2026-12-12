@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a Get of the ME type table of the OMCI entity (ME 287, attribute 1)
+  now answers the class ids omcid supports, two bytes each, instead of an
+  empty list that an OLT could read as "this ONU supports nothing". The list
+  follows the model, with the gates of the MIB upload: the VoIP classes only
+  while `OMCI_POTS_PORTS` is on, the private classes 350, 370 and 373 only
+  while `OMCI_PRIVATE_ME` is on, the ONU capability class only with its
+  custom ME bit. The message type table (attribute 2) stays empty: the
+  action masks of the model come from G.988, not from what omcid handles.
+
 - Management VLAN: new odi-only keys `MGMT_VLAN` (a VID, 2 to 4094) and
   `MGMT_VLAN_ADDR` (`a.b.c.d/len`) let the router reach the web UI, ssh and
   the exporter on a VLAN of the host link, tagged, beside the untagged
