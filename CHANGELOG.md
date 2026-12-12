@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: the size of the test suites is stated as it is. `docs/HACKING.md`,
+  `docs/BUILDING.md` and `docs/IMPROVEMENTS.md` said `make test-omci` runs
+  "about 130 checks" in "seven suites" and `make test-host` "about 60 host
+  tests"; `OMCI_SUITES` in the Makefile has 20 suites with over 1,000 checks
+  and `test-host` runs about 140 tests.
 - Docs: the tables of `docs/HACKING.md` (feature files, kernel parameters,
   Kconfig symbols, build variables, `/proc` files) no longer cite source
   line numbers: the ones checked (37 rows) pointed at a different line
