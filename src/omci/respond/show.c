@@ -809,7 +809,8 @@ uint32_t cli_services(void)
 	return OMCLI_OK;
 }
 
-/* `bridge <ingressMeId> <gemPort> <dir>` -- build one N:1 all-pass rule.
+/* `bridge <ingressMeId|any> <gemPort> <dir> [vid|transparent]` -- build one
+ * N:1 rule: the manual tag of the store, the VID given, or (transparent) none.
  *
  * Explicit rather than automatic on purpose: the five-way choice of generator
  * needs the MIB tree the vendor maintains, and this is the one branch whose
@@ -1143,7 +1144,7 @@ uint32_t cli_check(void)
 uint32_t cli_help(void)
 {
 	out("omcid commands\n"
-	    "  mib [all|classId] [entityId] [--secrets]\n"
+	    "  mib [all|classId|className] [entityId] [--secrets]\n"
 	    "                                 the MIB this daemon has been told;\n"
 	    "                                 credentials masked unless --secrets\n"
 	    "  flows                          the gem flow tables, per direction\n"
@@ -1153,7 +1154,9 @@ uint32_t cli_help(void)
 	    "                                 queues, rates, gem flows (read only)\n"
 	    "  conn                           the bridge connections we built\n"
 	    "  services                       installed VLAN rule status (read only)\n"
-	    "  bridge <ingress|any> <gem> <dir>  build one N:1 all-pass rule\n"
+	    "  bridge <ingress|any> <gem> <dir 1|2|3> [vid|transparent]\n"
+	    "                                 build one N:1 rule by hand: the\n"
+	    "                                 manual tag, this VID, or no VLAN op\n"
 	    "  state                          serial, device, onu state\n"
 	    "  provision                      what the OLT provisioned: T-CONTs,\n"
 	    "                                 GEM ports, VLANs, traffic descriptors\n"
