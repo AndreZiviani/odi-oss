@@ -1736,8 +1736,8 @@ off or throttles, because the temperature scale is not verified. See
 ## Watchdog rules
 
 **The kernel (`odi_wdt`) is the only owner of the hardware watchdog.** It
-stops kicking -- so the board resets -- when any one of three independent
-rules fails. There is no separate userland process guessing at any of this
+stops kicking -- so the board resets -- when any one of four independent
+rules fails (the trial guard is a client deadline like omcid's). There is no separate userland process guessing at any of this
 from `/proc`: v1.0.2 shipped one (a "health kicker") and withdrew it the
 same day (`CHANGELOG.md`, v1.0.2) after it withheld its kick correctly on
 ISP1 but the kernel had no enforcement of its own, so the board never
@@ -1747,7 +1747,7 @@ kernel itself.
 
 | rule | deadline / floor | armed by | source |
 |---|---|---|---|
-| boot confirmation | 120 s of uptime (`ODI_WDT_USERLAND_DEADLINE_S`) | always, from boot | rcS writes `1` to `/proc/odi_wdt/userland_ok` once userland is up (unchanged from v1.0.1); `/etc/config/confirm-arp` (development) makes that wait for an ARP reply from the address in the file first (no valid address: no wait) |
+| boot confirmation | 120 s of uptime (`ODI_WDT_USERLAND_DEADLINE_S`) | always, from boot | `rcS.pon` writes `1` to `/proc/odi_wdt/userland_ok` once userland is up (unchanged from v1.0.1); `/etc/config/confirm-arp` (development) makes that wait for an ARP reply from the address in the file first (no valid address: no wait) |
 | per-client ping deadline | one per registered client, e.g. 60 s for omcid (`ODI_WDT_OMCID_DEADLINE_S`) | registration itself, counted from that moment | rcS registers each required client once, by name and deadline, with `echo "<name> <deadline_s>" > /proc/odi_wdt/register` (idempotent: re-registering just updates the deadline AND resets the clock). The client itself pings its own deadline from its own main loop with `echo "<name>" > /proc/odi_wdt/ping` -- omcid does this every 15 s (`src/omci/respond/main.c`, `wdt_ping()`), a quarter of its 60 s deadline. A registered client that never pings at all is caught the same way one that pinged once and then stalled is (fixed 2026-09-28, hardware trial rc4: a client armed only by its own first ping is never checked if that first ping never comes, which is exactly the shape a daemon stuck before it ever pings takes). Because of this, rcS only registers a client under the same conditions that will actually start it (`svc-omcid.sh`'s own `modules.off`/binary-exists gate, mirrored in rcS before the `/proc/odi_wdt/register` write) -- a kernel too old to have `/proc/odi_wdt/register` still degrades to "never checked", silently, same as before |
 | trial guard | 300 s from registration, never pinged | `trial-guard.sh`, on a trial boot, or once when the slot state cannot be read | a client like omcid's, registered as `trial 300` and released (`trial 0`) once the management path is seen working both ways or the slot is committed; unreleased, it resets a trial nobody could reach back to the committed slot (`docs/FLASHING.md`, "The trial guard") |
 | memory floor | `MemAvailable` below 2048 KB (`ODI_WDT_MEM_FLOOR_KB`) for 3 consecutive 5 s checks (`ODI_WDT_MEM_FLOOR_CONSEC`) | always, from boot | sampled by the kernel itself every tick (`si_mem_available()`, `kernel/extra/drivers/net/ethernet/odi/odi_wdt.c`) -- no userland reader to lose along with the memory it would be reporting on. Several consecutive samples, not one, so a single allocation spike does not reset a box that is otherwise fine. This is the same "OOM took the box and nothing came back" case a 20 MB `scp` into an unbounded `/tmp` produced on ISP1 (2026-09-27), now caught kernel-side instead of by a process that OOM can also kill |

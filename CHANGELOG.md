@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: the watchdog rules of `docs/SETTINGS.md` said any one of three
+  rules resets the board; its table has four (the boot confirmation, the
+  client deadlines, the memory floor and the CPU-port RX stall), and the
+  confirmation is written by `rcS.pon`, not rcS.
 - Comments: the MIPS ioctl numbering is cited from mainline
   `arch/mips/include/uapi/asm/ioctl.h`, not from `arch/rlx`, which this
   kernel does not have; rcS no longer says `apply.sh` writes the GPON verbs
