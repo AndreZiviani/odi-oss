@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/TOOLS.md` listed the results that send an identity trial back
+  without `no_light` (the ONU still dark at the cap), which
+  `identity-trial.sh` handles like the others.
 - Docs: the `diag` command list of `docs/TOOLS.md` names
   `pon get transceiver monitoring-type` and `limits`, which `diag` has and
   `src/diag/README.md` describes. The comment of `gpon_proc_parse_state()`
@@ -36,7 +39,7 @@ listed here.
   against `HOST_SERDES=2500basex` (an OpenWrt RB5009 with phylink linked at
   2.5G on v1.19.0, #554) or that `hisgmii` has not run on hardware with this
   image (community reports in `docs/QUALIFICATION.md` ran its trials and, in
-  #478, its link watch). #554 is a new row in QUALIFICATION.md.
+  #478, its link watch). The phylink row of QUALIFICATION.md cites #554.
 - Docs: `docs/TOOLS.md` said `flash set` only changes a key already in the
   XML files and that every key written is also what the stock image reads.
   The odi-only keys go to `/etc/config/odi.conf` (created by `set`, removed

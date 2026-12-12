@@ -1862,7 +1862,7 @@ changes it back, so `try` stores nothing. It writes the values to
 store (`cfgstore.c`), and starts a watcher in the background that runs
 `apply.sh omci` (170 s: omcid waits 150 s for O5) and judges the outcome:
 
-- `refused`, `timeout`, `no_services`, `sn_not_applied`, `pw_not_applied` or `failed`: the trial
+- `refused`, `timeout`, `no_light`, `no_services`, `sn_not_applied`, `pw_not_applied` or `failed` (any other result but `ok` and `held` too): the trial
   goes back at once: the RAM file is removed and `apply.sh omci --revert`
   re-registers with the stored identity (the re-registration guard lets a
   revert through and does not count it; "omcid", "Re-registrations are
