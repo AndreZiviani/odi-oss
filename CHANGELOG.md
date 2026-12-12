@@ -5,6 +5,8 @@ listed here.
 
 ## Unreleased
 
+- Help text: `igmpd -h` said the switch writes of `-w` had never run on a
+  device; `svc-igmpd.sh` runs `igmpd -w` whenever snooping is on.
 - Docs: `docs/SETTINGS.md` said the web UI applies a VLAN save with
   `apply.sh omci` (it sends `apply.sh omci-live`, which defers while an
   identity change waits), counted six keys behind the OLT identity switch
