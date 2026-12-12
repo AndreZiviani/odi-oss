@@ -282,7 +282,7 @@ void ev_start(int restart, int resumed, const char *why, uint32_t onu_state)
  *   event=reload changed=<none|vlan|identity> action=<none|rebuild|reregister|
  *                held> keys=<store key names>
  *   event=reload_step verb=<gpondeact|gponsn|gponpw|gponact> rc=<errno>
- *   event=reload_done changed=.. action=.. result=<ok|failed|timeout|
+ *   event=reload_done changed=.. action=.. result=<ok|failed|timeout|no_light|
  *                no_services|sn_not_applied|pw_not_applied|refused|held> duration_s=..
  *                [o5_s=..] services=.. [refusals=..]
  *

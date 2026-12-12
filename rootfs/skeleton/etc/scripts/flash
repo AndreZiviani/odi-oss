@@ -196,6 +196,7 @@ held() {
 	_n=$(sed -n 's/^streak \([0-9][0-9]*\)$/\1/p' "$REREG_HOLD" 2>/dev/null | head -n 1)
 	echo "flash: $1 not stored: the OLT refused the last ${_n:-few} identity changes in a row." >&2
 	echo "flash: try it with identity-trial.sh try --confirm $1=..., which stores it once the OLT accepts it." >&2
+	echo "flash: the hold also ends by itself 24 h after the last refusal (2 boots when the clock is not set); rm /etc/config/odi-reregister and a reboot clears it at once, losing only the history." >&2
 	return 0
 }
 

@@ -33,7 +33,8 @@
 #
 #   - the re-registration does not end with the ONU in O5 and services:
 #     result refused (the OLT deactivated the ONU three times, or disabled
-#     it), timeout (no O5 within the 150 s omcid waits), no_services,
+#     it), timeout (no O5 within the 150 s omcid waits), no_light (still
+#     dark at the 600 s cap: not a refusal), no_services,
 #     sn_not_applied, pw_not_applied or failed;
 #   - within WATCH_S (600 s, the MIB reset loop window) of a good result, a
 #     MIB reset loop starts on a line that had none before the trial

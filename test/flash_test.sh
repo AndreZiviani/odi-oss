@@ -375,6 +375,7 @@ printf 'streak 2\n' > "$T/hold"
 out=$(hf set LOID other 2>&1); rc=$?
 t "held: a changed LOID is refused"          "1" "$rc"
 t "held: and says why, and what to use"      "1 1" "$(printf '%s\n' "$out" | grep -c 'refused the last 2 identity changes') $(printf '%s\n' "$out" | grep -c 'identity-trial.sh try --confirm LOID=')"
+t "held: and names the way out"              "1 1" "$(printf '%s\n' "$out" | grep -c 'ends by itself 24 h after the last refusal') $(printf '%s\n' "$out" | grep -c 'rm /etc/config/odi-reregister')"
 t "held: the store keeps the old LOID"       "LOID=someone" "$(hf get LOID)"
 t "held: the same value is stored"           "LOID=someone" "$(hf set LOID someone 2>/dev/null)"
 t "held: a changed HS identity key too"      "1" "$(hf set LOID_PASSWD_OLD new >/dev/null 2>&1; echo $?)"
