@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/FLASHING.md` said nothing on the stick can check the uImage
+  CRCs (`nv slotcheck` does, running this image) and that `services` writes
+  boot breadcrumbs (`rcS` and `rcS.pon` do; `services` writes none);
+  `docs/FLASHING.md` and `docs/ACCESS.md` called `/tmp` ramfs (a tmpfs
+  capped at 8 MB). `docs/BUILDING.md` said `/etc/init.d/services` starts
+  dropbear keys-only (`svc-dropbear.sh` does, and not on a safe-mode boot a
+  power cycle led into, which `docs/ACCESS.md` did not say either), and
+  `docs/LICENSING.md` gave iproute2 as 7.2.0 (7.3.0).
 - Docs: `docs/HACKING.md` listed seven respawn daemons (igmpd is the
   eighth), three watchdog rules after boot (four), three flag sets for
   `make test-rcs` (four), three kernel options that must stay on

@@ -161,9 +161,10 @@ default for a source build.
 
 `ROOT_PW=locked` ships root with **no password at all** instead: the
 account's password field is `!`, a hash no `crypt()` ever produces, and the
-image also carries `/etc/odi-keys-only`, which `/etc/init.d/services` reads
-to start dropbear with `-s` (refuse password logins outright), so ssh does
-not even offer a password prompt. This is what the published releases build
+image also carries `/etc/odi-keys-only`, which `/etc/scripts/svc-dropbear.sh`
+reads to start dropbear with `-s` (refuse password logins outright), so ssh
+does not even offer a password prompt (except on a safe-mode boot a power
+cycle led into, `docs/SETTINGS.md`). This is what the published releases build
 with — a per-build password baked into a squashfs anyone can unpack is not
 a secret. First access to a `ROOT_PW=locked` image is through the web UI
 (`confd`, port 80 — the built-in `admin`/`admin` until a password is set).
