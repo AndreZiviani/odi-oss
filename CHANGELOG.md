@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `omcli help` (omcid) lists `vlan [cs]`, which the dispatcher and
+  `docs/TOOLS.md` have, and `mib`'s `--secrets`; its last two lines ran into
+  one (`unless --full  help`). The usage of `omcli` run with no arguments no
+  longer ends with "Read commands only for now; the setters come with their
+  payloads", which has not been true since the setters were added.
 - Docs: `docs/SETTINGS.md` sent readers to `omcli bridge` to see the rules
   omcid builds from a class 171 table and the `VLAN_EAPOL_UNTAGGED` rules.
   `omcli bridge` builds one rule from its arguments and prints only that one;
