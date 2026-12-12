@@ -1948,8 +1948,8 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   1G, a 2500basex trial and its revert, and the boot watch falling back to
   Fiber 1G with no 2.5G host left the SerDes and port words as before.
   `hisgmii` has not been run on a stick of ours, only by community reporters
-  (2.5G media converters, a UniFi gateway and an RB5009: `docs/QUALIFICATION.md`),
-  who also ran its trial, boot watch and keeper. Not run on hardware: the safe
+  (2.5G media converters and a UniFi gateway: `docs/QUALIFICATION.md`), who ran
+  its trials and, in #478, its link watch. Not run on hardware: the safe
   mode with the key set, whether the HSGQ board links in Fiber 1G, and bit 17
   of 0x214 as the sync signal beyond those runs (`test/host_serdes_test.sh`
   and `test/odi_host_forced_test.c` cover them as write sequences).
