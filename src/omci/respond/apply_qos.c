@@ -478,14 +478,16 @@ int us_queue_referenced(uint16_t pqMe)
 		if (row_u32(r, ctp, 4) == pqMe)
 			return 1;
 		/* A queue on the T-CONT of a CTP that names a queue of another
-		 * one (us_ctp_queue()): the substitute, and any queue whose Set
-		 * could change which one it is. */
-		if (us_ctp_queue((uint16_t)row_u32(r, ctp, 2),
-				 (uint16_t)row_u32(r, ctp, 4)) != row_u32(r, ctp, 4)) {
-			struct us_queue q;
+		 * one (us_ctp_queue()): it is, or with a Set could become, the
+		 * one the flow goes on, and a Set that takes the present one
+		 * off the priority of the queue named must move the flow too. */
+		{
+			struct us_queue named, q;
+			uint16_t t = (uint16_t)row_u32(r, ctp, 2);
 
-			if (us_queue_decode(pqMe, &q) &&
-			    q.tcontMe == (uint16_t)row_u32(r, ctp, 2))
+			if (us_queue_decode((uint16_t)row_u32(r, ctp, 4), &named) &&
+			    named.tcontMe != t && us_queue_decode(pqMe, &q) &&
+			    q.tcontMe == t)
 				return 1;
 		}
 	}

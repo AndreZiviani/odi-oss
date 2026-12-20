@@ -11,8 +11,9 @@ listed here.
   queue ... on tcont ...` in the omcid log, no upstream flow, so PPPoE never left,
   and `omcli check` listed the port as not set up). The flow now goes on the queue
   of the CTP's own T-CONT with the same priority, `omcli check` expects it there,
-  and omcid logs `event=us_queue ... result=other_tcont` once. A CTP that names a
-  queue of its own T-CONT is built as before. Refs #639
+  and omcid logs `event=us_queue ... result=other_tcont` once. A Set of a queue of
+  that T-CONT rebuilds the upstream, as one of the queue named does. A CTP that
+  names a queue of its own T-CONT is built as before. Refs #639
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that

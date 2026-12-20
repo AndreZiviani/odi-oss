@@ -291,6 +291,16 @@ got=$($Q cli/build/omcli check 2>&1 | grep '^queue')
 check "and the queue it uses, not the one the CTP names" "$got" \
 "queue me 8000 tcont 0 ordinal 0 (queue 0): ok
 queue me 8009 tcont 1 ordinal 0 (queue 1): ok"
+
+# The queue that stands in is Set off the priority of the queue the CTP
+# names: that Set must rebuild the upstream (a queue the plan does not hold
+# is not referenced otherwise), so the flow is not left on a queue that no
+# longer matches.
+n=$(grep -c 'us qos' /tmp/omcid-check2.log)
+inject_wait /tmp/omcid-check2.log "$(fr 0130 480a01158009 040080010005)"
+wait_for /tmp/omcid-check2.log 'us qos' 30 $((n + 1))
+got=$(grep 'gem 140' /tmp/omcid-check2.log | tail -1 | sed 's/^ *//')
+check "and the flow has no queue now" "$got" "[hw] gem 140 has no queue 8001 on tcont 8001"
 omcid_stop "$pid"
 rm -rf "$D" /var/config/odi.conf
 suite_exit
