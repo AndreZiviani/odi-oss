@@ -16,7 +16,10 @@ listed here.
   are (a vendor area that repeats the board serial or the MAC), as text or as
   raw bytes, across the line break of the dump; A0h bytes 68-83 stay blanked
   as before. `SUMMARY.txt`, `README.md`, `docs/DIAGNOSTICS.md`,
-  `docs/TOOLS.md` and the bug form say exactly what is masked. Refs #652.
+  `docs/TOOLS.md` and the bug form say exactly what is masked.
+  An identity that is one repeated byte (a GPON serial of sixteen zeros or ff,
+  never written) is no identity: it blanked every run of eight 00 or ff bytes
+  of the dumps, and is no longer collected. Refs #652.
 - CI: a pull request that changes documentation only runs the `changelog`
   and `lint` jobs and skips the jobs that build and test code (cppcheck,
   host, host-asan, diag, the omci matrix, mips-units, clean-build,

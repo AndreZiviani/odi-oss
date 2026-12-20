@@ -444,6 +444,26 @@ extract "$T/hwdef.tar.gz" "$T/hwdef"
 	ok "the factory default board serial (000000000002) is kept" ||
 	no "the factory default board serial (000000000002) is kept" "$("$real_grep" HW_SERIAL "$T/hwdef/odi-diag/config/lastgood_hs.xml")"
 
+# An identity that is one byte repeated (a serial field never written, sixteen
+# zeros in the GPON status) is no identity: as a pattern it blanked every run
+# of eight zero bytes in the dumps.
+mkdir -p "$T/gpon0"
+printf 'state 1 (O1)\nsn 0000000000000000\n' > "$T/gpon0/status"
+A0z=$(fillhex 64 00)$(hex "HSGQ            ")$(fillhex 176 00)
+dumpof "$A0z" > "$T/a0.dump"
+dumpof "$(fillhex 256 ff)" > "$T/a2.dump"
+rm -f "$T/zero.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/zero.tar.gz" > "$T/run.out" 2>&1
+extract "$T/zero.tar.gz" "$T/zero"
+Z=$T/zero/odi-diag
+# Bytes 68-83 of A0h are the module serial, blanked as before; the rest is as read.
+"$real_grep" -v '^4[0-9a-f]: \|^5[0-9a-f]: ' "$T/a0.dump" > "$T/z.ref"
+"$real_grep" -v '^4[0-9a-f]: \|^5[0-9a-f]: ' "$Z/module/a0.txt" > "$T/z.got"
+cmp -s "$T/z.ref" "$T/z.got" && cmp -s "$Z/module/a2.txt" "$T/a2.dump" &&
+	ok "a serial of sixteen zeros does not blank the runs of 00 and ff of a dump" ||
+	no "a serial of sixteen zeros does not blank the runs of 00 and ff of a dump" "$(head -n 4 "$Z/module/a2.txt")"
+
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

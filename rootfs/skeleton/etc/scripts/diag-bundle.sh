@@ -478,7 +478,20 @@ function texthex(t,   i, c, out) {
 	}
 	return out
 }
-function add(p) { if (length(p) >= 12) pat[++np] = p }
+# A pattern is a run of at least six bytes that is not one byte repeated: a
+# serial of sixteen zeros (or ff) as a pattern would blank every long run of
+# 00 or ff of a real dump, which is data, not an identity.
+function add(p,   n, i, q, f) {
+	if (length(p) < 12)
+		return
+	n = length(p) / 2
+	f = substr(p, 1, 2)
+	q = ""
+	for (i = 0; i < n; i++)
+		q = q f
+	if (q != p)
+		pat[++np] = p
+}
 function h(c) { return index("0123456789abcdef", c) - 1 }
 BEGIN { for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
 FNR == 1 { fileno++ }
@@ -819,7 +832,9 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	}' "$CONFIG_DIR/$f" >> "$idents" || fail "scrub failed: cannot list the identity in $f"
 done
 if [ -f "$work/gpon-status.raw" ]; then
-	sed -n 's/^sn \([0-9a-f]\{16\}\)$/\1/p' "$work/gpon-status.raw" > "$work/gpon.sn" ||
+	# A serial of one repeated digit (never written) is no identity, and as a rule
+	# it would turn every run of that digit in the other files into MASKED.
+	sed -n -e '/^sn 0\{16\}$/d' -e '/^sn f\{16\}$/d' -e 's/^sn \([0-9a-f]\{16\}\)$/\1/p' "$work/gpon-status.raw" > "$work/gpon.sn" ||
 		fail "scrub failed: cannot read the serial in the GPON status"
 	awk '
 	function h(c) { return index("0123456789abcdef", c) - 1 }
