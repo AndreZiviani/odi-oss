@@ -40,7 +40,9 @@ Some words used on this page:
 >   private.
 > - **Going back to the stock firmware.** Before you commit: reboot, and you
 >   are back. After you commit: the stock firmware is still in the other
->   slot and you can start it again from System > Firmware. After your first
+>   slot and you can start it again from System > Firmware. Expect it to stay
+>   on the stock firmware from then on: on the maintainer's sticks the stock
+>   firmware marked itself as the default every time. After your first
 >   *update* of odi-oss, the stock firmware is usually no longer on the
 >   stick, and your backup is the only copy.
 >   See ["Going back, and updating"](../../README.md#going-back-and-updating).
