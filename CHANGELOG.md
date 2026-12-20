@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: taking it no longer runs every file through one `sed`
+  command per secret and identity value (about 290 on a stick with a few
+  settings, 65 s in all, past the 60 s the web UI waits). A file, or a line,
+  that holds none of the values is left as it is, found by one fixed-string
+  `grep` pass, and only the lines that hold a value go through the same sed
+  script, which has the same rules in the same order. A short value, scrubbed
+  as a whole token only, is looked for as one, so the factory `user` does not
+  select every `userland` line. The bundle is byte for byte what it was; if the
+  search fails or its counts do not agree, the file goes through sed whole, as
+  before. `test/diag_scrub_test.sh` compares the two paths.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
 - OMCI: an extended VLAN table (class 171) with a double-tag row on two 0x8100
   tags, which names no S-tag (`SVLAN_TPID_8100` off), no longer leaves the whole
   table transparent. That row is left out and the rest of the table applied,

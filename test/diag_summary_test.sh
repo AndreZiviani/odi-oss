@@ -411,9 +411,11 @@ grep -q '^identity       : KEPT, taken with --full' "$T/x/odi-diag/SUMMARY.txt" 
 	no "the summary with --full says KEPT" "$(grep identity "$T/x/odi-diag/SUMMARY.txt")"
 
 # A scrub that fails on one file fails the whole bundle: no file leaves
-# unscrubbed, and no tar.gz is left behind.
+# unscrubbed, and no tar.gz is left behind. Only the lines of a file that
+# hold a value reach sed, in sub.in (test/diag_scrub_test.sh fails sed on a
+# whole file, the other way in).
 rm -f "$T/out.tar.gz"
-SED_FAIL_ON=log/messages run_bundle "$T/out.tar.gz"
+SED_FAIL_ON=/sub.in run_bundle "$T/out.tar.gz"
 rc=$?
 [ "$rc" != 0 ] && [ ! -e "$T/out.tar.gz" ] && ok "a failed scrub fails the bundle and leaves no file" ||
 	no "a failed scrub fails the bundle and leaves no file" "rc $rc: $(cat "$T/run.out")"

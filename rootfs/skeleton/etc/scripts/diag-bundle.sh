@@ -1003,14 +1003,82 @@ if [ -s "$script" ]; then
 	# loop writes. Any failure fails the bundle: a file the scrub could not
 	# rewrite would otherwise go out as collected.
 	find "$b" -type f > "$work/files" || fail "scrub failed: cannot list the bundle"
+	# Every rule is a fixed string (a value, never a pattern: the bounds of
+	# a token rule are in the command, not in the value) and a sed command
+	# runs on one line at a time, so a line holding none of the values is
+	# left unchanged by the whole script, and so is a file made of such
+	# lines. Which lines is asked of grep, one pass over the file for all
+	# the values (-F) where the script makes one pass per rule: on the
+	# stick sed took 12 s for a 160 KB log (#641). A value that is
+	# scrubbed as a whole token is looked for as one (an ERE with the same
+	# bounds as the sed commands), not as a substring: the factory
+	# USER_PASSWORD is "user", which is in every "userland" line. Only the
+	# lines that hold a value go through sed, and are put back in their
+	# place. The question is asked of the file as collected: no rule can
+	# match after another has replaced something if none matched to begin
+	# with. Whatever is not as expected (a grep that fails, a line number
+	# that is not one, counts that differ, a last line with no newline) is
+	# not trusted: the whole file goes through sed, as it always did.
+	cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 == "any" { print $2 }' | sort -u > "$work/rules.any" ||
+		fail "scrub failed: cannot list the rule values"
+	cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sed 's/[]\\.[*^$+?(){}|]/\\&/g' |
+		awk -F "$tab" '{ c = ($1 == "word") ? "A-Za-z0-9" : "0-9A-Fa-f"
+			printf "(^|[^%s])%s([^%s]|$)\n", c, $2, c }' | sort -u > "$work/rules.ere" ||
+		fail "scrub failed: cannot list the token rule values"
+	# One line per distinct token value, or the lines cannot be trusted to
+	# find them all (a sed that failed in the pipe above leaves a short
+	# list, and the status of a pipe is its last command): then every file
+	# goes through sed whole.
+	want=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sort -u | wc -l) || want=x
+	have=$(wc -l < "$work/rules.ere") || have=y
+	whole=0
+	[ "$((want))" = "$((have))" ] 2>/dev/null || whole=1
+	# scrub_whole FILE: every line through sed.
+	scrub_whole() {
+		sed -f "$script" "$1" > "$work/scrub.out" || fail "scrub failed on ${1#"$work"/}"
+		cat "$work/scrub.out" > "$1" || fail "scrub failed writing ${1#"$work"/}"
+	}
+	# scrub_file FILE
+	scrub_file() {
+		[ "$whole" = 0 ] || { scrub_whole "$1"; return; }
+		: > "$work/hit.a"
+		: > "$work/hit.b"
+		ra=1 rb=1
+		if [ -s "$work/rules.any" ]; then
+			grep -n -F -f "$work/rules.any" "$1" > "$work/hit.a" 2>/dev/null
+			ra=$?
+		fi
+		if [ -s "$work/rules.ere" ]; then
+			grep -n -E -f "$work/rules.ere" "$1" > "$work/hit.b" 2>/dev/null
+			rb=$?
+		fi
+		[ "$ra" -le 1 ] && [ "$rb" -le 1 ] || { scrub_whole "$1"; return; }
+		[ "$ra$rb" = 11 ] && return
+		cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un > "$work/hit.n" || { scrub_whole "$1"; return; }
+		if [ ! -s "$work/hit.n" ] || grep -q -v '^[0-9][0-9]*$' "$work/hit.n" ||
+			[ "$(tail -c 1 "$1" | od -An -tx1 | tr -d ' \n')" != 0a ]; then
+			scrub_whole "$1"
+			return
+		fi
+		nl=$(wc -l < "$1") || { scrub_whole "$1"; return; }
+		nh=$(wc -l < "$work/hit.n") || { scrub_whole "$1"; return; }
+		awk 'NR == FNR { h[$1] = 1; next } FNR in h' "$work/hit.n" "$1" > "$work/sub.in" || { scrub_whole "$1"; return; }
+		[ "$(wc -l < "$work/sub.in")" = "$nh" ] || { scrub_whole "$1"; return; }
+		sed -f "$script" "$work/sub.in" > "$work/sub.out" || fail "scrub failed on ${1#"$work"/}"
+		[ "$(wc -l < "$work/sub.out")" = "$nh" ] || { scrub_whole "$1"; return; }
+		awk 'FILENAME == ARGV[1] { o[++n] = $0; next } FILENAME == ARGV[2] { h[$1] = 1; next }
+			{ if (FNR in h) print o[++k]; else print } END { if (k != n) exit 3 }' \
+			"$work/sub.out" "$work/hit.n" "$1" > "$work/scrub.out" || { scrub_whole "$1"; return; }
+		[ "$(wc -l < "$work/scrub.out")" = "$nl" ] || { scrub_whole "$1"; return; }
+		cat "$work/scrub.out" > "$1" || fail "scrub failed writing ${1#"$work"/}"
+	}
 	n=0
 	while IFS= read -r f; do
 		n=$((n + 1))
-		sed -f "$script" "$f" > "$work/scrub.out" || fail "scrub failed on ${f#"$work"/}"
-		cat "$work/scrub.out" > "$f" || fail "scrub failed writing ${f#"$work"/}"
+		scrub_file "$f"
 	done < "$work/files"
 	read_all "$work/files" "$n"
-	rm -f "$work/files" "$work/scrub.out"
+	rm -f "$work/files" "$work/scrub.out" "$work"/rules.any "$work"/rules.ere "$work"/hit.? "$work"/sub.in "$work"/sub.out
 fi
 rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$rules" "$script" \
 	"$work/secrets.sorted" "$work/idents.sorted" "$work/rules.u" "$work/rules.s" "$work"/gpon-*.raw "$work/module.serial" "$work/i2c.out"
