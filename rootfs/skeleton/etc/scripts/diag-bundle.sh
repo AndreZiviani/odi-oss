@@ -978,7 +978,12 @@ script=$work/scrub.sed
 sort -u "$rules" > "$work/rules.u" || fail "scrub failed: cannot sort the rules"
 sort -t "$tab" -k1,1nr "$work/rules.u" > "$work/rules.s" || fail "scrub failed: cannot sort the rules"
 while IFS="$tab" read -r _ kind pat rep; do
-	p=$(printf '%s' "$pat" | sed 's/[]\/$*.^[]/\\&/g')
+	# Three commands, the backslash first. A bracket holding both a backslash
+	# and a slash is read differently by busybox and GNU sed (the backslash
+	# before the slash is the delimiter quote, so the backslash is not in it)
+	# and BSD sed, and a value with a backslash (a password can) was never
+	# matched, or made the pattern invalid and failed the bundle.
+	p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g')
 	[ -n "$p" ] || fail "scrub failed: cannot quote a rule"
 	case $kind in
 	word) c=A-Za-z0-9 ;;

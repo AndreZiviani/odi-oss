@@ -36,6 +36,9 @@ PW=Ploam-Pw-4711
 PSK=wifi-psk-only-here
 SHORT=user
 MAC=0a1b2c3d4eff
+# Values with a backslash: a long one and a short one (a whole token).
+BSL='ba\ck.slash12'
+BSS='x\y'
 
 mkdir -p "$T/bin" "$T/cfg" "$T/log" "$T/proc"
 for c in i2cdump i2cget i2cset nv wget; do
@@ -92,8 +95,8 @@ chmod +x "$T/bin/"*
 # Two short values with characters that mean something in a regular
 # expression, scrubbed as whole tokens: the search for them must take them
 # as text.
-printf 'GPON_SN=%s\nGPON_PLOAM_PASSWD=%s\nUSER_PASSWORD=%s\nWIFI_PSK=%s\nELAN_MAC_ADDR=%s\nLOID=lo-4242\nWAN_KEY=a.b\nAPI_TOKEN=x+(y\n' \
-	"$SN" "$PW" "$SHORT" "$PSK" "$MAC" > "$T/cfg/odi.conf"
+printf 'GPON_SN=%s\nGPON_PLOAM_PASSWD=%s\nUSER_PASSWORD=%s\nWIFI_PSK=%s\nELAN_MAC_ADDR=%s\nLOID=lo-4242\nWAN_KEY=a.b\nAPI_TOKEN=x+(y\nAPI_SECRET=%s\nPIN_KEY=%s\n' \
+	"$SN" "$PW" "$SHORT" "$PSK" "$MAC" "$BSL" "$BSS" > "$T/cfg/odi.conf"
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 spaced() { printf '%s' "$1" | sed 's/../& /g; s/ $//'; }
 PWHEX=$(hex "$PW")
@@ -129,6 +132,7 @@ printf 'a line\nwifi key %s here\nanother line\n' "$PSK" > "$T/log/only-psk.log"
 printf 'userland_ok\nusername users superuser\naXb xxy x+y (y) a.bc\n' > "$T/log/decoy.log"
 printf 'key a.b end\ntok x+(y end\n(x+(y)\n' > "$T/log/regex.log"
 printf 'a line with nothing in it\n' > "$T/log/empty-of-secrets.log"
+printf 'tok %s end\npin %s end\n(%s) x%sy\n' "$BSL" "$BSS" "$BSS" "$BSS" > "$T/log/backslash.log"
 : > "$T/log/zero.log"
 
 run_bundle() { # OUT [env...]
@@ -154,7 +158,7 @@ extract() {
 # leaks DIR: every spelling of a value that must not survive, found in a file.
 leaks() {
 	found=
-	for v in "$SN" "$PW" "$PSK" "$PWHEX" "$(printf '%s' "$PWHEX" | tr a-f A-F)" "$(spaced "$PWHEX")" \
+	for v in "$SN" "$PW" "$PSK" "$BSL" "$PWHEX" "$(printf '%s' "$PWHEX" | tr a-f A-F)" "$(spaced "$PWHEX")" \
 		0a:1b:2c:3d:4e:ff 0A-1B-2C-3D-4E-FF 0a1b.2c3d.4eff 0A1B2C3D4EFF "$MAC"; do
 		"$real_grep" -r -l -F -- "$v" "$1" > "$T/leak.out" 2>/dev/null && found="$found $v($(tr '\n' ' ' < "$T/leak.out" | sed "s|$1/||g"))"
 	done
@@ -198,6 +202,13 @@ printf 'tail without newline MASKED-5678' | cmp -s - <(tail -n 1 "$T/new/odi-dia
 	[ "$(tail -c 1 "$T/new/odi-diag/log/hex.log" | od -An -c | tr -d ' ')" = 8 ] &&
 	ok "a last line without a newline is scrubbed and stays without one" ||
 	no "a last line without a newline is scrubbed and stays without one" "$(tail -n 1 "$T/new/odi-diag/log/hex.log")"
+
+# A value with a backslash is found: the sed rule quotes it, and the search
+# takes it as text, whole-token or not.
+"$real_grep" -qx 'tok REDACTED end' "$T/new/odi-diag/log/backslash.log" && "$real_grep" -qx 'pin REDACTED end' "$T/new/odi-diag/log/backslash.log" &&
+	"$real_grep" -qx '(REDACTED) x.*y' "$T/new/odi-diag/log/backslash.log" &&
+	ok "values with a backslash are redacted, long and whole-token" ||
+	no "values with a backslash are redacted, long and whole-token" "$(cat "$T/new/odi-diag/log/backslash.log")"
 
 # ------------------------------------------- what the prefilter skips
 # SED_LOG lines: the file sed was given, and its line count. A whole file is

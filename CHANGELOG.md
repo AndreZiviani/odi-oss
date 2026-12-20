@@ -10,6 +10,11 @@ listed here.
   their polarity, and the live LOS state, so a report on a link that drops
   carries it without a reporter looking for it by hand.
   Refs [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
+- Diagnostics bundle: a secret with a backslash in it (a web UI or PLOAM
+  password can have one) is scrubbed. Its rule was quoted for `sed` without the
+  backslash, so the value was never matched and went out as collected, or the
+  pattern was invalid and the bundle failed.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
 - Diagnostics bundle: taking it no longer runs every file through one `sed`
   command per secret and identity value (about 290 on a stick with a few
   settings, 65 s in all, past the 60 s the web UI waits). A file, or a line,
