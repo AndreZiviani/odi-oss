@@ -1208,7 +1208,7 @@ void ev_vlan_fwdop_override(uint16_t inst, uint8_t code, uint8_t used)
 }
 
 /* An upstream GEM CTP names a priority queue that hangs off another T-CONT
- * than its own, and the flow was put on the queue of the CTP's T-CONT in the
+ * than its own, and the flow was put on the queue of the T-CONT of the CTP in the
  * same position (apply_qos.c, us_ctp_queue()). Once per GEM port and pair of
  * queues per omcid run: the rebuild runs after every provisioning burst. */
 void ev_us_queue(uint16_t gem, uint16_t ctp, uint16_t tcont, uint16_t named,
