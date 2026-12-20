@@ -1012,6 +1012,25 @@ port mode is set by hand (a router SFP port forced to 2.5G, as in the
 measurement above) is not affected. This is a caution, not a measured
 failure. The only report that names phylink is a MikroTik RB5009 on OpenWrt 25.12 (`mvpp2`, phylink) with an HSGQ v08 ([#554](https://github.com/AndreZiviani/odi-oss/issues/554)); the report of the RTL9302C switch on OpenWrt does not say which driver runs its port. It read `HSGQ` / `HSGQ-XPON-Stick` at 1300 MBd (1000BASE-LX) from the module and still linked at 2500baseX with auto-negotiation on. The report does not say whether the host selected 2.5G itself or was told to; mainline Linux (`drivers/net/phy/sfp.c`, 6.18.63) has a quirk that adds 2500baseX for exactly that vendor and model string pair, which would explain it, but whether the OpenWrt kernel carries it was not checked. So the caution stands for a module that reports any other vendor and model.
 
+**LOS polarity on the LL-XS2510.** The fixed EEPROM that host reads
+(`OEM` / `XPON-Stick`) has options byte 65 at 0x1C: LOS inverted (bit 2)
+plus TX_FAULT and TX_DISABLE implemented. The reporter's host (a Turris
+Omnia, Linux `sfp`) needs a device tree with LOS inverted for the stick to
+behave; the report does not say what the stock device tree shows. Its
+`rx_los: 1` with the link up was taken with the inverted one. For a module
+that declares LOS inverted, Linux (`sfp_sm_link_check_los`) takes LOS to be
+asserted when the pin reads low, so a working link with the GPIO inverted
+means the pin is low while the link is up. That fits a pin of normal
+polarity (high on loss of light), and equally a pin tied low or not driven:
+there is one reading, with the fibre in. The stock firmware does the same.
+As far as is known no stick software drives that pin, and the reporter's
+`diag i2c` edits did not reach what the host reads, so no `odi.conf` key is
+known to fix it; a host that honours LOS needs the override on its own side
+(the LOS GPIO active-low in the device tree), and a host that ignores LOS is
+not affected. Not confirmed: whether the pin follows the light (`rx_los`
+with the fibre unplugged was asked for). See
+[#646](https://github.com/AndreZiviani/odi-oss/issues/646).
+
 The HSGQ XPON stick is the same board as far as this image can see (the
 same U-Boot, environment and flash layout), and its stock firmware runs
 one of these two. Nothing on the board says which stick it is, so the key

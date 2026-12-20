@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: a note on the Luleey LL-XS2510 LOS polarity. A host that reads the
+  fixed `OEM` / `XPON-Stick` EEPROM sees LOS declared inverted (options byte
+  0x1C) and, in the one report, needed a device tree with LOS inverted; as far
+  as is known the stick does not drive that pin, so the fix is on the host.
+  Whether the pin follows the light is not yet confirmed. Refs #646.
 - OMCI: `omcli --inject` and the frames ring carry a whole extended frame
   (device identifier `0x0b`, up to 1980 bytes). `omcli frames` shows one in full
   instead of its first 48 bytes, masked by the extended layout, so a capture
