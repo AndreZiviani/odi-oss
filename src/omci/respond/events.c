@@ -1207,6 +1207,36 @@ void ev_vlan_fwdop_override(uint16_t inst, uint8_t code, uint8_t used)
 	ev_emit(&e, EV_SEV_NOTICE);
 }
 
+/* An upstream GEM CTP names a priority queue that hangs off another T-CONT
+ * than its own, and the flow was put on the queue of the CTP's T-CONT in the
+ * same position (apply_qos.c, us_ctp_queue()). Once per GEM port and pair of
+ * queues per omcid run: the rebuild runs after every provisioning burst. */
+void ev_us_queue(uint16_t gem, uint16_t ctp, uint16_t tcont, uint16_t named,
+		 uint16_t used)
+{
+	static struct { uint16_t gem, named, used; } seen[32];
+	static int nseen;
+	struct evline e;
+
+	for (int k = 0; k < nseen; k++)
+		if (seen[k].gem == gem && seen[k].named == named && seen[k].used == used)
+			return;
+	if (nseen < 32) {
+		seen[nseen].gem = gem;
+		seen[nseen].named = named;
+		seen[nseen].used = used;
+		nseen++;
+	}
+	ev_begin(&e, "us_queue");
+	ev_num(&e, "gem", gem);
+	ev_num(&e, "ctp", ctp);
+	ev_num(&e, "tcont", tcont);
+	ev_num(&e, "named", named);
+	ev_num(&e, "used", used);
+	ev_str(&e, "result", "other_tcont");
+	ev_emit(&e, EV_SEV_NOTICE);
+}
+
 /* The OLT locked or unlocked an Ethernet UNI (apply_uni.c). action is
  * applied (OMCI_UNI_LOCK=1: the host link goes down now, and with it the
  * web UI and ssh, so the line is a warning and is sent before the port is
