@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Docs: new guide `docs/guide/troubleshooting.md`, "When something does not
+  work", in plain language and by symptom: no light, not registered (O1 to
+  O4, O7), O5 but no internet, drops, slow upload on a 2.5G router port,
+  a web UI that cannot be reached and the safe mode, a trial that went back
+  to the previous image, and the "Not live" bar. Each part gives the likely
+  causes in order, what to check in the web UI and the log, and links the
+  reference. Four Mermaid diagrams: where to start, the ONU states, who
+  started a drop, and the trial boot.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that
