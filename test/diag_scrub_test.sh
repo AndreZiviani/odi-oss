@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Andre Ziviani
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+#
+# The scrub of rootfs/skeleton/etc/scripts/diag-bundle.sh and its prefilter
+# (#641): only the lines that hold a rule value are run through sed, and a
+# file with none is not read by sed at all.
+#
+# What is checked, with every device command a stub:
+#   - the bundle is byte for byte the one the scrub made when every file was
+#     run through sed (GREP_MODE=fail: the line search fails, so the script
+#     falls back to the whole file),
+#     for secrets of every kind in the rules: a long value, a short value
+#     that is scrubbed as a whole token, the same in hex and spaced hex, the
+#     serial and the MACs in each spelling, a value that is in one file only
+#     and a decoy that holds a rule value as a piece of a longer word;
+#   - the prefilter does skip: sed is not given a file with no value in it,
+#     and is given only the lines that have one of a file that has some;
+#   - no value is left in the bundle, and the check that says so does fail
+#     when the search says "no match" for every file, so the test cannot
+#     pass by accident;
+#   - a file whose last line has no newline, and a file in which every line
+#     holds a value, come out as the whole-file scrub makes them.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+B=$PWD/rootfs/skeleton/etc/scripts/diag-bundle.sh
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { echo "ok    $1"; pass=$((pass + 1)); }
+no() { echo "FAIL  $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/        /'; fail=$((fail + 1)); }
+
+SN=ABCD12345678
+PW=Ploam-Pw-4711
+PSK=wifi-psk-only-here
+SHORT=user
+MAC=0a1b2c3d4eff
+# Values with a backslash: a long one and a short one (a whole token).
+BSL='ba\ck.slash12'
+BSS='x\y'
+
+mkdir -p "$T/bin" "$T/cfg" "$T/log" "$T/proc"
+for c in i2cdump i2cget i2cset nv wget; do
+	printf '#!/bin/sh\nexit 1\n' > "$T/bin/$c"
+done
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/diag"
+printf '#!/bin/sh\necho "[ 1.0] a clean kernel line"\n' > "$T/bin/dmesg"
+printf '#!/bin/sh\necho "a clean syslog line"\n' > "$T/bin/logread"
+printf '#!/bin/sh\necho "Tue Dec 15 12:00:00 UTC 2026"\n' > "$T/bin/date"
+printf '#!/bin/sh\necho " 12:00:00 up 1 day"\n' > "$T/bin/uptime"
+cat > "$T/bin/omcli" <<EOF
+#!/bin/sh
+case "\$1" in
+state) printf 'serial     : %s\nonu state  : O5\n' "$SN" ;;
+frames) printf 'frames, nothing to hide\n' > "\$3" ;;
+voip) [ "\$2" = --secrets-list ] || echo voip ;;
+*) echo "\$1" ;;
+esac
+EOF
+# sed logs the file it is given with a script (-f), the scrub, and the number
+# of lines it reads from it. SED_LOG is set for a run that wants the list.
+real_sed=$(command -v sed)
+cat > "$T/bin/sed" <<STUB
+#!/bin/sh
+# SED_FAIL_ON makes sed fail on a file whose path contains it.
+case "\${SED_FAIL_ON:-}" in ?*) for a; do case "\$a" in *"\$SED_FAIL_ON"*) echo "sed: injected failure" >&2; exit 1 ;; esac; done ;; esac
+# SED_BREAK makes the sed that escapes the token values for the search fail.
+case "\$1" in *'+?'*) [ -z "\${SED_BREAK:-}" ] || exit 1 ;; esac
+if [ "\$1" = -f ] && [ -n "\${SED_LOG:-}" ]; then
+	printf '%s %s\n' "\$3" "\$(wc -l < "\$3" | tr -d ' ')" >> "\$SED_LOG"
+fi
+exec "$real_sed" "\$@"
+STUB
+# grep as the scrub asks for the lines with a value (grep -n -F -f LIST FILE,
+# and -E for the token values) answers by GREP_MODE: fail = status 2, so the
+# whole file goes through sed, the scrub as it was before the prefilter;
+# none = "no match" for every file, a search that skips what it should not.
+# Every other grep is the real one.
+real_grep=$(command -v grep)
+cat > "$T/bin/grep" <<STUB
+#!/bin/sh
+case "\$1 \$2 \$3" in "-n -F -f" | "-n -E -f")
+	case "\${GREP_MODE:-}" in
+	none) exit 1 ;;
+	fail) exit 2 ;;
+	short) # busybox grep on a full /tmp: the first lines written, exit 0
+		"$real_grep" "\$@" | head -n 1
+		exit 0 ;;
+	esac ;;
+esac
+exec "$real_grep" "\$@"
+STUB
+# sort as a full /tmp leaves it: busybox sort exits 0 with an empty file when a
+# small output cannot be written. SORT_EMPTY makes the sort of the rules by
+# length (sort -t) do that.
+real_sort=$(command -v sort)
+cat > "$T/bin/sort" <<STUB
+#!/bin/sh
+[ "\$1" = -t ] && [ -n "\${SORT_EMPTY:-}" ] && exit 0
+exec "$real_sort" "\$@"
+STUB
+chmod +x "$T/bin/"*
+
+# The config store: a long secret, a short one (a whole-token scrub), a
+# secret that only one log holds, the serial, the MACs, a short LOID.
+# Two short values with characters that mean something in a regular
+# expression, scrubbed as whole tokens: the search for them must take them
+# as text.
+printf 'GPON_SN=%s\nGPON_PLOAM_PASSWD=%s\nUSER_PASSWORD=%s\nWIFI_PSK=%s\nELAN_MAC_ADDR=%s\nLOID=lo-4242\nWAN_KEY=a.b\nAPI_TOKEN=x+(y\nAPI_SECRET=%s\nPIN_KEY=%s\n' \
+	"$SN" "$PW" "$SHORT" "$PSK" "$MAC" "$BSL" "$BSS" > "$T/cfg/odi.conf"
+hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+spaced() { printf '%s' "$1" | sed 's/../& /g; s/ $//'; }
+PWHEX=$(hex "$PW")
+{
+	i=0
+	while [ "$i" -lt 1500 ]; do
+		i=$((i + 1))
+		echo "omcid: event=tick n=$i state=O5 rx=-22.9 class=277 userland_ok"
+	done
+	echo "login with $PW failed"
+	echo "serial $SN and abcd12345678 and ${SN#????}"
+	echo "user=user, userland_ok, a user. (user)"
+} > "$T/log/messages"
+# No value in it: only lookalikes that are not a rule value.
+i=0
+while [ "$i" -lt 800 ]; do
+	i=$((i + 1))
+	echo "omcid: event=tick n=$i state=O5 rx=-22.9 class=277 a1b2c3 ABCD1234 Ploam-Pw wifi-psk"
+done > "$T/log/clean.log"
+# The secret that is in this one file only, and nowhere else in the bundle.
+printf 'a line\nwifi key %s here\nanother line\n' "$PSK" > "$T/log/only-psk.log"
+# Hex and spaced hex of a secret, the serial in the spellings a log prints
+# the MAC in, and a file that does not end in a newline.
+{
+	echo "dump $PWHEX end"
+	echo "dump $(printf '%s' "$PWHEX" | tr a-f A-F) end"
+	echo "dump $(spaced "$PWHEX") end"
+	echo "mac 0a:1b:2c:3d:4e:ff 0A-1B-2C-3D-4E-FF 0a1b.2c3d.4eff 0A1B2C3D4EFF"
+	printf 'tail without newline %s' "$SN"
+} > "$T/log/hex.log"
+# A decoy: the short value only inside longer words, which a whole-token
+# rule leaves alone, though the file holds the value as a substring.
+printf 'userland_ok\nusername users superuser\naXb xxy x+y (y) a.bc\n' > "$T/log/decoy.log"
+printf 'key a.b end\ntok x+(y end\n(x+(y)\n' > "$T/log/regex.log"
+printf 'a line with nothing in it\n' > "$T/log/empty-of-secrets.log"
+printf 'tok %s end\npin %s end\n(%s) x%sy\n' "$BSL" "$BSS" "$BSS" "$BSS" > "$T/log/backslash.log"
+: > "$T/log/zero.log"
+
+run_bundle() { # OUT [env...]
+	out=$1
+	shift
+	env "$@" CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/nogpon" PROC_DIR="$T/proc" \
+		PATH="$T/bin:$PATH" METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$out" > "$T/run.out" 2>&1
+}
+# extract TAR DIR: the bundle unpacked, with the lines that differ between
+# two runs of the same input (the clock, a PID, a temporary name) set to a
+# fixed text.
+extract() {
+	rm -rf "$2"
+	mkdir -p "$2"
+	tar -xzf "$1" -C "$2" 2>/dev/null
+	for f in "$2"/odi-diag/README.md "$2"/odi-diag/MANIFEST.txt "$2"/odi-diag/uptime.txt "$2"/odi-diag/ps.txt "$2"/odi-diag/df.txt; do
+		[ -f "$f" ] || continue
+		sed -e 's/^Image: .*//' -e 's/^created .*//' -e 's/^uptime: .*//' -e 's/^Taken: .*//' "$f" > "$f.n" && mv "$f.n" "$f"
+	done
+	# meminfo.txt and the uptime in SUMMARY.txt are read from the machine the
+	# test runs on (a Linux runner has them, macOS does not), and change
+	# between two runs: the numbers are set to a fixed text, the lines stay.
+	if [ -f "$2/odi-diag/meminfo.txt" ]; then
+		sed -e 's/:  *[0-9][0-9]*/: N/' "$2/odi-diag/meminfo.txt" > "$2/odi-diag/meminfo.n" && mv "$2/odi-diag/meminfo.n" "$2/odi-diag/meminfo.txt"
+	fi
+	if [ -f "$2/odi-diag/SUMMARY.txt" ]; then
+		sed -e 's/^\(uptime *:\).*/\1 -/' "$2/odi-diag/SUMMARY.txt" > "$2/odi-diag/SUMMARY.n" && mv "$2/odi-diag/SUMMARY.n" "$2/odi-diag/SUMMARY.txt"
+	fi
+	# ps, df and the byte counts of MANIFEST.txt follow the machine, not the scrub.
+	rm -f "$2"/odi-diag/ps.txt "$2"/odi-diag/df.txt "$2"/odi-diag/MANIFEST.txt "$2"/odi-diag/rss.txt
+}
+# leaks DIR: every spelling of a value that must not survive, found in a file.
+leaks() {
+	found=
+	for v in "$SN" "$PW" "$PSK" "$BSL" "$PWHEX" "$(printf '%s' "$PWHEX" | tr a-f A-F)" "$(spaced "$PWHEX")" \
+		0a:1b:2c:3d:4e:ff 0A-1B-2C-3D-4E-FF 0a1b.2c3d.4eff 0A1B2C3D4EFF "$MAC"; do
+		"$real_grep" -r -l -F -- "$v" "$1" > "$T/leak.out" 2>/dev/null && found="$found $v($(tr '\n' ' ' < "$T/leak.out" | sed "s|$1/||g"))"
+	done
+	LEAKED=$found
+	[ -z "$found" ]
+}
+
+# ------------------------------------------- the same bundle as before
+run_bundle "$T/ref.tar.gz" GREP_MODE=fail SED_LOG="$T/sed.ref"
+[ "$(tail -n 1 "$T/run.out")" = "$T/ref.tar.gz" ] && ok "reference run (every file through sed): the bundle is written" ||
+	no "reference run: the bundle is written" "$(cat "$T/run.out")"
+run_bundle "$T/new.tar.gz" SED_LOG="$T/sed.new"
+[ "$(tail -n 1 "$T/run.out")" = "$T/new.tar.gz" ] && ok "prefilter run: the bundle is written" ||
+	no "prefilter run: the bundle is written" "$(cat "$T/run.out")"
+extract "$T/ref.tar.gz" "$T/ref"
+extract "$T/new.tar.gz" "$T/new"
+if diff -r "$T/ref" "$T/new" > "$T/diff.out" 2>&1; then
+	ok "every file of the bundle is byte for byte what the scrub of every file made"
+else
+	no "every file of the bundle is byte for byte what the scrub of every file made" "$(head -n 20 "$T/diff.out")"
+fi
+[ -s "$T/new/odi-diag/log/messages" ] && [ -s "$T/new/odi-diag/log/hex.log" ] && ok "the sample has the files the test compares" ||
+	no "the sample has the files the test compares"
+
+# ------------------------------------------- the scrub did its work
+if leaks "$T/new/odi-diag"; then
+	ok "no secret, serial or MAC is left in any file, in any spelling"
+else
+	no "no secret, serial or MAC is left in any file, in any spelling" "left:$LEAKED"
+fi
+"$real_grep" -qx 'a line' "$T/new/odi-diag/log/only-psk.log" && ! "$real_grep" -q -F "$PSK" "$T/new/odi-diag/log/only-psk.log" &&
+	"$real_grep" -q 'wifi key REDACTED here' "$T/new/odi-diag/log/only-psk.log" &&
+	ok "a secret that is in one file only is redacted there" ||
+	no "a secret that is in one file only is redacted there" "$(cat "$T/new/odi-diag/log/only-psk.log")"
+"$real_grep" -q 'userland_ok' "$T/new/odi-diag/log/decoy.log" && "$real_grep" -q 'superuser' "$T/new/odi-diag/log/decoy.log" &&
+	ok "a short value inside longer words is left alone" || no "a short value inside longer words is left alone"
+"$real_grep" -q 'REDACTED=REDACTED, userland_ok, a REDACTED. (REDACTED)' "$T/new/odi-diag/log/messages" &&
+	ok "a short value as a whole token is redacted" ||
+	no "a short value as a whole token is redacted" "$(tail -n 2 "$T/new/odi-diag/log/messages")"
+printf 'tail without newline MASKED-5678' | cmp -s - <(tail -n 1 "$T/new/odi-diag/log/hex.log" | tr -d '\n') &&
+	[ "$(tail -c 1 "$T/new/odi-diag/log/hex.log" | od -An -c | tr -d ' ')" = 8 ] &&
+	ok "a last line without a newline is scrubbed and stays without one" ||
+	no "a last line without a newline is scrubbed and stays without one" "$(tail -n 1 "$T/new/odi-diag/log/hex.log")"
+
+# A value with a backslash is found: the sed rule quotes it, and the search
+# takes it as text, whole-token or not.
+"$real_grep" -qx 'tok REDACTED end' "$T/new/odi-diag/log/backslash.log" && "$real_grep" -qx 'pin REDACTED end' "$T/new/odi-diag/log/backslash.log" &&
+	"$real_grep" -qx '(REDACTED) x.*y' "$T/new/odi-diag/log/backslash.log" &&
+	ok "values with a backslash are redacted, long and whole-token" ||
+	no "values with a backslash are redacted, long and whole-token" "$(cat "$T/new/odi-diag/log/backslash.log")"
+
+# ------------------------------------------- what the prefilter skips
+# SED_LOG lines: the file sed was given, and its line count. A whole file is
+# a path in the work directory under log/ or pon/; the selected lines of a
+# file are sub.in.
+linesref=$(awk '{ n += $2 } END { print n + 0 }' "$T/sed.ref")
+linesnew=$(awk '{ n += $2 } END { print n + 0 }' "$T/sed.new")
+[ "$linesnew" -lt "$((linesref / 10))" ] && ok "sed read $linesnew lines, not $linesref" ||
+	no "sed read $linesnew lines, not $linesref"
+for f in clean.log empty-of-secrets.log zero.log; do
+	"$real_grep" -q "/log/$f " "$T/sed.new" && no "sed is not given log/$f (no value in it)" ||
+		ok "sed is not given log/$f (no value in it)"
+done
+for f in messages only-psk.log hex.log decoy.log regex.log; do
+	"$real_grep" -q "/log/$f " "$T/sed.ref" && ok "the reference run gave sed log/$f whole" ||
+		no "the reference run gave sed log/$f whole"
+done
+"$real_grep" -q "/sub.in " "$T/sed.new" && ok "sed is given the selected lines (sub.in)" || no "sed is given the selected lines (sub.in)"
+# messages has 1500 clean lines and four with a value: sed read a handful.
+subtotal=$(awk '$1 ~ /sub.in$/ { n += $2 } END { print n + 0 }' "$T/sed.new")
+[ "$subtotal" -le 40 ] && ok "of $linesref lines the files hold, sed read $subtotal selected ones" ||
+	no "of $linesref lines the files hold, sed read $subtotal selected ones"
+
+# ------------------------------------------- the test sees a bad prefilter
+run_bundle "$T/none.tar.gz" GREP_MODE=none SED_LOG="$T/sed.none"
+extract "$T/none.tar.gz" "$T/none"
+if leaks "$T/none/odi-diag"; then
+	no "a prefilter that skips every file leaves values behind, and the leak check sees them"
+else
+	ok "a prefilter that skips every file leaves values behind, and the leak check sees them"
+fi
+if diff -r "$T/ref" "$T/none" > /dev/null 2>&1; then
+	no "a prefilter that skips every file changes the bundle, and the comparison sees it"
+else
+	ok "a prefilter that skips every file changes the bundle, and the comparison sees it"
+fi
+
+# ------------------------------------------- the whole-file path
+"$real_grep" -qx 'key REDACTED end' "$T/new/odi-diag/log/regex.log" && "$real_grep" -qx 'tok REDACTED end' "$T/new/odi-diag/log/regex.log" &&
+	"$real_grep" -qx '(REDACTED)' "$T/new/odi-diag/log/regex.log" &&
+	ok "short values with a . or a + ( in them are redacted as whole tokens" ||
+	no "short values with a . or a + ( in them are redacted as whole tokens" "$(cat "$T/new/odi-diag/log/regex.log")"
+"$real_grep" -qx 'aXb xxy x+y (y) a.bc' "$T/new/odi-diag/log/decoy.log" && ok "and what only looks like them is left alone" ||
+	no "and what only looks like them is left alone" "$(cat "$T/new/odi-diag/log/decoy.log")"
+
+# A search that fails sends every file through sed: that is the reference
+# run itself, and the bundle is written.
+[ -s "$T/sed.ref" ] && ! "$real_grep" -q '/sub.in ' "$T/sed.ref" && ok "a failed search scrubs the whole files" ||
+	no "a failed search scrubs the whole files"
+# A token list that cannot be built (sed fails on the expression that
+# escapes the values) is noticed: every file goes through sed whole, and the
+# bundle is the same.
+run_bundle "$T/brk.tar.gz" SED_BREAK=1 SED_LOG="$T/sed.brk"
+extract "$T/brk.tar.gz" "$T/brk"
+diff -r "$T/ref" "$T/brk" > /dev/null 2>&1 && ok "a token list that fails to build: the bundle is the reference one" ||
+	no "a token list that fails to build: the bundle is the reference one" "$(diff -r "$T/ref" "$T/brk" | head)"
+"$real_grep" -q '/sub.in ' "$T/sed.brk" && no "and no file is cut to its selected lines" || ok "and no file is cut to its selected lines"
+# A sed that fails fails the bundle, on the selected lines and on a whole file.
+for how in "SED_FAIL_ON=/sub.in" "GREP_MODE=fail SED_FAIL_ON=log/messages"; do
+	rm -f "$T/sf.tar.gz"
+	# shellcheck disable=SC2086
+	run_bundle "$T/sf.tar.gz" $how
+	rc=$?
+	[ "$rc" != 0 ] && [ ! -e "$T/sf.tar.gz" ] && "$real_grep" -q 'scrub failed' "$T/run.out" &&
+		ok "a failed sed fails the bundle and leaves no file ($how)" ||
+		no "a failed sed fails the bundle and leaves no file ($how)" "rc $rc: $(cat "$T/run.out")"
+done
+# A line search whose output was cut short and that exits 0 (busybox grep on a
+# full /tmp) is noticed by the count: the files go through sed whole.
+run_bundle "$T/short.tar.gz" GREP_MODE=short SED_LOG="$T/sed.short"
+extract "$T/short.tar.gz" "$T/short"
+if [ -s "$T/short.tar.gz" ] && leaks "$T/short/odi-diag"; then
+	ok "a cut-short line search (exit 0) leaves no value behind"
+else
+	no "a cut-short line search (exit 0) leaves no value behind" "left:${LEAKED:-}"
+fi
+diff -r "$T/ref" "$T/short" > /dev/null 2>&1 && ok "and the bundle is the reference one" ||
+	no "and the bundle is the reference one" "$(diff -r "$T/ref" "$T/short" | head)"
+# A sort of the rules that exits 0 and writes nothing (a full /tmp, busybox)
+# must not read as "no rules, nothing to scrub".
+rm -f "$T/se.tar.gz"
+run_bundle "$T/se.tar.gz" SORT_EMPTY=1
+rc=$?
+[ "$rc" != 0 ] && [ ! -e "$T/se.tar.gz" ] && "$real_grep" -q 'scrub failed' "$T/run.out" &&
+	ok "a sort of the rules that wrote nothing fails the bundle and leaves no file" ||
+	no "a sort of the rules that wrote nothing fails the bundle and leaves no file" "rc $rc: $(cat "$T/run.out")"
+# Every line holds a value, so every line is selected.
+printf '%s\n' "serial $SN one" "serial $SN two" "pw $PW three" > "$T/log/all.log"
+run_bundle "$T/all.tar.gz" SED_LOG="$T/sed.all"
+extract "$T/all.tar.gz" "$T/all"
+run_bundle "$T/allref.tar.gz" GREP_MODE=fail
+extract "$T/allref.tar.gz" "$T/allref"
+diff -r "$T/allref" "$T/all" > /dev/null 2>&1 && ok "a file whose every line holds a value is as the whole-file scrub makes it" ||
+	no "a file whose every line holds a value is as the whole-file scrub makes it" "$(diff -r "$T/allref" "$T/all" | head)"
+[ "$("$real_grep" -c 'MASKED-5678' "$T/all/odi-diag/log/all.log")" = 2 ] && ok "and it is scrubbed" || no "and it is scrubbed"
+# A file whose last line has no newline goes through sed whole (hex.log, in
+# the first comparison, ends so, and is the same as the reference).
+"$real_grep" -q '/log/hex.log ' "$T/sed.new" && ok "a file with no newline at the end is given to sed whole" ||
+	no "a file with no newline at the end is given to sed whole"
+
+echo
+echo "diag_scrub_test: $pass passed, $fail failed"
+[ "$fail" = 0 ]

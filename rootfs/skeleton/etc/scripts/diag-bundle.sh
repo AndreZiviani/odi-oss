@@ -24,7 +24,7 @@
 # (lastgood.xml, lastgood_hs.xml, odi.conf) with every secret value
 # replaced by REDACTED, and under pon/ the GPON and OMCI state: diag (ONU
 # state, alarms, GEM flows, port counters, the PON queue registers that
-# cmd 23 and 25 write), /proc/odi_gpon/ (status, counters, flows, ploam,
+# cmd 23 and 25 write, DSF_LOS_SETUP), /proc/odi_gpon/ (status, counters, flows, ploam,
 # cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
 # FwdOp override; numbers only), voip (masked), and the MIB
@@ -170,6 +170,9 @@ GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
 PROC_DIR=${PROC_DIR:-/proc}
 PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +239 (docs/SWITCH.md)
 PONQ_WORDS=240
+# DSF_LOS_SETUP: which loss-of-signal sources count, their polarity, and the live
+# state (bit 8 the optics LOS, bit 10 the clock LOS), read in the same diag run.
+DSF_LOS_SETUP=0x701040
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
 I2C_PAGES="2 3 0 4 5 6"
@@ -210,10 +213,13 @@ size_of() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 
 # step NAME CMD ARGS...: run CMD under timeout into odi-diag/NAME, and
 # return its status.
+# fd 9 is closed for the command: it is the page lock of module_pages, and the
+# busybox timeout watcher would keep it held for up to a second after the
+# command exits, so a bundle started right after would find the lock taken.
 step() {
 	name=$1
 	shift
-	timeout "$STEP_TIMEOUT_S" "$@" > "$b/$name" 2>&1
+	timeout "$STEP_TIMEOUT_S" "$@" > "$b/$name" 2>&1 9>&-
 	rc=$?
 	manifest "$rc" "$(size_of "$b/$name")" "$name"
 	return "$rc"
@@ -317,7 +323,7 @@ mkdir "$b/pon"
 # The transceiver reads are the ones the exporter makes on every scrape;
 # SUMMARY.txt takes the optics from them.
 printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" \
-	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" \
+	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
 	"pon get transceiver rx-power" "pon get transceiver tx-power" \
 	"pon get transceiver temperature" "pon get transceiver bias-current" \
 	"pon get transceiver voltage" |
@@ -449,7 +455,7 @@ fi
 # the EXIT trap, which writes restore_page while it is set. The page
 # select is the only write the kernel accepts on this bus (docs/TOOLS.md),
 # and a flock keeps two bundles from interleaving their selects.
-i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1; }
+i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1 9>&-; }
 # gn25l95_table2: with page 2 selected on a GN25L95, the words of its
 # configuration table that set the modulation, decoded: ER_CTRL (0xa5; bit 0
 # is the automatic extinction-ratio loop, which lowers the modulation while
@@ -974,8 +980,19 @@ manifest "$?" "$(size_of "$b/SUMMARY.txt")" SUMMARY.txt
 script=$work/scrub.sed
 sort -u "$rules" > "$work/rules.u" || fail "scrub failed: cannot sort the rules"
 sort -t "$tab" -k1,1nr "$work/rules.u" > "$work/rules.s" || fail "scrub failed: cannot sort the rules"
+# busybox sort exits 0 with an empty file when a small output cannot be
+# written (a full /tmp): no rules would then mean no scrub, and the bundle
+# would go out as collected. The count is made into a pipe, which cannot fill.
+nrules=$(sort -u "$rules" | wc -l) || fail "scrub failed: cannot count the rules"
+[ "$((nrules))" = "$(($(wc -l < "$work/rules.u")))" ] && [ "$((nrules))" = "$(($(wc -l < "$work/rules.s")))" ] ||
+	fail "scrub failed: the sorted rules are not the $((nrules)) rules written"
 while IFS="$tab" read -r _ kind pat rep; do
-	p=$(printf '%s' "$pat" | sed 's/[]\/$*.^[]/\\&/g')
+	# Three commands, the backslash first. A bracket holding both a backslash
+	# and a slash is read differently by busybox and GNU sed (the backslash
+	# before the slash is the delimiter quote, so the backslash is not in it)
+	# and BSD sed, and a value with a backslash (a password can) was never
+	# matched, or made the pattern invalid and failed the bundle.
+	p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g')
 	[ -n "$p" ] || fail "scrub failed: cannot quote a rule"
 	case $kind in
 	word) c=A-Za-z0-9 ;;
@@ -1003,14 +1020,103 @@ if [ -s "$script" ]; then
 	# loop writes. Any failure fails the bundle: a file the scrub could not
 	# rewrite would otherwise go out as collected.
 	find "$b" -type f > "$work/files" || fail "scrub failed: cannot list the bundle"
+	# Every rule is a fixed string (a value, never a pattern: the bounds of
+	# a token rule are in the command, not in the value) and a sed command
+	# runs on one line at a time, so a line holding none of the values is
+	# left unchanged by the whole script, and so is a file made of such
+	# lines. Which lines is asked of grep, one pass over the file for all
+	# the values (-F) where the script makes one pass per rule: on the
+	# stick sed took 12 s for a 160 KB log (#641). A value that is
+	# scrubbed as a whole token is looked for as one (an ERE with the same
+	# bounds as the sed commands), not as a substring: the factory
+	# USER_PASSWORD is "user", which is in every "userland" line. Only the
+	# lines that hold a value go through sed, and are put back in their
+	# place. The question is asked of the file as collected: no rule can
+	# match after another has replaced something if none matched to begin
+	# with. Whatever is not as expected (a grep that fails, a line number
+	# that is not one, counts that differ, a last line with no newline) is
+	# not trusted: the whole file goes through sed, as it always did.
+	cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 == "any" { print $2 }' | sort -u > "$work/rules.any" ||
+		fail "scrub failed: cannot list the rule values"
+	cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sed 's/[]\\.[*^$+?(){}|]/\\&/g' |
+		awk -F "$tab" '{ c = ($1 == "word") ? "A-Za-z0-9" : "0-9A-Fa-f"
+			printf "(^|[^%s])%s([^%s]|$)\n", c, $2, c }' | sort -u > "$work/rules.ere" ||
+		fail "scrub failed: cannot list the token rule values"
+	# One line per distinct token value, or the lines cannot be trusted to
+	# find them all (a sed that failed in the pipe above leaves a short
+	# list, and the status of a pipe is its last command): then every file
+	# goes through sed whole.
+	want=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sort -u | wc -l) || want=x
+	have=$(wc -l < "$work/rules.ere") || have=y
+	wantany=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 == "any"' | sort -u | wc -l) || wantany=x
+	haveany=$(wc -l < "$work/rules.any") || haveany=y
+	# A count that is not a number is not a count (x and y would both read
+	# as 0 in the arithmetic, and agree).
+	whole=0
+	case "$want$have$wantany$haveany" in
+	*[!0-9\ ]*) whole=1 ;;
+	*) [ "$((want))" = "$((have))" ] && [ "$((wantany))" = "$((haveany))" ] || whole=1 ;;
+	esac
+	# scrub_whole FILE: every line through sed.
+	scrub_whole() {
+		sed -f "$script" "$1" > "$work/scrub.out" || fail "scrub failed on ${1#"$work"/}"
+		cat "$work/scrub.out" > "$1" || fail "scrub failed writing ${1#"$work"/}"
+	}
+	# scrub_file FILE
+	scrub_file() {
+		[ "$whole" = 0 ] || { scrub_whole "$1"; return; }
+		: > "$work/hit.a"
+		: > "$work/hit.b"
+		ra=1 rb=1
+		if [ -s "$work/rules.any" ]; then
+			grep -n -F -f "$work/rules.any" "$1" > "$work/hit.a" 2>/dev/null
+			ra=$?
+		fi
+		if [ -s "$work/rules.ere" ]; then
+			grep -n -E -f "$work/rules.ere" "$1" > "$work/hit.b" 2>/dev/null
+			rb=$?
+		fi
+		[ "$ra" -le 1 ] && [ "$rb" -le 1 ] || { scrub_whole "$1"; return; }
+		# busybox grep exits 0 when its output cannot be written (a full
+		# /tmp), and the list is then short: a line that holds a value would
+		# not be looked at. Each list has as many lines as grep -c counts,
+		# the count going to a variable, not a file.
+		if [ "$ra" = 0 ]; then
+			ca=$(grep -c -F -f "$work/rules.any" "$1" 2>/dev/null) || { scrub_whole "$1"; return; }
+			[ "$((ca))" = "$(($(wc -l < "$work/hit.a")))" ] || { scrub_whole "$1"; return; }
+		fi
+		if [ "$rb" = 0 ]; then
+			cb=$(grep -c -E -f "$work/rules.ere" "$1" 2>/dev/null) || { scrub_whole "$1"; return; }
+			[ "$((cb))" = "$(($(wc -l < "$work/hit.b")))" ] || { scrub_whole "$1"; return; }
+		fi
+		[ "$ra$rb" = 11 ] && return
+		cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un > "$work/hit.n" || { scrub_whole "$1"; return; }
+		if [ ! -s "$work/hit.n" ] || grep -q -v '^[0-9][0-9]*$' "$work/hit.n" ||
+			[ "$(tail -c 1 "$1" | od -An -tx1 | tr -d ' \n')" != 0a ]; then
+			scrub_whole "$1"
+			return
+		fi
+		nl=$(wc -l < "$1") || { scrub_whole "$1"; return; }
+		nh=$(wc -l < "$work/hit.n") || { scrub_whole "$1"; return; }
+		# hit.n is the sort of the two lists, made again into a pipe.
+		[ "$((nh))" = "$(($(cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un | wc -l)))" ] || { scrub_whole "$1"; return; }
+		awk 'NR == FNR { h[$1] = 1; next } FNR in h' "$work/hit.n" "$1" > "$work/sub.in" || { scrub_whole "$1"; return; }
+		[ "$(wc -l < "$work/sub.in")" = "$nh" ] || { scrub_whole "$1"; return; }
+		sed -f "$script" "$work/sub.in" > "$work/sub.out" || fail "scrub failed on ${1#"$work"/}"
+		[ "$(wc -l < "$work/sub.out")" = "$nh" ] || { scrub_whole "$1"; return; }
+		awk 'FILENAME == ARGV[1] { o[++n] = $0; next } FILENAME == ARGV[2] { h[$1] = 1; next }
+			{ if (FNR in h) print o[++k]; else print } END { if (k != n) exit 3 }' \
+			"$work/sub.out" "$work/hit.n" "$1" > "$work/scrub.out" || { scrub_whole "$1"; return; }
+		[ "$(wc -l < "$work/scrub.out")" = "$nl" ] || { scrub_whole "$1"; return; }
+		cat "$work/scrub.out" > "$1" || fail "scrub failed writing ${1#"$work"/}"
+	}
 	n=0
 	while IFS= read -r f; do
 		n=$((n + 1))
-		sed -f "$script" "$f" > "$work/scrub.out" || fail "scrub failed on ${f#"$work"/}"
-		cat "$work/scrub.out" > "$f" || fail "scrub failed writing ${f#"$work"/}"
+		scrub_file "$f"
 	done < "$work/files"
 	read_all "$work/files" "$n"
-	rm -f "$work/files" "$work/scrub.out"
+	rm -f "$work/files" "$work/scrub.out" "$work"/rules.any "$work"/rules.ere "$work"/hit.? "$work"/sub.in "$work"/sub.out
 fi
 rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$rules" "$script" \
 	"$work/secrets.sorted" "$work/idents.sorted" "$work/rules.u" "$work/rules.s" "$work"/gpon-*.raw "$work/module.serial" "$work/i2c.out"
