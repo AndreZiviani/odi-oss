@@ -1003,7 +1003,11 @@ if [ "$full" = 0 ]; then
 	for mf in "$b"/module/*.txt; do
 		[ -f "$mf" ] && [ -s "$work/idents.sorted" ] || continue
 		grep -q '^[0-9a-f][0-9a-f]: ' "$mf" || continue
+		# busybox awk exits 0 when its output cannot be written (a full /tmp),
+		# and the dump would be replaced by a cut one: the lines are counted
+		# on both sides, the count made into a pipe, which cannot fill.
 		awk "$DUMP_BLANK_AWK" "$work/idents.sorted" "$mf" > "$work/dump.blank" &&
+			[ "$(wc -l < "$work/dump.blank")" = "$(wc -l < "$mf")" ] &&
 			mv "$work/dump.blank" "$mf" ||
 			fail "scrub failed: cannot mask identity values in module/${mf##*/}"
 	done

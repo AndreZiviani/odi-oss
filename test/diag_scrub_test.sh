@@ -485,6 +485,24 @@ else
 	ok "an ASCII MAC with another separator and a serial with mixed case are blanked in a dump"
 fi
 
+# A dump blanking that wrote nothing and said 0 (busybox awk on a full
+# filesystem) fails the bundle: the dump is not replaced by a cut one.
+mkdir -p "$T/awkbin"
+cat > "$T/awkbin/awk" <<STUB
+#!/bin/sh
+case \$1 in *fileno*) exit 0 ;; esac
+exec "$(command -v awk)" "\$@"
+STUB
+chmod +x "$T/awkbin/awk"
+rm -f "$T/awkfail.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" PATH="$T/awkbin:$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/awkfail.tar.gz" > "$T/run.out" 2>&1
+if [ ! -e "$T/awkfail.tar.gz" ] && "$real_grep" -q 'cannot mask identity values' "$T/run.out"; then
+	ok "a dump blanking that wrote nothing and exited 0 fails the bundle"
+else
+	no "a dump blanking that wrote nothing and exited 0 fails the bundle" "$(tail -n 3 "$T/run.out"; ls "$T"/awkfail* 2>&1)"
+fi
+
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
