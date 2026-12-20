@@ -117,7 +117,7 @@ has "$out" "image          : v1.16.0  (odi-build.txt)" "image from odi-build.txt
 has "$out" "taken          : 2026-11-15 12:00:00 stick clock  (MANIFEST.txt)" "taken from the manifest"
 has "$out" "uptime         : 2h 02m  (MANIFEST.txt)" "uptime as hours and minutes"
 has "$out" "slot           : active 1, committed 1, trial none  (nv.txt)" "slot: sw_tryactive 2 is no trial"
-has "$out" "identity       : masked, serial, MACs and LOID cut to their last four  (MANIFEST.txt)" "identity from the manifest"
+has "$out" "identity       : masked, serial, board serial, MACs, LOID and module serial cut to their last four  (MANIFEST.txt)" "identity from the manifest"
 has "$out" "onu state      : O5  (pon/odi_gpon-status.txt)" "the ONU state"
 has "$out" "last change    : at 2322.500000 s, 5000 s ago: from=O4 to=O5 cause=ranging_time side=olt  (dmesg.txt)" \
 	"the last state change and how long ago"

@@ -5,6 +5,27 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: the identity masking missed two things on an HSGQ v08
+  stick. `HW_SERIAL_NO` (the board serial of `lastgood_hs.xml`, which on a
+  stick with the factory value is a unit of its own, made of the first bytes
+  of the ELAN MAC or a date and a counter) is now an identity key: masked as
+  `MASKED-` and its last four characters, by value in every file, like
+  `GPON_SN` (the factory default, zeros and one digit, is left alone). And the
+  i2cdump files under `module/` (`a0.txt`, `a2.txt`, the page files) have the
+  bytes of any identity value of eight characters or more blanked wherever they
+  are (a vendor area that repeats the board serial or the MAC), as text or as
+  raw bytes, across the line break of the dump; A0h bytes 68-83 stay blanked
+  as before. `SUMMARY.txt`, `README.md`, `docs/DIAGNOSTICS.md`,
+  `docs/TOOLS.md` and the bug form say exactly what is masked.
+  An identity that is one repeated byte (a GPON serial of sixteen zeros or ff,
+  never written) is no identity: it blanked every run of eight 00 or ff bytes
+  of the dumps, and is no longer collected. A MAC in text with a separator
+  other than the one collected, and a serial in text with the vendor id and the
+  digits in different cases, are blanked in the dumps too (the text rules
+  already knew those spellings). The blanking of a dump fails the bundle when
+  it wrote fewer lines than it read (busybox awk exits 0 on a full
+  filesystem). `docs/TOOLS.md` says what a dump blanking does not look for.
+  Refs #652.
 - CI: a pull request that changes documentation only runs the `changelog`
   and `lint` jobs and skips the jobs that build and test code (cppcheck,
   host, host-asan, diag, the omci matrix, mips-units, clean-build,

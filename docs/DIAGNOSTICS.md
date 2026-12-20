@@ -57,10 +57,15 @@ By default (the web UI always does this):
   same values are also scrubbed from every other file, as text and as hex.
 - **The web UI password is never collected.** Neither are `confd.auth`, the
   dropbear keys or `/etc/passwd`.
-- **The serial number, the MACs, the LOID, the module serial and phone
-  numbers** are replaced by `MASKED-` and their last four characters. The
-  last four still tell two sticks apart. In `module/a0.txt` the module serial
-  is blanked (`XX`) instead.
+- **The serial number (`GPON_SN`), the board serial (`HW_SERIAL_NO` in
+  `lastgood_hs.xml`), the MACs (`ELAN_MAC_ADDR`, `WLAN_MAC_ADDR`, every
+  interface), the LOID, the module serial and phone numbers** are replaced by
+  `MASKED-` and their last four characters, in every file. The last four
+  still tell two sticks apart. A board serial that is still the factory
+  default (`000000000002`) is not a serial and is left as it is. In the
+  files under `module/` the bytes are blanked (`XX`) instead: the module
+  serial (A0h bytes 68-83) always, and any of the values above wherever they
+  appear in a dump, in `a0.txt`, `a2.txt` or the page files.
 - **The OMCI frame capture** (`pon/omci.pcap`) is left out if a secret or an
   identity value shows in it.
 - **The PLOAM bodies** that carry a password, a key or the serial number are
@@ -75,8 +80,8 @@ and the OMCI capture are left out, and `MANIFEST.txt` and `README.md` say so.
 text in the logs and in the settings, including values you typed yourself.
 **Look the bundle over before you post it in a public issue.**
 
-`diag-bundle.sh --full` keeps the serial number, the MACs, the LOID and the
-module serial. It is only for sending the bundle privately. Passwords are still removed. The web
+`diag-bundle.sh --full` keeps the serial number, the board serial, the MACs,
+the LOID and the module serial. It is only for sending the bundle privately. Passwords are still removed. The web
 UI never uses `--full`.
 
 ## Reading it yourself

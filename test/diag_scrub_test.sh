@@ -330,6 +330,179 @@ diff -r "$T/allref" "$T/all" > /dev/null 2>&1 && ok "a file whose every line hol
 "$real_grep" -q '/log/hex.log ' "$T/sed.new" && ok "a file with no newline at the end is given to sed whole" ||
 	no "a file with no newline at the end is given to sed whole"
 
+# ------------------------------------------- HW_SERIAL_NO and the module dumps (#652)
+# The board serial of lastgood_hs.xml is an identity value like GPON_SN: masked
+# by value in every file. The i2cdump files of module/ are the only place a
+# value can cross a line, so the bytes of an identity value are blanked there,
+# wherever they are, not only at A0h 68-83. The factory default of the board
+# serial, zeros and one digit, is not an identity and is kept.
+HWSN=XC2409060025
+cat > "$T/cfg/lastgood_hs.xml" <<XML
+<Config Name="ROOT">
+ <Dir Name="HW_MIB_TABLE">
+  <Value Name="HW_SERIAL_NO" Value="$HWSN"/>
+  <Value Name="HW_HWVER" Value="3FE56389ACBA01"/>
+ </Dir>
+</Config>
+XML
+printf 'board %s at boot, hex %s\n' "$HWSN" "$(hex "$HWSN")" > "$T/log/board.log"
+# dumpof HEX256: 256 bytes (512 hex digits) as busybox i2cdump prints them.
+dumpof() {
+	printf '%s\n' "$1" | awk '
+	BEGIN { print "     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f    0123456789abcdef" }
+	{
+		for (r = 0; r < 256; r += 16) {
+			line = sprintf("%02x: ", r)
+			asc = ""
+			for (j = 0; j < 16; j++) {
+				h = substr($0, 2 * (r + j) + 1, 2)
+				n = index("0123456789abcdef", substr(h, 1, 1)) * 16 + index("0123456789abcdef", substr(h, 2, 1)) - 17
+				line = line h " "
+				asc = asc ((n == 0 || n == 255) ? "." : (n < 32 || n > 126) ? "?" : sprintf("%c", n))
+			}
+			print line "   " asc
+		}
+	}'
+}
+fillhex() { # COUNT HH
+	i=0
+	o=
+	while [ "$i" -lt "$1" ]; do o=$o$2; i=$((i + 1)); done
+	printf '%s' "$o"
+}
+MODSN='HS2409123456    '
+# A0h of a board whose vendor area repeats the board serial, the MAC (six raw
+# bytes) and the ONU serial (vendor id text, four raw bytes).
+A0=$(fillhex 20 00)$(hex 'HSGQ            ')$(fillhex 4 00)$(hex 'HSGQ-XG2C2      ')$(fillhex 12 00)$(hex "$MODSN")$(fillhex 16 00)$(hex "$HWSN")${MAC}0000$(hex ABCD)12345678$(fillhex 128 ff)
+# A2h with the board serial across the line break at 0x80.
+A2=$(fillhex 126 00)$(hex "$HWSN")$(fillhex 118 00)
+[ "${#A0}" = 512 ] && [ "${#A2}" = 512 ] && ok "the test dumps are 256 bytes" || no "the test dumps are 256 bytes" "${#A0} ${#A2}"
+dumpof "$A0" > "$T/a0.dump"
+dumpof "$A2" > "$T/a2.dump"
+cat > "$T/bin/i2cdump" <<STUB
+#!/bin/sh
+for a; do last=\$a; done
+case \$last in
+0x50) cat "$T/a0.dump" ;;
+0x51) case "\$*" in *-r*) exit 1 ;; esac; cat "$T/a2.dump" ;;
+*) exit 1 ;;
+esac
+STUB
+chmod +x "$T/bin/i2cdump"
+run_bundle "$T/hw.tar.gz"
+[ "$(tail -n 1 "$T/run.out")" = "$T/hw.tar.gz" ] && ok "HW_SERIAL_NO run: the bundle is written" ||
+	no "HW_SERIAL_NO run: the bundle is written" "$(cat "$T/run.out")"
+extract "$T/hw.tar.gz" "$T/hw"
+H=$T/hw/odi-diag
+"$real_grep" -q 'Name="HW_SERIAL_NO" Value="MASKED-0025"' "$H/config/lastgood_hs.xml" &&
+	ok "HW_SERIAL_NO is masked to its last four in lastgood_hs.xml" ||
+	no "HW_SERIAL_NO is masked to its last four in lastgood_hs.xml" "$("$real_grep" HW_SERIAL "$H/config/lastgood_hs.xml")"
+"$real_grep" -q 'Name="HW_HWVER" Value="3FE56389ACBA01"' "$H/config/lastgood_hs.xml" &&
+	ok "the other hardware keys are left alone" || no "the other hardware keys are left alone"
+if "$real_grep" -r -l -i -F -e "$HWSN" -e "$(hex "$HWSN")" "$H" > "$T/leak.out" 2>&1; then
+	no "the board serial is nowhere in the bundle, as text or hex" "$(cat "$T/leak.out")"
+else
+	ok "the board serial is nowhere in the bundle, as text or hex"
+fi
+"$real_grep" -q 'board MASKED-0025 at boot, hex MASKED-0025' "$H/log/board.log" &&
+	ok "and it is masked by value in a log, text and hex" || no "and it is masked by value in a log" "$(cat "$H/log/board.log")"
+a0row() { "$real_grep" "^$1: " "$H/module/a0.txt"; }
+a2row() { "$real_grep" "^$1: " "$H/module/a2.txt"; }
+[ "$(a0row 30)" = "$("$real_grep" '^30: ' "$T/a0.dump")" ] && ok "A0h: a row with no identity value is untouched" ||
+	no "A0h: a row with no identity value is untouched" "$(a0row 30)"
+"$real_grep" -q "HSGQ" "$H/module/a0.txt" && ok "A0h: the vendor name and part number stay" || no "A0h: the vendor name and part number stay"
+[ "$(a0row 40 | cut -c5-51)" = "00 00 00 00 XX XX XX XX XX XX XX XX XX XX XX XX" ] &&
+	[ "$(a0row 50 | cut -c5-15)" = "XX XX XX XX" ] && ! "$real_grep" -q 'HS24' "$H/module/a0.txt" &&
+	ok "A0h: the module serial at bytes 68-83 is blanked in hex and ASCII" ||
+	no "A0h: the module serial at bytes 68-83 is blanked in hex and ASCII" "$(a0row 40; a0row 50)"
+[ "$(a0row 60 | cut -c5-51)" = "00 00 00 00 XX XX XX XX XX XX XX XX XX XX XX XX" ] &&
+	[ "$(a0row 60 | cut -c56-71)" = "....XXXXXXXXXXXX" ] &&
+	ok "A0h: the vendor-area copy of the board serial is XX in hex and X in ASCII" ||
+	no "A0h: the vendor-area copy of the board serial is XX in hex and X in ASCII" "$(a0row 60)"
+[ "$(a0row 70 | cut -c5-51)" = "XX XX XX XX XX XX 00 00 XX XX XX XX XX XX XX XX" ] &&
+	ok "A0h: the raw MAC and the raw ONU serial (vendor id and four bytes) are XX" ||
+	no "A0h: the raw MAC and the raw ONU serial are XX" "$(a0row 70)"
+[ "$(a2row 70 | cut -c5-51)" = "00 00 00 00 00 00 00 00 00 00 00 00 00 00 XX XX" ] &&
+	[ "$(a2row 80 | cut -c5-51)" = "XX XX XX XX XX XX XX XX XX XX 00 00 00 00 00 00" ] &&
+	[ "$(a2row 80 | cut -c56-71)" = "XXXXXXXXXX......" ] &&
+	ok "A2h: the board serial across the line break at 0x80 is blanked in both rows" ||
+	no "A2h: the board serial across the line break at 0x80 is blanked in both rows" "$(a2row 70; a2row 80)"
+# --full keeps all of it.
+rm -f "$T/hwfull.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/nogpon" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" --full "$T/hwfull.tar.gz" > "$T/run.out" 2>&1
+extract "$T/hwfull.tar.gz" "$T/hwfull"
+F=$T/hwfull/odi-diag
+"$real_grep" -q "Value=\"$HWSN\"" "$F/config/lastgood_hs.xml" && cmp -s "$F/module/a0.txt" "$T/a0.dump" && cmp -s "$F/module/a2.txt" "$T/a2.dump" &&
+	ok "--full keeps the board serial and both dumps as read" ||
+	no "--full keeps the board serial and both dumps as read" "$(tail -n 3 "$T/run.out")"
+# The factory default is not an identity: kept, and not turned into a rule.
+sed 's/Value="XC2409060025"/Value="000000000002"/' "$T/cfg/lastgood_hs.xml" > "$T/cfg/hs.n" && mv "$T/cfg/hs.n" "$T/cfg/lastgood_hs.xml"
+run_bundle "$T/hwdef.tar.gz"
+extract "$T/hwdef.tar.gz" "$T/hwdef"
+"$real_grep" -q 'Name="HW_SERIAL_NO" Value="000000000002"' "$T/hwdef/odi-diag/config/lastgood_hs.xml" &&
+	ok "the factory default board serial (000000000002) is kept" ||
+	no "the factory default board serial (000000000002) is kept" "$("$real_grep" HW_SERIAL "$T/hwdef/odi-diag/config/lastgood_hs.xml")"
+
+# An identity that is one byte repeated (a serial field never written, sixteen
+# zeros in the GPON status) is no identity: as a pattern it blanked every run
+# of eight zero bytes in the dumps.
+mkdir -p "$T/gpon0"
+printf 'state 1 (O1)\nsn 0000000000000000\n' > "$T/gpon0/status"
+A0z=$(fillhex 64 00)$(hex "HSGQ            ")$(fillhex 176 00)
+dumpof "$A0z" > "$T/a0.dump"
+dumpof "$(fillhex 256 ff)" > "$T/a2.dump"
+rm -f "$T/zero.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/zero.tar.gz" > "$T/run.out" 2>&1
+extract "$T/zero.tar.gz" "$T/zero"
+Z=$T/zero/odi-diag
+# Bytes 68-83 of A0h are the module serial, blanked as before; the rest is as read.
+"$real_grep" -v '^4[0-9a-f]: \|^5[0-9a-f]: ' "$T/a0.dump" > "$T/z.ref"
+"$real_grep" -v '^4[0-9a-f]: \|^5[0-9a-f]: ' "$Z/module/a0.txt" > "$T/z.got"
+cmp -s "$T/z.ref" "$T/z.got" && cmp -s "$Z/module/a2.txt" "$T/a2.dump" &&
+	ok "a serial of sixteen zeros does not blank the runs of 00 and ff of a dump" ||
+	no "a serial of sixteen zeros does not blank the runs of 00 and ff of a dump" "$(head -n 4 "$Z/module/a2.txt")"
+# ASCII spellings of an identity in a dump: a MAC with another separator than
+# the one collected, a serial with the vendor id as set and the digits in
+# lowercase, as the text rules of the scrub know them.
+A0s=$(fillhex 32 00)$(hex "aa-bb-cc-dd-ee-ff")$(fillhex 3 00)$(hex "aabb.ccdd.eeff")$(fillhex 2 00)$(hex "ABCDabcd1234")$(fillhex 177 00)
+dumpof "$A0s" > "$T/a0.dump"
+cat > "$T/cfg/lastgood.xml" <<XML
+<Config Name="ROOT">
+ <Value Name="GPON_SN" Value="ABCDABCD1234"/>
+ <Value Name="ELAN_MAC_ADDR" Value="aabbccddeeff"/>
+</Config>
+XML
+echo 'state 5 (O5)' > "$T/gpon0/status"
+rm -f "$T/sp.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/sp.tar.gz" > "$T/run.out" 2>&1
+extract "$T/sp.tar.gz" "$T/sp"
+if "$real_grep" -q 'aa-bb\|aabb\.\|ABCDabcd' "$T/sp/odi-diag/module/a0.txt"; then
+	no "an ASCII MAC with another separator and a serial with mixed case are blanked in a dump" "$(sed -n 3,5p "$T/sp/odi-diag/module/a0.txt")"
+else
+	ok "an ASCII MAC with another separator and a serial with mixed case are blanked in a dump"
+fi
+
+# A dump blanking that wrote nothing and said 0 (busybox awk on a full
+# filesystem) fails the bundle: the dump is not replaced by a cut one.
+mkdir -p "$T/awkbin"
+cat > "$T/awkbin/awk" <<STUB
+#!/bin/sh
+case \$1 in *fileno*) exit 0 ;; esac
+exec "$(command -v awk)" "\$@"
+STUB
+chmod +x "$T/awkbin/awk"
+rm -f "$T/awkfail.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" PATH="$T/awkbin:$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/awkfail.tar.gz" > "$T/run.out" 2>&1
+if [ ! -e "$T/awkfail.tar.gz" ] && "$real_grep" -q 'cannot mask identity values' "$T/run.out"; then
+	ok "a dump blanking that wrote nothing and exited 0 fails the bundle"
+else
+	no "a dump blanking that wrote nothing and exited 0 fails the bundle" "$(tail -n 3 "$T/run.out"; ls "$T"/awkfail* 2>&1)"
+fi
+
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
