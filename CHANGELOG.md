@@ -18,7 +18,8 @@ listed here.
   script (`test/ci_docs_only_test.sh`). A new `ci` job passes when every job
   passed or was skipped for one of those reasons, and is the one check the
   `main` ruleset requires (it listed every job and matrix leg by name, and a
-  matrix job skipped as a whole never reports its legs).
+  matrix job skipped as a whole never reports its legs). `make test-host` fails when a job of `ci.yml` is missing from its `needs:`
+  (`test/ci_needs_test.sh`, which also runs the script of the job on made-up results).
 - Diagnostics bundle: `pon/diag.txt` also reads DSF_LOS_SETUP (`register get
   0x701040 1`), in the same `diag` run: which loss-of-signal sources count,
   their polarity, and the live LOS state, so a report on a link that drops

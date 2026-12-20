@@ -285,7 +285,8 @@ passes when every other job (but the tag-only `full` and `reproducible`)
 passed, or was skipped for a reason the file gives (`changelog` outside pull
 requests, the build and test jobs on a documentation-only one), and fails on
 any failure, cancellation or other skip. A new job goes into its `needs:`
-list; the ruleset does not change.
+list; the ruleset does not change. `test/ci_needs_test.sh`
+(`make test-host`) fails when one is missing.
 
 `.github/workflows/kernel.yml` builds this repository's own kernel, on pull
 requests and pushes to `main` that change what `kernel/build.sh` reads
