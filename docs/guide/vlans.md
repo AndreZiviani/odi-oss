@@ -182,7 +182,9 @@ traffic tagged. It is off by default. Set it under Config > Network
 router the same VLAN on its port to the stick, with an address in the same
 network. The untagged address keeps working. Pick a VLAN ID that your ISP
 does not use: frames of this VLAN stay between the router and the stick and
-never go out on the fibre. If the OLT uses that VLAN ID for a service, the
+never go out on the fibre. If you change this setting, or turn it off, while
+you are connected through it, that connection drops: open the stick again on
+its untagged address. If the OLT uses that VLAN ID for a service, the
 stick refuses the setting, or pauses the management VLAN until the OLT stops
 using it. The detail is in the `MGMT_VLAN` rows of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads).
