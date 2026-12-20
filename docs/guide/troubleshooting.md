@@ -444,8 +444,8 @@ use.
    not sure, do it three times first.
 3. Plug it in once more and **leave it in**. That start is the safe mode.
 4. After a few minutes, open the web UI and sign in with `admin` /
-   `admin`. If `admin` / `admin` is refused and you did three rounds, do
-   five.
+   `admin`. If there is no **Safe mode** bar at the top, the stick did not
+   enter it: if you did three rounds, do five.
 5. Set a new password under System > Access, press **Acknowledge** in the
    bar at the top, and reboot.
 
