@@ -164,6 +164,15 @@ extract() {
 		[ -f "$f" ] || continue
 		sed -e 's/^Image: .*//' -e 's/^created .*//' -e 's/^uptime: .*//' -e 's/^Taken: .*//' "$f" > "$f.n" && mv "$f.n" "$f"
 	done
+	# meminfo.txt and the uptime in SUMMARY.txt are read from the machine the
+	# test runs on (a Linux runner has them, macOS does not), and change
+	# between two runs: the numbers are set to a fixed text, the lines stay.
+	if [ -f "$2/odi-diag/meminfo.txt" ]; then
+		sed -e 's/:  *[0-9][0-9]*/: N/' "$2/odi-diag/meminfo.txt" > "$2/odi-diag/meminfo.n" && mv "$2/odi-diag/meminfo.n" "$2/odi-diag/meminfo.txt"
+	fi
+	if [ -f "$2/odi-diag/SUMMARY.txt" ]; then
+		sed -e 's/^\(uptime *:\).*/\1 -/' "$2/odi-diag/SUMMARY.txt" > "$2/odi-diag/SUMMARY.n" && mv "$2/odi-diag/SUMMARY.n" "$2/odi-diag/SUMMARY.txt"
+	fi
 	# ps, df and the byte counts of MANIFEST.txt follow the machine, not the scrub.
 	rm -f "$2"/odi-diag/ps.txt "$2"/odi-diag/df.txt "$2"/odi-diag/MANIFEST.txt "$2"/odi-diag/rss.txt
 }
