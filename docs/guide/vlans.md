@@ -24,10 +24,15 @@ own management of its equipment. They must not mix. So the ISP gives each
 service a number, the **VLAN ID** (1 to 4094), and every frame carries a small
 label with that number. The label is the **VLAN tag**.
 
-```
-internet  -> frames tagged with VLAN 10 --\
-TV        -> frames tagged with VLAN 20 ---+--> one fibre
-phone     -> frames tagged with VLAN 30 --/
+The diagram shows four services, each on a VLAN of its own, sharing one
+fibre.
+
+```mermaid
+flowchart LR
+  internet["Internet<br>VLAN 10"] --> fibre(["One fibre"])
+  tv["TV<br>VLAN 20"] --> fibre
+  phone["Phone<br>VLAN 30"] --> fibre
+  mgmt["ISP management<br>VLAN 40"] --> fibre
 ```
 
 The numbers are only an example. Each ISP chooses its own, and many lines
@@ -62,10 +67,21 @@ called OMCI. That configuration can include VLAN rules, for example "add
 VLAN 1300 to untagged frames". With this choice the stick does what those
 rules say, as the ISP's own ONT would.
 
-```
-router                stick                         OLT
-  | --- untagged --->   | --- tagged, VLAN 1300 ---> |
-  | <-- untagged ----   | <-- tagged, VLAN 1300 ---- |
+The diagram shows a frame going up and a frame coming back when the OLT's
+rule is that example: the stick adds the tag on the way up and removes it on
+the way down.
+
+```mermaid
+sequenceDiagram
+  participant R as Router
+  participant S as Stick
+  participant O as OLT
+  R->>S: untagged
+  Note over S: adds VLAN 1300,<br>as the OLT's rule says
+  S->>O: tagged, VLAN 1300
+  O->>S: tagged, VLAN 1300
+  Note over S: removes the tag
+  S->>R: untagged
 ```
 
 Your router sends plain frames and needs no VLAN setting, if the OLT's rules
@@ -88,6 +104,24 @@ untagged frame your router sends, and removes it from the frames that come
 back. Your router sends plain frames. The picture is the same as above, but
 the number comes from you and the OLT's own tagging rules are not used.
 
+The diagram shows it with VLAN 10 as the number you typed, and what happens
+to a frame the router has already tagged: it does not pass.
+
+```mermaid
+sequenceDiagram
+  participant R as Router
+  participant S as Stick
+  participant O as OLT
+  R->>S: untagged
+  Note over S: adds VLAN 10,<br>the VLAN ID you typed
+  S->>O: tagged, VLAN 10
+  O->>S: tagged, VLAN 10
+  Note over S: removes the tag
+  S->>R: untagged
+  R-xS: already tagged
+  Note over S: does not pass
+```
+
 Choose this when you know the VLAN ID of your internet service and your
 router has no VLAN set.
 
@@ -105,10 +139,21 @@ The stick adds no tag and removes none. Every frame passes with the tags it
 already has, in both directions. This is also called **transparent**. The
 OLT's tagging rules are not used.
 
-```
-router                         stick                         OLT
-  | --- tagged, VLAN 999 --->    | --- tagged, VLAN 999 ---> |
-  | <-- tagged, VLAN 999 ----    | <-- tagged, VLAN 999 ---- |
+The diagram shows a frame the router tagged with VLAN 999 going up and a
+frame coming back: the stick changes neither.
+
+```mermaid
+sequenceDiagram
+  participant R as Router
+  participant S as Stick
+  participant O as OLT
+  R->>S: tagged, VLAN 999
+  Note over S: changes nothing
+  S->>O: tagged, VLAN 999
+  Note over S,O: only the VLANs the OLT<br>allows get through
+  O->>S: tagged, VLAN 999
+  Note over S: changes nothing
+  S->>R: tagged, VLAN 999
 ```
 
 Choose this when your router's WAN settings already have the VLAN ID, or
@@ -130,6 +175,21 @@ Start from how the line worked before.
 | A router with a VLAN ID in its WAN settings, and you keep that router and that setting | **My router tags the VLAN** |
 | Your ISP gave you a VLAN ID, and your router has no VLAN setting or you do not want to use it | **The stick tags it**, with that VLAN ID |
 | You do not know | **Let the OLT decide** first |
+
+The diagram asks the same questions as the table, from the top row down.
+
+```mermaid
+flowchart TD
+  q1(["Did the stick already work on this line with its stock firmware?"])
+  q1 -->|No| q2(["Did you have the ISP's ONT, and a router with no VLAN in its WAN settings?"])
+  q1 -->|Yes| keep["Change nothing"]
+  q2 -->|No| q3(["Does your router have a VLAN ID in its WAN settings, and you keep it?"])
+  q2 -->|Yes| olt["Let the OLT decide"]
+  q3 -->|No| q4(["Did your ISP give you a VLAN ID?"])
+  q3 -->|Yes| router["My router tags the VLAN"]
+  q4 -->|"No, or you do not know"| olt2["Let the OLT decide first"]
+  q4 -->|Yes| stick["The stick tags it, with that VLAN ID"]
+```
 
 If you need the VLAN ID and do not have it, the stick can often show it.
 Once the stick is in O5, open OMCI > Services and look at the card "VLANs
