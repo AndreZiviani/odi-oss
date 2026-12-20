@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- CI: a pull request that changes documentation only runs the `changelog`
+  and `lint` jobs and skips the jobs that build and test code (cppcheck,
+  host, host-asan, diag, the omci matrix, mips-units, clean-build,
+  test-qemu, which show as skipped): 3 jobs run instead of 30. A new
+  `changes` job decides with `tools/ci-docs-only.sh`, from the diff of the
+  pull request merge commit against the base: documentation is `docs/`,
+  `LICENSES/`, `.github/ISSUE_TEMPLATE/` and markdown files, except markdown
+  under a `test`, `tests` or `fixtures` directory, which tests read. When the
+  diff cannot be made, everything runs. Pushes to `main`, tags, manual runs
+  and the release call run every job as before. `make test-host` tests the
+  script (`test/ci_docs_only_test.sh`).
+
 - OMCI: `omcli --inject` and the frames ring carry a whole extended frame
   (device identifier `0x0b`, up to 1980 bytes). `omcli frames` shows one in full
   instead of its first 48 bytes, masked by the extended layout, so a capture
