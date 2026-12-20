@@ -9,8 +9,10 @@ listed here.
   from a stick and an image to a working line: what to have at hand, how to
   reach the stick, the two slots and the trial boot, the first login and the
   setup wizard, the line identity, the VLAN choice, how to read the Status
-  page, and what to send when it does not work. It explains the ideas and
-  links to the reference pages for the exact steps; those are unchanged.
+  page, and what to send when it does not work, with diagrams of the whole
+  way, of the two ways to reach the stick and of the trial boot. It explains
+  the ideas and links to the reference pages for the exact steps; those are
+  unchanged.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that

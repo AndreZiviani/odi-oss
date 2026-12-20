@@ -5,6 +5,21 @@ it with odi-oss in place of the ISP's modem. It explains the ideas in plain
 words and tells you what to do, in order. The exact commands are in the
 reference pages, and each step links to the right one.
 
+The picture shows the whole way, with the step of this page that covers
+each part:
+
+```mermaid
+flowchart TD
+    need["1. Collect what you need"] --> reach["2. Reach the stick"]
+    reach --> flash["3. Back up, write odi-oss to the spare slot, trial boot"]
+    flash --> login["4. Sign in, set a password, setup wizard"]
+    login --> ident["5. Line identity"]
+    ident --> vlan["6. VLAN choice"]
+    vlan --> check{"7. Does the Status page show O5 and a working line?"}
+    check -- yes --> commit["Commit, then download a settings backup"]
+    check -- no --> help["Table in step 7, then step 8: diagnostics bundle and an issue"]
+```
+
 Some words used on this page:
 
 - **Stick**: the small GPON module that plugs into an SFP port and takes the
@@ -117,6 +132,21 @@ Two ways to connect:
   this depends on the router, so look in its manual for "access the modem"
   or a similar title.
 
+The picture shows both ways, with the example addresses from above:
+
+```mermaid
+flowchart TB
+    subgraph direct["Directly"]
+        direction LR
+        pc1["Computer<br>192.168.1.10"] --- box["Switch or<br>media converter"] --- st1["Stick<br>192.168.1.1"]
+    end
+    subgraph via["Through the router"]
+        direction LR
+        pc2["Computer on<br>the home network"] --- rt["Router, 192.168.1.2<br>on its SFP port"] --- st2["Stick<br>192.168.1.1"]
+    end
+    direct ~~~ via
+```
+
 ### When your home network uses the same addresses
 
 Many home networks also use `192.168.1.x`. A router cannot have the same
@@ -158,6 +188,20 @@ idea here, then follow the exact steps in the reference.
 - Your settings are kept in a separate area that both slots share. Flashing
   does not erase them. A setting you change during a trial stays changed
   when the stick goes back.
+
+The picture shows the same idea as a path: the only way to stay on the new
+image is to see it work and commit it.
+
+```mermaid
+flowchart TD
+    run["The old firmware runs in one slot"] --> write["Write odi-oss to the spare slot"]
+    write --> trial["Trial boot: the new slot starts once"]
+    trial --> up{"Does it start, and can you reach it within about five minutes?"}
+    up -- "no: it goes back by itself" --> back["The stick starts the old firmware again"]
+    up -- yes --> line{"Does the line work? See step 7"}
+    line -- yes --> commit["Commit: odi-oss starts every time"]
+    line -- "no: reboot or power cycle" --> back
+```
 
 **The rules:**
 
