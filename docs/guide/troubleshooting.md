@@ -97,14 +97,16 @@ stateDiagram-v2
     O4 --> O2: no answer in 10 s
     O5 --> O6: light lost
     O6 --> O5: the OLT calls it back
-    O6 --> O1: light stays away
+    O6 --> O4: the OLT ranges it again
+    O6 --> O1: no call within 100 ms
     O5 --> O2: the OLT drops the stick
     O2 --> O7: the OLT disables the stick
     O7 --> O2: the OLT enables it again
 ```
 
 The diagram leaves out some paths. The OLT can disable the stick (O7) from
-any state, and a loss of light takes O2, O3 and O4 back to O1. The full
+any of O2 to O6, not from O1, and a loss of light takes O2, O3 and O4 back
+to O1. The full
 table is in
 ["Link and provisioning events"](../TOOLS.md#link-and-provisioning-events)
 in TOOLS.md.
