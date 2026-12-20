@@ -170,12 +170,17 @@ idea here, then follow the exact steps in the reference.
 2. Download the image from the
    [releases page](https://github.com/AndreZiviani/odi-oss/releases) and
    check it. ([FLASHING.md](../FLASHING.md#verifying-a-release))
-3. Find out which slot is running, copy the image to the stick and write it
-   to the other slot.
+3. If your host port needs a special mode (a 2.5 Gb/s port, or a port
+   forced to 1 Gb/s), set it now, before the first start of odi-oss. This is
+   step 3 of
+   ["Install from the stock firmware"](../../README.md#install-from-the-stock-firmware).
+4. Find out which slot is running, check that it is also the slot the stick
+   boots by default, copy the image to the stick and write it to the other
+   slot.
    ([FLASHING.md](../FLASHING.md#before-anything), then
    [the flashing step](../FLASHING.md#flashing))
-4. Start the trial boot. ([FLASHING.md](../FLASHING.md#trial-booting-it))
-5. Open the web UI **within five minutes**, or the stick goes back to the
+5. Start the trial boot. ([FLASHING.md](../FLASHING.md#trial-booting-it))
+6. Open the web UI **within five minutes**, or the stick goes back to the
    old firmware. Then go on with step 4 of this page.
 
 The first install is the most technical part: it is done from the command
