@@ -350,8 +350,19 @@ encrypted backup**. Keep it somewhere safe.
 
 **Locked out?** If you forget the web UI password, or set a port mode your
 router cannot use, the **safe mode** gets you back in with nothing but the
-stick's power: plug it in, wait about 80 seconds, pull it, several times in
-a row. The sign-in page explains it under "Forgot your password?", and the
+stick's power:
+
+1. Plug the stick in, wait about 80 seconds, pull it, wait a few seconds.
+2. Do that **five times** in a row, or **three times** if the host port is
+   set to 2.5 Gb/s or has auto-negotiation off.
+3. Plug it in a sixth (or fourth) time and leave it in. That boot is the
+   safe mode.
+4. After a few minutes, sign in with `admin` / `admin`, set a new password
+   under System > Access, acknowledge the bar at the top and reboot. Do it
+   within 30 minutes, or the stick reboots by itself.
+
+In the safe mode the fibre is off, so there is no internet through the
+stick. The sign-in page explains it under "Forgot your password?", and the
 detail is in [SETTINGS.md](../SETTINGS.md#recovery-the-safe-mode).
 
 ## Where to go next
