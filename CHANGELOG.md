@@ -15,7 +15,10 @@ listed here.
   transparent`, the bridge stayed forward-all and the router's untagged frames
   went up without the VLAN. A discard that names a VID or a priority, one of
   double-tagged frames and a single-tag row behind this discard are refused as
-  before.
+  before. For a table of just the add-tag row and a discard, as with the
+  default discard, a class 84 list on the GEM-side port still passes its VIDs
+  (every tagged frame under FwdOp 0x00); a port with no list, or an empty one,
+  drops the tagged frames.
   Refs [#652](https://github.com/AndreZiviani/odi-oss/issues/652).
 - CI: a pull request that changes documentation only runs the `changelog`
   and `lint` jobs and skips the jobs that build and test code (cppcheck,

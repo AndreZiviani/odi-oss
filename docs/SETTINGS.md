@@ -357,6 +357,11 @@ omcid. Two ways, tried in this order:
    still pass upstream unchanged when the OLT's VLAN filter (class 84) on the
    GEM side lists the VID, since the table leaves tagged frames on its default
    rule (G.988); the manual tag, by contrast, takes the place of that entry.
+   That holds when the table discards the other tagged frames too (the default
+   rule, or the row for every single-tagged frame): over a class 84 list the
+   listed VIDs still pass, and every tagged frame does under a FwdOp that
+   forwards all of them (0x00); only a port with no list, or an empty one,
+   drops them.
    With no VLAN filter on the GEM side, frames the router tags with any VLAN
    pass unchanged beside the added tag, unless the table's single-tag default
    rule discards them, or a row of its own does (the filter names one tag,
