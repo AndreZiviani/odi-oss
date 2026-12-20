@@ -328,7 +328,9 @@ now on the stick starts odi-oss every time. Before you commit, any reboot
 takes you back to the old firmware; after it, nothing does that by itself.
 
 Then make a backup of the settings: System > Backup & reset > **Download
-encrypted backup**. Keep it somewhere safe.
+encrypted backup**. It asks for a password. Write that password down: it is
+not stored anywhere, and without it the file cannot be read. Keep both
+somewhere safe.
 
 ## 8. When it does not work
 
