@@ -38,6 +38,26 @@ listed here.
   search fails or its counts do not agree, the file goes through sed whole, as
   before. `test/diag_scrub_test.sh` compares the two paths.
   Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- OMCI: `omcli --inject` and the frames ring carry a whole extended frame
+  (device identifier `0x0b`, up to 1980 bytes). `omcli frames` shows one in full
+  instead of its first 48 bytes, masked by the extended layout, so a capture
+  from an OLT that tries the extended set is usable. omcid still drops the
+  format; nothing changes for baseline frames or the CLI protocol. The second
+  ring is 124 KB of static memory that is used only as extended frames arrive;
+  the first one grows by 8 KB (a sequence number per frame). Refs
+  [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
+- Docs: the bug report form now asks for the diagnostics bundle first, says
+  why it matters, how to make it (web UI, or `diag-bundle.sh` and `scp -O`
+  when the button fails) and to take it before a reboot or power-cycle
+  (a power-cycle wipes the previous-boot kernel log). CONTRIBUTING.md
+  "Reporting an issue" names the bundle too. New `docs/DIAGNOSTICS.md`, a
+  short user guide to the bundle (how to make it, what is inside, what is
+  masked and what is not), linked from the form, CONTRIBUTING.md, the README
+  and `docs/QUALIFICATION.md` (whose path to the button was stale: it is
+  System > Logs & tools); `docs/TOOLS.md` now lists `OMCI_FIXED_ME` and
+  `config-reseeded` among the redacted config copies, as the script does.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+
 - OMCI: an extended VLAN table (class 171) with a double-tag row on two 0x8100
   tags, which names no S-tag (`SVLAN_TPID_8100` off), no longer leaves the whole
   table transparent. That row is left out and the rest of the table applied,

@@ -1289,11 +1289,14 @@ omcid also keeps the contents of a Create or Set of those classes but ONU-G
 out of its log, and those of the TR-069 server (340) and IP host (134)
 entities, which the dump shows. The diag bundle never passes `--secrets`.
 
-`omcli frames` prints the last 2048 OMCI frames omcid received or sent,
+`omcli frames` prints the last 2048 OMCI frames omcid received or sent (and
+the last 64 extended ones, device id 0x0b, which it keeps whole, up to 1980
+bytes, and prints merged with the others),
 oldest first, one line each: the time (stick clock, seconds and
 microseconds), `<-` for a frame from the OLT and `->` for one to it, and the
 bytes in hex, CRC included. Frames omcid dropped (bad CRC, extended device
-id) are there too. omcid keeps them in a fixed ring in RAM (120 KB), filled
+id) are there too. omcid keeps them in fixed rings in RAM (128 KB, and 124 KB
+for the extended ones, which the kernel only backs as frames arrive), filled
 where it already receives and sends, so nothing else reads the channel and
 nothing is written until asked; after a reboot or a restart of omcid the
 ring starts empty. A MIB upload alone is a few hundred frames each way, so
@@ -1311,7 +1314,8 @@ port learned (class 50). Headers, attribute
 masks and result codes stay, so the capture still decodes. A frame whose
 values are masked has its CRC zeroed too: the original checksum can reveal
 hidden values. `--full` preserves the original CRC. A frame that is not a
-baseline frame has everything after its header masked. `--full` keeps every
+baseline frame or an extended one has everything after its header masked; an
+extended frame is masked by its own layout, with the same rules. `--full` keeps every
 byte, for a capture shared privately.
 
 `omcli voip` follows the pointers between the SIP entities an OLT provisions
@@ -2095,6 +2099,9 @@ became of the default root account file).
 
     /etc/scripts/diag-bundle.sh [--full] [OUT]   default OUT: /tmp/odi-diag.tar.gz
 
+For the user view (how to make it, what is masked), see
+[`DIAGNOSTICS.md`](DIAGNOSTICS.md); this section is the reference.
+
 Collects what a bug report needs into one tar.gz, `odi-diag/` inside, and
 prints OUT: the previous boot ramlog (`/proc/odi_ramlog_prev`), the tail of
 every `/var/log` file (256 KB each, 1 MB in all), `dmesg`, `/etc/odi-build`,
@@ -2177,13 +2184,13 @@ interrupted. Without the bus (qemu, or a build without the adapter)
 every `module/` step is listed in `MANIFEST.txt` with a failing status
 and the bundle still succeeds.
 
-**Redaction.** In the copies of `lastgood.xml`, `lastgood_hs.xml` and
-`odi.conf`, the value of every key below is replaced by `REDACTED` (an empty
+**Redaction.** In the copies of `lastgood.xml`, `lastgood_hs.xml`, `odi.conf` and
+`config-reseeded` (when present), the value of every key below is replaced by `REDACTED` (an empty
 value stays empty, so "not set" still shows):
 
 - by name: `GPON_PLOAM_PASSWD`, `LOID_PASSWD`, `LOID_PASSWD_OLD`,
   `USER_PASSWORD`, `SUSER_PASSWORD`, `E8BDUSER_PASSWORD`, `SUPER_PASSWORD`,
-  `MAC_KEY`, `HW_FON_KEYWORD`;
+  `MAC_KEY`, `HW_FON_KEYWORD`, `OMCI_FIXED_ME`;
 - and any key whose name contains `PASS`, `PWD`, `PSK`, `SECRET`, `TOKEN`,
   `KEY`, `COMMUNITY` or `CRED`.
 
