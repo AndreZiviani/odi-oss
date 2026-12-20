@@ -2168,8 +2168,8 @@ driver the stick has and what state its calibration is in:
 
 | file | from |
 |---|---|
-| `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial) blanked as `XX` unless `--full` |
-| `a2.txt` | `i2cdump -y 0 0x51`: A2h with the page select as found, untouched: DDM, and the upper half of whatever page was selected |
+| `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial) blanked as `XX`, and any other identity value found in the dump (the board serial, a MAC, the ONU serial), unless `--full` |
+| `a2.txt` | `i2cdump -y 0 0x51`: A2h with the page select as found: DDM, and the upper half of whatever page was selected; bytes of an identity value, if any is there, blanked as in `a0.txt` unless `--full` |
 | `chip.txt` | A2h byte 127 (the page select) as found; for each page selected, what byte 127 read back; page 2 bytes 0xa0 (0x6a: Semtech GN25L95), 0x80 and 0xdc (the UX3320 variant markers); page 3 byte 0xf0 (UX3320 INIT_STATE); and the page select written back and read back |
 | `a2-p<N>.txt` | `i2cdump -y -r 0x80-0xff 0 0x51` with page N selected, for N in 2, 3, 0, 4, 5, 6, only when byte 127 read back N |
 
@@ -2216,12 +2216,21 @@ are no SIP credentials, and the bundle is whole.
 **Masking.** Many OLTs authenticate an ONU by its serial number alone, so a
 bundle posted in a public issue would hand out what it takes to clone the
 line. By default the serial number (`GPON_SN` and the one in
-`/proc/odi_gpon/status`), the MACs (`ELAN_MAC_ADDR` and every interface), the
-LOID (`LOID`, `LOID_OLD`) and the module serial (A0h bytes 68-83, also
-blanked in `module/a0.txt`, where the dump splits it over two lines) are
+`/proc/odi_gpon/status`), the board serial (`HW_SERIAL_NO` of
+`lastgood_hs.xml`, the hardware store serial: a unit of its own on a stick
+that keeps the factory value, so masked like the MAC; the factory default
+`000000000002`, zeros and at most one other digit, is left as it is), the
+MACs (`ELAN_MAC_ADDR`, `WLAN_MAC_ADDR` and every interface), the LOID
+(`LOID`, `LOID_OLD`) and the module serial (A0h bytes 68-83) are
 replaced in every file, in every spelling
 (text, hex, a MAC with or without separators), by `MASKED-` and their last
-four characters, which still tells two sticks apart. `--full` keeps them,
+four characters, which still tells two sticks apart. The i2cdump files under
+`module/` print sixteen bytes a line, so no text rule finds a value that
+crosses a line: there the module serial (bytes 68-83) is always blanked as
+`XX` (and `X` in the ASCII column), and so are the bytes of any identity value
+of eight characters or more found anywhere in the dump (a vendor area that
+repeats the board serial or the MAC, a user area of A2h), as text in either
+case, or as raw bytes for a MAC, a 16-digit serial, or vendor id and four bytes. `--full` keeps them,
 for a bundle you send privately; the web UI never passes it.
 
 The PLOAM ring in `/proc/odi_gpon/ploam` prints the first ten bytes of each

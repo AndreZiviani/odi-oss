@@ -51,9 +51,11 @@
 # so a USER_PASSWORD of "user" does not turn userland_ok into REDACTEDland_ok.
 # confd.auth, the dropbear keys and /etc/passwd are never collected at all.
 #
-# What is masked: the serial number, the MACs, the LOID and the module
-# serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the interface MACs, A0h
-# bytes 68-83, which are also blanked in module/a0.txt). Many OLTs authenticate by
+# What is masked: the serial number, the board serial, the MACs, the LOID and
+# the module serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the
+# interface MACs, A0h bytes 68-83, which are also blanked in module/a0.txt;
+# any of these values found elsewhere in a module dump is blanked there too).
+# Many OLTs authenticate by
 # serial number alone, so a bundle posted in a public issue would otherwise
 # hand out what it takes to clone the line. Each is replaced, in every file
 # and in every spelling (text, hex, MAC with and without separators), by
@@ -132,7 +134,13 @@ SECRET_KEYS="GPON_PLOAM_PASSWD LOID_PASSWD LOID_PASSWD_OLD USER_PASSWORD
 SUSER_PASSWORD E8BDUSER_PASSWORD SUPER_PASSWORD MAC_KEY HW_FON_KEYWORD
 OMCI_FIXED_ME"
 SECRET_WORDS="PASS PWD PSK SECRET TOKEN KEY COMMUNITY CRED"
-IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD"
+# HW_SERIAL_NO is the board serial of the stock hardware store (default
+# 000000000002, "serialNumber" of the hardware settings): on a stick that
+# keeps the factory value it is a serial of its own, made of the first bytes
+# of the ELAN MAC or a date and a counter, so it names the unit as the MAC
+# does. A value that is only zeros and at most one other digit, the factory
+# default, is not an identity and is left as it is.
+IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD HW_SERIAL_NO"
 # More keys that hold a MAC of the stick, which the config store writes
 # without a fixed spelling: MacAddr (the WAN entry, the base MAC plus one,
 # twelve hex digits run together), macAddr (each EPON_LLID_TBL entry, the
@@ -240,9 +248,9 @@ grab() {
 	echo "uptime: $(cut -d' ' -f1 /proc/uptime 2>/dev/null) s"
 	echo "redacted keys: $(echo "$SECRET_KEYS" | tr '\n' ' ')and any key containing: $SECRET_WORDS"
 	if [ "$full" = 1 ]; then
-		echo "identity: kept (--full): $IDENT_KEYS, the serial and the MACs"
+		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs and the module serial"
 	else
-		echo "identity: masked: $IDENT_KEYS, the serial and the MACs"
+		echo "identity: masked: $IDENT_KEYS, the serial, the MACs and the module serial"
 	fi
 	echo
 	echo "rc      bytes  file"
@@ -445,6 +453,94 @@ if [ "$full" = 0 ]; then
 	{ print }' "$b/module/a0.txt" > "$work/a0.blank" && mv "$work/a0.blank" "$b/module/a0.txt" ||
 		fail "scrub failed: cannot mask the module serial in module/a0.txt"
 fi
+
+# DUMP_BLANK_AWK IDENTS DUMP: DUMP is i2cdump output (a header, then
+# "40: " and sixteen "hh " bytes, three spaces, sixteen ASCII characters), and
+# IDENTS holds the identity values, one a line. Every byte of the dump that is
+# part of a value of eight characters or more is blanked, as XX and X (how
+# i2cdump shows a byte it could not read). A value is looked for as the bytes
+# of its text in both cases, and, when it is a MAC (twelve hex digits, with or
+# without separators), a serial of sixteen hex digits or four letters or
+# digits and eight hex digits (the serial of /proc/odi_gpon/status and of
+# the config), as the raw bytes a module stores them in. The dump is read as
+# one run of bytes, so a value that crosses a line is found; a gap in the row
+# labels ends the run, and an unread byte matches nothing. IDENTS is never
+# empty here (an empty first file would be taken for the dump).
+DUMP_BLANK_AWK='
+function ishex(t) { return t != "" && t !~ /[^0-9a-fA-F]/ }
+function texthex(t,   i, c, out) {
+	out = ""
+	for (i = 1; i <= length(t); i++) {
+		c = substr(t, i, 1)
+		if (!(c in ord))
+			return ""
+		out = out ord[c]
+	}
+	return out
+}
+function add(p) { if (length(p) >= 12) pat[++np] = p }
+function h(c) { return index("0123456789abcdef", c) - 1 }
+BEGIN { for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
+FNR == 1 { fileno++ }
+fileno == 1 {
+	v = $0
+	if (length(v) < 8)
+		next
+	add(texthex(v)); add(texthex(toupper(v))); add(texthex(tolower(v)))
+	b = tolower(v)
+	gsub(/[:.-]/, "", b)
+	if (length(b) == 12 && ishex(b))
+		add(b)
+	if (length(v) == 16 && ishex(v))
+		add(tolower(v))
+	if (length(v) == 12 && ishex(substr(v, 5)) && texthex(substr(v, 1, 4)) != "") {
+		add(texthex(substr(v, 1, 4)) tolower(substr(v, 5)))
+		add(texthex(toupper(substr(v, 1, 4))) tolower(substr(v, 5)))
+		add(texthex(tolower(substr(v, 1, 4))) tolower(substr(v, 5)))
+	}
+	next
+}
+/^[0-9a-f][0-9a-f]: / {
+	row = h(substr($0, 1, 1)) * 16 + h(substr($0, 2, 1))
+	if (nrows > 0 && row != lastrow + 16) {
+		s = s "gg"
+		npos++
+	}
+	lastrow = row
+	nrows++
+	rpos[NR] = npos
+	for (j = 0; j < 16; j++) {
+		t = substr($0, 5 + 3 * j, 2)
+		s = s (ishex(t) ? tolower(t) : "zz")
+	}
+	npos += 16
+	kind[NR] = 1
+}
+{ line[NR] = $0 }
+END {
+	for (k = 1; k <= np; k++) {
+		start = 1
+		while ((i = index(substr(s, start), pat[k])) > 0) {
+			at = start + i - 1
+			if (at % 2 == 1)
+				for (q = (at - 1) / 2; q < (at - 1) / 2 + length(pat[k]) / 2; q++)
+					mark[q] = 1
+			start = at + 1
+		}
+	}
+	for (n = 1; n <= NR; n++) {
+		if (!(n in line))
+			continue
+		l = line[n]
+		if (n in kind)
+			for (j = 0; j < 16; j++)
+				if ((rpos[n] + j) in mark) {
+					l = substr(l, 1, 4 + 3 * j) "XX" substr(l, 7 + 3 * j)
+					l = substr(l, 1, 55 + j) "X" substr(l, 57 + j)
+				}
+		print l
+	}
+}'
 
 # The paged tables, in one short block: note A2h byte 127 (the page
 # select), select each page in I2C_PAGES and read 127 back, since a chip
@@ -705,7 +801,7 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		name = substr($0, RSTART + 6, RLENGTH - 7)
 		if (match($0, /Value="[^"]*"/)) {
 			v = substr($0, RSTART + 7, RLENGTH - 8)
-			if (index(" " keys " ", " " name " ")) {
+			if (index(" " keys " ", " " name " ") && v !~ /^0+[0-9]?$/) {
 				print v
 				if (dec(v) != v)
 					print dec(v)
@@ -717,7 +813,7 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	/^[A-Za-z_][A-Za-z0-9_]*=/ {
 		eq = index($0, "=")
 		name = substr($0, 1, eq - 1)
-		if (index(" " keys " ", " " name " "))
+		if (index(" " keys " ", " " name " ") && substr($0, eq + 1) !~ /^0+[0-9]?$/)
 			print substr($0, eq + 1)
 		macs(name, substr($0, eq + 1))
 	}' "$CONFIG_DIR/$f" >> "$idents" || fail "scrub failed: cannot list the identity in $f"
@@ -862,6 +958,18 @@ read_all "$work/secrets.sorted" "$n"
 # counter, so it gets the whole-token rule of a short secret.
 if [ "$full" = 0 ]; then
 	sort -u "$idents" > "$work/idents.sorted" || fail "scrub failed: cannot sort the identity values"
+	# The i2cdump files under module/: an identity value that sits in a dump
+	# in any bytes, not only the serial at A0h 68-83 (a vendor area that
+	# repeats the board serial or the MAC, a user area of A2h), is blanked
+	# as XX and X like the module serial. A dump prints sixteen bytes a
+	# line, so no rule of the scrub would find a value that crosses a line.
+	for mf in "$b"/module/*.txt; do
+		[ -f "$mf" ] && [ -s "$work/idents.sorted" ] || continue
+		grep -q '^[0-9a-f][0-9a-f]: ' "$mf" || continue
+		awk "$DUMP_BLANK_AWK" "$work/idents.sorted" "$mf" > "$work/dump.blank" &&
+			mv "$work/dump.blank" "$mf" ||
+			fail "scrub failed: cannot mask identity values in module/${mf##*/}"
+	done
 	n=0
 	while IFS= read -r v; do
 		n=$((n + 1))
@@ -917,9 +1025,9 @@ fi
 readme() {
 	img=$(sed -n 's/^image=//p' "$b/odi-build.txt" 2>/dev/null | head -n 1)
 	if [ "$full" = 1 ]; then
-		idline="NOT masked: this bundle was taken with --full and holds the serial number, the MACs and the LOID. Share it privately only."
+		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID and the module serial. Share it privately only."
 	else
-		idline="masked: the serial number, the MACs, the LOID and the module serial show as MASKED- and their last four characters."
+		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values are XX."
 	fi
 	sipline=
 	[ -n "$sip_why" ] && sipline="- Left out: the logs and the pcap, because $sip_why. Fetch /var/log/omcid.log by hand if it is needed, and send it privately, never to a public issue."
