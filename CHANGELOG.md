@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: `pon/diag.txt` also reads DSF_LOS_SETUP (`register get
+  0x701040 1`), in the same `diag` run: which loss-of-signal sources count,
+  their polarity, and the live LOS state, so a report on a link that drops
+  carries it without a reporter looking for it by hand.
+  Refs [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
 - Diagnostics bundle: taking it no longer runs every file through one `sed`
   command per secret and identity value (about 290 on a stick with a few
   settings, 65 s in all, past the 60 s the web UI waits). A file, or a line,

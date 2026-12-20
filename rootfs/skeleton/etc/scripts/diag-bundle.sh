@@ -24,7 +24,7 @@
 # (lastgood.xml, lastgood_hs.xml, odi.conf) with every secret value
 # replaced by REDACTED, and under pon/ the GPON and OMCI state: diag (ONU
 # state, alarms, GEM flows, port counters, the PON queue registers that
-# cmd 23 and 25 write), /proc/odi_gpon/ (status, counters, flows, ploam,
+# cmd 23 and 25 write, DSF_LOS_SETUP), /proc/odi_gpon/ (status, counters, flows, ploam,
 # cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
 # FwdOp override; numbers only), voip (masked), and the MIB
@@ -170,6 +170,9 @@ GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
 PROC_DIR=${PROC_DIR:-/proc}
 PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +239 (docs/SWITCH.md)
 PONQ_WORDS=240
+# DSF_LOS_SETUP: which loss-of-signal sources count, their polarity, and the live
+# state (bit 8 the optics LOS, bit 10 the clock LOS), read in the same diag run.
+DSF_LOS_SETUP=0x701040
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
 I2C_PAGES="2 3 0 4 5 6"
@@ -317,7 +320,7 @@ mkdir "$b/pon"
 # The transceiver reads are the ones the exporter makes on every scrape;
 # SUMMARY.txt takes the optics from them.
 printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" \
-	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" \
+	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
 	"pon get transceiver rx-power" "pon get transceiver tx-power" \
 	"pon get transceiver temperature" "pon get transceiver bias-current" \
 	"pon get transceiver voltage" |

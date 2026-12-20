@@ -395,6 +395,8 @@ grep -q 'Value="0000:0000:0000"' "$X/config/lastgood.xml" && grep -q 'Value="not
 grep -q 'RGWANIndex" Value="1"' "$X/config/lastgood.xml" && ok "the entry next to MacAddr is untouched" || no "the entry next to MacAddr is untouched"
 grep -q 'not a mac deadbeefcafe 0a1b2c3d4f07' "$X/log/messages" && ok "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" || no "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" "$(cat "$X/log/messages")"
 has "$X/SUMMARY.txt" "boot count     : boot=1 sn=MASKED-5678 pw=REDACTED  (dmesg.txt)" "the summary is scrubbed: serial masked, password redacted"
+grep -qx 'register get 0x701040 1' "$T/diag.stdin" && ok "the diag batch reads DSF_LOS_SETUP (0x701040)" ||
+	no "the diag batch reads DSF_LOS_SETUP (0x701040)" "$(cat "$T/diag.stdin")"
 for c in rx-power tx-power temperature bias-current voltage; do
 	grep -qx "pon get transceiver $c" "$T/diag.stdin" && ok "the diag batch reads $c" || no "the diag batch reads $c" "$(cat "$T/diag.stdin")"
 done
