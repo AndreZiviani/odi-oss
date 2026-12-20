@@ -10,8 +10,10 @@ listed here.
   Services, Stock keys): what each group is for, the few settings most lines
   need, the ones to leave alone, what each cost badge means when you save,
   and what happens to settings across a firmware update, a backup, a restore
-  and a reset. Each part links the section of `docs/SETTINGS.md` with the
-  detail; the reference is unchanged.
+  and a reset. Four small diagrams show where the settings are, what a
+  save does for each badge, when a VLAN change waits, and how the two images
+  share one store of settings. Each part links the section of
+  `docs/SETTINGS.md` with the detail; the reference is unchanged.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that

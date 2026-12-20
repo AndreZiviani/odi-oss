@@ -57,6 +57,21 @@ A few controls are on the System tab: the web UI password, the SSH keys and
 the device name (System, Access), and backup, restore and reset (System,
 Backup & reset).
 
+The diagram shows the same map: the subtabs of the Config tab, and the two
+subtabs of the System tab that hold settings.
+
+```mermaid
+flowchart LR
+  config["Config tab"] --> line["Line"]
+  config --> vlan["VLAN"]
+  config --> identity["ONU identity"]
+  config --> network["Network"]
+  config --> services["Services"]
+  config --> stock["Stock keys<br>read-only"]
+  system["System tab"] --> access["Access<br>password, SSH keys,<br>device name"]
+  system --> backup["Backup & reset"]
+```
+
 ## What a change costs
 
 Above the settings, the page shows a legend that starts with "If changed:".
@@ -69,6 +84,19 @@ a higher cost.
 | **Service restart** | one program on the stick restarts; internet stays up | restarts it straight away |
 | **Interrupts internet** | the stick leaves the line and joins it again; internet drops meanwhile | saves, then offers **Apply now** and asks you to confirm |
 | **Reboot** | read only when the stick starts | saves, then offers **Reboot now** and asks you to confirm |
+
+The diagram shows the same four cases: what happens after a save, by the
+badge of the setting.
+
+```mermaid
+flowchart LR
+  save["Save<br>changes"] --> live["Live<br>applied at once,<br>nothing is interrupted"]
+  save --> restart["Service restart<br>one program restarts,<br>internet stays up"]
+  save --> internet["Interrupts internet<br>saved, not yet in force"]
+  save --> reboot["Reboot<br>saved, not yet in force"]
+  internet -->|Apply now| rejoin["The stick joins<br>the line again,<br>internet drops<br>meanwhile"]
+  reboot -->|Reboot now| restarted["The stick restarts,<br>internet drops<br>meanwhile"]
+```
 
 How saving works:
 
@@ -170,6 +198,16 @@ stays on the line. One catch: while a change to the line identity (the
 serial number, a password or the identity fields) is saved and not yet
 applied, a VLAN change waits too. Press **Apply now** for the identity
 change first.
+
+The diagram shows what happens to a Live VLAN change in each case.
+
+```mermaid
+flowchart TD
+  v["You save a VLAN change"] --> q{"Is a line identity change<br>saved and not yet applied?"}
+  q -->|No| now["Applied at once<br>the stick stays on the line"]
+  q -->|Yes| wait["Saved, and it waits"]
+  wait -->|you press Apply now| both["Both changes are applied<br>the stick joins the line again"]
+```
 
 **Leave alone** unless your line needs it. Each of these is for one
 special kind of line, and the help under the field says which:
@@ -385,6 +423,20 @@ The stick holds two firmware images, and both read the same settings. If
 the stick starts the stock firmware again, that firmware uses the same
 serial number and the same addresses. This is also why the Stock keys
 must stay.
+
+The diagram shows it: an update writes one image, and both images read the
+one store of settings.
+
+```mermaid
+flowchart TD
+  update["Firmware update"] -->|writes one image| a
+  subgraph fw["Firmware: two images"]
+    a["Image with odi-oss"]
+    b["The other image<br>usually the stock firmware"]
+  end
+  a -->|reads| store[("Settings<br>one store for both images<br>an update does not touch it")]
+  b -->|reads| store
+```
 
 ## Backup, restore and reset
 
