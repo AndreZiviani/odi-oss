@@ -64,7 +64,7 @@ expect 0 "a license text, an image in docs/, nested READMEs: documentation only"
 case_ rootfs/skeleton/etc/NOTE.md
 expect 1 "markdown in the image skeleton: shipped, code"
 
-case_ kernel/extra/drivers/odi/NOTES.md
+case_ kernel/extra/drivers/odi/DRIVER.md
 expect 1 "markdown in the kernel overlay (not README.md): code"
 
 case_ kernel/extra/README.md
