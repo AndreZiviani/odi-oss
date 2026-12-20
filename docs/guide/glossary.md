@@ -20,6 +20,15 @@ More: [`QUALIFICATION.md`](../QUALIFICATION.md#olt-lines).
 **PON.** Passive optical network: one fibre from the OLT is split, with no
 powered equipment on the way, to many homes. All ONUs on the split share
 that fibre, so each one sends only in the time slots the OLT gives it.
+The picture shows one OLT serving several homes through a splitter:
+
+```mermaid
+flowchart LR
+    olt["OLT, at the ISP"] -- "one fibre" --> split{{"Splitter, no power"}}
+    split --> a["ONT or stick, home 1"]
+    split --> b["ONT or stick, home 2"]
+    split --> c["... more homes"]
+```
 
 **GPON.** The kind of PON this firmware speaks. Other kinds exist (EPON,
 XGS-PON) and are not compatible with it.
@@ -76,6 +85,35 @@ want: the stick is registered with the OLT.**
 | O5 | Operation | registered and working |
 | O6 | POPUP | the light was lost a moment ago; the stick waits for it to return |
 | O7 | Emergency stop | the OLT disabled this serial number; the laser is off |
+
+The picture shows the main ways from one state to the next. The usual
+way up is O1, O2, O3, O4, O5.
+
+```mermaid
+stateDiagram-v2
+    O1: O1 Initial
+    O2: O2 Standby
+    O3: O3 Serial number
+    O4: O4 Ranging
+    O5: O5 Operation, working
+    O6: O6 POPUP
+    O7: O7 Emergency stop
+    [*] --> O1
+    O1 --> O2: light from the OLT
+    O2 --> O3: the OLT says how to answer
+    O3 --> O4: the OLT accepts the serial number
+    O4 --> O5: distance measured
+    O5 --> O6: light lost
+    O6 --> O5: the OLT calls the stick back
+    O6 --> O1: not called back in time
+    O5 --> O2: the OLT drops the stick
+    O5 --> O7: the OLT disables the serial number
+    O7 --> O2: the OLT enables it again
+```
+
+Two things are left out to keep it small: losing the light in O2, O3 or O4
+goes back to O1, and the OLT can disable the serial number in any state
+from O2 to O6, not only in O5.
 
 A stick that sees the light but never gets past O3 has not been accepted
 by the OLT: check the serial number first. A stick that reaches O5 and

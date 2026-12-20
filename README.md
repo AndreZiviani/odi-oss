@@ -79,6 +79,22 @@ use: status, settings, updates and diagnostics.
 
 ## What it can do
 
+The picture shows where the stick sits: it takes the fibre itself, inside
+your router, in place of the ISP's box.
+
+```mermaid
+flowchart TB
+    subgraph before["With the ISP's box"]
+        direction LR
+        f1(["Fibre from the ISP"]) --- ont["ISP's box, the ONT"] --- r1["Your router"] --- h1["Home network"]
+    end
+    subgraph after["With the stick"]
+        direction LR
+        f2(["Fibre from the ISP"]) --- r2["Your router, with the stick in its SFP port"] --- h2["Home network"]
+    end
+    before ~~~ after
+```
+
 - **Bring the fibre line up.** The stick registers with the ISP's
   equipment and passes traffic between the fibre and your router. Your
   router still does the login to the ISP (PPPoE or DHCP).

@@ -13,9 +13,11 @@ listed here.
   guides and `docs/guide/glossary.md` explains the words a newcomer meets (ONT
   and ONU, OLT, PON, GPON, SFP stick, serial number and its cloning, PLOAM
   password, LOID, the states O1 to O7, OMCI, T-CONT, GEM port, VLAN, slot,
-  trial boot, commit, safe mode). Nothing was removed from `README.md`: the
-  hardware facts of its old opening paragraph are under "Highlights" and
-  "Supported hardware", and the reference pages are unchanged.
+  trial boot, commit, safe mode), with diagrams of where the stick sits, of
+  the OLT and its ONUs, and of the states. Nothing was removed from
+  `README.md`: the hardware facts of its old opening paragraph are under
+  "Highlights" and "Supported hardware", and the reference pages are
+  unchanged.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that
