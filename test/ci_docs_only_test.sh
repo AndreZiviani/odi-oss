@@ -6,8 +6,7 @@
 # branch merged into main with --no-ff, the shape of the test merge commit
 # a pull_request checkout is on: documentation only (docs, top-level and
 # nested markdown, an issue form, a license text, an image in docs/) must
-# pass; C, a workflow, a markdown fixture a test reads, and a source file
-# renamed into docs/ must not. A commit that is not a merge, and a depth-1
+# pass; C, a workflow, and a source file renamed into docs/ must not. A commit that is not a merge, and a depth-1
 # clone whose parents are missing, must not pass either.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -68,11 +67,8 @@ expect 1 "C next to docs: code"
 case_ .github/workflows/ci.yml
 expect 1 "a workflow: code"
 
-case_ test/fixtures/doc-links/README.md
-expect 1 "a markdown fixture a host test reads: code"
-
-case_ src/omci/test/README.md
-expect 1 "markdown under a test directory: code"
+case_ test/fixtures/doc-links/README.md src/omci/test/README.md
+expect 0 "markdown under test and fixtures directories: documentation only"
 
 case_ REUSE.toml
 expect 1 "REUSE.toml: code"

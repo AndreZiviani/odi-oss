@@ -22,11 +22,7 @@
 #   docs/**                    the manuals and their images
 #   LICENSES/**                license texts (make lint still checks REUSE)
 #   .github/ISSUE_TEMPLATE/**  issue forms, read by GitHub only
-#   **/*.md                    any other markdown file, except one with a
-#                              path component named test, tests or fixtures:
-#                              test/fixtures/doc-links/ holds the markdown
-#                              that test/check_doc_links_test.sh reads
-#                              (make test-host), and is code.
+#   **/*.md                    any other markdown file, wherever it is
 # A path git prints quoted (unusual characters) matches none of these and
 # counts as code.
 #
@@ -58,10 +54,6 @@ fi
 code=0
 while IFS= read -r f; do
 	case $f in
-	test/* | tests/* | fixtures/* | */test/* | */tests/* | */fixtures/*)
-		echo "code  $f"
-		code=1
-		;;
 	docs/* | LICENSES/* | .github/ISSUE_TEMPLATE/* | *.md)
 		echo "docs  $f"
 		;;

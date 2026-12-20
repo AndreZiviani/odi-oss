@@ -11,8 +11,7 @@ listed here.
   test-qemu, which show as skipped): 3 jobs run instead of 30. A new
   `changes` job decides with `tools/ci-docs-only.sh`, from the diff of the
   pull request merge commit against the base: documentation is `docs/`,
-  `LICENSES/`, `.github/ISSUE_TEMPLATE/` and markdown files, except markdown
-  under a `test`, `tests` or `fixtures` directory, which tests read. When the
+  `LICENSES/`, `.github/ISSUE_TEMPLATE/` and markdown files. When the
   diff cannot be made, everything runs. Pushes to `main`, tags, manual runs
   and the release call run every job as before. `make test-host` tests the
   script (`test/ci_docs_only_test.sh`).
