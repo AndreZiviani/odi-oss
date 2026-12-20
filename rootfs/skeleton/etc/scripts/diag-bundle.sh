@@ -1045,8 +1045,15 @@ if [ -s "$script" ]; then
 	# goes through sed whole.
 	want=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sort -u | wc -l) || want=x
 	have=$(wc -l < "$work/rules.ere") || have=y
+	wantany=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 == "any"' | sort -u | wc -l) || wantany=x
+	haveany=$(wc -l < "$work/rules.any") || haveany=y
+	# A count that is not a number is not a count (x and y would both read
+	# as 0 in the arithmetic, and agree).
 	whole=0
-	[ "$((want))" = "$((have))" ] 2>/dev/null || whole=1
+	case "$want$have$wantany$haveany" in
+	*[!0-9\ ]*) whole=1 ;;
+	*) [ "$((want))" = "$((have))" ] && [ "$((wantany))" = "$((haveany))" ] || whole=1 ;;
+	esac
 	# scrub_whole FILE: every line through sed.
 	scrub_whole() {
 		sed -f "$script" "$1" > "$work/scrub.out" || fail "scrub failed on ${1#"$work"/}"
@@ -1067,6 +1074,18 @@ if [ -s "$script" ]; then
 			rb=$?
 		fi
 		[ "$ra" -le 1 ] && [ "$rb" -le 1 ] || { scrub_whole "$1"; return; }
+		# busybox grep exits 0 when its output cannot be written (a full
+		# /tmp), and the list is then short: a line that holds a value would
+		# not be looked at. Each list has as many lines as grep -c counts,
+		# the count going to a variable, not a file.
+		if [ "$ra" = 0 ]; then
+			ca=$(grep -c -F -f "$work/rules.any" "$1" 2>/dev/null) || { scrub_whole "$1"; return; }
+			[ "$((ca))" = "$(($(wc -l < "$work/hit.a")))" ] || { scrub_whole "$1"; return; }
+		fi
+		if [ "$rb" = 0 ]; then
+			cb=$(grep -c -E -f "$work/rules.ere" "$1" 2>/dev/null) || { scrub_whole "$1"; return; }
+			[ "$((cb))" = "$(($(wc -l < "$work/hit.b")))" ] || { scrub_whole "$1"; return; }
+		fi
 		[ "$ra$rb" = 11 ] && return
 		cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un > "$work/hit.n" || { scrub_whole "$1"; return; }
 		if [ ! -s "$work/hit.n" ] || grep -q -v '^[0-9][0-9]*$' "$work/hit.n" ||
@@ -1076,6 +1095,8 @@ if [ -s "$script" ]; then
 		fi
 		nl=$(wc -l < "$1") || { scrub_whole "$1"; return; }
 		nh=$(wc -l < "$work/hit.n") || { scrub_whole "$1"; return; }
+		# hit.n is the sort of the two lists, made again into a pipe.
+		[ "$((nh))" = "$(($(cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un | wc -l)))" ] || { scrub_whole "$1"; return; }
 		awk 'NR == FNR { h[$1] = 1; next } FNR in h' "$work/hit.n" "$1" > "$work/sub.in" || { scrub_whole "$1"; return; }
 		[ "$(wc -l < "$work/sub.in")" = "$nh" ] || { scrub_whole "$1"; return; }
 		sed -f "$script" "$work/sub.in" > "$work/sub.out" || fail "scrub failed on ${1#"$work"/}"

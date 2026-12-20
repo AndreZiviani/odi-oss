@@ -10,6 +10,13 @@ listed here.
   their polarity, and the live LOS state, so a report on a link that drops
   carries it without a reporter looking for it by hand.
   Refs [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
+- Diagnostics bundle: the line search that picks the lines to scrub is checked
+  against a second count, so a search that stopped short because `/tmp` was full
+  (busybox `grep` exits 0 then) sends the file through `sed` whole instead of
+  leaving the lines it did not list. The lists of fixed-string values and of
+  hit line numbers are checked the same way, and a count that is not a number
+  no longer reads as 0.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
 - Diagnostics bundle: if the sorted list of scrub rules comes out empty or short
   (busybox `sort` exits 0 when a small output cannot be written, a full
   `/tmp`), the bundle now fails. Before, no rules read as nothing to scrub and

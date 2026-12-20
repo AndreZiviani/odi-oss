@@ -84,6 +84,9 @@ case "\$1 \$2 \$3" in "-n -F -f" | "-n -E -f")
 	case "\${GREP_MODE:-}" in
 	none) exit 1 ;;
 	fail) exit 2 ;;
+	short) # busybox grep on a full /tmp: the first lines written, exit 0
+		"$real_grep" "\$@" | head -n 1
+		exit 0 ;;
 	esac ;;
 esac
 exec "$real_grep" "\$@"
@@ -285,6 +288,17 @@ for how in "SED_FAIL_ON=/sub.in" "GREP_MODE=fail SED_FAIL_ON=log/messages"; do
 		ok "a failed sed fails the bundle and leaves no file ($how)" ||
 		no "a failed sed fails the bundle and leaves no file ($how)" "rc $rc: $(cat "$T/run.out")"
 done
+# A line search whose output was cut short and that exits 0 (busybox grep on a
+# full /tmp) is noticed by the count: the files go through sed whole.
+run_bundle "$T/short.tar.gz" GREP_MODE=short SED_LOG="$T/sed.short"
+extract "$T/short.tar.gz" "$T/short"
+if [ -s "$T/short.tar.gz" ] && leaks "$T/short/odi-diag"; then
+	ok "a cut-short line search (exit 0) leaves no value behind"
+else
+	no "a cut-short line search (exit 0) leaves no value behind" "left:${LEAKED:-}"
+fi
+diff -r "$T/ref" "$T/short" > /dev/null 2>&1 && ok "and the bundle is the reference one" ||
+	no "and the bundle is the reference one" "$(diff -r "$T/ref" "$T/short" | head)"
 # A sort of the rules that exits 0 and writes nothing (a full /tmp, busybox)
 # must not read as "no rules, nothing to scrub".
 rm -f "$T/se.tar.gz"
