@@ -1014,16 +1014,21 @@ failure. The only report that names phylink is a MikroTik RB5009 on OpenWrt 25.1
 
 **LOS polarity on the LL-XS2510.** The fixed EEPROM that host reads
 (`OEM` / `XPON-Stick`) has options byte 65 at 0x1C: LOS inverted (bit 2)
-plus TX_FAULT and TX_DISABLE implemented. With the stock device tree the
-host (a Turris Omnia, Linux `sfp`) showed `rx_los` asserted while the link
-was up, and it worked only with a device tree that inverts the LOS GPIO, so
-the pin behaves as normal polarity and the EEPROM declares it backwards.
-The stock firmware does the same. As far as is known no stick software
-drives that pin, and the EEPROM cannot be changed from the SoC, so no
-`odi.conf` key fixes it; a host that honours LOS needs the override on its
-own side (the LOS GPIO active-low in the device tree), and a host that
-ignores LOS is not affected. Not confirmed: whether the pin follows the
-light (`rx_los` with the fibre unplugged was asked for). See
+plus TX_FAULT and TX_DISABLE implemented. The reporter's host (a Turris
+Omnia, Linux `sfp`) needs a device tree with LOS inverted for the stick to
+behave; the report does not say what the stock device tree shows. Its
+`rx_los: 1` with the link up was taken with the inverted one. For a module
+that declares LOS inverted, Linux (`sfp_sm_link_check_los`) takes LOS to be
+asserted when the pin reads low, so a working link with the GPIO inverted
+means the pin is low while the link is up. That fits a pin of normal
+polarity (high on loss of light), and equally a pin tied low or not driven:
+there is one reading, with the fibre in. The stock firmware does the same.
+As far as is known no stick software drives that pin, and the reporter's
+`diag i2c` edits did not reach what the host reads, so no `odi.conf` key is
+known to fix it; a host that honours LOS needs the override on its own side
+(the LOS GPIO active-low in the device tree), and a host that ignores LOS is
+not affected. Not confirmed: whether the pin follows the light (`rx_los`
+with the fibre unplugged was asked for). See
 [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
 
 The HSGQ XPON stick is the same board as far as this image can see (the
