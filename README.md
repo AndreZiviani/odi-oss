@@ -85,7 +85,7 @@ use: status, settings, updates and diagnostics.
 - **Show you the line.** A web UI with the light levels, the state of the
   registration, what the ISP configured, and the settings.
 - **Handle the VLAN for you, or leave it to the router.** The stick can
-  add the VLAN tag the ISP expects, pass your router's own tags through,
+  add the [VLAN](docs/guide/glossary.md#carrying-the-traffic) tag the ISP expects, pass your router's own tags through,
   or follow the rule the ISP sends
   ([`docs/SETTINGS.md`](docs/SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)).
 - **Run at 1 Gb/s or 2.5 Gb/s towards the router**, depending on the stick
@@ -94,7 +94,7 @@ use: status, settings, updates and diagnostics.
   If it does not start, or you cannot reach it, the stick goes back to the
   image it ran before. You make it permanent yourself.
 - **Let you back in.** If you lose the password or pick a port mode your
-  router does not speak, a safe mode that needs only the power plug gets
+  router does not speak, a [safe mode](docs/guide/glossary.md#firmware-and-updates) that needs only the power plug gets
   you back in.
 - **Keep the ISP side out.** By default nothing from the fibre can reach
   the stick's web UI or ssh. The ISP cannot replace the firmware, and a
@@ -127,7 +127,8 @@ it will at best not start.
 and the stick cannot do XGS-PON (the 10 Gb/s kind).
 
 - The ISP's equipment (the OLT) accepts a stick by its identity: a serial
-  number, and on some lines a password (the PLOAM password or the LOID).
+  number, and on some lines a password (the [PLOAM password](docs/guide/glossary.md#joining-the-line) or the
+  LOID).
   You enter the values of the line in the stick; a wrong serial number
   means no service. Usually they are the values of the ISP's ONT, so
   keep it.
