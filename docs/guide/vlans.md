@@ -1,0 +1,262 @@
+# VLANs: what they are and how the stick handles them
+
+This page is for a home user who has to choose a VLAN setting and has never
+had to think about VLANs. It explains the idea, the three ways the stick can
+work, and how to find the one your line needs. The exact rules are in the
+reference pages, linked from each part.
+
+Some words used on this page:
+
+- **Stick**: the small GPON module that plugs into your router and takes the
+  fibre.
+- **OLT**: the ISP's equipment at the other end of the fibre.
+- **ONT**: the fibre box the ISP installs. The stick replaces it.
+- **Frame**: one packet of data on an Ethernet cable.
+- **Upstream** and **downstream**: from your router to the ISP, and from the
+  ISP to your router.
+- **O5**: the state in which the stick is registered with the OLT. The
+  Status tab of the web UI shows it.
+
+## What a VLAN tag is
+
+One fibre often carries several services: internet, TV, phone, and the ISP's
+own management of its equipment. They must not mix. So the ISP gives each
+service a number, the **VLAN ID** (1 to 4094), and every frame carries a small
+label with that number. The label is the **VLAN tag**.
+
+```
+internet  -> frames tagged with VLAN 10 --\
+TV        -> frames tagged with VLAN 20 ---+--> one fibre
+phone     -> frames tagged with VLAN 30 --/
+```
+
+The numbers are only an example. Each ISP chooses its own, and many lines
+have only one service and one VLAN.
+
+A frame with no tag is called **untagged**. A home router sends untagged
+frames unless you set a VLAN ID in its WAN settings.
+
+The tag also holds a **priority** from 0 to 7, which tells the network which
+frames to send first when it is busy. Use 0 unless your ISP says otherwise.
+
+## Who adds the tag
+
+If your ISP uses a VLAN, every frame you send must have the right tag when it
+reaches the OLT, and the tag must be handled again on the way back. Something
+between your router and the OLT has to do that. There are three ways, and the
+web UI asks you to pick one, in the setup wizard ("Who tags the VLAN") and
+under Config > VLAN.
+
+| in the wizard | under Config > VLAN | what happens |
+|---|---|---|
+| **Let the OLT decide** | VLAN config mode: 0 | The stick follows the VLAN rules the OLT sends it |
+| **The stick tags it** | VLAN config mode: 1, Manual VLAN mode: Stick tags | The stick adds the VLAN ID you type |
+| **My router tags the VLAN** | VLAN config mode: 1, Manual VLAN mode: Router tags (transparent) | The stick adds and removes nothing |
+
+Only one device should add the tag: the stick or the router, not both.
+
+### Let the OLT decide
+
+When the stick registers, the OLT configures it over a management channel
+called OMCI. That configuration can include VLAN rules, for example "add
+VLAN 1300 to untagged frames". With this choice the stick does what those
+rules say, as the ISP's own ONT would.
+
+```
+router                stick                         OLT
+  | --- untagged --->   | --- tagged, VLAN 1300 ---> |
+  | <-- untagged ----   | <-- tagged, VLAN 1300 ---- |
+```
+
+Your router sends plain frames and needs no VLAN setting, if the OLT's rules
+add the tag. This is what a stick with no VLAN setting does, and it fits most
+lines.
+
+If the OLT sends no tagging rule, the stick adds no tag. Then the router must
+tag, if the line needs a tag at all.
+
+### The stick tags it
+
+You type one VLAN ID and a priority. The stick adds that tag to every
+untagged frame your router sends, and removes it from the frames that come
+back. Your router sends plain frames. The picture is the same as above, but
+the number comes from you and the OLT's own tagging rules are not used.
+
+Choose this when you know the VLAN ID of your internet service and your
+router has no VLAN set.
+
+Two things to know:
+
+- Frames that your router already tags do not pass in this mode. Do not set
+  the VLAN in both places.
+- The stick adds one VLAN only. If your router must handle several VLANs
+  itself (for example internet and TV as separate interfaces), use "My
+  router tags the VLAN".
+
+### My router tags the VLAN
+
+The stick adds no tag and removes none. Every frame passes with the tags it
+already has, in both directions. This is also called **transparent**. The
+OLT's tagging rules are not used.
+
+```
+router                         stick                         OLT
+  | --- tagged, VLAN 999 --->    | --- tagged, VLAN 999 ---> |
+  | <-- tagged, VLAN 999 ----    | <-- tagged, VLAN 999 ---- |
+```
+
+Choose this when your router's WAN settings already have the VLAN ID, or
+when the router handles several VLANs on the same port.
+
+The OLT still decides which VLANs it accepts. Many OLTs set a **VLAN filter**
+that lets only the service VLAN through and drops everything else, untagged
+frames included. Transparent means "the stick changes nothing", not "every
+frame gets through".
+
+## Which one does my line need
+
+Start from how the line worked before.
+
+| what you had | choose |
+|---|---|
+| The stick already worked on this line with its stock firmware | Nothing. The VLAN settings are stored on the stick and odi-oss reads the same ones |
+| The ISP's ONT, and behind it a router with **no** VLAN in its WAN settings | **Let the OLT decide** |
+| A router with a VLAN ID in its WAN settings, and you keep that router and that setting | **My router tags the VLAN** |
+| Your ISP gave you a VLAN ID, and your router has no VLAN setting or you do not want to use it | **The stick tags it**, with that VLAN ID |
+| You do not know | **Let the OLT decide** first |
+
+If you need the VLAN ID and do not have it, the stick can often show it.
+Once the stick is in O5, open OMCI > Services and look at the card "VLANs
+this line allows". Under Config > VLAN, the "Service VLAN ID" field shows the
+same list as a hint ("The OLT allows VLAN ...").
+
+A VLAN change is applied at once. The stick stays registered and the fibre
+does not drop. So you can try a choice, test, and change it again.
+
+### Signs of a wrong choice
+
+A wrong VLAN choice is hard to see on the stick: it stays in O5 and
+everything looks healthy. You see it on the router.
+
+| what you see | likely cause |
+|---|---|
+| The router's PPPoE login gets no answer | Frames reach the OLT with no tag or with the wrong one |
+| The router asks for an address by DHCP and never gets one | The same |
+| It worked, and stopped right after a VLAN change | The new choice does not fit. Go back to the old one |
+| The Status tab says the line is provisioned but nothing crosses the fibre port | The same, or the router sends nothing |
+
+What to try, in this order:
+
+1. Check that only one device tags. A VLAN ID in the router **and** "The
+   stick tags it" together do not work.
+2. With "Let the OLT decide" and no service: the OLT's rules may add no tag
+   on your line. Try "The stick tags it" with your ISP's VLAN ID, or set the
+   VLAN in the router and choose "My router tags the VLAN".
+3. With "The stick tags it": check the VLAN ID against the card "VLANs this
+   line allows". A VLAN the OLT does not carry stops the service at once.
+4. With "My router tags the VLAN": check that the router really sends the
+   VLAN on the port the stick is in.
+
+If none of these helps, see
+["Where to see what the stick did"](#where-to-see-what-the-stick-did) and
+open an issue with the diagnostics bundle.
+
+The reference for all three modes is
+["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)
+in SETTINGS.md.
+
+## Reaching the stick on a VLAN of its own
+
+This is a different thing from the service VLAN above. Normally you reach
+the stick's web UI on its untagged management address. The **management
+VLAN** is an optional second way in: a VLAN between your router and the
+stick, with its own address, for people who prefer to keep management
+traffic tagged. It is off by default. Set it under Config > Network
+("Management VLAN" and "Address on the management VLAN"), and give the
+router the same VLAN on its port to the stick, with an address in the same
+network. The untagged address keeps working. Pick a VLAN ID that your ISP
+does not use: frames of this VLAN stay between the router and the stick and
+never go out on the fibre. If the OLT uses that VLAN ID for a service, the
+stick refuses the setting, or pauses the management VLAN until the OLT stops
+using it. The detail is in the `MGMT_VLAN` rows of
+["Settings this image reads"](../SETTINGS.md#settings-this-image-reads).
+
+## Nothing is reachable from the fibre
+
+The stick's web UI, ssh and its metrics page answer only on your side: the
+router, switch or media converter the stick is plugged into. Nothing that
+arrives from the fibre can reach them. No VLAN setting on this page changes
+that, and neither does anything the OLT configures. The one thing the stick
+answers from the fibre is OMCI, the OLT's management channel, and that is
+not a way to log in. Anyone on **your** side can reach the web UI, so set
+your own password. The detail is in
+["Read this first"](../SETTINGS.md#read-this-first) in SETTINGS.md and
+["PON port isolation"](../SWITCH.md#pon-port-isolation) in SWITCH.md.
+
+## Settings for unusual lines
+
+Config > VLAN has four more settings. Each one exists for one kind of line
+that the three choices above cannot serve. **Most people never need them.**
+Leave them empty or off unless your line shows the exact problem, and read
+the reference first.
+
+| setting in the web UI | key | the problem it solves |
+|---|---|---|
+| VLAN forward operation override | `RTK_DEVINFO_SPECVER` | The OLT's VLAN filter drops frames your service needs. For example, the filter lets only the service VLAN through, and the ISP's login frames (802.1X) come on VLAN 0. The override replaces the filter's rule, one filter at a time |
+| 802.1X EAPOL without the service tag (experimental) | `VLAN_EAPOL_UNTAGGED` | The ISP checks the line with 802.1X on untagged frames while the internet is on a VLAN. The login frames then pass untagged and everything else still gets the tag |
+| Multicast VID of a GEM the OLT never bridges (experimental) | `OMCI_MCAST_VID` | The OLT sends the TV stream on a channel that it never connected to the rest, so the stick drops it. You give the VLAN ID of the stream and the stick passes that VLAN to the router, tagged, downstream only |
+| S-VLAN TPID 0x8100 (experimental) | `SVLAN_TPID_8100` | The line stacks two VLAN tags of the same kind, an outer one from the network operator and an inner one from your ISP. Do not set it on any other line: it stops all downstream traffic there. It needs a reboot and has not been run on a real line yet |
+
+Where to read more:
+
+- the override:
+  ["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does),
+  near the end;
+- [`VLAN_EAPOL_UNTAGGED`](../SETTINGS.md#vlan_eapol_untagged-8021x-beside-the-service-tag);
+- [`OMCI_MCAST_VID`](../SETTINGS.md#omci_mcast_vid-a-multicast-gem-nothing-bridges);
+- `SVLAN_TPID_8100`: its row in
+  ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads),
+  and ["S-VLAN TPID 0x8100"](../SWITCH.md#s-vlan-tpid-0x8100) in SWITCH.md.
+
+## Limits you may meet
+
+- **A set of OLT rules the stick cannot carry out is not applied at all.**
+  With "Let the OLT decide", the OLT's VLAN rules come as one table. If the
+  table has a rule the stick cannot do, the stick applies none of it and
+  passes frames as they come, as in transparent mode. It writes one line in
+  its log that says `OLT rule not applied (...), transparent`, with the
+  reason. Until this is fixed for your line, use "The stick tags it" or tag
+  in the router. Please report the line with a diagnostics bundle. The shapes
+  the stick can and cannot do are listed in
+  ["Extended VLAN rules"](../SWITCH.md#extended-vlan-rules) in SWITCH.md.
+- **The stick stays in O5 with a wrong VLAN.** Registration and VLANs are
+  separate. A green Status page does not prove that the VLAN is right.
+- **"The stick tags it" adds one VLAN.** For several VLANs handled by the
+  router, use "My router tags the VLAN".
+- **Transparent does not get past the OLT's filter.** In "My router tags the
+  VLAN" the OLT still accepts only the VLANs it set up.
+- **A line with two stacked VLAN tags** is only covered by an experimental
+  setting (see the table above).
+
+## Where to see what the stick did
+
+- **OMCI > Services** in the web UI. The card "VLAN rules omcid installed"
+  lists the rules now in place, one row per service, with the VLAN on the
+  router side and the VLAN on the fibre side. "None" in a VLAN column means
+  no tag. The state "live" means the rule is installed, not that traffic
+  passes. The card "VLANs this line allows" lists the VLAN IDs in the OLT's
+  filters.
+- **`omcli vlan`** over ssh. Its `handling` line says which of the three
+  ways is in force: `stick tags`, `OLT rules` or `transparent`. It also lists
+  any override. `omcli services` prints the installed rules, the same ones as
+  the card. See
+  [`omcli`](../TOOLS.md#omcli-and-omcicli----the-omcid-client) and
+  ["Installed VLAN rules"](../TOOLS.md#installed-vlan-rules) in TOOLS.md.
+- **The log** `/var/log/omcid.log` on the stick. This is where the
+  `OLT rule not applied` line appears. The log is kept in memory, so a reboot
+  empties it.
+- **The diagnostics bundle** (System > Logs & tools > **Download
+  diagnostics**). It holds the `omcli vlan` output as `pon/omcli_vlan.txt`
+  and the logs under `log/`. VLAN IDs are not masked in it. Attach it when
+  you report a VLAN problem, and take it while the problem is there. See
+  [DIAGNOSTICS.md](../DIAGNOSTICS.md).

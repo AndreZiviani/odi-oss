@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: a plain-language guide to VLANs, `docs/guide/vlans.md`: what a VLAN tag
+  is, the three ways the stick can work (the OLT decides, the stick tags, the
+  router tags), how to tell which one a line needs, the management VLAN, the
+  settings for unusual lines, and where to see what the stick did.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that
