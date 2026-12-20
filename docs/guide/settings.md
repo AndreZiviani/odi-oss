@@ -437,3 +437,12 @@ not speak: the safe mode gets you back in with nothing but the power. It
 keeps your settings, except the ones that can cut the way in (the two
 Host port settings and the OLT lock of the Ethernet port).
 [`SETTINGS.md`, "Recovery: the safe mode"](../SETTINGS.md#recovery-the-safe-mode).
+
+To start it: plug the stick in, wait about 80 seconds, pull it out and wait
+a few seconds. Do that five times in a row (three times when the host port
+is set to 2.5G, HiSGMII or auto-negotiation off). Then plug it in and leave
+it. Do not pull it again. Two things to expect: the internet is **off** for
+that whole boot, because the stick keeps the fibre dark while you work on
+it, and the stick restarts by itself after 30 minutes unless you
+acknowledge the safe mode in the web UI. Open it on the rescue address,
+http://169.254.1.1; the web UI says so on every page.
