@@ -15,6 +15,10 @@ Some words used on this page:
   whether your stick may join the line.
 - **Stock firmware**: the software the stick came with.
 - **Web UI**: the pages the stick serves to your browser.
+- **OMCI**: the channel the OLT uses to configure the stick. It is how the
+  OLT sets up your services.
+- **PPPoE** and **DHCP**: the two usual ways a router logs in to an ISP.
+  PPPoE uses a user name and password; DHCP needs none.
 
 > [!WARNING]
 > **Safety, in short.**
