@@ -365,6 +365,44 @@ jobs:
       - name: rcS action trace against its goldens
         run: make test-rcs
 
+  # The one check the main ruleset requires. It passes when every job above
+  # passed, or was skipped for a reason this file gives: changelog runs on
+  # pull requests only, and the build and test jobs are left out of a
+  # documentation-only pull request. Required checks named per job and per
+  # matrix leg broke on that skip (a matrix job skipped as a whole reports
+  # under its bare name, so `omci (alarms)` never arrives) and had to be
+  # edited by hand for every new suite. full and reproducible are tag and
+  # manual jobs, not part of it.
+  ci:
+    if: ${{ always() }}
+    needs: [changes, changelog, lint, cppcheck, host, host-asan, diag, omci, mips-units, clean-build, test-qemu]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped on purpose
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          bad=0
+          for job in $(echo "$NEEDS" | jq -r 'keys[]'); do
+            result=$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')
+            echo "$job: $result"
+            case "$result" in
+              success) ;;
+              skipped)
+                case "$job" in
+                  changelog) [ "$EVENT" = pull_request ] && bad=1 ;;
+                  changes|lint) bad=1 ;;
+                  *) [ "$DOCS_ONLY" = true ] || bad=1 ;;
+                esac
+                [ "$bad" = 0 ] || echo "  $job was skipped, and nothing in this file skips it here" ;;
+              *) bad=1 ;;
+            esac
+          done
+          exit "$bad"
+
   full:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [lint, host, host-asan, diag, omci, mips-units]

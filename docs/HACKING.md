@@ -280,6 +280,13 @@ that cannot be made runs everything. Pushes, tags, manual runs and the
 release call always run every job. A markdown file that a build or a test
 starts to read needs a rule of its own in the script.
 
+The `main` ruleset requires one check, `ci`: the last job of `ci.yml`, which
+passes when every other job (but the tag-only `full` and `reproducible`)
+passed, or was skipped for a reason the file gives (`changelog` outside pull
+requests, the build and test jobs on a documentation-only one), and fails on
+any failure, cancellation or other skip. A new job goes into its `needs:`
+list; the ruleset does not change.
+
 `.github/workflows/kernel.yml` builds this repository's own kernel, on pull
 requests and pushes to `main` that change what `kernel/build.sh` reads
 (`kernel/` except its `README.md` files, `toolchain/images.env`,

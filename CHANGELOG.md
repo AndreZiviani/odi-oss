@@ -15,7 +15,10 @@ listed here.
   `rootfs/skeleton/` and `kernel/extra/`, which the image and the kernel ship. When the
   diff cannot be made, everything runs. Pushes to `main`, tags, manual runs
   and the release call run every job as before. `make test-host` tests the
-  script (`test/ci_docs_only_test.sh`).
+  script (`test/ci_docs_only_test.sh`). A new `ci` job passes when every job
+  passed or was skipped for one of those reasons, and is the one check the
+  `main` ruleset requires (it listed every job and matrix leg by name, and a
+  matrix job skipped as a whole never reports its legs).
 
 - OMCI: `omcli --inject` and the frames ring carry a whole extended frame
   (device identifier `0x0b`, up to 1980 bytes). `omcli frames` shows one in full
