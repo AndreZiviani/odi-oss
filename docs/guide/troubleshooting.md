@@ -64,9 +64,11 @@ flowchart TD
     net -- yes, but slow upload --> slow[Slow upload]
 ```
 
-The link check waits about a minute before it calls a stage failed. Until
-then it says "Registering with the OLT…" or "Waiting for the OLT…". Give it
-that minute after a start or a change.
+The link check waits before it calls a stage failed: about a minute while
+the stick is not yet in O5, and about two minutes in O5 for the OMCI and
+services stages. Until then it says "Registering with the OLT…", "Operational.
+Waiting for the OLT to provision over OMCI…" or "Operational. Waiting for the
+OLT to set up the services…". Give it that time after a start or a change.
 
 ## The states, O1 to O7
 
