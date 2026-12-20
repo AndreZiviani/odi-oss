@@ -421,7 +421,10 @@ anything.
 it keeps and what it resets. It keeps the serial number, the PLOAM
 password, the VLAN, the management addresses, the web UI password and the
 SSH keys. It empties the LOID settings and resets a few keys that mostly
-concern the stock firmware. It downloads a backup first.
+concern the stock firmware, one of them also changing which optional
+parts the stick tells the OLT it has. If your ISP uses a LOID, enter it again
+after a reset, or the line stays down once the change is applied. It
+downloads a backup first.
 
 Detail: [the table of web UI controls](../SETTINGS.md#web-ui-controls),
 and [`SETTINGS.md`, "Backing up from a host"](../SETTINGS.md#backing-up-from-a-host)
