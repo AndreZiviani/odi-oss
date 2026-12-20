@@ -84,7 +84,7 @@ case $try in
 esac
 echo "slot           : active ${active:-?}, committed ${commit:-?}, trial $trial  (nv.txt)"
 case $ident in
-masked) echo "identity       : masked, serial, MACs and LOID cut to their last four  (MANIFEST.txt)" ;;
+masked) echo "identity       : masked, serial, board serial, MACs, LOID and module serial cut to their last four  (MANIFEST.txt)" ;;
 kept) echo "identity       : KEPT, taken with --full: share this bundle privately only  (MANIFEST.txt)" ;;
 *) echo "identity       : $na" ;;
 esac
