@@ -23,17 +23,18 @@ DIAG    := ../../diag
 UAPI    := $(TOP)/kernel/extra/drivers/net/ethernet/odi/uapi
 BUILD   := build
 
-TARGETS      ?= olt local
+TARGETS      ?= olt local ext
 FUZZ_CC      ?= clang
 FUZZ_SECONDS ?= 60
 FUZZ_JOBS    ?= 1
-# The longest input: 320 records of fuzz_olt.c. A session fixture is 269.
-FUZZ_MAX_LEN ?= 15360
+# The longest input: 320 records of fuzz_olt.c, or 64 records of fuzz_ext.c
+# (up to 1986 bytes each). A session fixture is 269.
+FUZZ_MAX_LEN ?= 32768
 OBJCOPY      ?= objcopy
 
 # The translation units of omcid: SRCS of ../respond/Makefile, kept in step
 # with it by `check-srcs` below, and the objects that Makefile adds to them.
-SRCS := main mibstore drv apply apply_qos apply_uni apply_bridge show clisrv vqsrv omcimsg cfgstore snapshot events swimage reload rereg alarm mcast pm voip frames
+SRCS := main mibstore drv apply apply_qos apply_uni apply_bridge show clisrv vqsrv omcimsg extmsg cfgstore snapshot events swimage reload rereg alarm mcast pm voip frames
 OMCID := $(SRCS) io extvlan mcastvlan omci_mib omci_autonomous omci_defaults omci_drv omci_bdgconn
 HARNESS := fakeos stick state
 
