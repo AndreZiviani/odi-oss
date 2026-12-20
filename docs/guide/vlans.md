@@ -69,8 +69,14 @@ router                stick                         OLT
 ```
 
 Your router sends plain frames and needs no VLAN setting, if the OLT's rules
-add the tag. This is what a stick with no VLAN setting does, and it fits most
-lines.
+add the tag. This is what a stick with no VLAN setting does. Whether it
+works depends on the rules your OLT sends: on some lines they do not add the
+tag your service needs, and then one of the other two choices is the one to
+use.
+
+If your router also tags some frames, the stick does not stop them. They can
+pass unchanged when the OLT allows their VLAN, and the OLT's rules may drop
+the others.
 
 If the OLT sends no tagging rule, the stick adds no tag. Then the router must
 tag, if the line needs a tag at all.
