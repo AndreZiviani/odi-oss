@@ -392,12 +392,16 @@ jobs:
             case "$result" in
               success) ;;
               skipped)
+                wrong=0
                 case "$job" in
-                  changelog) [ "$EVENT" = pull_request ] && bad=1 ;;
-                  changes|lint) bad=1 ;;
-                  *) [ "$DOCS_ONLY" = true ] || bad=1 ;;
+                  changelog) [ "$EVENT" = pull_request ] && wrong=1 ;;
+                  changes|lint) wrong=1 ;;
+                  *) [ "$DOCS_ONLY" = true ] || wrong=1 ;;
                 esac
-                [ "$bad" = 0 ] || echo "  $job was skipped, and nothing in this file skips it here" ;;
+                if [ "$wrong" = 1 ]; then
+                  bad=1
+                  echo "  $job was skipped, and nothing in this file skips it here"
+                fi ;;
               *) bad=1 ;;
             esac
           done
