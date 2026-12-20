@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an extended VLAN table (class 171) with a row that discards every
+  single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
+  untagged frames is applied, no longer left transparent. Some OLTs send that
+  row in place of the single-tag default rule: it says the same, so the tagged
+  frames no other row names get no rule and are dropped, and the rule for the
+  untagged frames is built as for a table with the default discard. Before, the
+  row made omcid log `OLT rule not applied (a rule for tagged frames),
+  transparent`, the bridge stayed forward-all and the router's untagged frames
+  went up without the VLAN. A discard that names a VID or a priority, one of
+  double-tagged frames and a single-tag row behind this discard are refused as
+  before.
+  Refs [#652](https://github.com/AndreZiviani/odi-oss/issues/652).
 - CI: a pull request that changes documentation only runs the `changelog`
   and `lint` jobs and skips the jobs that build and test code (cppcheck,
   host, host-asan, diag, the omci matrix, mips-units, clean-build,

@@ -1520,7 +1520,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 {
 	uint16_t in_tpid = (uint16_t)row_u32(r, c171, 3), out_tpid = (uint16_t)row_u32(r, c171, 4);
 	uint8_t dsmode = (uint8_t)row_u32(r, c171, 5);
-	int n, added = 0;
+	int n, added = 0, shadow = 0;
 	uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
 
 	if (!in_tpid)
@@ -1542,6 +1542,15 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 
 		evtocd_decode(tbl + i * EVTOCD_ENTRY_LEN, &e);
 		dt = evtocd_default_rule_tags(&e);
+		/* A rule for single-tagged frames that sorts behind the discard
+		 * of all of them (it names a TPID the discard does not) would
+		 * never be reached in the table order. */
+		if (shadow && dt < 0 && e.f_out_pri == EVTOCD_F_PRI_IGNORE_OTHER &&
+		    e.f_in_pri != EVTOCD_F_PRI_IGNORE_OTHER) {
+			ev_bad("a rule for single-tagged frames behind a discard of all of them",
+			       place[i], r->inst);
+			continue;
+		}
 		if (dt >= 0) {
 			/* A default rule discards or passes; one that adds or
 			 * removes a tag is not a shape the classifier has. */
@@ -1560,6 +1569,14 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 		if (e.remove_tags == EVTOCD_T_DISCARD_FRAME) {
 			struct ev_drop *dr = &ev->drops[ev->ndrops];
 
+			/* Every single-tagged frame: the single-tag default
+			 * discard, which the classifier carries out by having
+			 * no row for tagged frames (ev_forward_all()). */
+			if (evtocd_discards_tagged(&e)) {
+				ev->ctl.skip_tagged = 1;
+				shadow = 1;
+				continue;
+			}
 			if (ev->ndrops >= EV_DROPS_MAX) {
 				ev_bad("more discards than omcid keeps", place[i], r->inst);
 				continue;

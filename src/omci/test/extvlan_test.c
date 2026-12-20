@@ -361,6 +361,77 @@ int main(void)
 		ok(evtocd_olt_tag(tbl, 0, 0x8100, &vid, &pri, 0) != 0, "an empty table is not applied");
 	}
 
+	/* Issue #652: an OLT that discards every single-tagged frame with a row
+	 * of its own (outer not examined, inner priority 8, VID 4096, remove
+	 * tags 3) beside the untagged add of VLAN 1300, TPID copied from the
+	 * inner filter (code 0), which an untagged frame has none of. The rows
+	 * as the OLT provisioned them:
+	 *   f800000088000000c00f8000000f8000
+	 *   f8000000f8000000000f8000000028a0 */
+	{
+		uint8_t tbl[3 * EVTOCD_ENTRY_LEN];
+		int vid = 0, pri = 0, tp = -1;
+		const char *why;
+
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		build(tbl + 16, 15, 4096, 0,  15, 4096, 0, 0,  0, 15, 4096, 0,  0, 1300, 0);
+		{
+			static const uint8_t sent[2 * EVTOCD_ENTRY_LEN] = {
+				0xf8, 0x00, 0x00, 0x00, 0x88, 0x00, 0x00, 0x00,
+				0xc0, 0x0f, 0x80, 0x00, 0x00, 0x0f, 0x80, 0x00,
+				0xf8, 0x00, 0x00, 0x00, 0xf8, 0x00, 0x00, 0x00,
+				0x00, 0x0f, 0x80, 0x00, 0x00, 0x00, 0x28, 0xa0 };
+			int same = 1;
+
+			for (int b = 0; b < 2 * EVTOCD_ENTRY_LEN; b++)
+				same &= tbl[b] == sent[b];
+			ok(same, "the rows are the bytes the OLT sent (f800000088000000c00f8000000f8000, f8000000f8000000000f8000000028a0)");
+		}
+		evtocd_decode(tbl, &t);
+		ok(evtocd_discards_tagged(&t), "#652: row 0 discards every single-tagged frame");
+		ok(evtocd_default_rule_tags(&t) < 0, "and is not a default rule");
+		evtocd_decode(tbl + 16, &t);
+		ok(!evtocd_discards_tagged(&t), "row 1, the untagged add, is not a discard");
+		why = evtocd_olt_tag(tbl, 2, 0x8100, &vid, &pri, &tp);
+		ok(!why && vid == 1300 && pri == 0 && tp == 0,
+		   "#652: untagged frames get VLAN 1300 pri 0, tagged frames do not pass");
+
+		/* The same two rows without the discard: tagged frames pass. */
+		tp = -1;
+		why = evtocd_olt_tag(tbl + 16, 1, 0x8100, &vid, &pri, &tp);
+		ok(!why && tp == 1, "without the row, tagged frames pass");
+
+		/* What is not every single-tagged frame is not this row. */
+		build(tbl, 15, 4096, 0,  8, 100, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "a discard of VID 100 is not");
+		build(tbl, 15, 4096, 0,  3, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor a discard of priority 3");
+		build(tbl, 15, 4096, 0,  8, 4096, EVTOCD_F_TPID_8100, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor one that names a TPID");
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 1,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor one that names an EtherType");
+		build(tbl, 8, 4096, 0,  8, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor a discard of double-tagged frames");
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 0,  0, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor a row of that filter that does not discard");
+		/* A pass of every single-tagged frame beside the untagged add is a
+		 * rule for tagged frames, as before. */
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 0,  0, 15, 4096, 0,  15, 4096, 0);
+		build(tbl + 16, 15, 4096, 0,  15, 4096, 0, 0,  0, 15, 4096, 0,  0, 1300, 0);
+		ok(evtocd_olt_tag(tbl, 2, 0x8100, &vid, &pri, 0) != 0,
+		   "a transparent row for every tagged frame is still not applied");
+		/* A discard of VID 100 beside it is not the all-tagged one. */
+		build(tbl, 15, 4096, 0,  8, 100, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		ok(evtocd_olt_tag(tbl, 2, 0x8100, &vid, &pri, 0) != 0,
+		   "a discard of one VID beside the untagged add is still not applied");
+	}
+
 	/* Whether single-tagged frames pass beside the added tag: the #29 table
 	 * discards them; the one of issue #302 passes them, and a table with
 	 * no default rule at all leaves them on G.988's pass. */

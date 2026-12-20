@@ -68,6 +68,16 @@ int evtocd_default_rule_tags(const struct evtocd_entry *e)
 	return -1;
 }
 
+int evtocd_discards_tagged(const struct evtocd_entry *e)
+{
+	return e->remove_tags == EVTOCD_T_DISCARD_FRAME &&
+	       e->f_out_pri == EVTOCD_F_PRI_IGNORE_OTHER &&
+	       e->f_in_pri == EVTOCD_F_PRI_DO_NOT_FILTER &&
+	       e->f_in_vid == EVTOCD_F_VID_DO_NOT_FILTER &&
+	       e->f_in_tpid == EVTOCD_F_TPID_DO_NOT_FILTER &&
+	       e->f_ethertype == EVTOCD_F_ET_DO_NOT_FILTER;
+}
+
 /* ------------------------------------------------ what an entry means ----- */
 
 /* The TPID a treatment word names.
@@ -232,6 +242,12 @@ const char *evtocd_olt_tag(const uint8_t *tbl, int n, uint16_t output_tpid,
 				return "a default rule adds or removes tags";
 			if (dt == 1 && a.discard)
 				pass = 0;
+			continue;
+		}
+		/* A row that discards every single-tagged frame says what the
+		 * single-tag default rule says, and ranks before it. */
+		if (evtocd_discards_tagged(&e)) {
+			pass = 0;
 			continue;
 		}
 		if (a.tags_in != EVTOCD_UNTAGGED)
