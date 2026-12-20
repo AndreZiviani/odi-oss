@@ -88,6 +88,15 @@ case "\$1 \$2 \$3" in "-n -F -f" | "-n -E -f")
 esac
 exec "$real_grep" "\$@"
 STUB
+# sort as a full /tmp leaves it: busybox sort exits 0 with an empty file when a
+# small output cannot be written. SORT_EMPTY makes the sort of the rules by
+# length (sort -t) do that.
+real_sort=$(command -v sort)
+cat > "$T/bin/sort" <<STUB
+#!/bin/sh
+[ "\$1" = -t ] && [ -n "\${SORT_EMPTY:-}" ] && exit 0
+exec "$real_sort" "\$@"
+STUB
 chmod +x "$T/bin/"*
 
 # The config store: a long secret, a short one (a whole-token scrub), a
@@ -276,6 +285,14 @@ for how in "SED_FAIL_ON=/sub.in" "GREP_MODE=fail SED_FAIL_ON=log/messages"; do
 		ok "a failed sed fails the bundle and leaves no file ($how)" ||
 		no "a failed sed fails the bundle and leaves no file ($how)" "rc $rc: $(cat "$T/run.out")"
 done
+# A sort of the rules that exits 0 and writes nothing (a full /tmp, busybox)
+# must not read as "no rules, nothing to scrub".
+rm -f "$T/se.tar.gz"
+run_bundle "$T/se.tar.gz" SORT_EMPTY=1
+rc=$?
+[ "$rc" != 0 ] && [ ! -e "$T/se.tar.gz" ] && "$real_grep" -q 'scrub failed' "$T/run.out" &&
+	ok "a sort of the rules that wrote nothing fails the bundle and leaves no file" ||
+	no "a sort of the rules that wrote nothing fails the bundle and leaves no file" "rc $rc: $(cat "$T/run.out")"
 # Every line holds a value, so every line is selected.
 printf '%s\n' "serial $SN one" "serial $SN two" "pw $PW three" > "$T/log/all.log"
 run_bundle "$T/all.tar.gz" SED_LOG="$T/sed.all"

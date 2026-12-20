@@ -10,6 +10,11 @@ listed here.
   their polarity, and the live LOS state, so a report on a link that drops
   carries it without a reporter looking for it by hand.
   Refs [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
+- Diagnostics bundle: if the sorted list of scrub rules comes out empty or short
+  (busybox `sort` exits 0 when a small output cannot be written, a full
+  `/tmp`), the bundle now fails. Before, no rules read as nothing to scrub and
+  the bundle was written as collected.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
 - Diagnostics bundle: a secret with a backslash in it (a web UI or PLOAM
   password can have one) is scrubbed. Its rule was quoted for `sed` without the
   backslash, so the value was never matched and went out as collected, or the

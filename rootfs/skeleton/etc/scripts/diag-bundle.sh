@@ -977,6 +977,12 @@ manifest "$?" "$(size_of "$b/SUMMARY.txt")" SUMMARY.txt
 script=$work/scrub.sed
 sort -u "$rules" > "$work/rules.u" || fail "scrub failed: cannot sort the rules"
 sort -t "$tab" -k1,1nr "$work/rules.u" > "$work/rules.s" || fail "scrub failed: cannot sort the rules"
+# busybox sort exits 0 with an empty file when a small output cannot be
+# written (a full /tmp): no rules would then mean no scrub, and the bundle
+# would go out as collected. The count is made into a pipe, which cannot fill.
+nrules=$(sort -u "$rules" | wc -l) || fail "scrub failed: cannot count the rules"
+[ "$((nrules))" = "$(($(wc -l < "$work/rules.u")))" ] && [ "$((nrules))" = "$(($(wc -l < "$work/rules.s")))" ] ||
+	fail "scrub failed: the sorted rules are not the $((nrules)) rules written"
 while IFS="$tab" read -r _ kind pat rep; do
 	# Three commands, the backslash first. A bracket holding both a backslash
 	# and a slash is read differently by busybox and GNU sed (the backslash
