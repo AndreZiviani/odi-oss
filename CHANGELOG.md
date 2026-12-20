@@ -7,8 +7,8 @@ listed here.
 
 - Docs: a note on the Luleey LL-XS2510 LOS polarity. A host that reads the
   fixed `OEM` / `XPON-Stick` EEPROM sees LOS declared inverted (options byte
-  0x1C) and shows `rx_los` asserted with the link up; the stick does not
-  drive that pin, so the fix is on the host (LOS GPIO active-low in its
+  0x1C) and shows `rx_los` asserted with the link up; as far as is known
+  the stick does not drive that pin, so the fix is on the host (LOS GPIO active-low in its
   device tree). Whether the pin follows the light is not yet confirmed.
   Refs #646.
 - Docs: the bug report form now asks for the diagnostics bundle first, says
