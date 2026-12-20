@@ -5,6 +5,39 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: `pon/diag.txt` also reads DSF_LOS_SETUP (`register get
+  0x701040 1`), in the same `diag` run: which loss-of-signal sources count,
+  their polarity, and the live LOS state, so a report on a link that drops
+  carries it without a reporter looking for it by hand.
+  Refs [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
+- Diagnostics bundle: the line search that picks the lines to scrub is checked
+  against a second count, so a search that stopped short because `/tmp` was full
+  (busybox `grep` exits 0 then) sends the file through `sed` whole instead of
+  leaving the lines it did not list. The lists of fixed-string values and of
+  hit line numbers are checked the same way, and a count that is not a number
+  no longer reads as 0.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Diagnostics bundle: if the sorted list of scrub rules comes out empty or short
+  (busybox `sort` exits 0 when a small output cannot be written, a full
+  `/tmp`), the bundle now fails. Before, no rules read as nothing to scrub and
+  the bundle was written as collected.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Diagnostics bundle: a secret with a backslash in it (a web UI or PLOAM
+  password can have one) is scrubbed. Its rule was quoted for `sed` without the
+  backslash, so the value was never matched and went out as collected, or the
+  pattern was invalid and the bundle failed.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Diagnostics bundle: taking it no longer runs every file through one `sed`
+  command per secret and identity value (about 290 on a stick with a few
+  settings, 65 s in all, past the 60 s the web UI waits). A file, or a line,
+  that holds none of the values is left as it is, found by one fixed-string
+  `grep` pass, and only the lines that hold a value go through the same sed
+  script, which has the same rules in the same order. A short value, scrubbed
+  as a whole token only, is looked for as one, so the factory `user` does not
+  select every `userland` line. The bundle is byte for byte what it was; if the
+  search fails or its counts do not agree, the file goes through sed whole, as
+  before. `test/diag_scrub_test.sh` compares the two paths.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
 - Docs: a note on the Luleey LL-XS2510 LOS polarity. A host that reads the
   fixed `OEM` / `XPON-Stick` EEPROM sees LOS declared inverted (options byte
   0x1C) and, in the one report, needed a device tree with LOS inverted; as far
