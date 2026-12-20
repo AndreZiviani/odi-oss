@@ -1,5 +1,12 @@
 # The kernel
 
+> **In short.** How Linux 6.18 was made to run on the chip in this stick:
+> the CPU, the board code, our drivers, the kernel config, and how to
+> build and check it. It is for people who change or review the kernel.
+> You do not need this page to use the stick; for that see the
+> [README](../README.md) and the guides in `docs/guide/`. To build the
+> image as it is, [`BUILDING.md`](BUILDING.md) is enough.
+
 Linux **6.18.68**, the current longterm release, built for the RTL9602C.
 There is no dual-kernel build any more: `kernel/build.sh` builds 6.18 and
 nothing else, from a pristine `cdn.kernel.org` tree with our own patches and

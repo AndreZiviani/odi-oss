@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: each reference page under `docs/` (SWITCH, KERNEL, TOOLS, HACKING,
+  BOOT, BUILDING, CROSS-COMPILING, LICENSING, SETTINGS, FLASHING, ACCESS,
+  QUALIFICATION, IMPROVEMENTS, COMPARISON) now opens with a short "In short"
+  block in plain words: what the page covers, who needs it, and what to read
+  first or instead. `docs/BOOT.md` gains a diagram of the boot chain and
+  `docs/SWITCH.md` one of the path of a frame. The reference text itself is
+  unchanged.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that

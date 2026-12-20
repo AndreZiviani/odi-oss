@@ -1,5 +1,11 @@
 # Licensing
 
+> **In short.** Which license covers each part of this firmware, and
+> whether anything closed is in it (nothing is). It is for people who
+> want to reuse or redistribute the code, or to check that claim. You do
+> not need it to use the stick. The one-paragraph version is in the
+> [README](../README.md#license).
+
 What license covers what in this tree, by piece. Written because a public
 repository built to replace a closed firmware image deserves a clear answer
 to "does this ship or link anything proprietary," not just an implied one.

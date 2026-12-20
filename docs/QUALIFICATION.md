@@ -1,5 +1,13 @@
 # Qualification: what has been checked, on what
 
+> **In short.** What was really tested on real hardware, and what was only
+> tested in software or not at all. Read it before you buy or flash a
+> stick, to see if your board, your router and your kind of line are
+> covered; the short list is in the
+> [README](../README.md#supported-hardware). The tables are dense, but
+> [Adding a report](#adding-a-report) is a procedure for users: if you
+> ran this firmware on your own hardware, follow it to say what worked.
+
 This page says which boards, optics, hosts, SerDes modes, OLT lines and
 feature paths of odi-oss have been run on real hardware, by whom, and on
 which release, and which have only been run against a model or not at all.

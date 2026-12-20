@@ -1,5 +1,14 @@
 # Flashing and trial boot
 
+> **In short.** This page is a procedure you follow step by step: back up
+> the stick, install an image, boot it once on trial, make it permanent,
+> and go back if it does not work. It is for anyone who installs or
+> updates the firmware. Do the steps in order and do not skip the backup.
+> Read first [Safety model](../README.md#safety-model) and the short
+> install path in the
+> [README](../README.md#install-from-the-stock-firmware); the getting
+> started guide in `docs/guide/` tells the same in plain words.
+
 The full procedure for putting an image built here onto a stick, and for
 getting back out if it does not come up. Read "Safety model" in the top-level
 README first if you have not already.
