@@ -568,12 +568,19 @@ from the time the bar names.
 
 **About the diagnostics download.** The stick has a small processor. It
 collects many files and then removes every password and masks the identity
-in each of them. That can take **up to a minute**, and the browser shows
-nothing until the file is ready. Press the button once and wait. The page
-can say "Not live" while the bundle is built. That is normal.
+in each of them, and the browser shows nothing until the file is ready. The
+page can say "Not live" while the bundle is built. That is normal.
 
-If the download fails after a minute, make the bundle over ssh. The two
-commands are in [DIAGNOSTICS.md](../DIAGNOSTICS.md#how-to-make-it).
+- **On v1.21.0, the current release,** this can take a little more than a
+  minute (65 seconds on a stick with a few settings), and the web UI gives
+  up after 60 seconds, so the download can fail although the stick is fine.
+  The Download diagnostics block says it "takes a few seconds": on this
+  release it does not. Press the button once and wait a minute. If it
+  fails, make the bundle over ssh: the two commands are in
+  [DIAGNOSTICS.md](../DIAGNOSTICS.md#how-to-make-it).
+- **In a newer image** (not released yet) the bundle is made much faster
+  and the web UI explains the wait in a dialog. If your stick runs one,
+  press the button once and wait for the file.
 
 ## Asking for help
 
