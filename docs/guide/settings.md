@@ -287,7 +287,9 @@ can reach them, so set a password of your own.
 - **Management VLAN** (`MGMT_VLAN`) and **Address on the management VLAN**
   (`MGMT_VLAN_ADDR`): off by default. An extra, tagged way for the router
   to reach the stick. The normal untagged way keeps working. Pick a VLAN
-  ID your ISP does not use on the line.
+  ID your ISP does not use on the line. If you change it, or turn it off,
+  while you are connected through it, that connection drops: open the
+  stick again on its untagged address.
 - **UNI MAC address** (`ELAN_MAC_ADDR`): the MAC address of the stick's
   Ethernet side. Leave it. It carries the **Reboot** badge and needs the
   same tick as the serial number.
