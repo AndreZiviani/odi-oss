@@ -6,7 +6,7 @@ listed here.
 ## Unreleased
 
 - OMCI: an upstream GEM port CTP that names a priority queue (ME 277) of another
-  T-CONT than its own is served again. Some OLTs name, for the second T-CONT of a
+  T-CONT than its own is now served. Some OLTs name, for the second T-CONT of a
   line, a queue that hangs off the first; the flow was never built (`gem N has no
   queue ... on tcont ...` in the omcid log, no upstream flow, so PPPoE never left,
   and `omcli check` listed the port as not set up). The flow now goes on the queue
