@@ -164,8 +164,12 @@ Use the VLAN ID and priority your ISP uses. **A wrong VLAN does not show
 on the Status page:** the stick stays registered and looks healthy, and
 there is no internet.
 
-VLAN changes carry the **Live** badge. They apply at once and the stick
-stays on the line.
+The VLAN settings carry the **Live** badge, except **S-VLAN TPID 0x8100**
+(below), which needs a reboot. A Live change applies at once and the stick
+stays on the line. One catch: while a change to the line identity (the
+serial number, a password or the identity fields) is saved and not yet
+applied, a VLAN change waits too. Press **Apply now** for the identity
+change first.
 
 **Leave alone** unless your line needs it. Each of these is for one
 special kind of line, and the help under the field says which:
