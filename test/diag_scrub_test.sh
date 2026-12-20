@@ -463,6 +463,27 @@ Z=$T/zero/odi-diag
 cmp -s "$T/z.ref" "$T/z.got" && cmp -s "$Z/module/a2.txt" "$T/a2.dump" &&
 	ok "a serial of sixteen zeros does not blank the runs of 00 and ff of a dump" ||
 	no "a serial of sixteen zeros does not blank the runs of 00 and ff of a dump" "$(head -n 4 "$Z/module/a2.txt")"
+# ASCII spellings of an identity in a dump: a MAC with another separator than
+# the one collected, a serial with the vendor id as set and the digits in
+# lowercase, as the text rules of the scrub know them.
+A0s=$(fillhex 32 00)$(hex "aa-bb-cc-dd-ee-ff")$(fillhex 3 00)$(hex "aabb.ccdd.eeff")$(fillhex 2 00)$(hex "ABCDabcd1234")$(fillhex 177 00)
+dumpof "$A0s" > "$T/a0.dump"
+cat > "$T/cfg/lastgood.xml" <<XML
+<Config Name="ROOT">
+ <Value Name="GPON_SN" Value="ABCDABCD1234"/>
+ <Value Name="ELAN_MAC_ADDR" Value="aabbccddeeff"/>
+</Config>
+XML
+echo 'state 5 (O5)' > "$T/gpon0/status"
+rm -f "$T/sp.tar.gz"
+env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/sp.tar.gz" > "$T/run.out" 2>&1
+extract "$T/sp.tar.gz" "$T/sp"
+if "$real_grep" -q 'aa-bb\|aabb\.\|ABCDabcd' "$T/sp/odi-diag/module/a0.txt"; then
+	no "an ASCII MAC with another separator and a serial with mixed case are blanked in a dump" "$(sed -n 3,5p "$T/sp/odi-diag/module/a0.txt")"
+else
+	ok "an ASCII MAC with another separator and a serial with mixed case are blanked in a dump"
+fi
 
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"

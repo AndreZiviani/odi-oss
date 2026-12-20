@@ -492,6 +492,12 @@ function add(p,   n, i, q, f) {
 	if (q != p)
 		pat[++np] = p
 }
+function groups(b, n, sep,   i, o) {
+	o = ""
+	for (i = 1; i <= length(b); i += n)
+		o = o (i > 1 ? sep : "") substr(b, i, n)
+	return o
+}
 function h(c) { return index("0123456789abcdef", c) - 1 }
 BEGIN { for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
 FNR == 1 { fileno++ }
@@ -502,14 +508,30 @@ fileno == 1 {
 	add(texthex(v)); add(texthex(toupper(v))); add(texthex(tolower(v)))
 	b = tolower(v)
 	gsub(/[:.-]/, "", b)
-	if (length(b) == 12 && ishex(b))
+	if (length(b) == 12 && ishex(b)) {
 		add(b)
+		# The text spellings of a MAC that the scrub knows: either separator
+		# in groups of two, any of the three in groups of four, both cases.
+		for (sp = 1; sp <= 3; sp++) {
+			sep = substr(":-.", sp, 1)
+			if (sep != ".") {
+				add(texthex(groups(b, 2, sep))); add(texthex(toupper(groups(b, 2, sep))))
+			}
+			add(texthex(groups(b, 4, sep))); add(texthex(toupper(groups(b, 4, sep))))
+		}
+		add(texthex(toupper(b)))
+	}
 	if (length(v) == 16 && ishex(v))
 		add(tolower(v))
 	if (length(v) == 12 && ishex(substr(v, 5)) && texthex(substr(v, 1, 4)) != "") {
 		add(texthex(substr(v, 1, 4)) tolower(substr(v, 5)))
 		add(texthex(toupper(substr(v, 1, 4))) tolower(substr(v, 5)))
 		add(texthex(tolower(substr(v, 1, 4))) tolower(substr(v, 5)))
+		# The text spelling: vendor id as set or in one case, digits in either case.
+		add(texthex(substr(v, 1, 4) tolower(substr(v, 5))))
+		add(texthex(substr(v, 1, 4) toupper(substr(v, 5))))
+		add(texthex(toupper(substr(v, 1, 4)) tolower(substr(v, 5))))
+		add(texthex(tolower(substr(v, 1, 4)) toupper(substr(v, 5))))
 	}
 	next
 }

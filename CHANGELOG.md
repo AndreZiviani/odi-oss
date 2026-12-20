@@ -19,7 +19,10 @@ listed here.
   `docs/TOOLS.md` and the bug form say exactly what is masked.
   An identity that is one repeated byte (a GPON serial of sixteen zeros or ff,
   never written) is no identity: it blanked every run of eight 00 or ff bytes
-  of the dumps, and is no longer collected. Refs #652.
+  of the dumps, and is no longer collected. A MAC in text with a separator
+  other than the one collected, and a serial in text with the vendor id and the
+  digits in different cases, are blanked in the dumps too (the text rules
+  already knew those spellings). Refs #652.
 - CI: a pull request that changes documentation only runs the `changelog`
   and `lint` jobs and skips the jobs that build and test code (cppcheck,
   host, host-asan, diag, the omci matrix, mips-units, clean-build,
