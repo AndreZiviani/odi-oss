@@ -220,13 +220,18 @@ Where to read more:
 
 ## Limits you may meet
 
-- **A set of OLT rules the stick cannot carry out is not applied at all.**
+- **A set of OLT rules the stick cannot carry out is, with one exception,
+  not applied at all.**
   With "Let the OLT decide", the OLT's VLAN rules come as one table. If the
   table has a rule the stick cannot do, the stick applies none of it and
   passes frames as they come, as in transparent mode. It writes one line in
   its log that says `OLT rule not applied (...), transparent`, with the
   reason. Until this is fixed for your line, use "The stick tags it" or tag
-  in the router. Please report the line with a diagnostics bundle. The shapes
+  in the router. Please report the line with a diagnostics bundle. The one
+  exception is a rule that matches frames with two tags of the same kind: the
+  stick cannot tell such a frame from one with a single tag, so it leaves
+  that rule out and applies the rest of the table. Its log line then says
+  how many rules were left out and ends with `the rest applied`. The shapes
   the stick can and cannot do are listed in
   ["Extended VLAN rules"](../SWITCH.md#extended-vlan-rules) in SWITCH.md.
 - **The stick stays in O5 with a wrong VLAN.** Registration and VLANs are
