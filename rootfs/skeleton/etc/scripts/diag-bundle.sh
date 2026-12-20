@@ -213,10 +213,13 @@ size_of() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 
 # step NAME CMD ARGS...: run CMD under timeout into odi-diag/NAME, and
 # return its status.
+# fd 9 is closed for the command: it is the page lock of module_pages, and the
+# busybox timeout watcher would keep it held for up to a second after the
+# command exits, so a bundle started right after would find the lock taken.
 step() {
 	name=$1
 	shift
-	timeout "$STEP_TIMEOUT_S" "$@" > "$b/$name" 2>&1
+	timeout "$STEP_TIMEOUT_S" "$@" > "$b/$name" 2>&1 9>&-
 	rc=$?
 	manifest "$rc" "$(size_of "$b/$name")" "$name"
 	return "$rc"
@@ -452,7 +455,7 @@ fi
 # the EXIT trap, which writes restore_page while it is set. The page
 # select is the only write the kernel accepts on this bus (docs/TOOLS.md),
 # and a flock keeps two bundles from interleaving their selects.
-i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1; }
+i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1 9>&-; }
 # gn25l95_table2: with page 2 selected on a GN25L95, the words of its
 # configuration table that set the modulation, decoded: ER_CTRL (0xa5; bit 0
 # is the automatic extinction-ratio loop, which lowers the modulation while
