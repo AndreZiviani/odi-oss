@@ -360,7 +360,7 @@ check "and captures it outside the bundle" \
 check "and one place puts it into the bundle" \
       "$(grep -v '^[[:space:]]*#' "$B" | grep -c '"\$b/pon/omci.pcap"')" "1"
 check "after the text scrub and before tar" \
-      "$(awk '/sed -f "\$script" "\$f"/ { s = NR } /mv "\$pcap" "\$b\/pon\/omci.pcap"/ { m = NR } /tar -czf/ { t = NR }
+      "$(awk '/sed -f "\$script" / { s = NR } /mv "\$pcap" "\$b\/pon\/omci.pcap"/ { m = NR } /tar -czf/ { t = NR }
 	      END { print (s && s < m && m < t) ? "yes" : "no" }' "$B")" "yes"
 
 omcid_stop "$pid"
