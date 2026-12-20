@@ -211,6 +211,27 @@ run171 302b /tmp/s171-302b.txt
 got=$(rebuild /tmp/omcid-171-302b.log 0 | grep -c 'rule tagged')
 check "no default rule in the table: tagged frames forwarded too" "$got" "1"
 
+# 2c. The table of issue #652, as the OLT provisioned it: one row that adds
+#     VLAN 1300 to untagged frames (TPID copied from the inner filter) and one
+#     that discards every single-tagged frame, no default rules. Tagged frames
+#     are discarded, so the add-tag rule is all the port gets, and the table is
+#     applied, not refused for the row that names tagged frames.
+ADD1300=f8000000f8000000000f8000000028a0
+DISCTAG=f800000088000000c00f8000000f8000
+session "$ADD1300" "$DISCTAG" > /tmp/s171-652.txt
+run171 652 /tmp/s171-652.txt
+got=$(rebuild /tmp/omcid-171-652.log 0)
+check "#652, VLAN_CFG_TYPE 0: VLAN 1300 is the add-tag rule and tagged frames get no rule" "$got" \
+"47/0ffe gem 4094 rule manual-pass vid 1300 pri 0
+47/1002 gem 657 rule manual-add vid 1300 pri 0"
+check "and the log says where the tag came from" \
+	"$(grep -c 'untagged frames get VLAN 1300 pri 0 from the OLT' /tmp/omcid-171-652.log)" "1"
+check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-652.log)" "0"
+session "$ADD1300" > /tmp/s171-652b.txt
+run171 652b /tmp/s171-652b.txt
+check "without the discard row the tagged frames pass beside it" \
+	"$(rebuild /tmp/omcid-171-652b.log 0 | grep -c 'rule tagged')" "1"
+
 # 3. Manual mode wins: ISP1's table (VLAN 1, not its service VID) and the
 #    #29 table both leave the stick's own VID 10.
 for t in "$ADD1" "$ADD100"; do
@@ -392,6 +413,25 @@ check "class 171, translation 410 -> 1410 and the default discards: its own rule
 47/1002 gem 657 rule untagged vid -1 pri -1"
 got=$(grep -c 'OLT rule not applied' /tmp/omcid-171-ev-trans.log)
 check "and nothing is said about a rule not applied" "$got" "0"
+
+# The #652 discard row in place of the single-tag default: the same rules.
+sessionx 8100 8100 "$TRANS410" "$DISCTAG" "$DEF2" > /tmp/s171-t3.txt
+run171 ev-trans-all /tmp/s171-t3.txt
+got=$(rebuild /tmp/omcid-171-ev-trans-all.log 0)
+check "class 171, translation 410 -> 1410 and a discard of every tagged frame: as with the default discard" "$got" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 410 pri -1
+47/1002 gem 657 rule untagged vid -1 pri -1"
+check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-ev-trans-all.log)" "0"
+# A single-tag row that names a TPID sorts behind that discard and would never
+# be reached: the table is refused, not applied with the row dead.
+SHADOW=f800000088004000400f800000000964   # C-tagged, any VID: VLAN 300 instead
+sessionx 8100 8100 "$TRANS410" "$DISCTAG" "$SHADOW" > /tmp/s171-t4.txt
+run171 ev-shadow /tmp/s171-t4.txt
+check "a rule for single-tagged frames that sorts behind the discard of all of them: transparent" \
+	"$(rebuild /tmp/omcid-171-ev-shadow.log 0)" "$TRANSPARENT"
+check "and the reason is said" \
+	"$(grep -c 'OLT rule not applied (a rule for single-tagged frames behind a discard of all of them)' /tmp/omcid-171-ev-shadow.log)" "1"
 
 sessionx 8100 8100 "$TRANS410" > /tmp/s171-t2.txt
 run171 ev-trans-pass /tmp/s171-t2.txt

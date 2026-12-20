@@ -357,9 +357,17 @@ omcid. Two ways, tried in this order:
    still pass upstream unchanged when the OLT's VLAN filter (class 84) on the
    GEM side lists the VID, since the table leaves tagged frames on its default
    rule (G.988); the manual tag, by contrast, takes the place of that entry.
+   That holds when the table discards the other tagged frames too (the default
+   rule, or the row for every single-tagged frame): over a class 84 list the
+   listed VIDs still pass, and every tagged frame does under a FwdOp that
+   forwards all of them (0x00); only a port with no list, or an empty one,
+   drops them.
    With no VLAN filter on the GEM side, frames the router tags with any VLAN
    pass unchanged beside the added tag, unless the table's single-tag default
-   rule discards them; a table without that rule passes them, as G.988's
+   rule discards them, or a row of its own does (the filter names one tag,
+   any priority, any VID, no TPID and no EtherType, and the treatment is
+   "discard frame": some OLTs send that row instead of the default rule, and it
+   says the same); a table without either passes them, as G.988's
    default does. On a line whose OLT adds VLAN 1 and passes the rest, the
    router's PPPoE on its own VLAN goes through this way. The manual tag keeps
    its one rule, so frames the router tags do not pass it.
@@ -383,7 +391,8 @@ omcid. Two ways, tried in this order:
    attribute 10 is 1, else priority 0); the class 84 list of the GEM-side
    port still decides which result VIDs are admitted. The single-tag default rule decides whether
    tagged frames the table does not name pass: a discard there means they do
-   not. When they pass and an entry that names no EtherType handles the
+   not, and so does a row that discards every single-tagged frame (it sorts
+   behind every row that names a VID or a priority, as the default rule does). When they pass and an entry that names no EtherType handles the
    untagged frames, what the GEM-side port keeps of a FwdOp that forwards
    everything (or of no class 84) is a pass rule for tagged frames only
    (`rule tagged`), so the untagged frames go by the table; when every entry

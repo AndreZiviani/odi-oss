@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an extended VLAN table (class 171) with a row that discards every
+  single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
+  untagged frames is applied, no longer left transparent. Some OLTs send that
+  row in place of the single-tag default rule: it says the same, so the tagged
+  frames no other row names get no rule and are dropped, and the rule for the
+  untagged frames is built as for a table with the default discard. Before, the
+  row made omcid log `OLT rule not applied (a rule for tagged frames),
+  transparent`, the bridge stayed forward-all and the router's untagged frames
+  went up without the VLAN. A discard that names a VID or a priority, one of
+  double-tagged frames and a single-tag row behind this discard are refused as
+  before. For a table of just the add-tag row and a discard, as with the
+  default discard, a class 84 list on the GEM-side port still passes its VIDs
+  (every tagged frame under FwdOp 0x00); a port with no list, or an empty one,
+  drops the tagged frames.
+  Refs [#652](https://github.com/AndreZiviani/odi-oss/issues/652).
 - Diagnostics bundle: the identity masking missed two things on an HSGQ v08
   stick. `HW_SERIAL_NO` (the board serial of `lastgood_hs.xml`, which on a
   stick with the factory value is a unit of its own, made of the first bytes
