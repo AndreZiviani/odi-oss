@@ -267,6 +267,27 @@ runs it adds `make src` on its own and a
 for byte with `tools/compare-images.sh`. The full image is **not** built on
 a pull request.
 
+A pull request that changes documentation only runs `changelog` and `lint`
+(`make lint` checks the doc links, anchors and pins) and none of the jobs
+that build and test code. A `changes` job decides, with
+`tools/ci-docs-only.sh`: every path the pull request merge commit changes
+against the base must be under `docs/`, `LICENSES/` or
+`.github/ISSUE_TEMPLATE/`, or be a markdown file anywhere
+but in `rootfs/skeleton/` and `kernel/extra/` (the image and the kernel ship
+what is there; only the `README.md` files of `kernel/extra/` are left out).
+Renames count as a deletion and an addition, and a diff
+that cannot be made runs everything. Pushes, tags, manual runs and the
+release call always run every job. A markdown file that a build or a test
+starts to read needs a rule of its own in the script.
+
+The `main` ruleset requires one check, `ci`: the last job of `ci.yml`, which
+passes when every other job (but the tag-only `full` and `reproducible`)
+passed, or was skipped for a reason the file gives (`changelog` outside pull
+requests, the build and test jobs on a documentation-only one), and fails on
+any failure, cancellation or other skip. A new job goes into its `needs:`
+list; the ruleset does not change. `test/ci_needs_test.sh`
+(`make test-host`) fails when one is missing.
+
 `.github/workflows/kernel.yml` builds this repository's own kernel, on pull
 requests and pushes to `main` that change what `kernel/build.sh` reads
 (`kernel/` except its `README.md` files, `toolchain/images.env`,

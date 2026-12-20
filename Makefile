@@ -168,6 +168,8 @@ test-host:
 	bash test/bump_deps_test.sh
 	bash test/check_applets_test.sh
 	bash test/check_doc_links_test.sh
+	bash test/ci_docs_only_test.sh
+	bash test/ci_needs_test.sh
 	bash test/fetch_releases_test.sh
 	bash test/flash_test.sh
 	bash test/identity_test.sh

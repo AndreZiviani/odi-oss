@@ -17,6 +17,11 @@ name: ci
 # stick. kernel.yml compiles the kernel alone, for the pull requests and
 # pushes to main that change it.
 #
+# A pull request that changes documentation only (tools/ci-docs-only.sh has
+# the exact paths) runs changelog and lint, and none of the jobs that build
+# and test code: the `changes` job decides, and every such job needs it.
+# Pushes, tags, manual runs and the release call run everything.
+#
 # A `v*` tag does not trigger this workflow by itself: release.yml calls it
 # (workflow_call) as the job its release job needs, so the whole suite, the
 # full and reproducible jobs included, runs once per tag, on the tag commit,
@@ -83,6 +88,53 @@ jobs:
             exit 1
           fi
 
+  # Whether this pull request changes documentation only. The jobs that
+  # build and test code need this job, and are left out only when it answers
+  # docs_only=true. Any other answer runs them: an event that is not a
+  # pull request, a diff that cannot be made, and this job failing (they
+  # carry !cancelled(), so a failure here does not skip them).
+  #
+  # A job, not a `paths` trigger filter as in kernel.yml and fuzz.yml. A
+  # trigger filter turns off a whole workflow, and changelog and lint must
+  # still run on a documentation change, so it would take a second workflow
+  # holding copies of them. GitHub also matches a trigger filter against
+  # the first 3,000 changed files only, and a larger pull request whose code
+  # sits past them would start no run at all. Plain git, not a marketplace
+  # action (dorny/paths-filter and the like): the diff is one git command on
+  # the merge commit the other jobs test, and a third-party action would be
+  # one more pinned dependency that reads the event and its token to do it.
+  # The cost is one small runner per run, and its few seconds before the
+  # jobs below start.
+  #
+  # It runs on every event, never skipped: `full` needs jobs that need this
+  # one, and GitHub applies a skip to every job down the chain of `needs`,
+  # so a skipped `changes` would skip `full` on a tag. Outside a pull
+  # request it answers false without a checkout. Depth 2 fetches the merge
+  # commit and both of its parents, all tools/ci-docs-only.sh needs.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Documentation-only pull request?
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          docs_only=false
+          if [ "$EVENT" = pull_request ] && tools/ci-docs-only.sh; then
+            docs_only=true
+            echo "Documentation only: changelog and lint run, the jobs that build and test code are left out." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   # Four jobs side by side instead of one job running four steps: the
   # slowest of them, not their sum, is the wall time of a pull request.
   # shellcheck is on the runner image; the install is only a fallback.
@@ -117,6 +169,8 @@ jobs:
   # another cppcheck release reports other findings, and a new one should
   # arrive in a change of its own, not in an unrelated pull request.
   cppcheck:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -131,6 +185,8 @@ jobs:
           make cppcheck
 
   host:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -146,6 +202,8 @@ jobs:
   # plain leg stays the plain build. The runner has the sanitizer runtimes with
   # its gcc; no container, no cache needed: nothing is downloaded.
   host-asan:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -157,6 +215,8 @@ jobs:
         run: make test-host-asan
 
   diag:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -171,6 +231,8 @@ jobs:
   # `make test-omci-<suite>`); `make test-omci` runs them all in one go.
   # Each job builds only omcli and omcid.
   omci:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -192,6 +254,8 @@ jobs:
   # (src/igmp/test), under qemu-user in the diag toolchain container. They
   # were in no job before; `make test` runs them as legs too.
   mips-units:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -207,6 +271,8 @@ jobs:
         run: make ${{ matrix.target }}
 
   clean-build:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -256,6 +322,8 @@ jobs:
           }
 
   test-qemu:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -296,6 +364,48 @@ jobs:
       # was in no job, and the goldens had gone stale without anything saying so.
       - name: rcS action trace against its goldens
         run: make test-rcs
+
+  # The one check the main ruleset requires. It passes when every job above
+  # passed, or was skipped for a reason this file gives: changelog runs on
+  # pull requests only, and the build and test jobs are left out of a
+  # documentation-only pull request. Required checks named per job and per
+  # matrix leg broke on that skip (a matrix job skipped as a whole reports
+  # under its bare name, so `omci (alarms)` never arrives) and had to be
+  # edited by hand for every new suite. full and reproducible are tag and
+  # manual jobs, not part of it.
+  ci:
+    if: ${{ always() }}
+    needs: [changes, changelog, lint, cppcheck, host, host-asan, diag, omci, mips-units, clean-build, test-qemu]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped on purpose
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          bad=0
+          for job in $(echo "$NEEDS" | jq -r 'keys[]'); do
+            result=$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')
+            echo "$job: $result"
+            case "$result" in
+              success) ;;
+              skipped)
+                wrong=0
+                case "$job" in
+                  changelog) [ "$EVENT" = pull_request ] && wrong=1 ;;
+                  changes|lint) wrong=1 ;;
+                  *) [ "$DOCS_ONLY" = true ] || wrong=1 ;;
+                esac
+                if [ "$wrong" = 1 ]; then
+                  bad=1
+                  echo "  $job was skipped, and nothing in this file skips it here"
+                fi ;;
+              *) bad=1 ;;
+            esac
+          done
+          exit "$bad"
 
   full:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'

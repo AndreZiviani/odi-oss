@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- CI: a pull request that changes documentation only runs the `changelog`
+  and `lint` jobs and skips the jobs that build and test code (cppcheck,
+  host, host-asan, diag, the omci matrix, mips-units, clean-build,
+  test-qemu, which show as skipped): 3 jobs run instead of 30. A new
+  `changes` job decides with `tools/ci-docs-only.sh`, from the diff of the
+  pull request merge commit against the base: documentation is `docs/`,
+  `LICENSES/`, `.github/ISSUE_TEMPLATE/` and markdown files, except those under
+  `rootfs/skeleton/` and `kernel/extra/`, which the image and the kernel ship. When the
+  diff cannot be made, everything runs. Pushes to `main`, tags, manual runs
+  and the release call run every job as before. `make test-host` tests the
+  script (`test/ci_docs_only_test.sh`). A new `ci` job passes when every job
+  passed or was skipped for one of those reasons, and is the one check the
+  `main` ruleset requires (it listed every job and matrix leg by name, and a
+  matrix job skipped as a whole never reports its legs). `make test-host` fails when a job of `ci.yml` is missing from its `needs:`
+  (`test/ci_needs_test.sh`, which also runs the script of the job on made-up results).
 - Diagnostics bundle: `pon/diag.txt` also reads DSF_LOS_SETUP (`register get
   0x701040 1`), in the same `diag` run: which loss-of-signal sources count,
   their polarity, and the live LOS state, so a report on a link that drops
