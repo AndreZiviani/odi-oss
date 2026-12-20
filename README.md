@@ -70,7 +70,9 @@ The detail:
 - You want firmware you can read, build and check yourself, with a web
   page that shows what the line is doing.
 
-Today the first install is done by typing commands in the stick's shell.
+The documented first install is done by typing commands in the shell of
+the stock firmware (one user installed from the stock web page instead, see
+[Install from the stock firmware](#install-from-the-stock-firmware)).
 You do not need to be a network engineer, but you should be comfortable
 following a procedure step by step. After that, the web UI covers daily
 use: status, settings, updates and diagnostics.
