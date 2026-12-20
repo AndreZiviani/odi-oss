@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- OMCI: `omcli --inject` and the frames ring carry a whole extended frame
+  (device identifier `0x0b`, up to 1980 bytes). `omcli frames` shows one in full
+  instead of its first 48 bytes, masked by the extended layout, so a capture
+  from an OLT that tries the extended set is usable. omcid still drops the
+  format; nothing changes for baseline frames or the CLI protocol. The second
+  ring is 124 KB of static memory that is used only as extended frames arrive;
+  the first one grows by 8 KB (a sequence number per frame). Refs
+  [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
 - Docs: the bug report form now asks for the diagnostics bundle first, says
   why it matters, how to make it (web UI, or `diag-bundle.sh` and `scp -O`
   when the button fails) and to take it before a reboot or power-cycle
