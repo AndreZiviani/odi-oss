@@ -61,6 +61,15 @@ expect 0 "an issue form and top-level markdown: documentation only"
 case_ LICENSES/GPL-2.0-only.txt docs/images/ui.png kernel/README.md tools/regdump/README.md
 expect 0 "a license text, an image in docs/, nested READMEs: documentation only"
 
+case_ rootfs/skeleton/etc/NOTE.md
+expect 1 "markdown in the image skeleton: shipped, code"
+
+case_ kernel/extra/drivers/odi/NOTES.md
+expect 1 "markdown in the kernel overlay (not README.md): code"
+
+case_ kernel/extra/README.md
+expect 0 "README.md of the kernel overlay: documentation only"
+
 case_ src/a.c docs/TOOLS.md
 expect 1 "C next to docs: code"
 

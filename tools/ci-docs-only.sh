@@ -22,7 +22,13 @@
 #   docs/**                    the manuals and their images
 #   LICENSES/**                license texts (make lint still checks REUSE)
 #   .github/ISSUE_TEMPLATE/**  issue forms, read by GitHub only
-#   **/*.md                    any other markdown file, wherever it is
+#   **/*.md                    any other markdown file, wherever it is,
+#                              except in a tree that is copied into the
+#                              image or the kernel: rootfs/skeleton/ (image/
+#                              build.sh copies all of it) and kernel/extra/
+#                              (kernel/build.sh copies all of it but the
+#                              README.md files). A markdown file there is a
+#                              shipped file, and is code.
 # A path git prints quoted (unusual characters) matches none of these and
 # counts as code.
 #
@@ -54,6 +60,14 @@ fi
 code=0
 while IFS= read -r f; do
 	case $f in
+	rootfs/skeleton/* | kernel/extra/*)
+		if [ "${f##*/}" = README.md ] && [ "${f#rootfs/}" = "$f" ]; then
+			echo "docs  $f"
+		else
+			echo "code  $f"
+			code=1
+		fi
+		;;
 	docs/* | LICENSES/* | .github/ISSUE_TEMPLATE/* | *.md)
 		echo "docs  $f"
 		;;

@@ -272,7 +272,9 @@ A pull request that changes documentation only runs `changelog` and `lint`
 that build and test code. A `changes` job decides, with
 `tools/ci-docs-only.sh`: every path the pull request merge commit changes
 against the base must be under `docs/`, `LICENSES/` or
-`.github/ISSUE_TEMPLATE/`, or be a markdown file anywhere.
+`.github/ISSUE_TEMPLATE/`, or be a markdown file anywhere
+but in `rootfs/skeleton/` and `kernel/extra/` (the image and the kernel ship
+what is there; only the `README.md` files of `kernel/extra/` are left out).
 Renames count as a deletion and an addition, and a diff
 that cannot be made runs everything. Pushes, tags, manual runs and the
 release call always run every job. A markdown file that a build or a test
