@@ -1,7 +1,8 @@
 # Tools and daemons
 
-> **In short.** A list of every program on the stick: what it does, how to
-> run it, where it writes its log. It is a reference: look up the one
+> **In short.** A list of the programs on the stick that you would run,
+> restart or read the log of: what each does, how to run it, where it
+> writes its log. It is a reference: look up the one
 > program you need, do not read it top to bottom. Most people never need
 > a command line here: the web UI shows the status, changes the settings
 > and installs an update. Read first the guides in `docs/guide/` (getting
