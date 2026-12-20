@@ -2230,7 +2230,10 @@ crosses a line: there the module serial (bytes 68-83) is always blanked as
 `XX` (and `X` in the ASCII column), and so are the bytes of any identity value
 of eight characters or more found anywhere in the dump (a vendor area that
 repeats the board serial or the MAC, a user area of A2h), as text in either
-case, or as raw bytes for a MAC, a 16-digit serial, or vendor id and four bytes. `--full` keeps them,
+case, or as raw bytes for a MAC, a 16-digit serial, or vendor id and four bytes (and a MAC as text with any separator). A value
+shorter than eight characters (a short LOID), a value stored in another
+encoding (BCD, reversed byte order) and a value that is one byte repeated
+are not looked for in a dump. `--full` keeps them,
 for a bundle you send privately; the web UI never passes it.
 
 The PLOAM ring in `/proc/odi_gpon/ploam` prints the first ten bytes of each

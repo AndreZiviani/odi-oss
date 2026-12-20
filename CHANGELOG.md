@@ -24,7 +24,8 @@ listed here.
   digits in different cases, are blanked in the dumps too (the text rules
   already knew those spellings). The blanking of a dump fails the bundle when
   it wrote fewer lines than it read (busybox awk exits 0 on a full
-  filesystem). Refs #652.
+  filesystem). `docs/TOOLS.md` says what a dump blanking does not look for.
+  Refs #652.
 - CI: a pull request that changes documentation only runs the `changelog`
   and `lint` jobs and skips the jobs that build and test code (cppcheck,
   host, host-asan, diag, the omci matrix, mips-units, clean-build,
