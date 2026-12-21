@@ -88,7 +88,10 @@ them differently.
 | O7 | Emergency stop | Emergency stop | the OLT disabled this stick; its laser is off |
 
 The diagram below shows how a stick moves between the states: up on the way
-to O5, and back down when the light is lost or the OLT refuses it.
+to O5, and back down when the light is lost or the OLT refuses it. It is the
+detailed picture, with the timeouts. The
+[glossary](glossary.md#joining-the-line) has a simpler one, with only the
+most common paths.
 
 ```mermaid
 stateDiagram-v2
@@ -104,14 +107,18 @@ stateDiagram-v2
     O6 --> O4: the OLT ranges it again
     O6 --> O1: no call within 100 ms
     O5 --> O2: the OLT drops the stick
-    O2 --> O7: the OLT disables the stick
+    O5 --> O7: the OLT disables the stick
     O7 --> O2: the OLT enables it again
 ```
 
-The diagram leaves out some paths. The OLT can disable the stick (O7) from
-any of O2 to O6, not from O1, and a loss of light takes O2, O3 and O4 back
-to O1. The full
-table is in
+Three paths are not drawn, to keep the diagram readable:
+
+- a loss of light takes O2, O3 and O4 back to O1;
+- the OLT can drop the stick to O2 from O4 and O6 too, not only from O5;
+- the OLT can disable the stick (O7) from any of O2 to O6, not only from
+  O5.
+
+The full table is in
 ["Link and provisioning events"](../TOOLS.md#link-and-provisioning-events)
 in TOOLS.md.
 
@@ -229,7 +236,7 @@ look at the last three stages of the link check.
 |---|---|---|
 | "Registered, but the OLT has not provisioned anything over OMCI" | The OLT does not configure the stick. Some OLTs do that only for a device that reports the identity they expect | Fill in the values of the ISP's box under Config > ONU identity, and turn on the switch at the top of that page so the stick reports them. See ["Tell the OLT what the stick is"](settings.md#tell-the-olt-what-the-stick-is) in the settings guide and ["The OLT identity keys"](../SETTINGS.md#the-olt-identity-keys-and-their-switch) |
 | "MIB reset loop" | The OLT configures the stick, throws the result away and starts again. It usually does not accept something it reads from the stick | The same: check Config > ONU identity. Then take the diagnostics bundle and open an issue |
-| "The OLT has not set up any service (no GEM port)" | The OLT knows the stick but has no service for it. The order may not be active yet on the ISP's side | Ask the ISP whether the service is active on your line |
+| "The OLT has not set up any service (no GEM port)" | The OLT knows the stick but has no service for it (a [GEM port](glossary.md#carrying-the-traffic) is the channel the OLT creates for one service). The order may not be active yet on the ISP's side | Ask the ISP whether the service is active on your line |
 | "Provisioned, but nothing crosses the fibre port" | The VLAN choice does not fit, or the router sends nothing | See the VLAN checks below |
 | "Operational. The line is registered, provisioned and carrying traffic", and still no internet | Traffic passes, but the router's login to the ISP fails | See the router checks below |
 
@@ -241,13 +248,19 @@ there has the same checks with more detail.
 1. Open OMCI > Services and read the card **VLANs this line allows**. It
    lists the VLAN IDs the OLT accepts. Traffic with another VLAN is
    discarded, although the stick stays in O5.
-2. Open Config > VLAN. "VLAN config mode" 0 means the stick follows the
-   OLT's VLAN rules. 1 means your own choice applies: "Manual VLAN mode"
-   then says whether the stick adds the VLAN tag or your router does.
+2. Open Config > VLAN and read which of the three choices is set:
+
+   | "VLAN config mode" | "Manual VLAN mode" | the choice, as the Setup wizard names it |
+   |---|---|---|
+   | 0 | not used | Let the OLT decide |
+   | 1 | Stick tags | The stick tags it |
+   | 1 | Router tags (transparent) | My router tags the VLAN |
+
 3. Only one device should add the tag: the stick or the router, not both.
-4. If the stick follows the OLT's rules and nothing passes, the rules may
-   add no tag on your line. Let the stick tag the VLAN from the card, or
-   set that VLAN in the router and choose "Router tags (transparent)".
+4. With "Let the OLT decide", if nothing passes, the OLT's rules may add no
+   tag on your line. Choose "The stick tags it" with the VLAN from the
+   card, or set that VLAN in the router and choose "My router tags the
+   VLAN".
 
 A VLAN change is applied at once and the stick stays in O5, so you can
 try, test and change back. The full rules are in
@@ -464,9 +477,16 @@ What to know about it:
 
 - **The fibre is off** in the safe mode, so there is no internet through
   the stick until you reboot.
-- **The host port runs at 1 Gb/s with auto-negotiation.** A host port
-  setting that made the count three is cleared, so the stick stays
-  reachable afterwards. Your router's port must be able to run at 1 Gb/s.
+- **The host port runs at 1 Gb/s with auto-negotiation.** Your router's
+  port must be able to run at 1 Gb/s.
+- **Three settings are removed** when you entered with the power, because
+  each of them can cut the way in: the two Host port settings (link mode
+  and auto-negotiation), and the OLT lock of the Ethernet port if it was
+  on. So the stick stays reachable after the next reboot. Set them again
+  if you need them. Your other settings are kept.
+- **Use the plain address.** Static routes and the management VLAN are not
+  used during the safe mode. Reach the stick on its normal, untagged
+  address, from the same network.
 - **`admin` / `admin` works only when you entered with the power**, and
   only for that one start. The stick can also enter the safe mode by
   itself, after three resets in a row by its watchdog or when its settings
@@ -474,8 +494,8 @@ What to know about it:
   one stays closed. The bar at the top says which case it is.
 - **It ends by itself.** Without **Acknowledge** the stick reboots after
   30 minutes.
-- **There is one more address.** In the safe mode the stick also answers
-  on `169.254.1.1`. A computer plugged straight into the stick (through a
+- **There is one more address**, for when the stored one is wrong or
+  forgotten. In the safe mode the stick also answers on `169.254.1.1`. A computer plugged straight into the stick (through a
   media converter or a switch) with no other network reaches it there
   without any setup.
 
@@ -584,16 +604,24 @@ collects many files and then removes every password and masks the identity
 in each of them, and the browser shows nothing until the file is ready. The
 page can say "Not live" while the bundle is built. That is normal.
 
-- **On v1.21.0, the current release,** this can take a little more than a
-  minute (65 seconds on a stick with a few settings), and the web UI gives
-  up after 60 seconds, so the download can fail although the stick is fine.
-  The Download diagnostics block says it "takes a few seconds": on this
-  release it does not. Press the button once and wait a minute. If it
-  fails, make the bundle over ssh: the two commands are in
-  [DIAGNOSTICS.md](../DIAGNOSTICS.md#how-to-make-it).
-- **In a newer image** (not released yet) the bundle is made much faster
-  and the web UI explains the wait in a dialog. If your stick runs one,
-  press the button once and wait for the file.
+System > Firmware shows the version your stick runs.
+
+- **On v1.21.0 and earlier** this can take a little more than a minute
+  (65 seconds on a stick with a few settings), and the stick gives up on
+  it after 60 seconds. So the download can fail although the stick is
+  fine. The Download diagnostics block there says it "takes a few
+  seconds": on those releases it does not. Press the button once and wait
+  a minute.
+- **On a later image** the bundle is made much faster, so it finishes
+  well inside that minute. A later web UI, not released yet, also waits
+  longer and explains the wait while it works. Press the button once and
+  wait for the file.
+
+If the download fails, do not press again and again: the stick does one
+thing at a time, so every press waits behind the one before. Make the
+bundle over ssh. The two commands are in
+[DIAGNOSTICS.md](../DIAGNOSTICS.md#how-to-make-it), and they do not need
+the web UI.
 
 ## Asking for help
 
@@ -609,7 +637,7 @@ page can say "Not live" while the bundle is built. That is normal.
    <https://github.com/AndreZiviani/odi-oss/issues> and attach the bundle.
    Add what the bundle cannot know:
 
-   - the line type, and the make of the OLT if you know it;
+   - the line type, and the OLT vendor if you know it;
    - the router behind the stick, and how it connects (VLAN, PPPoE or
      DHCP);
    - what you changed, and when;

@@ -10,6 +10,7 @@ Some words used on this page (the [glossary](glossary.md) has more):
 - **Stick**: the small GPON module that plugs into your router and takes the
   fibre.
 - **OLT**: the ISP's equipment at the other end of the fibre.
+- **OMCI**: the channel the OLT uses to configure the stick.
 - **ONT**: the fibre box the ISP installs. The stick replaces it.
 - **Frame**: one packet of data on an Ethernet cable.
 - **Upstream** and **downstream**: from your router to the ISP, and from the
@@ -65,8 +66,8 @@ Only one device should add the tag: the stick or the router, not both.
 
 ### Let the OLT decide
 
-When the stick registers, the OLT configures it over a management channel
-called OMCI. That configuration can include VLAN rules, for example "add
+When the stick registers, the OLT configures it over OMCI. That
+configuration can include VLAN rules, for example "add
 VLAN 1300 to untagged frames". With this choice the stick does what those
 rules say, as the ISP's own ONT would.
 
@@ -243,16 +244,27 @@ This is a different thing from the service VLAN above. Normally you reach
 the stick's web UI on its untagged management address. The **management
 VLAN** is an optional second way in: a VLAN between your router and the
 stick, with its own address, for people who prefer to keep management
-traffic tagged. It is off by default. Set it under Config > Network
-("Management VLAN" and "Address on the management VLAN"), and give the
-router the same VLAN on its port to the stick, with an address in the same
-network. The untagged address keeps working. Pick a VLAN ID that your ISP
-does not use: frames of this VLAN stay between the router and the stick and
-never go out on the fibre. If you change this setting, or turn it off, while
-you are connected through it, that connection drops: open the stick again on
-its untagged address. If the OLT uses that VLAN ID for a service, the
-stick refuses the setting, or pauses the management VLAN until the OLT stops
-using it. The other ways to reach the stick are under
+traffic tagged. It is off by default.
+
+To use it:
+
+1. Set it under Config > Network ("Management VLAN" and "Address on the
+   management VLAN").
+2. Give the router the same VLAN on its port to the stick, with an address
+   in the same network.
+
+What to know:
+
+- The untagged address keeps working.
+- Pick a VLAN ID that your ISP does not use. Frames of this VLAN stay
+  between the router and the stick and never go out on the fibre.
+- If the OLT uses that VLAN ID for a service, the stick refuses the
+  setting, or pauses the management VLAN until the OLT stops using it.
+- If you change this setting, or turn it off, while you are connected
+  through it, that connection drops. Open the stick again on its untagged
+  address.
+
+The other ways to reach the stick are under
 ["Reach the stick"](settings.md#reach-the-stick) in the settings guide. The
 detail is in the `MGMT_VLAN` rows of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads).
@@ -262,10 +274,13 @@ detail is in the `MGMT_VLAN` rows of
 The stick's web UI, ssh and its metrics page answer only on your side: the
 router, switch or media converter the stick is plugged into. Nothing that
 arrives from the fibre can reach them. No VLAN setting on this page changes
-that, and neither does anything the OLT configures. The one thing the stick
-answers from the fibre is OMCI, the OLT's management channel, and that is
-not a way to log in. Anyone on **your** side can reach the web UI, so set
-your own password. The detail is in
+that, and neither does anything the OLT configures.
+
+The one thing the stick answers from the fibre is OMCI, the OLT's
+management channel, and that is not a way to log in.
+
+Anyone on **your** side can reach the web UI, so set your own password.
+The detail is in
 ["Read this first"](../SETTINGS.md#read-this-first) in SETTINGS.md and
 ["PON port isolation"](../SWITCH.md#pon-port-isolation) in SWITCH.md.
 
@@ -298,17 +313,22 @@ Where to read more:
 
 - **A set of OLT rules the stick cannot carry out is, with one exception,
   not applied at all.**
-  With "Let the OLT decide", the OLT's VLAN rules come as one table. If the
-  table has a rule the stick cannot do, the stick applies none of it and
-  passes frames as they come, as in transparent mode. It writes one line in
-  its log that says `OLT rule not applied (...), transparent`, with the
-  reason. Until this is fixed for your line, use "The stick tags it" or tag
-  in the router. Please report the line with a diagnostics bundle. The one
-  exception is a rule that matches frames with two tags of the same kind: the
-  stick cannot tell such a frame from one with a single tag, so it leaves
-  that rule out and applies the rest of the table. Its log line then says
-  how many rules were left out and ends with `the rest applied`. The shapes
-  the stick can and cannot do are listed in
+  With "Let the OLT decide", the OLT's VLAN rules come as one table.
+
+  - *The rule.* If the table has a rule the stick cannot do, the stick
+    applies none of it and passes frames as they come, as in transparent
+    mode. It writes one line in its log that says
+    `OLT rule not applied (...), transparent`, with the reason.
+  - *What to do.* Until this is fixed for your line, use "The stick tags
+    it" or tag in the router. Please report the line with a diagnostics
+    bundle.
+  - *The one exception.* A rule that matches frames with two tags of the
+    same kind. The stick cannot tell such a frame from one with a single
+    tag, so it leaves that rule out and applies the rest of the table. Its
+    log line then says how many rules were left out and ends with
+    `the rest applied`.
+
+  The shapes the stick can and cannot do are listed in
   ["Extended VLAN rules"](../SWITCH.md#extended-vlan-rules) in SWITCH.md.
 - **The stick stays in O5 with a wrong VLAN.** Registration and VLANs are
   separate. A green Status page does not prove that the VLAN is right.

@@ -92,8 +92,10 @@ two of them differently. For O5 it says "Operational" under the ladder and
 in the link check, and "In service" in the drawing at the top of the
 Status page. For O6 it says "Intermittent".
 
-The picture shows the main ways from one state to the next. The usual
-way up is O1, O2, O3, O4, O5.
+The picture below is the simple one: the usual way up, O1, O2, O3, O4, O5,
+and the most common ways back down. The
+[troubleshooting guide](troubleshooting.md#the-states-o1-to-o7) has the
+detailed one, with the timeouts.
 
 ```mermaid
 stateDiagram-v2
@@ -117,9 +119,14 @@ stateDiagram-v2
     O7 --> O2: the OLT enables it again
 ```
 
-Two things are left out to keep it small: losing the light in O2, O3 or O4
-goes back to O1, and the OLT can disable the serial number in any state
-from O2 to O6, not only in O5.
+Left out to keep it small:
+
+- losing the light in O2, O3 or O4 goes back to O1;
+- a stick that waits too long in O3 or O4 goes back to O2;
+- from O6 the OLT can also send the stick to O4, to measure the distance
+  again;
+- the OLT can drop the stick from O4 and O6 too, not only from O5, and it
+  can disable the serial number in any state from O2 to O6.
 
 A stick that sees the light but never gets past O3 has not been accepted
 by the OLT: check the serial number first. A stick that reaches O5 and
@@ -147,6 +154,12 @@ More: [`SWITCH.md`](../SWITCH.md#upstream-pon-queues).
 traffic, for example internet or IPTV. Upstream, each GEM port rides on a
 T-CONT. The OLT creates them over OMCI.
 More: [`TOOLS.md`](../TOOLS.md#omcid----the-omci-stack).
+
+**PPPoE, DHCP.** The two usual ways a router logs in to an ISP. PPPoE
+uses a user name and a password; DHCP needs none. The router does this,
+not the stick: the stick only carries the frames.
+More: ["O5 but no internet"](troubleshooting.md#o5-but-no-internet) in the
+troubleshooting guide.
 
 **VLAN.** A number (the VLAN ID, 1 to 4094) carried in a tag on each
 Ethernet frame, which keeps several networks apart on one cable. Many ISPs

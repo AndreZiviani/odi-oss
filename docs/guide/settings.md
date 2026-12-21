@@ -188,19 +188,19 @@ remove it on the way down. There are three choices:
 
 | choice | how to set it | what your router does |
 |---|---|---|
-| **The OLT's rules decide** | VLAN config mode (`VLAN_CFG_TYPE`) = 0 | depends on the rules the OLT sends; if they add no tag, the router must |
-| **The stick tags** | VLAN config mode = 1, Manual VLAN mode (`VLAN_MANU_MODE`) = 1, and both Service VLAN ID (`VLAN_MANU_TAG_VID`) and VLAN priority (`VLAN_MANU_TAG_PRI`) | sends plain, untagged traffic |
-| **The router tags** | VLAN config mode = 1, Manual VLAN mode = 0 | adds the tag itself, one VLAN interface per service |
+| **Let the OLT decide** | VLAN config mode (`VLAN_CFG_TYPE`) = 0 | depends on the rules the OLT sends; if they add no tag, the router must |
+| **The stick tags it** | VLAN config mode = 1, Manual VLAN mode (`VLAN_MANU_MODE`) = 1, and both Service VLAN ID (`VLAN_MANU_TAG_VID`) and VLAN priority (`VLAN_MANU_TAG_PRI`) | sends plain, untagged traffic |
+| **My router tags the VLAN** | VLAN config mode = 1, Manual VLAN mode = 0 | adds the tag itself, one VLAN interface per service |
 
-The Setup wizard calls them "Let the OLT decide", "The stick tags it" and
-"My router tags the VLAN".
+The names are those of the Setup wizard, and the other guides use them
+too.
 ["Which one does my line need"](vlans.md#which-one-does-my-line-need) in
 the VLAN guide helps you pick.
 
-"The stick tags" is the simple choice for one internet service on one
-VLAN. "The router tags" passes every frame through untouched, which is
-what you want when the router handles several VLANs itself, for example
-internet and IPTV.
+"The stick tags it" is the simple choice for one internet service on one
+VLAN. "My router tags the VLAN" passes every frame through untouched,
+which is what you want when the router handles several VLANs itself, for
+example internet and IPTV.
 
 Use the VLAN ID and priority your ISP uses. **A wrong VLAN does not show
 on the Status page:** the stick stays registered and looks healthy, and
@@ -249,14 +249,14 @@ Detail:
 
 After the stick joins, the OLT can ask what it is: vendor, model, hardware
 version, software version. Some OLTs give service only to an ONU they
-expect. With such an OLT the stick joins
-the line and still gets no internet, or is dropped a few seconds after it
-joins, until it reports what the ISP's ONT reports.
+expect. With such an OLT the stick joins the line and still gets no
+internet, or is dropped a few seconds after it joins, until it reports
+what the ISP's ONT reports.
 ["O5 but no internet"](troubleshooting.md#o5-but-no-internet) in the
 troubleshooting guide says how to tell this case from the others.
 
-**The identity switch.** At the top of the subtab is a switch with two
-states:
+**The ONU identity switch.** At the top of the subtab is a switch with two
+states. It is a switch of its own, not one of the fields below it:
 
 - **Reporting the image defaults** (the normal state): the stick reports
   its own fixed answers, whatever the fields below hold. The fields are
@@ -302,6 +302,9 @@ safe choice:
   by default.
 - **Alloc-ID of a T-CONT the OLT never set** (`OMCI_TCONT_ALLOC_UNSET`):
   leave it.
+
+The glossary says what a [GEM port and a T-CONT](glossary.md#carrying-the-traffic)
+are.
 
 ### Expert settings
 
@@ -386,8 +389,9 @@ If a kept setting stops working later (a new router, for example), the
 stick falls back to the default mode for that start and a banner says so
 (["The link to the router goes down and up"](troubleshooting.md#the-link-to-the-router-goes-down-and-up)
 in the troubleshooting guide).
-If you still cannot reach it, the safe mode clears these two settings:
-[`SETTINGS.md`, "Recovery: the safe mode"](../SETTINGS.md#recovery-the-safe-mode).
+If you still cannot reach it, the safe mode removes these two settings
+(and the OLT lock of the Ethernet port, if it was on):
+["If you are locked out"](#if-you-are-locked-out) below.
 
 Two more settings concern this port:
 
@@ -499,11 +503,12 @@ anything.
 **Reset the service config** is not a factory reset. The page lists what
 it keeps and what it resets. It keeps the serial number, the PLOAM
 password, the VLAN, the management addresses, the web UI password and the
-SSH keys. It empties the LOID settings and resets a few keys that mostly
-concern the stock firmware, one of them also changing which optional
-parts the stick tells the OLT it has. If your ISP uses a LOID, enter it again
-after a reset, or the line stays down once the change is applied. It
-downloads a backup first.
+SSH keys. It downloads a backup first. Then it does two things:
+
+- It empties the LOID settings. If your ISP uses a LOID, enter it again
+  after a reset, or the line stays down once the change is applied.
+- It resets a few keys that mostly concern the stock firmware. One of them
+  also changes which optional parts the stick tells the OLT it has.
 
 Detail: [the table of web UI controls](../SETTINGS.md#web-ui-controls),
 and [`SETTINGS.md`, "Backing up from a host"](../SETTINGS.md#backing-up-from-a-host)
@@ -520,11 +525,19 @@ The steps, one by one, are under
 guide; the reference is
 [`SETTINGS.md`, "Recovery: the safe mode"](../SETTINGS.md#recovery-the-safe-mode).
 
-To start it: plug the stick in, wait about 80 seconds, pull it out and wait
-a few seconds. Do that five times in a row (three times when the host port
-is set to 2.5G, HiSGMII or auto-negotiation off). Then plug it in and leave
-it. Do not pull it again. Two things to expect: the internet is **off** for
-that whole boot, because the stick keeps the fibre dark while you work on
-it, and the stick restarts by itself after 30 minutes unless you
-acknowledge the safe mode in the web UI. Open it on the rescue address,
-http://169.254.1.1; the web UI says so on every page.
+To start it:
+
+1. Plug the stick in, wait about 80 seconds, pull it out and wait a few
+   seconds.
+2. Do that five times in a row. Three times are enough when the host port
+   is set to 2.5G or HiSGMII, or has auto-negotiation off.
+3. Then plug it in and leave it. Do not pull it again.
+
+What to expect:
+
+- The internet is **off** for that whole boot, because the stick keeps the
+  fibre dark while you work on it.
+- The stick restarts by itself after 30 minutes unless you acknowledge the
+  safe mode in the web UI.
+- The web UI answers on the stick's usual address and also on the rescue
+  address, http://169.254.1.1. The sign-in page says so.

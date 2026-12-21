@@ -22,14 +22,20 @@ flowchart TD
 
 Some words used on this page (the [glossary](glossary.md) has more):
 
+- **GPON**: a kind of fibre line to the home, and the kind this firmware
+  speaks.
 - **Stick**: the small GPON module that plugs into an SFP port and takes the
-  fibre.
+  fibre. An SFP port is the slot for such modules on a router, a switch or
+  a media converter.
+- **Host port**: the stick's electrical side, the one that faces that slot.
 - **ONT** (or ONU): the device at your end of the fibre. The ISP's modem is
   one. With odi-oss, the stick is one.
 - **OLT**: the ISP's equipment at the other end of the fibre. It decides
   whether your stick may join the line.
 - **Stock firmware**: the software the stick came with.
 - **Web UI**: the pages the stick serves to your browser.
+- **O5**: the state in which the stick is registered with the OLT. The web
+  UI shows the state, and [step 7](#7-check-that-it-works) explains it.
 - **OMCI**: the channel the OLT uses to configure the stick. It is how the
   OLT sets up your services.
 - **PPPoE** and **DHCP**: the two usual ways a router logs in to an ISP.
@@ -45,8 +51,9 @@ Some words used on this page (the [glossary](glossary.md) has more):
 >   the stick goes back to the old firmware by itself. Until you **commit**
 >   the new image, any reboot or power cycle also goes back.
 > - **What can still go wrong.** If both slots end up without a firmware
->   that starts, the only way in is a serial connector inside the stick, so
->   you have to open it. This is why you never write both slots without
+>   that starts, the only way in is the serial port on the board inside the
+>   stick. It has no connector, and you have to open the stick to get to
+>   it. This is why you never write both slots without
 >   testing in between, and never commit an image you have not seen working.
 >   An image for the wrong board may not start at all: check the list of
 >   boards first.
@@ -55,9 +62,9 @@ Some words used on this page (the [glossary](glossary.md) has more):
 >   private.
 > - **Going back to the stock firmware.** Before you commit: reboot, and you
 >   are back. After you commit: the stock firmware is still in the other
->   slot and you can start it again from System > Firmware. Expect it to stay
->   on the stock firmware from then on: on the maintainer's sticks the stock
->   firmware marked itself as the default every time. After your first
+>   slot and you can start it again from System > Firmware. Expect the stick
+>   to stay on the stock firmware from then on: on the maintainer's sticks
+>   the stock firmware marked itself as the default every time. After your first
 >   *update* of odi-oss, the stock firmware is usually no longer on the
 >   stick, and your backup is the only copy.
 >   See ["Going back, and updating"](../../README.md#going-back-and-updating).
@@ -229,11 +236,14 @@ flowchart TD
    forced to 1 Gb/s), set it now, before the first start of odi-oss. This is
    step 3 of
    ["Install from the stock firmware"](../../README.md#install-from-the-stock-firmware).
-4. Find out which slot is running, check that it is also the slot the stick
-   boots by default, copy the image to the stick and write it to the other
-   slot.
+4. Write the image, in this order
    ([FLASHING.md](../FLASHING.md#before-anything), then
-   [the flashing step](../FLASHING.md#flashing))
+   [the flashing step](../FLASHING.md#flashing)):
+
+   - find out which slot is running;
+   - check that it is also the slot the stick boots by default;
+   - copy the image to the stick;
+   - write it to the other slot.
 5. Start the trial boot. ([FLASHING.md](../FLASHING.md#trial-booting-it))
 6. Open the web UI **within five minutes**, or the stick goes back to the
    old firmware. Then go on with step 4 of this page.
@@ -385,7 +395,7 @@ What the common results mean:
 | Light fails | no usable light on the fibre | check the connector, that the fibre is in the right port, and that it is clean |
 | Stays in O1 although there is light | the stick may have kept its laser off because it does not know the laser chip | see "Check the laser on the trial" in [FLASHING.md](../FLASHING.md#trial-booting-it) |
 | Stays in O2 or O3 | the OLT does not know this serial number | check the serial number with your ISP |
-| Reaches O5 and drops again, over and over | the OLT refuses the PLOAM password | check the password. Some OLTs want the LOID as the PLOAM password |
+| Reaches O5 and drops again, over and over | the OLT refuses the PLOAM password | check the password. On one reported line the OLT wanted the line's LOID as the PLOAM password |
 | O5, but the OMCI stage does not pass | the OLT does not configure the stick, which some OLTs do only for the identity they expect | fill in the versions under Config > ONU identity ([step 5](#5-enter-the-line-identity)) |
 | O5 and OMCI, but Services does not pass | the OLT has set up no service. The order may not be active yet on the ISP's side | ask the ISP whether the service is active on your line |
 | O5 and services, but no traffic | the VLAN choice does not fit, or the router sends nothing | check [step 6](#6-vlan-basics) and the router's login to the ISP |
@@ -422,7 +432,7 @@ The short version is here. The
    <https://github.com/AndreZiviani/odi-oss/issues> and attach the bundle.
    Add what the bundle cannot know:
 
-   - the line type, and the make of the OLT if you know it;
+   - the line type, and the OLT vendor if you know it;
    - the router behind the stick, and how it connects (VLAN, PPPoE or DHCP);
    - what you changed, and when;
    - what you see, and since when;
@@ -436,16 +446,18 @@ router cannot use, the **safe mode** gets you back in with nothing but the
 stick's power:
 
 1. Plug the stick in, wait about 80 seconds, pull it, wait a few seconds.
-2. Do that **five times** in a row, or **three times** if the host port is
-   set to 2.5 Gb/s or has auto-negotiation off.
-3. Plug it in a sixth (or fourth) time and leave it in. That boot is the
-   safe mode.
-4. After a few minutes, sign in with `admin` / `admin`, set a new password
-   under System > Access, acknowledge the bar at the top and reboot. Do it
-   within 30 minutes, or the stick reboots by itself.
+2. Do that **five times** in a row. **Three times** are enough when the
+   host port is set to 2.5G or HiSGMII, or has auto-negotiation off. If you
+   are not sure, do it three times first.
+3. Plug it in once more and leave it in. That boot is the safe mode.
+4. After a few minutes, sign in with `admin` / `admin`. If the stick
+   refuses that and you did three rounds, do five.
+5. Set a new password under System > Access, acknowledge the bar at the top
+   and reboot. Do it within 30 minutes, or the stick reboots by itself.
 
 In the safe mode the fibre is off, so there is no internet through the
-stick. The sign-in page explains it under "Forgot your password?".
+stick, and the host port runs at 1 Gb/s with auto-negotiation. The sign-in
+page explains it under "Forgot your password?".
 ["The safe mode"](troubleshooting.md#the-safe-mode) in the troubleshooting
 guide says what else to expect, and the detail is in
 [SETTINGS.md](../SETTINGS.md#recovery-the-safe-mode).

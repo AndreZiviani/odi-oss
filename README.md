@@ -595,7 +595,7 @@ This is new, actively developed firmware. Before relying on it:
   [Supported hardware](#supported-hardware). It is not a general MIPS or
   GPON-ONU firmware.
 - **No serial console without opening the stick.** The console is a UART
-  header on the board. If a trial boot goes wrong and you cannot reach the
+  on the board, with no connector. If a trial boot goes wrong and you cannot reach the
   stick, [`docs/FLASHING.md`](docs/FLASHING.md) covers what to do (and
   what it does not); the UART is the last resort, and the point of the
   safety model is to make that resort as rare as possible.
