@@ -32,7 +32,9 @@ listed here.
   "Iterating", has the loop for a script that runs on the stick (lint, its
   host test, `make test-rcs`, `make image`, a trial), and `docs/BUILDING.md`
   says `make lint` and `make test-host` run on the host and need
-  `shellcheck`, a C compiler and Python 3.
+  `shellcheck`, a C compiler and Python 3 (`make test-diag`, `make test-omci`
+  and `make test-rcs` run in Docker; `make test-qemu` also needs
+  `qemu-system-mips` on the host).
 - Docs: the reference pages checked against the code once more.
   The troubleshooting guide said "Try partition N" reboots the stick; in the
   web UI it only arms the trial, and Reboot is a separate button on the same
