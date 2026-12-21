@@ -5,6 +5,8 @@ listed here.
 
 ## Unreleased
 
+- network.sh: two comments said rcS calls `confirm_watchdog`; it is in
+  `rcs-lib.sh` and run by `rcS.pon`. Comments only.
 - Docs: the troubleshooting guide no longer mentions a web UI that is not
   released (newer images make the diagnostics bundle faster, that is all it
   says); BUILDING no longer counts a 9 GB toolchain volume, since the

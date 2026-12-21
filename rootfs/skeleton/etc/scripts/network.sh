@@ -33,9 +33,10 @@
 #                           service
 #     network.sh primary    print "ADDR MASK" of the address the primary device
 #                           holds now, for mgmt-addr.sh; exit 1 when it has none
-#     network.sh configured live check: exit 0 only if the address rcS's
-#                           confirm_watchdog needs is BOTH a configured one
-#                           (not the DEF_IP guess) AND actually applied right
+#     network.sh configured live check: exit 0 only if the address that
+#                           confirm_watchdog (rcs-lib.sh, run by rcS.pon)
+#                           needs is BOTH a configured one (not the DEF_IP
+#                           guess) AND actually applied right
 #                           now on br0 (or eth0, if the bridge path failed).
 #                           No flag file written at boot to trust later --
 #                           recomputes the same IP this boot would have
@@ -145,9 +146,9 @@ IP=""
 MASK=""
 # Set once we know the address came from the config partition or
 # /etc/config/lan-ip, never from DEF_IP. `network.sh configured` (below)
-# is what rcS's confirm_watchdog calls, live, as one of the gates before it
-# confirms the watchdog: a fallback address is not management, it is a
-# guess nobody configured.
+# is what confirm_watchdog (rcs-lib.sh, run by rcS.pon) calls, live, as
+# one of the gates before it confirms the watchdog: a fallback address is
+# not management, it is a guess nobody configured.
 NET_CONFIGURED=1
 
 if [ -s "$OVERRIDE" ]; then
