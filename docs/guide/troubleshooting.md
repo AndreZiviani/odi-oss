@@ -616,10 +616,8 @@ System > Firmware shows the version your stick runs.
   fine. The Download diagnostics block there says it "takes a few
   seconds": on those releases it does not. Press the button once and wait
   a minute.
-- **On a later image** the bundle is made much faster, so it finishes
-  well inside that minute. A later web UI, not released yet, also waits
-  longer and explains the wait while it works. Press the button once and
-  wait for the file.
+- **On newer images** the bundle is made much faster, so it finishes
+  well inside that minute. Press the button once and wait for the file.
 
 If the download fails, do not press again and again: the stick does one
 thing at a time, so every press waits behind the one before. Make the

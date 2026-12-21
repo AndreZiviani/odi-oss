@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: the troubleshooting guide no longer mentions a web UI that is not
+  released (newer images make the diagnostics bundle faster, that is all it
+  says); BUILDING no longer counts a 9 GB toolchain volume, since the
+  toolchain is pulled as images; README step 1 asks for a backup of every
+  partition, as the getting-started guide does.
 - Docs: the guides read once more from the front page on, as a home user who
   has never flashed a stick and as a contributor who wants to change a
   script, and the places where that reader got stuck filled in. The getting
