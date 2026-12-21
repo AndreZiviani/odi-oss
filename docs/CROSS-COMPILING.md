@@ -1,5 +1,12 @@
 # Cross-compiling for the stick
 
+> **In short.** How to compile your own C programs for the CPU of this
+> stick, which lacks some instructions a normal MIPS compiler uses. It is
+> only for people who add or change programs in the image. You do not
+> need it to use the stick, nor to build the image as it is
+> ([`BUILDING.md`](BUILDING.md)). To use the stick, see the
+> [README](../README.md) and the guides in `docs/guide/`.
+
 This CPU (a Lexra RLX5281) is not a stock MIPS32 core: it implements the
 MIPS instruction set in pieces, and a normal MIPS toolchain's default output
 contains instructions it does not have. Every binary that reaches the image

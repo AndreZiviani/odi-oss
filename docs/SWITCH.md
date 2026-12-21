@@ -1,5 +1,31 @@
 # The switch core
 
+> **In short.** This page is the evidence file for the switch and GPON
+> driver: which chip registers the kernel writes, and how each value was
+> checked. It is for people who change the driver or want to audit it.
+> You do not need this page to use the stick. For that, start with the
+> [README](../README.md) and the guides in `docs/guide/`; for what a
+> setting does, see [`SETTINGS.md`](SETTINGS.md).
+
+The path of a frame, to place the names used below:
+
+```mermaid
+flowchart LR
+    R["Router<br>(the host)"] <-->|SFP edge| U["UNI<br>port 0"]
+    subgraph stick["The stick"]
+        U <--> S["Switch core"]
+        S <--> P["PON<br>port 2"]
+        P <--> G["GPON MAC"]
+        S <--> C["CPU port 3:<br>Linux on the stick<br>(web UI, ssh, exporter)"]
+    end
+    G <-->|fibre| O["OLT<br>(the provider)"]
+```
+
+Your traffic crosses between the router and the fibre. The CPU port is the
+stick itself: you manage it from the router side. From the fibre, only the
+provider's management channel (OMCI) reaches it
+([PON port isolation](#pon-port-isolation)).
+
 Evidence behind the switch-core code in `kernel/extra/drivers/net/ethernet/odi/`:
 what each register write was checked against, and what was left out and
 why. The code comments say what a write does; this file says how it was

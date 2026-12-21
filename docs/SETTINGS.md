@@ -1,5 +1,12 @@
 # Settings
 
+> **In short.** Every setting of the stick, one by one: what it does, what
+> changing it costs (a reboot, a short loss of internet), and how the
+> stick recovers from a bad value. It is a reference: look up the setting
+> you are about to change. Most settings are changed in the web UI.
+> Read first the settings guide and the VLAN guide in `docs/guide/`, then
+> [Read this first](#read-this-first) below.
+
 What you can configure on a stick running this image, what each setting
 actually does here, and what applying it costs. The config store this image
 shares with the stock firmware holds 184 keys; this image acts on 26 of them

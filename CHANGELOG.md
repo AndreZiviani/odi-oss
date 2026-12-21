@@ -14,6 +14,27 @@ listed here.
   and omcid logs `event=us_queue ... result=other_tcont` once. A Set of a queue of
   that T-CONT rebuilds the upstream, as one of the queue named does. A CTP that
   names a queue of its own T-CONT is built as before. Refs #639
+- Docs: each reference page under `docs/` (SWITCH, KERNEL, TOOLS, HACKING,
+  BOOT, BUILDING, CROSS-COMPILING, LICENSING, SETTINGS, FLASHING, ACCESS,
+  QUALIFICATION, IMPROVEMENTS, COMPARISON) now opens with a short "In short"
+  block in plain words: what the page covers, who needs it, and what to read
+  first or instead. `docs/BOOT.md` gains a diagram of the boot chain and
+  `docs/SWITCH.md` one of the path of a frame. The reference text itself is
+  unchanged.
+- Docs: new guide `docs/guide/troubleshooting.md`, "When something does not
+  work", in plain language and by symptom: no light, not registered (O1 to
+  O4, O7), O5 but no internet, drops, slow upload on a 2.5G router port,
+  a web UI that cannot be reached and the safe mode, a trial that went back
+  to the previous image, and the "Not live" bar. Each part gives the likely
+  causes in order, what to check in the web UI and the log, and links the
+  reference. Four Mermaid diagrams: where to start, the ONU states, who
+  started a drop, and the trial boot.
+- Docs: a plain-language guide to VLANs, `docs/guide/vlans.md`: what a VLAN tag
+  is, the three ways the stick can work (the OLT decides, the stick tags, the
+  router tags), how to tell which one a line needs, the management VLAN, the
+  settings for unusual lines, and where to see what the stick did. Diagrams
+  show several services on one fibre, what each of the three ways does to a
+  frame in both directions, and the questions that lead to a choice.
 - Docs: a plain-language guide to the settings, `docs/guide/settings.md`. It
   follows the web UI's Config subtabs (Line, VLAN, ONU identity, Network,
   Services, Stock keys): what each group is for, the few settings most lines
