@@ -5,6 +5,30 @@ listed here.
 
 ## Unreleased
 
+- Docs: a second pass over the guides, read as a newcomer and checked against
+  the code. The guides now agree on these points: the safe mode needs three
+  power cycles when the host port is set to 2.5G or HiSGMII or has
+  auto-negotiation off, and five otherwise (the getting started guide left
+  HiSGMII out); the LOID as the PLOAM password is one reported line, not "some
+  OLTs"; the three VLAN choices carry the Setup wizard's names everywhere ("Let
+  the OLT decide", "The stick tags it", "My router tags the VLAN"; the settings
+  guide had names of its own); an issue names the "OLT vendor", as the bug form
+  does. The glossary says its drawing of the ONU states is the simple one and
+  the troubleshooting guide that its own is the detailed one, and each lists
+  the paths it leaves out. The troubleshooting guide no longer calls v1.21.0
+  "the current release": the slow diagnostics download is "on v1.21.0 and
+  earlier", with what to do on any version. The safe mode text says which
+  settings a safe mode reached by the power removes (the two Host port
+  settings and the OLT lock of the Ethernet port), that static routes and the
+  management VLAN are not used in it, and that the rescue address is named on
+  the sign-in page (the settings guide said on every page). The serial console
+  is "a UART on the board, with no connector" in `README.md` and the getting
+  started guide, as in `docs/HACKING.md`. Long paragraphs became lists (the
+  safe mode steps in the settings guide, the management VLAN and the OLT rule
+  limit in the VLAN guide, the reset of the service config), the getting
+  started word list gains GPON, host port and O5, and the glossary PPPoE and
+  DHCP. `docs/DIAGNOSTICS.md` and `docs/REFERENCES.md` open with an "In short"
+  block like the other reference pages.
 - Docs: the guides now know each other. `docs/guide/README.md` lists all of
   them (glossary, getting started, settings, VLANs, troubleshooting) with one
   line each and a reading order; each guide links the others and the glossary

@@ -1,5 +1,14 @@
 # The diagnostics bundle
 
+> **In short.** The diagnostics bundle is one file the stick makes, with
+> its logs and the state of the line. This page is for anyone who reports
+> a problem: it says how to make the bundle, what is in it and what it
+> hides. Make it while the problem is there and before any reboot, and
+> look it over before you post it. In plain words:
+> [Asking for help](guide/troubleshooting.md#asking-for-help) in the
+> troubleshooting guide, which also says what to do when the
+> [download is slow](guide/troubleshooting.md#the-page-says-not-live-or-the-diagnostics-download-is-slow).
+
 A short guide for users. The full reference, file by file, is in
 [`TOOLS.md`](TOOLS.md), section "`diag-bundle.sh` -- the diagnostics bundle".
 
