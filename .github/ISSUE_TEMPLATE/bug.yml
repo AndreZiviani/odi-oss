@@ -15,7 +15,7 @@ body:
     id: version
     attributes:
       label: Firmware version
-      description: The first line of `cat /etc/version`, or the version on the web UI Status page.
+      description: The output of `cat /etc/version`, or the "Image" line of the running partition in the web UI (System, Firmware).
       placeholder: v1.2.2
     validations:
       required: true
@@ -23,7 +23,7 @@ body:
     id: isp
     attributes:
       label: ISP and OLT
-      description: Your ISP, and the OLT vendor if you know it.
+      description: Your ISP, the line type (GPON), and the OLT vendor if you know it. The bundle cannot be relied on to show them, and what an OLT asks of the stick differs from one vendor to the next.
     validations:
       required: true
   - type: textarea

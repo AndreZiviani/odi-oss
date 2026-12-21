@@ -18,7 +18,7 @@ Make it while the problem is there.
 
 **Web UI:** System > Logs & tools > "Download diagnostics".
 
-**ssh**, if the button fails (on v1.21.0 it can time out,
+**ssh**, if the button fails (on v1.21.0 and earlier it can time out,
 [#641](https://github.com/AndreZiviani/odi-oss/issues/641)):
 
     ssh root@192.168.1.1 /etc/scripts/diag-bundle.sh
@@ -30,6 +30,25 @@ Make it **before** you reboot or power-cycle the stick. Most logs live in RAM
 and a reboot empties them. After a reboot the bundle still holds the kernel
 log of the previous boot. A power-cycle wipes that too
 ([`KERNEL.md`](KERNEL.md), "The previous boot, from our own image").
+
+## What to say beside it
+
+The bundle cannot know everything. The bug report form asks for the rest,
+and the `README.md` inside the bundle lists the same things:
+
+- **What happened**: what you did, what you expected, what you saw, and
+  since when.
+- **The firmware version**: the output of `cat /etc/version`, or the "Image"
+  line of the running partition in the web UI (System > Firmware). The
+  bundle has it too (`version.txt`, `odi-build.txt`), so this is only for
+  reading the issue without opening the file.
+- **Your ISP, the line type (GPON), and the OLT vendor if you know it.** The
+  bundle cannot be relied on to show them, and what an OLT asks of the
+  stick differs from one vendor to the next. It is fine not to know the
+  OLT.
+- **Anything else**: the router or media converter behind the stick and how
+  it connects (VLAN, PPPoE or DHCP), what you changed, workarounds you
+  tried, and whether the stock firmware works on the same line.
 
 ## What is inside
 

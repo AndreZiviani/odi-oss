@@ -5,6 +5,51 @@ listed here.
 
 ## Unreleased
 
+- Docs and the bug report form ask for the same things. The form said the
+  firmware version is on the web UI's Status page; it is the "Image" line of
+  the running partition under System > Firmware, or `cat /etc/version`
+  (`/etc/odi-build` carries it too, as `image=`; `CONTRIBUTING.md` names all
+  three). The form, `CONTRIBUTING.md` and a new part of
+  `docs/DIAGNOSTICS.md`, "What to say beside it", ask for the ISP, the line
+  type and the OLT vendor if known, as the `README.md` inside the bundle
+  already does, and say why. `docs/QUALIFICATION.md` says why its matrix
+  carries no OLT make while the form asks for it, and its hardware v06 row
+  names the last check of the ISP2 stick (the v1.21.0 release,
+  2026-12-15) in place of a build of 2026-11-10.
+- Docs: `docs/SETTINGS.md` names the web UI as the web UI does, and its
+  safe-mode list is complete. The "UI label" column of the settings table
+  carries the labels of the pinned web UI (27 differed: `HOST_SERDES` is
+  "Host port link mode", `OLT_SW_DOWNLOAD` "Firmware pushed by the ISP",
+  `GPON_KEEP_DISABLE` "Stay dark when the OLT disables this ONU
+  (experimental)", and the "(identity)" suffixes are gone). The switch
+  behind `/etc/config/omci-identity.on` is the "ONU identity switch"
+  everywhere, with the two texts and buttons it shows (it was also "the OLT
+  identity switch" and "the identity switch"; `docs/TOOLS.md` too). The
+  table of controls uses the real button names and places (the save bar
+  button is "Reboot", not "Reboot now", here and in the settings guide): there is no
+  "Firmware: Keep" (it is "Commit to partition N", or "Commit to this
+  image" on the Trial boot bar), no "Admin tab" (Restore is under System >
+  Backup & reset) and no "Tools tab" (System > Logs & tools). "A key cannot
+  be cleared from the UI" was wrong: saving an empty field removes the
+  odi-only text keys and stores the LOID keys, the PLOAM password, the time
+  zone and `RTK_DEVINFO_SPECVER` empty; the page now says which keys take an
+  empty value. "Recovery: the safe mode" lists everything a safe-mode boot
+  leaves unapplied (`LAN_ROUTES`, the management VLAN, `HOST_PAUSE`,
+  `SFP_HOST_DDM`, `SVLAN_TPID_8100`, `GPON_MCAST_DROP`,
+  `GPON_KEEP_DISABLE`, the identity snapshot) and the three keys it removes
+  after short boots, `OMCI_UNI_LOCK=1` included, which the list left out.
+- Docs: facts that two pages gave differently now agree with the build.
+  dropbear is 2026.95 in `docs/ACCESS.md` and `docs/LICENSING.md`, the
+  version `packages/dropbear/build.sh` pins (both said 2026.94). The serial
+  console is described the same way in `docs/ACCESS.md`, `docs/FLASHING.md`
+  and `docs/KERNEL.md` as in `docs/HACKING.md`: the stick has a UART, on the
+  board, with no connector, so there is no console without opening it
+  (FLASHING called it a "UART header" in two places and said there is no
+  serial console in a third). `docs/COMPARISON.md` counts 24 stock settings
+  offered for editing, as the other pages do (it said 22). `docs/ACCESS.md`
+  says how the web UI really signs in: a browser uses the sign-in page and
+  a session cookie, and HTTP Basic is what scripts and `curl` send (it said
+  HTTP Basic only).
 - Docs: the guides now know each other. `docs/guide/README.md` lists all of
   them (glossary, getting started, settings, VLANs, troubleshooting) with one
   line each and a reading order; each guide links the others and the glossary
