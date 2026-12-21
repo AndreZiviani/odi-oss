@@ -176,13 +176,14 @@ it:
   checked it yourself. Committing before that discards the only free safety
   net this mechanism gives you, and a committed image that later crashes
   reboots into itself with no way back to the other slot.
-- **rcS confirms userland to the watchdog within 120 s on every boot**, or
-  the board resets (`docs/FLASHING.md`). The confirmation needs no network;
+- **The boot confirms userland to the watchdog within 120 s, every boot**, or
+  the board resets (`docs/FLASHING.md`). `rcS.pon` does it
+  (`confirm_watchdog()`, `rcs-lib.sh`), not `rcS`. The confirmation needs no network;
   only with `/etc/config/confirm-arp` (development) does it wait for an ARP
   reply from the IPv4 address that file holds (`nv commit` refuses while it
   exists, unless forced). Do not change the
-  confirmation or the deadline without reading `rcS`, `rcS.dev` and
-  `odi_wdt.c` together.
+  confirmation or the deadline without reading `rcS.pon`, `rcs-lib.sh`,
+  `rcS.dev` and `odi_wdt.c` together.
 - **A reboot with no commit returns to the stock (or previously committed)
   firmware.** That is the whole point of the mechanism; do not "fix" a
   stuck trial by writing `sw_commit` to make it stick — power-cycle it

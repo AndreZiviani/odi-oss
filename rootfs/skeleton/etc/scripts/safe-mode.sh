@@ -54,9 +54,10 @@
 # once. It leaves the next boot alone, which tries the partition again.
 #
 # The safe mode lasts this one boot, and writes nothing to the config
-# partition but its record (and, when HOST_AUTONEG=off or a HOST_SERDES
-# mode other than fiber1g made it fire, the removal of that key, which is
-# the setting that needed undoing):
+# partition but its record (and, after short boots only, the removal of
+# the keys that may have taken the host link away, which are the settings
+# that needed undoing: HOST_AUTONEG=off, a HOST_SERDES mode other than
+# fiber1g, and OMCI_UNI_LOCK=1):
 #   - the host port runs Fiber 1G (1000BASE-X), the most compatible host
 #     mode, with auto-negotiation (host-serdes.sh does not apply
 #     HOST_SERDES this boot, host-autoneg.sh not HOST_AUTONEG);

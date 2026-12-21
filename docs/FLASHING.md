@@ -19,7 +19,7 @@ README first if you have not already.
 ## Verifying a release
 
 Every GitHub release (`.github/workflows/release.yml`) ships beside the image
-tarball (`<version>.tar`, `v1.19.0.tar` for v1.19.0; a local build writes
+tarball (`<version>.tar`, `v1.21.0.tar` for v1.21.0; a local build writes
 its own under `out/image/`): `<version>-sources.tar`, `SHA256SUMS` (the tarball, the sources and
 the SBOM), a CycloneDX SBOM (`sbom.cdx.json`, built by
 `tools/generate-sbom.sh`), and two kinds of GitHub attestation: build

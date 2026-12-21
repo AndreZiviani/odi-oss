@@ -109,7 +109,8 @@ jobs:
           # fail make lint on main once the pull request is merged.
           git add kernel/618/fetch.sh packages/*/build.sh toolchain/images.env \
             src/fetch-releases.sh src/release-sha256.txt CHANGELOG.md \
-            README.md docs/COMPARISON.md docs/BUILDING.md docs/HACKING.md docs/KERNEL.md
+            README.md docs/COMPARISON.md docs/BUILDING.md docs/HACKING.md docs/KERNEL.md \
+            docs/LICENSING.md docs/ACCESS.md
           git commit -m "deps: weekly upstream version check
 
           $(cat /tmp/bump-summary.txt)"
