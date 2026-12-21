@@ -85,7 +85,7 @@ a higher cost.
 | **Live** | takes effect at once, nothing is interrupted | applies it straight away |
 | **Service restart** | one program on the stick restarts; internet stays up | restarts it straight away |
 | **Interrupts internet** | the stick leaves the line and joins it again; internet drops meanwhile | saves, then offers **Apply now** and asks you to confirm |
-| **Reboot** | read only when the stick starts | saves, then offers **Reboot now** and asks you to confirm |
+| **Reboot** | read only when the stick starts | saves, then offers **Reboot** and asks you to confirm |
 
 The diagram shows the same four cases: what happens after a save, by the
 badge of the setting.
@@ -97,7 +97,7 @@ flowchart LR
   save --> internet["Interrupts internet<br>saved, not yet in force"]
   save --> reboot["Reboot<br>saved, not yet in force"]
   internet -->|Apply now| rejoin["The stick joins<br>the line again,<br>internet drops<br>meanwhile"]
-  reboot -->|Reboot now| restarted["The stick restarts,<br>internet drops<br>meanwhile"]
+  reboot -->|Reboot| restarted["The stick restarts,<br>internet drops<br>meanwhile"]
 ```
 
 How saving works:
@@ -107,7 +107,7 @@ How saving works:
   **Discard** drops all of them; **Undo** beside a field drops that one.
 - **Save changes** writes them. Live and Service restart changes are then
   applied by the page. For the other two, the setting is saved but not yet
-  in force until you press **Apply now** or **Reboot now**.
+  in force until you press **Apply now** or **Reboot**.
 - **Apply now** makes the stick register with the OLT again. The page says
   it takes about ten seconds, then however long the OLT takes to configure
   the stick again, typically under a minute.

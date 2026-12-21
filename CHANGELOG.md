@@ -25,7 +25,8 @@ listed here.
   behind `/etc/config/omci-identity.on` is the "ONU identity switch"
   everywhere, with the two texts and buttons it shows (it was also "the OLT
   identity switch" and "the identity switch"; `docs/TOOLS.md` too). The
-  table of controls uses the real button names and places: there is no
+  table of controls uses the real button names and places (the save bar
+  button is "Reboot", not "Reboot now", here and in the settings guide): there is no
   "Firmware: Keep" (it is "Commit to partition N", or "Commit to this
   image" on the Trial boot bar), no "Admin tab" (Restore is under System >
   Backup & reset) and no "Tools tab" (System > Logs & tools). "A key cannot

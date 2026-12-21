@@ -60,7 +60,7 @@ classes, in this document and beside it in the UI:
 | **LIVE** | takes effect at once, no interruption | `apply.sh network` (the management addresses), `apply.sh mgmt-vlan` (the management VLAN), `apply.sh omci-live` (the VLAN keys, rebuilt in place; it applies nothing, exit 3, while an identity change also waits in the store, `docs/TOOLS.md`, `apply.sh`), `apply.sh sfp` (`SFP_HOST_DDM`), `apply.sh pause` (`HOST_PAUSE`), `apply.sh tz` (`POSIX_TZ_STRING`) or `apply.sh mcast` (`GPON_MCAST_DROP`); the UI runs it straight after the save |
 | **SERVICE RESTART** | a daemon restarts; the fibre service stays up | `apply.sh syslog`/`apply.sh ntp`/`apply.sh dns`/`apply.sh igmp` |
 | **INTERRUPTS INTERNET** | applied without a reboot, but the fibre service drops while it is | `apply.sh omci`; the UI offers "Apply now" behind a confirmation |
-| **REBOOT** | read only at boot | a reboot; the UI offers "Reboot now" behind a confirmation |
+| **REBOOT** | read only at boot | a reboot; the UI offers "Reboot" behind a confirmation |
 
 **How apply works (`apply.sh omci`).** The script sends SIGHUP to the
 running omcid, the Unix convention for "reread your configuration", and
@@ -1670,7 +1670,7 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 |---|---|---|
 | Save changes (Config) | writes the keys, reads each back, then applies LIVE ones and offers the rest | per key, above |
 | Apply now (the save bar; the ONU identity switch) | `apply.sh omci`, after a confirmation: omcid re-registers the ONU | INTERRUPTS INTERNET |
-| Reboot now (the save bar), Reboot (System > Firmware) | reboots, after a confirmation naming the slot it comes back on | REBOOT |
+| Reboot (the save bar, and System > Firmware) | reboots, after a confirmation naming the slot it comes back on | REBOOT |
 | Save of a management address key (Config, Network) | `mgmt-addr.sh try KEY=VALUE...`, then a dialog counting down the 90 s with the new address to open: Keep (on the new address) runs `confirm` and stores the keys, Revert runs `revert`; no confirm reverts by itself. Not used in a safe-mode boot | LIVE (a trial) |
 | Host port (Config, Network) | `host-autoneg.sh try on\|off`, then a dialog counting down the 120 s: Keep runs `confirm` (stores `HOST_AUTONEG`), Revert runs `revert`; no answer reverts by itself | LIVE (a trial) |
 | Host link and safe-mode banner (every view) | shown while the boot fallback runs auto-negotiation with `HOST_AUTONEG=off`, during a safe-mode boot, and while a safe-mode record waits; its button acknowledges the safe mode (`safe-mode.sh ack`) | -- |
