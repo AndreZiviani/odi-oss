@@ -173,8 +173,9 @@ and line that was checked, by whom, and on which release.
 - A router, switch or network card with an SFP port that fits (see above).
 - A computer that can reach the stick's management address. The stock
   default is 192.168.1.1.
-- Access to the shell of the stock firmware (telnet), to make the backup
-  and to flash.
+- Access to the shell of the stock firmware, to make the backup and to
+  flash: `telnet <stick>`, with the stock login (`admin`/`admin` unless it
+  was changed).
 - The identity of your line (serial number, and the PLOAM password or
   LOID if your ISP uses them). The stick keeps its settings when you flash
   it, so a stick that is already set up for your line stays set up.
@@ -406,7 +407,9 @@ odi-oss image. Each step names the section with the detail; read
        grep HOST_SERDES /var/config/odi.conf        # stock shell; expect nothing
        echo HOST_SERDES=2500basex >> /var/config/odi.conf
 
-   A v06 or a 2C3 in an auto-negotiating 1G port skips this
+   A port forced to 1 Gb/s, with auto-negotiation off, takes
+   `HOST_AUTONEG=off` in the same file, the same way. A v06 or a 2C3 in an
+   auto-negotiating 1G port skips this
    ([`docs/SETTINGS.md`](docs/SETTINGS.md), "Host port SerDes mode").
 
 4. **Flash the slot you are not running.** In the stock shell:

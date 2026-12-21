@@ -115,6 +115,11 @@ implement, adding a `build.sh` there is a small, self-contained change.
     make test-rcs       # the rcS action trace against its goldens; needs out/busybox, not in `make test`
     make test-qemu      # boots the real rootfs under qemu-system-mips; needs the built pieces, not in `make test`
 
+`make lint` and `make test-host` run on the build host itself, not in a
+container: they need `shellcheck`, a C compiler and Python 3 beside the
+prerequisites above. `make test-diag`, `make test-omci` and `make test-rcs`
+run in Docker; `make test-qemu` also needs `qemu-system-mips` on the host.
+
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test-host`,
 `make test-diag` and `make test-omci` (one job per suite) on every push to
 `main` and every pull request, plus `make test-qemu` (after `make busybox`,

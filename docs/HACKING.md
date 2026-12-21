@@ -205,6 +205,16 @@ command on stdin. The command is any shell line, so
   removing an overlay file, or changing a patch, the seed config or
   `kernel/build.sh`, re-extracts the tree. `FRESH=1` forces that.
   `COMPILE_ONLY=1` stops at `vmlinux` (no uImage), for disassembly checks.
+- **A script that runs on the stick** (`rootfs/skeleton/etc/`): `make
+  lint` checks it as POSIX `sh` and that every command it runs exists on
+  the image (a new busybox applet needs its line in
+  `packages/busybox/applets.txt`). The scripts with a host test have it as
+  `test/<name>_test.sh`, each a line of `test-host` in the Makefile and
+  runnable alone (`bash test/apply_test.sh`); `make test-rcs` covers what
+  `rcS` runs. Then `make image` packs the new tarball, in under a minute once
+  the other pieces are built. The root filesystem on the stick is
+  read-only, so a changed script reaches a stick only in a new image:
+  trial it as under [On hardware](#on-hardware).
 - **Image**: `KERNEL=` and `KCONFIG=` point `image/build.sh` at a kernel
   built elsewhere; `VERSION=` names the build (and should match the
   `VERSION=` the kernel was built with, so the ramlog build id matches the

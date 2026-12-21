@@ -172,7 +172,9 @@ A stick that is reachable only over telnet (the stock image) cannot do the
 `ssh` form: have it listen and pull, `nc -l -p 12346 < /dev/mtd3ro` on the
 stick and `nc -d -w 5 <stick> 12346 > config.bin` on the host. The `-d` is
 mandatory, because without it the transfer is silently cut short. Check the size
-and the md5 on both ends.
+and the md5 on both ends. That pair of commands copies one partition: run
+it once for each of the eight in the table, into one file each, with the
+numbers `cat /proc/mtd` shows on the stock firmware.
 
 **Restore.** The write path is the one `fwu.sh` uses: erase the partition, write
 the bytes to its `/dev/mtdN` node, read it back and compare. Nothing here has
@@ -586,6 +588,20 @@ The file is written at boot: after `nv commit`, run `slot-state.sh` (it is
 on the ssh `PATH`) to clear the banner and the metric without a reboot.
 
 ## If it does not come up
+
+> **In short.** A trial that fails is not damage. The stick is back on the
+> image it ran before (the stock firmware, on a first install), and the
+> image you wrote is still in its slot. Check the two usual causes first.
+> One: nobody reached the trial within five minutes, because the computer
+> was not in the stick's network
+> (["Cannot reach the web UI"](guide/troubleshooting.md#cannot-reach-the-web-ui)).
+> Two: the host port mode does not fit the router, so the router could not
+> talk to the stick
+> ([step 3 of the install](../README.md#install-from-the-stock-firmware)).
+> Then start the trial again, as under "Trial-booting it": if `fwu.sh`
+> ended without an error, the image does not have to be written again.
+> The rest of this section is for finding out what a boot did when nobody
+> could see it.
 
 There is no serial console without opening the stick (the UART is on the
 board, with no connector), so a trial that never answers on the network is

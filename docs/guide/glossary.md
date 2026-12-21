@@ -173,9 +173,14 @@ More: the [VLAN guide](vlans.md);
 **Stock firmware (OEM).** The firmware the stick is sold with. odi-oss
 replaces it in one of the stick's two slots.
 
+**Image, flashing.** An image is one complete firmware: the file you
+download (`v1.21.0.tar` for the release v1.21.0), and the same thing once
+it is written to the stick. Flashing means writing an image into the
+stick's memory (its flash).
+
 **Slot.** The stick's flash holds two complete firmware images, in slot 0
 and slot 1. You always write the one you are not running, so the running
-one stays untouched.
+one stays untouched. The web UI calls a slot a "partition".
 More: [the updating guide](updating.md#what-an-update-does-to-the-two-slots);
 [`README.md`](../../README.md#safety-model).
 

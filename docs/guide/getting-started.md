@@ -62,9 +62,10 @@ Some words used on this page (the [glossary](glossary.md) has more):
 >   private.
 > - **Going back to the stock firmware.** Before you commit: reboot, and you
 >   are back. After you commit: the stock firmware is still in the other
->   slot and you can start it again from System > Firmware. Expect the stick
->   to stay on the stock firmware from then on: on the maintainer's sticks
->   the stock firmware marked itself as the default every time. After your first
+>   slot and you can start it again from System > Firmware. The stick may
+>   then stay on the stock firmware: the stock firmware has been seen to
+>   mark itself as the default after such a start, though not on every
+>   stick. After your first
 >   *update* of odi-oss, the stock firmware is usually no longer on the
 >   stick, and your backup is the only copy.
 >   See ["Going back, and updating"](../../README.md#going-back-and-updating).
@@ -112,7 +113,9 @@ Some words used on this page (the [glossary](glossary.md) has more):
    so you may not have to type anything.
 
 4. **A computer with a browser**, and for the first install a command line
-   (see [step 3](#3-flash-odi-oss-safely)).
+   with `telnet` and `nc` (netcat). The stock firmware has no `scp`, so
+   you type the commands over telnet, and the backup and the image travel
+   with `nc` (see [step 3](#3-flash-odi-oss-safely)).
 
 ## 2. Reach the stick
 
@@ -127,6 +130,14 @@ fibre side can reach it.
 - **Login of odi-oss:** user `admin`, password `admin`, on a stick that
   never had a password set. You must change it at the first login
   ([step 4](#4-first-login-and-the-setup-wizard)).
+- **Before odi-oss is installed,** the stock firmware answers at the same
+  address, with its own web page and its own login. Its command line is
+  on telnet: `telnet 192.168.1.1`, with the login of the stock firmware
+  (`admin` / `admin` unless someone changed it). The first install is
+  done there ([step 3](#3-flash-odi-oss-safely)). Some stock firmwares
+  accept only the first telnet connection after a boot, so keep that
+  window open until the flash is done
+  ([FLASHING.md](../FLASHING.md#flashing)).
 
 Two ways to connect:
 
@@ -226,15 +237,21 @@ flowchart TD
 
 **The steps, in short:**
 
-1. Back up the stick's settings area and keep the file private. It holds
-   your line identity in clear text.
+1. Back up the stick's flash, every partition, and keep the files
+   private. The settings area (the partition named `config`) holds your
+   line identity in clear text, and no firmware can rebuild it. Your copy
+   of the two slots is the only copy of the stock firmware once an update
+   writes over it.
    ([FLASHING.md](../FLASHING.md#backing-up-the-whole-flash))
 2. Download the image from the
-   [releases page](https://github.com/AndreZiviani/odi-oss/releases) and
-   check it. ([FLASHING.md](../FLASHING.md#verifying-a-release))
+   [releases page](https://github.com/AndreZiviani/odi-oss/releases): the
+   file named after the version with `.tar` at the end (`v1.21.0.tar` for
+   v1.21.0), and `SHA256SUMS` to check it with.
+   ([FLASHING.md](../FLASHING.md#verifying-a-release))
 3. If your host port needs a special mode (a 2.5 Gb/s port, or a port
-   forced to 1 Gb/s), set it now, before the first start of odi-oss. This is
-   step 3 of
+   forced to 1 Gb/s), set it now, before the first start of odi-oss.
+   Otherwise the trial starts, your router cannot talk to it, and the
+   stick goes back after five minutes. This is step 3 of
    ["Install from the stock firmware"](../../README.md#install-from-the-stock-firmware).
 4. Write the image, in this order
    ([FLASHING.md](../FLASHING.md#before-anything), then
