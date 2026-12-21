@@ -169,6 +169,7 @@ void evtocd_action(const struct evtocd_entry *e, uint16_t input_tpid,
  * "untagged frames: add VLAN 1, priority 0, TPID 0x8100" says what
  * "PRI 15, VID 4096" does not, and that is the whole point of it.
  */
+#define EVTOCD_DESCRIBE_MAX 320	/* room for the longest line, with its NUL */
 int evtocd_describe(const struct evtocd_entry *e, uint16_t input_tpid,
 		    uint16_t output_tpid, char *buf, int max);
 

@@ -400,6 +400,24 @@ int main(void)
 		ok(str_eq(lines[0], "single-tagged frames: pass through unchanged"),
 		   "a single-tag row that filters nothing names nothing");
 
+		/* The longest line a row can make: a double-tag row with both
+		 * filters and an EtherType, two added tags that copy and whose
+		 * TPID is unresolved. It must fit EVTOCD_DESCRIBE_MAX whole
+		 * (the show buffer), not be cut short. */
+		build(e, 0, 4094, 4,  7, 4094, 0, EVTOCD_F_ET_EAPOL_888E,
+		      2, 9, EVTOCD_T_VID_COPY_OUTER, EVTOCD_T_TPID_COPY_INNER,
+		      8, EVTOCD_T_VID_COPY_INNER, EVTOCD_T_TPID_COPY_INNER);
+		evtocd_decode(e, &t);
+		{
+			char big[EVTOCD_DESCRIBE_MAX];
+			int n = evtocd_describe(&t, 0x8100, 0x8100, big, sizeof big);
+
+			out_fmt("      %s\n", big);
+			ok(n > 255 && n < EVTOCD_DESCRIBE_MAX - 1 &&
+			   contains(big, "outside VLAN copied from the inner tag pri copied from the inner tag tpid"),
+			   "the longest line is longer than 255 and is not truncated in the show buffer");
+		}
+
 		/* Every truncation length stays inside the buffer, terminated. */
 		build(e, 0, 100, 4,  1, 200, 4, EVTOCD_F_ET_IPV6_86DD,
 		      1, 3, 300, 4,  5, 400, 4);
