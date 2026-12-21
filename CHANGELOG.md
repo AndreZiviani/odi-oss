@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Safe mode: the header comment of `safe-mode.sh` names all three keys a safe
+  mode reached by short boots removes (`HOST_AUTONEG=off`, a `HOST_SERDES`
+  mode other than `fiber1g`, `OMCI_UNI_LOCK=1`); it left the last one out. A
+  comment only, nothing changes on the stick.
 - Build: `make lint` now checks the busybox, dropbear and iproute2 versions
   the docs state against `packages/*/build.sh` (their rows of the component
   table in `docs/LICENSING.md`, and the dropbear version in `docs/ACCESS.md`).
