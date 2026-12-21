@@ -10,8 +10,9 @@ listed here.
   and the inner for a double-tag row) and the EtherType if it names one, e.g.
   `single-tagged frames with VLAN 7 pri 7: remove 1 tag, add VLAN 196 pri 0
   tpid 0x8100`. A table of rows that match one VID at different priorities no
-  longer reads as identical lines. Default rules and the untagged rows print as
-  before. Refs #669
+  longer reads as identical lines. A VID or priority the row holds outside the
+  legal range is shown marked `(undefined)`. Default rules and the untagged rows
+  print as before. Refs #669
 - network.sh: two comments said rcS calls `confirm_watchdog`; it is in
   `rcs-lib.sh` and run by `rcS.pon`. Comments only.
 - Docs: the troubleshooting guide no longer mentions a web UI that is not

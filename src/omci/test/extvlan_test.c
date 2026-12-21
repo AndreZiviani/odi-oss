@@ -418,6 +418,18 @@ int main(void)
 			   "the longest line is longer than 255 and is not truncated in the show buffer");
 		}
 
+		/* Values the decoder refuses are shown, not dropped. */
+		build(e, 15, 4096, 0,  3, 4095, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "single-tagged frames with VLAN 4095 (undefined) pri 3: "),
+		   "a VID of 4095 is named and marked undefined");
+		build(e, 15, 4096, 0,  11, 4097, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "with VLAN 4097 (undefined) pri 11 (undefined): "),
+		   "so are a VID of 4097 and a priority of 11");
+
 		/* Every truncation length stays inside the buffer, terminated. */
 		build(e, 0, 100, 4,  1, 200, 4, EVTOCD_F_ET_IPV6_86DD,
 		      1, 3, 300, 4,  5, 400, 4);

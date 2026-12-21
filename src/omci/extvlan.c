@@ -1069,15 +1069,17 @@ static void b_tag(struct buf *b, const struct evtocd_tagout *t)
 	}
 }
 
-/* What one tag of the filter names: its VID when that is not the do-not-filter
- * value, its priority when that is 0..7. The sentinels (8 no priority filter,
- * 14 default rule, 15 tag not examined) name nothing. Returns whether anything
- * was written, so the caller knows to put a separator before the next part. */
+/* What one tag of the filter names: its VID unless that is the do-not-filter
+ * value, its priority unless that is 8 (do not filter). A value the decoder
+ * refuses (a VID of 4095 or above 4096, a priority of 9..15) is shown with
+ * "(undefined)" rather than left out, so a row that matches nothing valid does
+ * not read as one that matches everything. Returns whether anything was
+ * written, so the caller knows to put a separator before the next part. */
 static int b_tag_filter(struct buf *b, const char *label, unsigned pri,
 			unsigned vid)
 {
-	int vid_named = vid <= EVTOCD_VID_MAX;
-	int pri_named = pri <= EVTOCD_PRI_MAX;
+	int vid_named = vid != EVTOCD_F_VID_DO_NOT_FILTER;
+	int pri_named = pri != EVTOCD_F_PRI_DO_NOT_FILTER;
 
 	if (!vid_named && !pri_named)
 		return 0;
@@ -1085,10 +1087,14 @@ static int b_tag_filter(struct buf *b, const char *label, unsigned pri,
 	if (vid_named) {
 		b_str(b, "VLAN ");
 		b_dec(b, vid);
+		if (vid > EVTOCD_VID_MAX)
+			b_str(b, " (undefined)");
 	}
 	if (pri_named) {
 		b_str(b, vid_named ? " pri " : "pri ");
 		b_dec(b, pri);
+		if (pri > EVTOCD_PRI_MAX)
+			b_str(b, " (undefined)");
 	}
 	return 1;
 }
