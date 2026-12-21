@@ -5,6 +5,31 @@ listed here.
 
 ## Unreleased
 
+- Docs: the guides read once more from the front page on, as a home user who
+  has never flashed a stick and as a contributor who wants to change a
+  script, and the places where that reader got stuck filled in. The getting
+  started guide and `README.md` now say how to open the command line of the
+  stock firmware (telnet, with the stock login), which no page on that path
+  said, and that the first install needs `telnet` and `nc` on the computer.
+  The backup before the first install is the whole flash, every partition
+  (the guide said "the settings area", while the updating guide relies on
+  that backup as the only copy of the stock firmware), and
+  `docs/FLASHING.md` says the `nc` pair copies one partition and is run once
+  for each. The guide names the two files to download, and says what a host
+  port mode that does not fit does to a first trial. `README.md`, step 3 of
+  the install: a port forced to 1 Gb/s takes `HOST_AUTONEG=off` in
+  `odi.conf` the same way as `HOST_SERDES`. The getting started guide no
+  longer says the stock firmware made itself the default "every time"; like
+  the updating guide, it says this has been seen, though not on every stick.
+  `docs/FLASHING.md`, "If it does not come up", opens with a short "In
+  short" for a first install that went back: nothing is damaged, the two
+  usual causes, and that the trial can be started again without writing the
+  image again. The glossary gains "image, flashing" and says the web UI
+  calls a slot a "partition". For contributors: `docs/HACKING.md`,
+  "Iterating", has the loop for a script that runs on the stick (lint, its
+  host test, `make test-rcs`, `make image`, a trial), and `docs/BUILDING.md`
+  says `make lint` and `make test-host` run on the host and need
+  `shellcheck`, a C compiler and Python 3.
 - Docs: a guide for the stick that already runs odi-oss,
   `docs/guide/updating.md`, "Updating, going back, and keeping your
   settings". In plain words: the bar that says a newer release exists (the
