@@ -9,8 +9,8 @@ listed here.
   them (glossary, getting started, settings, VLANs, troubleshooting) with one
   line each and a reading order; each guide links the others and the glossary
   where it only mentions what they explain (the VLAN choice, the trial boot,
-  the safe mode, the diagnostics bundle, the ONU states) and ends with the
-  other guides; the top of `README.md` points at the getting started,
+  the safe mode, the diagnostics bundle, the ONU states); the getting started,
+  VLAN and troubleshooting guides end with a list of the other guides; the top of `README.md` points at the getting started,
   settings, VLAN and troubleshooting guides where a newcomer needs them; and
   the "In short" block of each reference page links the matching guide
   instead of naming `docs/guide/`. The settings guide no longer says a VLAN
