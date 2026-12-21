@@ -27,7 +27,7 @@ only raises the anonymous rate limit.
 
 ## From a clean clone
 
-    git clone git@github.com:AndreZiviani/odi-oss.git && cd odi-oss
+    git clone https://github.com/AndreZiviani/odi-oss.git && cd odi-oss
     make image-all
 
 That is the whole build. It runs these steps, in this order, each one its

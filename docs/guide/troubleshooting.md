@@ -556,12 +556,16 @@ the stock web page in place of this one. Follow
 **How to try again.**
 
 1. Open System > Firmware. The new image is still in the other partition.
-2. Press **Try partition N** on that partition. The stick reboots into it.
-   The fibre service drops for about two minutes.
-3. Open the web UI **within five minutes**. Use the address the new image
+2. Press **Try partition N** on that partition and confirm. This does not
+   reboot the stick: it only arms the trial, so the partition boots once,
+   at the next reboot.
+3. Press **Reboot**, under "This image" on the same page. The stick
+   reboots into the new image. The fibre service drops for about two
+   minutes.
+4. Open the web UI **within five minutes**. Use the address the new image
    has: both images read the same stored address, so it is normally the
    same.
-4. Check the line on the Status tab. When it works, press **Commit to
+5. Check the line on the Status tab. When it works, press **Commit to
    this image** in the bar at the top.
 
 If the trial goes back again although you opened the page in time, do not
