@@ -18,11 +18,13 @@ covers the one moment you are on the stock image (flashing).
 
 | port | what | on by default | off switch (on the jffs2 config partition) |
 |---|---|---|---|
-| 22 | ssh, dropbear 2026.94, user `root` | yes | `touch /etc/config/dropbear.off` |
-| 80 | the web UI (confd, HTTP Basic, default `admin` / `admin`; the same port the vendor Boa uses, so one URL fits both images) | yes | `touch /etc/config/confd.off` |
+| 22 | ssh, dropbear 2026.95, user `root` | yes | `touch /etc/config/dropbear.off` |
+| 80 | the web UI (confd: a browser signs in on its `/login` page and then carries a session cookie, scripts and `curl` send HTTP Basic; default `admin` / `admin`; the same port the vendor Boa uses, so one URL fits both images) | yes | `touch /etc/config/confd.off` |
 | 9100 | the Prometheus exporter (metricsd) | yes | `touch /etc/config/metricsd.off` |
 
-There is no serial console on the DFP-34X-2C2, so these are all the ways in.
+The DFP-34X-2C2 has no serial console you can reach without opening it (the
+UART is on the board, with no connector and nothing on the SFP edge), so
+these are all the ways in.
 Every one of them fails OPEN on purpose: a missing config file gives you the
 default credential, not a locked door.
 
@@ -56,7 +58,8 @@ Three ways to add one:
   once a password of your own is set on the same page (a confd newer than
   v1.19.0 refuses the key before that). The list shows what
   is in the file and removes by line.
-- **The API** the UI uses (HTTP Basic with the UI credential). A confd
+- **The API** the UI uses (from a script, HTTP Basic with the UI
+  credential, sent up front as `curl -u` does). A confd
   newer than v1.19.0 adds no key while no password is saved in
   `confd.auth`, so set your own password first. `stty -echo` keeps it off the
   screen, `read` keeps it out of the shell history, the second entry

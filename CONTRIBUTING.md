@@ -15,8 +15,10 @@ the exporter (`metricsd`) are separate projects; report their issues there.
 
 Open an issue with:
 
-- the image version (`/etc/odi-build`, or the name of the tarball), and
-  which slot it ran from (`cat /proc/cmdline`);
+- the image version (`cat /etc/version`, the `image=` line of
+  `/etc/odi-build`, or the name of the tarball), and which slot it ran from
+  (`cat /proc/cmdline`);
+- your ISP, the line type (GPON), and the OLT vendor if you know it;
 - what you did and what happened, including whether it was a trial boot
   and where the stick came back up;
 - the diagnostics bundle (web UI: System, Logs & tools, "Download diagnostics", or
