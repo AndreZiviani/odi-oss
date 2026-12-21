@@ -252,7 +252,8 @@ int main(void)
 		ok(a.add[1].vid == 400 && a.add[1].pri == 5, "add[1] is the inner");
 		evtocd_describe(&t, 0x8100, 0x8100, line, sizeof line);
 		out_fmt("      %s\n", line);
-		ok(str_eq(line, "double-tagged frames: remove 1 tag, add VLAN 300 "
+		ok(str_eq(line, "double-tagged frames with outer VLAN 100 pri 0, inner VLAN 200 pri 0: "
+				"remove 1 tag, add VLAN 300 "
 				"pri 3 tpid 0x8100 outside VLAN 400 pri 5 tpid 0x8100"),
 		   "and reads outer-outside-inner");
 
@@ -316,6 +317,137 @@ int main(void)
 			n = evtocd_describe(&t, 0x8100, 0x8100, tiny, sizeof tiny);
 			ok(n < (int)sizeof tiny && tiny[n] == 0,
 			   "a description truncates inside a short buffer and stays terminated");
+		}
+	}
+
+	/* The line names what the row MATCHES, not only what it does (issue
+	 * #669: a table of 16 rows that each match VID 7 at another priority
+	 * read as 16 identical lines). Raw rows are from that bundle. */
+	{
+		static const char *const raw[3] = {
+			"f80000007003d000402f000000000622",
+			"7003d00088000000402f000000000623",
+			"f8000000f0005000c00f0000000f0002",
+		};
+		char lines[16][160];
+		uint8_t e[EVTOCD_ENTRY_LEN];
+		struct evtocd_entry t;
+		int distinct = 1;
+
+		for (int r = 0; r < 3; r++) {
+			for (int i = 0; i < 16; i++) {
+				int hi = raw[r][2 * i], lo = raw[r][2 * i + 1];
+
+				hi = hi <= '9' ? hi - '0' : hi - 'a' + 10;
+				lo = lo <= '9' ? lo - '0' : lo - 'a' + 10;
+				e[i] = (uint8_t)(hi << 4 | lo);
+			}
+			evtocd_decode(e, &t);
+			evtocd_describe(&t, 0x8100, 0x8100, lines[r], sizeof lines[r]);
+			out_fmt("      %s\n", lines[r]);
+		}
+		ok(str_eq(lines[0], "single-tagged frames with VLAN 7 pri 7: remove 1 tag, "
+				    "add VLAN 196 pri 0 tpid 0x8100"),
+		   "#669: the single-tag row names VLAN 7 and priority 7");
+		ok(str_eq(lines[1], "double-tagged frames with outer VLAN 7 pri 7: remove 1 tag, "
+				    "add VLAN 196 pri 0 tpid 0x8100"),
+		   "#669: the double-tag row names its outer filter, the inner is any");
+		ok(str_eq(lines[2], "untagged frames: DISCARD"),
+		   "#669: the untagged discard row has nothing to match on");
+
+		/* 8 rows of each shape, one priority each: all 16 lines differ. */
+		for (int k = 0; k < 16; k++) {
+			if (k < 8)
+				build(e, 15, 4096, 0,  (uint8_t)k, 7, 4, 0,
+				      1, 15, 4096, 0,  0, 196, 4);
+			else
+				build(e, (uint8_t)(k - 8), 7, 4,  8, 4096, 0, 0,
+				      1, 15, 4096, 0,  0, 196, 4);
+			evtocd_decode(e, &t);
+			evtocd_describe(&t, 0x8100, 0x8100, lines[k], sizeof lines[k]);
+		}
+		for (int a = 0; a < 16; a++)
+			for (int b = a + 1; b < 16; b++)
+				if (str_eq(lines[a], lines[b]))
+					distinct = 0;
+		ok(distinct, "#669: 16 rows of one VID at different priorities read as 16 different lines");
+		ok(str_eq(lines[3], "single-tagged frames with VLAN 7 pri 3: remove 1 tag, "
+				    "add VLAN 196 pri 0 tpid 0x8100"),
+		   "a single-tag row at priority 3");
+		ok(str_eq(lines[12], "double-tagged frames with outer VLAN 7 pri 4: remove 1 tag, "
+				     "add VLAN 196 pri 0 tpid 0x8100"),
+		   "a double-tag row at outer priority 4");
+
+		/* Only the priority, only the VID, both tags, an EtherType. */
+		build(e, 15, 4096, 0,  5, 4096, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "single-tagged frames with pri 5: "), "priority alone");
+		build(e, 0, 100, 4,  8, 200, 4, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "double-tagged frames with outer VLAN 100 pri 0, inner VLAN 200: "),
+		   "both tags of a double-tag row");
+		build(e, 15, 4096, 0,  15, 4096, 0, EVTOCD_F_ET_PPPOE,
+		      0, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(str_eq(lines[0], "untagged frames with EtherType PPPoE: add VLAN 9 pri 0 tpid 0x8100"),
+		   "an EtherType filter is named");
+		build(e, 15, 4096, 0,  8, 4096, 0, 0,  0, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(str_eq(lines[0], "single-tagged frames: pass through unchanged"),
+		   "a single-tag row that filters nothing names nothing");
+
+		/* The longest line a row can make: a double-tag row with both
+		 * filters and an EtherType, two added tags that copy and whose
+		 * TPID is unresolved. It must fit EVTOCD_DESCRIBE_MAX whole
+		 * (the show buffer), not be cut short. */
+		build(e, 0, 4094, 4,  7, 4094, 0, EVTOCD_F_ET_EAPOL_888E,
+		      2, 9, EVTOCD_T_VID_COPY_OUTER, EVTOCD_T_TPID_COPY_INNER,
+		      8, EVTOCD_T_VID_COPY_INNER, EVTOCD_T_TPID_COPY_INNER);
+		evtocd_decode(e, &t);
+		{
+			char big[EVTOCD_DESCRIBE_MAX];
+			int n = evtocd_describe(&t, 0x8100, 0x8100, big, sizeof big);
+
+			out_fmt("      %s\n", big);
+			ok(n > 255 && n < EVTOCD_DESCRIBE_MAX - 1 &&
+			   contains(big, "outside VLAN copied from the inner tag pri copied from the inner tag tpid"),
+			   "the longest line is longer than 255 and is not truncated in the show buffer");
+		}
+
+		/* Values the decoder refuses are shown, not dropped. */
+		build(e, 15, 4096, 0,  3, 4095, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "single-tagged frames with VLAN 4095 (undefined) pri 3: "),
+		   "a VID of 4095 is named and marked undefined");
+		build(e, 15, 4096, 0,  11, 4097, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "with VLAN 4097 (undefined) pri 11 (undefined): "),
+		   "so are a VID of 4097 and a priority of 11");
+
+		/* Every truncation length stays inside the buffer, terminated. */
+		build(e, 0, 100, 4,  1, 200, 4, EVTOCD_F_ET_IPV6_86DD,
+		      1, 3, 300, 4,  5, 400, 4);
+		evtocd_decode(e, &t);
+		{
+			int bounded = 1;
+
+			for (int m = 1; m < 130; m++) {
+				char tb[130];
+				int n;
+
+				for (int i = 0; i < 130; i++)
+					tb[i] = 'x';
+				n = evtocd_describe(&t, 0x8100, 0x8100, tb, m);
+				if (n >= m || tb[n] != 0 || tb[m] != 'x')
+					bounded = 0;
+			}
+			ok(bounded, "every buffer size from 1 up holds a terminated line and no more");
 		}
 	}
 

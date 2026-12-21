@@ -1069,6 +1069,87 @@ static void b_tag(struct buf *b, const struct evtocd_tagout *t)
 	}
 }
 
+/* What one tag of the filter names: its VID unless that is the do-not-filter
+ * value, its priority unless that is 8 (do not filter). A value the decoder
+ * refuses (a VID of 4095 or above 4096, a priority of 9..15) is shown with
+ * "(undefined)" rather than left out, so a row that matches nothing valid does
+ * not read as one that matches everything. Returns whether anything was
+ * written, so the caller knows to put a separator before the next part. */
+static int b_tag_filter(struct buf *b, const char *label, unsigned pri,
+			unsigned vid)
+{
+	int vid_named = vid != EVTOCD_F_VID_DO_NOT_FILTER;
+	int pri_named = pri != EVTOCD_F_PRI_DO_NOT_FILTER;
+
+	if (!vid_named && !pri_named)
+		return 0;
+	b_str(b, label);
+	if (vid_named) {
+		b_str(b, "VLAN ");
+		b_dec(b, vid);
+		if (vid > EVTOCD_VID_MAX)
+			b_str(b, " (undefined)");
+	}
+	if (pri_named) {
+		b_str(b, vid_named ? " pri " : "pri ");
+		b_dec(b, pri);
+		if (pri > EVTOCD_PRI_MAX)
+			b_str(b, " (undefined)");
+	}
+	return 1;
+}
+
+static void b_ethertype(struct buf *b, unsigned et)
+{
+	b_str(b, "EtherType ");
+	switch (et) {
+	case EVTOCD_F_ET_IPOE_0800:  b_str(b, "0x0800 (IPoE)"); break;
+	case EVTOCD_F_ET_PPPOE:      b_str(b, "PPPoE"); break;
+	case EVTOCD_F_ET_ARP_0806:   b_str(b, "0x0806 (ARP)"); break;
+	case EVTOCD_F_ET_IPV6_86DD:  b_str(b, "0x86dd (IPv6)"); break;
+	case EVTOCD_F_ET_EAPOL_888E: b_str(b, "0x888e (EAPOL)"); break;
+	default:                     b_str(b, "code "); b_dec(b, et); break;
+	}
+}
+
+/* The " with ..." part of the line: what the filter of the entry matches
+ * beyond the tag count. Nothing for a default rule, which names no tag. A
+ * part is built on a copy of the buffer and kept only when it names
+ * something, so no dangling "with" is left behind. */
+static void b_filter(struct buf *b, const struct evtocd_entry *e, int tags)
+{
+	int n = 0;
+	struct buf t;
+
+	if (evtocd_default_rule_tags(e) >= 0)
+		return;
+	if (tags == EVTOCD_DOUBLE_TAG) {
+		t = *b;
+		b_str(&t, " with ");
+		if (b_tag_filter(&t, "outer ", e->f_out_pri, e->f_out_vid)) {
+			*b = t;
+			n = 1;
+		}
+		t = *b;
+		b_str(&t, n ? ", " : " with ");
+		if (b_tag_filter(&t, "inner ", e->f_in_pri, e->f_in_vid)) {
+			*b = t;
+			n = 1;
+		}
+	} else if (tags == EVTOCD_SINGLE_TAG) {
+		t = *b;
+		b_str(&t, " with ");
+		if (b_tag_filter(&t, "", e->f_in_pri, e->f_in_vid)) {
+			*b = t;
+			n = 1;
+		}
+	}
+	if (e->f_ethertype != EVTOCD_F_ET_DO_NOT_FILTER) {
+		b_str(b, n ? ", " : " with ");
+		b_ethertype(b, e->f_ethertype);
+	}
+}
+
 int evtocd_describe(const struct evtocd_entry *e, uint16_t input_tpid,
 		    uint16_t output_tpid, char *out, int max)
 {
@@ -1084,6 +1165,7 @@ int evtocd_describe(const struct evtocd_entry *e, uint16_t input_tpid,
 	case EVTOCD_SINGLE_TAG: b_str(&b, "single-tagged frames"); break;
 	default:                b_str(&b, "double-tagged frames"); break;
 	}
+	b_filter(&b, e, a.tags_in);
 	if (evtocd_default_rule_tags(e) >= 0)
 		b_str(&b, " (the default rule)");
 	b_str(&b, ": ");
