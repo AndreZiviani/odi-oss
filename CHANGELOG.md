@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+**Automated dependency bump.**
+- linux 6.18.68 -> 6.18.70
+
+
 - Docs: the flowchart and state diagrams in the README, BOOT.md, SWITCH.md
   and the guides no longer lose the end of a long label. GitHub draws a
   label on one line and wraps it only when its measured width equals the
