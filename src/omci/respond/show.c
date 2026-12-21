@@ -89,7 +89,7 @@ void cli_row(const struct mib_row *r, int secrets)
 	if (c && c->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA && r->tbl_head != MIB_TBL_NONE) {
 		uint16_t in_tpid = (uint16_t)row_u32(r, c, 3);
 		uint16_t out_tpid = (uint16_t)row_u32(r, c, 4);
-		char line[160];
+		char line[256];
 		int n = 0;
 
 		out("    tagging\n");
