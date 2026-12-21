@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/guide/getting-started.md`, a plain-language page for home users,
+  from a stick and an image to a working line: what to have at hand, how to
+  reach the stick, the two slots and the trial boot, the first login and the
+  setup wizard, the line identity, the VLAN choice, how to read the Status
+  page, and what to send when it does not work, with diagrams of the whole
+  way, of the two ways to reach the stick and of the trial boot. It explains
+  the ideas and links to the reference pages for the exact steps; those are
+  unchanged.
 - Documentation: a plain-language layer on top of the reference pages. The
   top of `README.md` is now a front door for a new user: what odi-oss is, who
   it is for, what it can do, whether it will work (stick, line, router), what
