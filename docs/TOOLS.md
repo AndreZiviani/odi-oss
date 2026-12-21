@@ -270,7 +270,7 @@ switch off the report keys do not count) and does the least that applies:
 |---|---|---|
 | nothing | logs `event=reload changed=none` | untouched |
 | only `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`, `VLAN_EAPOL_UNTAGGED`, `OMCI_MCAST_VID`, `RTK_DEVINFO_SPECVER`, bit 1 of `OMCI_CUSTOM_MCAST` | tears the bridge connections down and builds them again from the MIB it holds, by the same `bdgconn_rebuild()` the first build uses | stays in O5, nothing re-ranged |
-| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the identity switch, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
+| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the ONU identity switch (`omci-identity.on`), `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
 
 The re-registration is a state machine advanced by the main loop, so no step
 sleeps: the CLI, the queues and the watchdog ping are served while the ONU is
@@ -1623,7 +1623,8 @@ to the U-Boot environment only with `FWU_RECORD_VERSION=1`. `docs/FLASHING.md` i
     /etc/scripts/fwu_starter.sh <slot> <image.tar>                background
     /etc/scripts/fwu_starter.sh --foreground <slot> <image.tar>   and wait
 
-What the Firmware tab's Write runs. Refuses a second write while one is
+What "Write the uploaded image here" on the web UI's System > Firmware
+runs. Refuses a second write while one is
 running, and any slot but the inactive one (read the way `fwu.sh` reads it:
 `root=31:N` in `/proc/cmdline`, then `sw_active`), and either slot when
 `nv getenv sw_commit` gives neither 0 nor 1, a key that is not set
@@ -2440,7 +2441,7 @@ them: not `diag register get`, not `memprobe`, and not the stock firmware
 | `/var/log/services.log` | stdout and stderr of the daemons but omcid (confd, metricsd, dropbear, syslogd, klogd, ntpd, igmpd), and the lines of the trial scripts (`mgmt-addr.sh`, `host-autoneg.sh`, `host-serdes.sh`, `identity-trial.sh`, `safe-mode.sh`); dropbear logins go to syslog | nothing (RAM, trimmed) |
 | `/var/run/respawn/<name>` | the restart count, wait and state of each respawned daemon ("Restart budget" in docs/SETTINGS.md); the line in `logread` is `respawn: event=respawn service=...` | nothing (RAM) |
 | `/var/log/*.err` | the rcS `/proc/odi_omci` writes that failed | nothing |
-| `dmesg` | the kernel ring buffer, including `rcS:` progress lines | nothing; the web UI's Tools tab shows it too |
+| `dmesg` | the kernel ring buffer, including `rcS:` progress lines | nothing; the web UI shows it too (System > Logs & tools, Kernel log) |
 | DRAM ramlog | console output of the last boot | a watchdog reset, not a power cut (`tools/memprobe` from the stock image; `/proc/odi_ramlog_prev` from ours, one boot back) |
 | `/etc/config/breadcrumbs`, `trial-diag.txt`, `trial.log` | one line per boot stage, network state, trial rounds | reboots and reflashes (config partition); only with `breadcrumbs.on` or a trial knob |
 | `logread` (syslogd) | kernel messages (through klogd), dropbear logins, and the `event=` lines below | nothing locally (64 KB, RAM); everything, forwarded, with `SYSLOG_SERVER` |

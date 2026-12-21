@@ -5,6 +5,27 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/SETTINGS.md` names the web UI as the web UI does, and its
+  safe-mode list is complete. The "UI label" column of the settings table
+  carries the labels of the pinned web UI (27 differed: `HOST_SERDES` is
+  "Host port link mode", `OLT_SW_DOWNLOAD` "Firmware pushed by the ISP",
+  `GPON_KEEP_DISABLE` "Stay dark when the OLT disables this ONU
+  (experimental)", and the "(identity)" suffixes are gone). The switch
+  behind `/etc/config/omci-identity.on` is the "ONU identity switch"
+  everywhere, with the two texts and buttons it shows (it was also "the OLT
+  identity switch" and "the identity switch"; `docs/TOOLS.md` too). The
+  table of controls uses the real button names and places: there is no
+  "Firmware: Keep" (it is "Commit to partition N", or "Commit to this
+  image" on the Trial boot bar), no "Admin tab" (Restore is under System >
+  Backup & reset) and no "Tools tab" (System > Logs & tools). "A key cannot
+  be cleared from the UI" was wrong: saving an empty field removes the
+  odi-only text keys and stores the LOID keys, the PLOAM password, the time
+  zone and `RTK_DEVINFO_SPECVER` empty; the page now says which keys take an
+  empty value. "Recovery: the safe mode" lists everything a safe-mode boot
+  leaves unapplied (`LAN_ROUTES`, the management VLAN, `HOST_PAUSE`,
+  `SFP_HOST_DDM`, `SVLAN_TPID_8100`, `GPON_MCAST_DROP`,
+  `GPON_KEEP_DISABLE`, the identity snapshot) and the three keys it removes
+  after short boots, `OMCI_UNI_LOCK=1` included, which the list left out.
 - Docs: facts that two pages gave differently now agree with the build.
   dropbear is 2026.95 in `docs/ACCESS.md` and `docs/LICENSING.md`, the
   version `packages/dropbear/build.sh` pins (both said 2026.94). The serial
