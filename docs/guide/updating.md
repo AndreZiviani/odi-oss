@@ -80,16 +80,16 @@ The picture shows the two slots at each step. "Default" is what the web UI
 calls "Committed": the slot the stick starts when nothing else is asked.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
-    s1["1. Before<br>Slot A:<br>your release,<br>running, default<br>Slot B:<br>the other image"]
-    s2["2. Written<br>Slot A:<br>your release,<br>running, default<br>Slot B:<br>the new release,<br>not started yet"]
-    s3["3. Trial<br>Slot A:<br>your release,<br>still the default<br>Slot B:<br>the new release,<br>running once"]
-    s4["4. Committed<br>Slot A:<br>your old release,<br>kept as the spare<br>Slot B:<br>the new release,<br>running, default"]
-    s1 -- "write the new image<br>to slot B" --> s2
-    s2 -- "try slot B,<br>then reboot" --> s3
+    s1["1. Before<br>Slot A: your release, running, default<br>Slot B: the other image"]
+    s2["2. Written<br>Slot A: your release, running, default<br>Slot B: the new release, not started yet"]
+    s3["3. Trial<br>Slot A: your release, still the default<br>Slot B: the new release, running once"]
+    s4["4. Committed<br>Slot A: your old release, kept as the spare<br>Slot B: the new release, running, default"]
+    s1 -- "write the new image to slot B" --> s2
+    s2 -- "try slot B, then reboot" --> s3
     s3 -- "you commit" --> s4
-    s3 -. "reboot, power cut,<br>or nobody reaches it<br>in five minutes" .-> s2
+    s3 -. "reboot, power cut, or nobody reaches it in five minutes" .-> s2
 ```
 
 - Step 2 changes nothing you can notice: the stick keeps running your
@@ -238,16 +238,16 @@ What to know:
 ## Updated, now what: commit or go back
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
-    trial["The new release<br>starts as a trial"] --> reach{"Can you open<br>the web UI within<br>five minutes?"}
-    reach -- no --> auto["Do nothing.<br>The stick restarts<br>by itself into the<br>image it ran before"]
-    reach -- yes --> line{"Status tab: O5,<br>the link check<br>passes, and your<br>router is online?"}
-    line -- yes --> commit["Press Commit<br>to this image"]
-    commit --> done["The new release<br>starts every time"]
-    line -- "no, or not sure yet" --> bundle["Download<br>diagnostics first,<br>if you want help"]
-    bundle --> reboot["Reboot or power<br>cycle: the image<br>you ran before<br>starts again"]
-    auto --> again["Find out why,<br>then try again:<br>the new image is<br>still in its slot"]
+    trial["The new release starts as a trial"] --> reach{"Can you open the web UI within five minutes?"}
+    reach -- no --> auto["Do nothing. The stick restarts by itself into the image it ran before"]
+    reach -- yes --> line{"Status tab: O5, the link check passes, and your router is online?"}
+    line -- yes --> commit["Press Commit to this image"]
+    commit --> done["The new release starts every time"]
+    line -- "no, or not sure yet" --> bundle["Download diagnostics first, if you want help"]
+    bundle --> reboot["Reboot or power cycle: the image you ran before starts again"]
+    auto --> again["Find out why, then try again: the new image is still in its slot"]
     reboot --> again
 ```
 

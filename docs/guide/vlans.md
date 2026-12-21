@@ -29,7 +29,7 @@ The diagram shows four services, each on a VLAN of its own, sharing one
 fibre.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart LR
   internet["Internet<br>VLAN 10"] --> fibre(["One fibre"])
   tv["TV<br>VLAN 20"] --> fibre
@@ -184,17 +184,17 @@ Start from how the line worked before.
 The diagram asks the same questions as the table, from the top row down.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
-  q1(["Did the stick<br>already work on this<br>line with its stock<br>firmware?"])
-  q1 -->|No| q2(["Did you have the<br>ISP's ONT, and a<br>router with no VLAN<br>in its WAN settings?"])
+  q1(["Did the stick already work on this line with its stock firmware?"])
+  q1 -->|No| q2(["Did you have the ISP's ONT, and a router with no VLAN in its WAN settings?"])
   q1 -->|Yes| keep["Change nothing"]
-  q2 -->|No| q3(["Does your router<br>have a VLAN ID in<br>its WAN settings,<br>and you keep it?"])
+  q2 -->|No| q3(["Does your router have a VLAN ID in its WAN settings, and you keep it?"])
   q2 -->|Yes| olt["Let the OLT decide"]
-  q3 -->|No| q4(["Did your ISP give<br>you a VLAN ID?"])
-  q3 -->|Yes| router["My router tags<br>the VLAN"]
-  q4 -->|"No, or you<br>do not know"| olt2["Let the OLT<br>decide first"]
-  q4 -->|Yes| stick["The stick tags it,<br>with that VLAN ID"]
+  q3 -->|No| q4(["Did your ISP give you a VLAN ID?"])
+  q3 -->|Yes| router["My router tags the VLAN"]
+  q4 -->|"No, or you do not know"| olt2["Let the OLT decide first"]
+  q4 -->|Yes| stick["The stick tags it, with that VLAN ID"]
 ```
 
 If you need the VLAN ID and do not have it, the stick can often show it.

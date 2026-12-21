@@ -11,14 +11,14 @@
 The path of a frame, to place the names used below:
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart LR
     R["Router<br>(the host)"] <-->|SFP edge| U["UNI<br>port 0"]
     subgraph stick["The stick"]
         U <--> S["Switch core"]
         S <--> P["PON<br>port 2"]
         P <--> G["GPON MAC"]
-        S <--> C["CPU port 3:<br>Linux on the stick<br>(web UI, ssh,<br>exporter)"]
+        S <--> C["CPU port 3:<br>Linux on the stick<br>(web UI, ssh, exporter)"]
     end
     G <-->|fibre| O["OLT<br>(the provider)"]
 ```

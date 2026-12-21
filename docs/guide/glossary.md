@@ -24,7 +24,7 @@ that fibre, so each one sends only in the time slots the OLT gives it.
 The picture shows one OLT serving several homes through a splitter:
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart LR
     olt["OLT, at the ISP"] -- "one fibre" --> split{{"Splitter, no power"}}
     split --> a["ONT or stick, home 1"]
@@ -99,26 +99,26 @@ and the most common ways back down. The
 detailed one, with the timeouts.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 stateDiagram-v2
     O1: O1 Initial
     O2: O2 Standby
     O3: O3 Serial number
     O4: O4 Ranging
-    O5: O5 Operation,<br>working
+    O5: O5 Operation, working
     O6: O6 POPUP
     O7: O7 Emergency stop
     [*] --> O1
     O1 --> O2: light from the OLT
-    O2 --> O3: the OLT says<br>how to answer
-    O3 --> O4: the OLT accepts<br>the serial number
+    O2 --> O3: the OLT says how to answer
+    O3 --> O4: the OLT accepts the serial number
     O4 --> O5: distance measured
     O5 --> O6: light lost
-    O6 --> O5: the OLT calls<br>the stick back
-    O6 --> O1: not called back<br>in time
-    O5 --> O2: the OLT drops<br>the stick
-    O5 --> O7: the OLT disables<br>the serial number
-    O7 --> O2: the OLT enables<br>it again
+    O6 --> O5: the OLT calls the stick back
+    O6 --> O1: not called back in time
+    O5 --> O2: the OLT drops the stick
+    O5 --> O7: the OLT disables the serial number
+    O7 --> O2: the OLT enables it again
 ```
 
 Left out to keep it small:

@@ -51,12 +51,12 @@ The diagram below shows the same path as the table: follow it from the top
 to find the part of this page to read.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
-    start(["Something does<br>not work"]) --> ui{"Does the<br>web UI open?"}
-    ui -- no --> reach["Cannot reach<br>the web UI"]
+    start([Something does not work]) --> ui{Does the web UI open?}
+    ui -- no --> reach[Cannot reach the web UI]
     ui -- yes --> light{Link check: Light}
-    light -- fails --> nolight["No light on<br>the fibre"]
+    light -- fails --> nolight[No light on the fibre]
     light -- passes --> reg{Registered, O5?}
     reg -- no --> notreg[Not registered]
     reg -- yes --> net{Internet works?}
@@ -95,22 +95,22 @@ detailed picture, with the timeouts. The
 most common paths.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 stateDiagram-v2
     direction TB
     O1 --> O2: light found
     O2 --> O3: the OLT calls
-    O3 --> O4: the OLT knows<br>the serial number
+    O3 --> O4: the OLT knows the serial number
     O4 --> O5: distance measured
     O3 --> O2: no answer in 10 s
     O4 --> O2: no answer in 10 s
     O5 --> O6: light lost
-    O6 --> O5: the OLT calls<br>it back
-    O6 --> O4: the OLT ranges<br>it again
-    O6 --> O1: no call within<br>100 ms
-    O5 --> O2: the OLT drops<br>the stick
-    O5 --> O7: the OLT disables<br>the stick
-    O7 --> O2: the OLT enables<br>it again
+    O6 --> O5: the OLT calls it back
+    O6 --> O4: the OLT ranges it again
+    O6 --> O1: no call within 100 ms
+    O5 --> O2: the OLT drops the stick
+    O5 --> O7: the OLT disables the stick
+    O7 --> O2: the OLT enables it again
 ```
 
 Three paths are not drawn, to keep the diagram readable:
@@ -312,15 +312,15 @@ itself, or the link between the stick and your router.
 The diagram below shows how those three rows point to the cause.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
     drop([The internet dropped]) --> up{Uptime short?}
-    up -- yes --> restart["The stick restarted:<br>read Last restart"]
+    up -- yes --> restart[The stick restarted: read Last restart]
     up -- no --> line{Line up short?}
-    line -- no --> host["Not the fibre: check<br>the router and the<br>host port"]
-    line -- yes --> los{"Loss of signal in<br>the log?"}
-    los -- yes --> fibre["The fibre or<br>the ISP side"]
-    los -- no --> olt["The OLT dropped<br>the stick"]
+    line -- no --> host[Not the fibre: check the router and the host port]
+    line -- yes --> los{Loss of signal in the log?}
+    los -- yes --> fibre[The fibre or the ISP side]
+    los -- no --> olt[The OLT dropped the stick]
 ```
 
 **The causes, in order:**
@@ -530,14 +530,14 @@ The diagram below shows the same thing: every path that does not end in a
 commit leads back to the old image.
 
 ```mermaid
-%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
-    write["New image written to<br>the other partition"] --> trial["Trial: the new image<br>starts once"]
-    trial --> ok{"Does it start, and<br>do you reach it<br>within 5 minutes?"}
-    ok -- no --> back["The stick resets and<br>starts the old image"]
+    write[New image written to the other partition] --> trial[Trial: the new image starts once]
+    trial --> ok{Does it start, and do you reach it within 5 minutes?}
+    ok -- no --> back[The stick resets and starts the old image]
     ok -- yes --> commit{Did you commit?}
-    commit -- yes --> stay["The new image<br>starts every time"]
-    commit -- "no, and the<br>stick reboots" --> back
+    commit -- yes --> stay[The new image starts every time]
+    commit -- no, and the stick reboots --> back
 ```
 
 **How to check.**

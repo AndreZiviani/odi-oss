@@ -157,7 +157,9 @@ behind every rule here.
 - Also: no internal plan or task ids in code, the CI `omci` matrix names the
   same suites as `OMCI_SUITES`, every workflow action is pinned to a commit
   SHA, `tools/check-doc-pins.sh` (the version pins the docs state match the
-  code), and `reuse lint` when the tool is installed (always in CI).
+  code), every flowchart and state diagram starts with the init line that
+  makes its labels wrap (`docs/HACKING.md`, "Repo rules"), and `reuse lint`
+  when the tool is installed (always in CI).
 
 ## Stick safety rules
 
