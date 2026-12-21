@@ -18,7 +18,7 @@ Make it while the problem is there.
 
 **Web UI:** System > Logs & tools > "Download diagnostics".
 
-**ssh**, if the button fails (on v1.21.0 it can time out,
+**ssh**, if the button fails (on v1.21.0 and earlier it can time out,
 [#641](https://github.com/AndreZiviani/odi-oss/issues/641)):
 
     ssh root@192.168.1.1 /etc/scripts/diag-bundle.sh
