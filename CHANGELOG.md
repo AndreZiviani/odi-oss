@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Docs: a plain-language guide to the settings, `docs/guide/settings.md`. It
+  follows the web UI's Config subtabs (Line, VLAN, ONU identity, Network,
+  Services, Stock keys): what each group is for, the few settings most lines
+  need, the ones to leave alone, what each cost badge means when you save,
+  and what happens to settings across a firmware update, a backup, a restore
+  and a reset. Four small diagrams show where the settings are, what a
+  save does for each badge, when a VLAN change waits, and how the two images
+  share one store of settings. Each part links the section of
+  `docs/SETTINGS.md` with the detail; the reference is unchanged.
 - Docs: `docs/guide/getting-started.md`, a plain-language page for home users,
   from a stick and an image to a working line: what to have at hand, how to
   reach the stick, the two slots and the trial boot, the first login and the
