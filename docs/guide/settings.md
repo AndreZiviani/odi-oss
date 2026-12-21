@@ -6,7 +6,7 @@ This page does not list every setting. The complete list, with every
 value and every detail, is the reference:
 [`SETTINGS.md`](../SETTINGS.md).
 
-Three words used on this page:
+Three words used on this page (the [glossary](glossary.md) has more):
 
 - **OLT**: your ISP's equipment at the other end of the fibre. It decides
   whether the stick may join the line, and it configures it.
@@ -21,7 +21,9 @@ number (`GPON_SN`).
 ## The settings most people need
 
 Most lines work after these. The **Setup** button at the top of the web UI
-asks for the first four, in order.
+asks for the first four, in order; the getting started guide walks through
+it from ["First login and the setup wizard"](getting-started.md#4-first-login-and-the-setup-wizard)
+on.
 
 1. **A password of your own for the web UI** (System, Access). A stick with
    no saved password answers to `admin` / `admin`.
@@ -110,9 +112,10 @@ How saving works:
   it takes about ten seconds, then however long the OLT takes to configure
   the stick again, typically under a minute.
 - **A reboot also interrupts internet**, for more than a minute. If you
-  are still trying a new image and have not committed it, a reboot starts
-  the other image, usually the stock firmware. The confirmation says which
-  image the stick comes back on. See
+  are still trying a new image (a
+  [trial boot](glossary.md#firmware-and-updates)) and have not committed
+  it, a reboot starts the other image, usually the stock firmware. The
+  confirmation says which image the stick comes back on. See
   [`FLASHING.md`](../FLASHING.md#committing).
 
 Two kinds of change are **trials**, because a mistake there could lock you
@@ -157,6 +160,9 @@ If the OLT refuses a new identity twice in a row, the stick holds further
 identity changes back.
 [`SETTINGS.md`, "Read this first"](../SETTINGS.md#read-this-first)
 explains how the hold ends, and what a refused PLOAM password looks like.
+If the stick does not join the line with the values you set, see
+["Not registered"](troubleshooting.md#not-registered-the-state-is-not-o5)
+in the troubleshooting guide.
 
 **Leave alone** on this subtab, unless you know you need them:
 
@@ -172,6 +178,9 @@ explains how the hold ends, and what a refused PLOAM password looks like.
 
 *Config, VLAN.*
 
+The [VLAN guide](vlans.md) explains this choice in full, with a picture
+for each way. In short:
+
 A VLAN is a number carried in a tag on each Ethernet frame. Many ISPs
 expect internet traffic to carry one VLAN ID, and often IPTV and voice
 each carry another. Something has to add that tag on the way up and
@@ -183,6 +192,11 @@ remove it on the way down. There are three choices:
 | **The stick tags** | VLAN config mode = 1, Manual VLAN mode (`VLAN_MANU_MODE`) = 1, and both Service VLAN ID (`VLAN_MANU_TAG_VID`) and VLAN priority (`VLAN_MANU_TAG_PRI`) | sends plain, untagged traffic |
 | **The router tags** | VLAN config mode = 1, Manual VLAN mode = 0 | adds the tag itself, one VLAN interface per service |
 
+The Setup wizard calls them "Let the OLT decide", "The stick tags it" and
+"My router tags the VLAN".
+["Which one does my line need"](vlans.md#which-one-does-my-line-need) in
+the VLAN guide helps you pick.
+
 "The stick tags" is the simple choice for one internet service on one
 VLAN. "The router tags" passes every frame through untouched, which is
 what you want when the router handles several VLANs itself, for example
@@ -190,7 +204,8 @@ internet and IPTV.
 
 Use the VLAN ID and priority your ISP uses. **A wrong VLAN does not show
 on the Status page:** the stick stays registered and looks healthy, and
-there is no internet.
+there is no internet. See
+["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice).
 
 The VLAN settings carry the **Live** badge, except **S-VLAN TPID 0x8100**
 (below), which needs a reboot. A Live change applies at once and the stick
@@ -210,7 +225,9 @@ flowchart TD
 ```
 
 **Leave alone** unless your line needs it. Each of these is for one
-special kind of line, and the help under the field says which:
+special kind of line, and the help under the field says which. The VLAN
+guide describes the four under
+["Settings for unusual lines"](vlans.md#settings-for-unusual-lines):
 
 - **802.1X EAPOL without the service tag** (`VLAN_EAPOL_UNTAGGED`),
   experimental.
@@ -223,7 +240,7 @@ special kind of line, and the help under the field says which:
   on a line with a single VLAN tag: the help says every downstream frame
   was dropped there.
 
-A separate VLAN guide is planned. Until then, the detail is in
+Detail:
 [`SETTINGS.md`, "VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does).
 
 ## Tell the OLT what the stick is
@@ -235,6 +252,8 @@ version, software version. Some OLTs give service only to an ONU they
 expect. With such an OLT the stick joins
 the line and still gets no internet, or is dropped a few seconds after it
 joins, until it reports what the ISP's ONT reports.
+["O5 but no internet"](troubleshooting.md#o5-but-no-internet) in the
+troubleshooting guide says how to tell this case from the others.
 
 **The identity switch.** At the top of the subtab is a switch with two
 states:
@@ -309,6 +328,10 @@ Detail: the rows named `OMCI_...` in
 These settings are about the stick's own web UI, SSH and metrics. They do
 not change your internet service.
 
+If you cannot open the web UI at all, start with
+["Cannot reach the web UI"](troubleshooting.md#cannot-reach-the-web-ui) in
+the troubleshooting guide.
+
 **Nothing is reachable from the fibre.** The web UI, SSH and the metrics
 answer only on the host side, the side of your router. Your ISP's network
 cannot reach them, and no setting changes that. Everyone on the host side
@@ -327,7 +350,9 @@ can reach them, so set a password of your own.
   to reach the stick. The normal untagged way keeps working. Pick a VLAN
   ID your ISP does not use on the line. If you change it, or turn it off,
   while you are connected through it, that connection drops: open the
-  stick again on its untagged address.
+  stick again on its untagged address. See
+  ["Reaching the stick on a VLAN of its own"](vlans.md#reaching-the-stick-on-a-vlan-of-its-own)
+  in the VLAN guide.
 - **UNI MAC address** (`ELAN_MAC_ADDR`): the MAC address of the stick's
   Ethernet side. Leave it. It carries the **Reboot** badge and needs the
   same tick as the serial number.
@@ -358,7 +383,9 @@ works if the page still answers in the new mode.
   [Reference](../SETTINGS.md#host-port-serdes-mode).
 
 If a kept setting stops working later (a new router, for example), the
-stick falls back to the default mode for that start and a banner says so.
+stick falls back to the default mode for that start and a banner says so
+(["The link to the router goes down and up"](troubleshooting.md#the-link-to-the-router-goes-down-and-up)
+in the troubleshooting guide).
 If you still cannot reach it, the safe mode clears these two settings:
 [`SETTINGS.md`, "Recovery: the safe mode"](../SETTINGS.md#recovery-the-safe-mode).
 
@@ -488,6 +515,9 @@ A forgotten web UI password, lost SSH keys or a port mode the router does
 not speak: the safe mode gets you back in with nothing but the power. It
 keeps your settings, except the ones that can cut the way in (the two
 Host port settings and the OLT lock of the Ethernet port).
+The steps, one by one, are under
+["The safe mode"](troubleshooting.md#the-safe-mode) in the troubleshooting
+guide; the reference is
 [`SETTINGS.md`, "Recovery: the safe mode"](../SETTINGS.md#recovery-the-safe-mode).
 
 To start it: plug the stick in, wait about 80 seconds, pull it out and wait

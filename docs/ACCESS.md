@@ -4,7 +4,11 @@
 > ssh, and copying files. This is a page you follow: you need it the
 > first time you log in, and when you add an ssh key. See also
 > [Logging in, and getting back in](../README.md#logging-in-and-getting-back-in)
-> in the README, and the getting started guide in `docs/guide/`.
+> in the README. In plain words:
+> [Reach the stick](guide/getting-started.md#2-reach-the-stick) in the
+> getting started guide, and
+> [Cannot reach the web UI](guide/troubleshooting.md#cannot-reach-the-web-ui)
+> in the troubleshooting guide.
 
 How to reach a stick running this image, and how to copy things on and off
 it. The stock (OEM) image differs on every point below; `docs/FLASHING.md`

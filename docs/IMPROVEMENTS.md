@@ -5,7 +5,7 @@
 > to install it; the file names in the text are for those who want to
 > check a claim. The short table is in the
 > [README](../README.md#compared-with-the-stock-firmware). To use the
-> stick, see the guides in `docs/guide/`.
+> stick, see the [guides](guide/README.md).
 
 The stock ODI DFP-34X-2C2 firmware works. This project does not repack it —
 it builds a complete replacement from source — and along the way that also

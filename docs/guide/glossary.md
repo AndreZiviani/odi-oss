@@ -1,8 +1,9 @@
 # Glossary
 
 The words you meet when you replace an ISP's fibre box with a stick, each
-in one or two sentences. "More" points to the reference page with the
-detail.
+in one or two sentences. "More" points to the guide that explains the
+idea, and to the reference page with the detail. The list of guides is in
+[`README.md`](README.md).
 
 ## The equipment
 
@@ -51,8 +52,8 @@ More: [`SETTINGS.md`](../SETTINGS.md#host-port-serdes-mode).
 for the vendor and eight hexadecimal digits, for example `ABCD12345678`. The
 OLT accepts only the serial numbers the ISP registered. A wrong one means
 no service.
-More: [`SETTINGS.md`](../SETTINGS.md#settings-this-image-reads), key
-`GPON_SN`.
+More: ["Join the line"](settings.md#join-the-line) in the settings guide;
+[`SETTINGS.md`](../SETTINGS.md#settings-this-image-reads), key `GPON_SN`.
 
 **Serial number cloning.** Setting the stick's serial number to the one
 the ISP registered for your line, which is usually the one of the ISP's
@@ -85,6 +86,11 @@ want: the stick is registered with the OLT.**
 | O5 | Operation | registered and working |
 | O6 | POPUP | the light was lost a moment ago; the stick waits for it to return |
 | O7 | Emergency stop | the OLT disabled this serial number; the laser is off |
+
+The names are those of the GPON standard (ITU-T G.984.3). The web UI words
+two of them differently. For O5 it says "Operational" under the ladder and
+in the link check, and "In service" in the drawing at the top of the
+Status page. For O6 it says "Intermittent".
 
 The picture shows the main ways from one state to the next. The usual
 way up is O1, O2, O3, O4, O5.
@@ -119,7 +125,9 @@ A stick that sees the light but never gets past O3 has not been accepted
 by the OLT: check the serial number first. A stick that reaches O5 and
 falls back to O2 again and again is being refused after it registered:
 check the PLOAM password and the other identity settings.
-More: [`TOOLS.md`](../TOOLS.md#link-and-provisioning-events).
+More: ["Not registered"](troubleshooting.md#not-registered-the-state-is-not-o5)
+in the troubleshooting guide;
+[`TOOLS.md`](../TOOLS.md#link-and-provisioning-events).
 
 ## Carrying the traffic
 
@@ -127,7 +135,8 @@ More: [`TOOLS.md`](../TOOLS.md#link-and-provisioning-events).
 is in O5: which services exist, which VLANs, which speeds. In odi-oss the
 program that answers it is called `omcid`. O5 alone is not internet: the
 OLT must also finish this configuration.
-More: [`TOOLS.md`](../TOOLS.md#omcid----the-omci-stack).
+More: ["O5 but no internet"](troubleshooting.md#o5-but-no-internet) in the
+troubleshooting guide; [`TOOLS.md`](../TOOLS.md#omcid----the-omci-stack).
 
 **T-CONT.** An upstream "lane" on the fibre. The OLT gives each T-CONT
 its time slots to send in, so a T-CONT is where the upload capacity of a
@@ -143,7 +152,8 @@ More: [`TOOLS.md`](../TOOLS.md#omcid----the-omci-stack).
 Ethernet frame, which keeps several networks apart on one cable. Many ISPs
 expect internet, IPTV and voice each on its own VLAN. The stick can add
 the tag, or your router can.
-More: [`SETTINGS.md`](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does).
+More: the [VLAN guide](vlans.md);
+[`SETTINGS.md`](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does).
 
 ## Firmware and updates
 
@@ -158,7 +168,9 @@ More: [`README.md`](../../README.md#safety-model).
 **Trial boot.** Starting a newly written image once, as a test. If it
 does not start, or nobody can reach it within a few minutes, the stick
 restarts into the image it ran before.
-More: [`FLASHING.md`](../FLASHING.md#trial-booting-it).
+More: ["Flash odi-oss safely"](getting-started.md#3-flash-odi-oss-safely)
+in the getting started guide;
+[`FLASHING.md`](../FLASHING.md#trial-booting-it).
 
 **Commit.** Making the image you are trying the permanent one. Do it only
 after you have seen it work, because it removes the automatic way back.
@@ -167,8 +179,11 @@ More: [`FLASHING.md`](../FLASHING.md#committing).
 **Safe mode.** A recovery start, reached by cutting the power several
 times in a row, that lets you back into a stick whose password or port
 setting is lost.
-More: [`SETTINGS.md`](../SETTINGS.md#recovery-the-safe-mode).
+More: ["The safe mode"](troubleshooting.md#the-safe-mode) in the
+troubleshooting guide;
+[`SETTINGS.md`](../SETTINGS.md#recovery-the-safe-mode).
 
 **Diagnostics bundle.** One file, made by the stick, with the logs and the
 state of the line. It is what to attach to a bug report.
-More: [`DIAGNOSTICS.md`](../DIAGNOSTICS.md).
+More: ["Asking for help"](troubleshooting.md#asking-for-help) in the
+troubleshooting guide; [`DIAGNOSTICS.md`](../DIAGNOSTICS.md).

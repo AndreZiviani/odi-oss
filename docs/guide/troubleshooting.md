@@ -6,7 +6,7 @@ says what it means in plain words, the likely causes in order, what to
 check, and when to ask for help. The detail is in the reference pages,
 linked from each part.
 
-Some words used on this page:
+Some words used on this page (the [glossary](glossary.md) has more):
 
 - **Stick**: the small GPON module that plugs into your router and takes
   the fibre.
@@ -73,17 +73,19 @@ OLT to set up the services…". Give it that time after a start or a change.
 ## The states, O1 to O7
 
 The Status tab shows the state as a ladder from O1 to O5. A stick climbs it
-every time it joins the line.
+every time it joins the line. The names are those of the GPON standard, as
+in the [glossary](glossary.md#joining-the-line); the web UI words two of
+them differently.
 
-| state | name in the web UI | in plain words |
-|---|---|---|
-| O1 | Initial | no usable light from the OLT |
-| O2 | Standby | the stick receives the OLT and waits for it |
-| O3 | Serial number | the OLT is asking for serial numbers |
-| O4 | Ranging | the OLT knows the stick and measures the distance to it |
-| O5 | Operational | registered |
-| O6 | Intermittent | the light was lost a moment ago |
-| O7 | Emergency stop | the OLT disabled this stick; its laser is off |
+| state | name | in the web UI | in plain words |
+|---|---|---|---|
+| O1 | Initial | Initial | no usable light from the OLT |
+| O2 | Standby | Standby | the stick receives the OLT and waits for it |
+| O3 | Serial number | Serial number | the OLT is asking for serial numbers |
+| O4 | Ranging | Ranging | the OLT knows the stick and measures the distance to it |
+| O5 | Operation | Operational, and "In service" in the drawing at the top of the Status tab | registered |
+| O6 | POPUP | Intermittent | the light was lost a moment ago |
+| O7 | Emergency stop | Emergency stop | the OLT disabled this stick; its laser is off |
 
 The diagram below shows how a stick moves between the states: up on the way
 to O5, and back down when the light is lost or the OLT refuses it.
@@ -171,7 +173,8 @@ keep a stick off the line while the Light stage passes:
 
 **What it means.** The stick receives light, but the OLT has not accepted
 it. The OLT accepts a stick by its **serial number**, and on some lines
-also by a **PLOAM password**. Both are under Config > Line.
+also by a **PLOAM password**. Both are under Config > Line
+(["Join the line"](settings.md#join-the-line) in the settings guide).
 
 The link check tells the cases apart. Read its sentence first.
 
@@ -224,14 +227,16 @@ look at the last three stages of the link check.
 
 | the link check says | what it usually means | what to do |
 |---|---|---|
-| "Registered, but the OLT has not provisioned anything over OMCI" | The OLT does not configure the stick. Some OLTs do that only for a device that reports the identity they expect | Fill in the values of the ISP's box under Config > ONU identity, and turn on the switch at the top of that page so the stick reports them. See ["The OLT identity keys"](../SETTINGS.md#the-olt-identity-keys-and-their-switch) |
+| "Registered, but the OLT has not provisioned anything over OMCI" | The OLT does not configure the stick. Some OLTs do that only for a device that reports the identity they expect | Fill in the values of the ISP's box under Config > ONU identity, and turn on the switch at the top of that page so the stick reports them. See ["Tell the OLT what the stick is"](settings.md#tell-the-olt-what-the-stick-is) in the settings guide and ["The OLT identity keys"](../SETTINGS.md#the-olt-identity-keys-and-their-switch) |
 | "MIB reset loop" | The OLT configures the stick, throws the result away and starts again. It usually does not accept something it reads from the stick | The same: check Config > ONU identity. Then take the diagnostics bundle and open an issue |
 | "The OLT has not set up any service (no GEM port)" | The OLT knows the stick but has no service for it. The order may not be active yet on the ISP's side | Ask the ISP whether the service is active on your line |
 | "Provisioned, but nothing crosses the fibre port" | The VLAN choice does not fit, or the router sends nothing | See the VLAN checks below |
 | "Operational. The line is registered, provisioned and carrying traffic", and still no internet | Traffic passes, but the router's login to the ISP fails | See the router checks below |
 
 **VLAN checks.** A wrong VLAN is hard to see on the stick. It stays in O5
-and everything looks healthy.
+and everything looks healthy. The [VLAN guide](vlans.md) explains the three
+choices; ["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice)
+there has the same checks with more detail.
 
 1. Open OMCI > Services and read the card **VLANs this line allows**. It
    lists the VLAN IDs the OLT accepts. Traffic with another VLAN is
@@ -353,7 +358,9 @@ On the stick, "Line up" stays long.
    See the trap in [No light on the fibre](#no-light-on-the-fibre).
 
 The rows under "Host port" on Config > Network show the mode now, the
-stored mode and whether the host link is up.
+stored mode and whether the host link is up. The settings guide describes
+the two settings under
+["The port toward the router"](settings.md#the-port-toward-the-router).
 
 A change of the port mode is a **trial**: it goes back by itself after two
 minutes unless you press **Keep**, so a wrong mode cannot lock you out.
@@ -396,7 +403,9 @@ in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
 **What it means.** The stick answers only on the side of your router,
 switch or media converter, on its own small management address. Nothing on
 the fibre side can reach it. If the page does not open, the problem is
-between your computer and the stick.
+between your computer and the stick. The two ways to connect are drawn in
+["Reach the stick"](getting-started.md#2-reach-the-stick) in the getting
+started guide.
 
 **Likely causes, in order:**
 
@@ -411,7 +420,9 @@ between your computer and the stick.
 3. **A router in between.** With the stick in the router's SFP port, the
    router needs an address of its own in the stick's network on that port,
    and usually a NAT rule for it. Without NAT, the stick needs a route back
-   to your home network: "Static routes" under Config > Network.
+   to your home network: "Static routes" under Config > Network
+   (["Reach the stick"](settings.md#reach-the-stick) in the settings
+   guide).
 4. **A name in place of the address.** The page answers to the stick's IP
    address, to names without a dot and to names that end in `.lan`,
    `.local`, `.home.arpa` and similar. It refuses any other name unless you
@@ -481,7 +492,9 @@ SETTINGS.md. The ports and the ways in are in
 partition that is not running and then starts it **once**, as a trial.
 Until you **commit** the new image, the stick goes back to the old one.
 This is the safety net doing its work, not damage: the new image is still
-in its partition.
+in its partition. The idea is explained in
+["Flash odi-oss safely"](getting-started.md#3-flash-odi-oss-safely) in the
+getting started guide.
 
 The trial goes back when:
 
@@ -604,6 +617,16 @@ page can say "Not live" while the bundle is built. That is normal.
    - whether the stock firmware works on the same line.
 
 ## Where to go next
+
+The other guides:
+
+- [Getting started](getting-started.md): the first install and the first
+  check of the line.
+- [Settings, explained](settings.md): what each group of settings is for.
+- [VLANs](vlans.md): the three VLAN choices, and how to find yours.
+- [Glossary](glossary.md): the words, each in one or two sentences.
+
+The reference:
 
 - [DIAGNOSTICS.md](../DIAGNOSTICS.md): the diagnostics bundle.
 - [SETTINGS.md](../SETTINGS.md): every setting and what applying it costs.

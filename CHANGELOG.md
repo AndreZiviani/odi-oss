@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- Docs: the guides now know each other. `docs/guide/README.md` lists all of
+  them (glossary, getting started, settings, VLANs, troubleshooting) with one
+  line each and a reading order; each guide links the others and the glossary
+  where it only mentions what they explain (the VLAN choice, the trial boot,
+  the safe mode, the diagnostics bundle, the ONU states) and ends with the
+  other guides; the top of `README.md` points at the getting started,
+  settings, VLAN and troubleshooting guides where a newcomer needs them; and
+  the "In short" block of each reference page links the matching guide
+  instead of naming `docs/guide/`. The settings guide no longer says a VLAN
+  guide "is planned". The ONU states have one convention: the name of the
+  GPON standard (G.984.3), so O5 is "Operation" and O6 "POPUP", and the web
+  UI's own words where the text says what the page shows ("Operational",
+  "In service" in the drawing of the Status page, "Intermittent" for O6);
+  the getting started guide called O5 "Operational" as if it were its name.
+  No fact changed, and the reference text below each "In short" block is
+  untouched.
 - OMCI: an upstream GEM port CTP that names a priority queue (ME 277) of another
   T-CONT than its own is now served. Some OLTs name, for the second T-CONT of a
   line, a queue that hangs off the first; the flow was never built (`gem N has no
