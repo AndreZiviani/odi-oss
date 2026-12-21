@@ -4,18 +4,15 @@
 [![Latest release](https://img.shields.io/github/v/release/AndreZiviani/odi-oss)](https://github.com/AndreZiviani/odi-oss/releases/latest)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
-Open firmware for the **ODI DFP-34X-2C2** GPON SFP ONU stick
-(Realtek RTL9602C SoC, Lexra RLX5281 CPU, 32 MB RAM, 8 MB NOR flash),
-built from source: a current mainline Linux kernel, our own drivers and
-userland, and our own toolchain. It replaces the closed stock image, which
-runs Linux 2.6.30; it is not a repack of it. Users report it working on a
-few close relatives of the stick on the same SoC, listed below.
+odi-oss is open firmware for a **GPON SFP stick**: a small fibre modem
+in the shape of an SFP module. You plug the stick into the SFP port of your
+own router and connect the fibre to it, and it takes the place of the box
+your internet provider (ISP) installed, the ONT. It is written for the
+**ODI DFP-34X-2C2** stick and replaces the firmware the stick ships with
+(the "stock" firmware).
 
-| | boards | what stands behind it |
-|---|---|---|
-| **Maintainer-tested** | ODI DFP-34X-2C2, hardware v06 | written for this board; two sticks on two ISPs' GPON lines run it as their committed image |
-| **Community-reported** | ODI DFP-34X-2C3, ODI DFP-34X-2IY3, Luleey LL-XS2510, and the DFP-34X-2C2 hardware v08 sold as the HSGQ XPON stick | issues linked under [Supported hardware](#supported-hardware); not reproduced in the lab |
-| **Untested** | every other stick, also with the same SoC | the image drives the board directly; do not flash it without reading that section |
+New to the words? The [glossary](docs/guide/glossary.md) explains ONT, OLT,
+GPON, O5 and the others in one or two sentences each.
 
 > [!WARNING]
 > **This repository was written with AI assistance ("vibecoded") and
@@ -37,6 +34,18 @@ few close relatives of the stick on the same SoC, listed below.
 
 ## Contents
 
+Start here:
+
+- [Who it is for](#who-it-is-for)
+- [What it can do](#what-it-can-do)
+- [Will it work for me?](#will-it-work-for-me)
+- [What you need](#what-you-need)
+- [How to start](#how-to-start)
+- [Where to get help](#where-to-get-help)
+- [Finding your way in the documentation](#finding-your-way-in-the-documentation)
+
+The detail:
+
 - [Highlights](#highlights)
 - [Supported hardware](#supported-hardware)
 - [Safety model](#safety-model)
@@ -52,7 +61,182 @@ few close relatives of the stick on the same SoC, listed below.
 - [License](#license)
 - [Related repositories](#related-repositories)
 
+## Who it is for
+
+- You have a GPON fibre line and want to use your own router without the
+  ISP's ONT in between.
+- You own one of the sticks listed under
+  [Will it work for me?](#will-it-work-for-me), or plan to buy one.
+- You want firmware you can read, build and check yourself, with a web
+  page that shows what the line is doing.
+
+The documented first install is done by typing commands in the shell of
+the stock firmware (one user installed from the stock web page instead, see
+[Install from the stock firmware](#install-from-the-stock-firmware)).
+You do not need to be a network engineer, but you should be comfortable
+following a procedure step by step. After that, the web UI covers daily
+use: status, settings, updates and diagnostics.
+
+## What it can do
+
+The picture shows where the stick sits: it takes the fibre itself, inside
+your router, in place of the ISP's box.
+
+```mermaid
+flowchart TB
+    subgraph before["With the ISP's box"]
+        direction LR
+        f1(["Fibre from the ISP"]) --- ont["ISP's box, the ONT"] --- r1["Your router"] --- h1["Home network"]
+    end
+    subgraph after["With the stick"]
+        direction LR
+        f2(["Fibre from the ISP"]) --- r2["Your router, with the stick in its SFP port"] --- h2["Home network"]
+    end
+    before ~~~ after
+```
+
+- **Bring the fibre line up.** The stick registers with the ISP's
+  equipment and passes traffic between the fibre and your router. Your
+  router still does the login to the ISP (PPPoE or DHCP).
+- **Show you the line.** A web UI with the light levels, the state of the
+  registration, what the ISP configured, and the settings.
+- **Handle the VLAN for you, or leave it to the router.** The stick can
+  add the [VLAN](docs/guide/glossary.md#carrying-the-traffic) tag the ISP expects, pass your router's own tags through,
+  or follow the rule the ISP sends
+  ([`docs/SETTINGS.md`](docs/SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)).
+- **Run at 1 Gb/s or 2.5 Gb/s towards the router**, depending on the stick
+  and on your router's port.
+- **Protect you from a bad update.** A new image starts once "on trial".
+  If it does not start, or you cannot reach it, the stick goes back to the
+  image it ran before. You make it permanent yourself.
+- **Let you back in.** If you lose the password or pick a port mode your
+  router does not speak, a [safe mode](docs/guide/glossary.md#firmware-and-updates) that needs only the power plug gets
+  you back in.
+- **Keep the ISP side out.** By default nothing from the fibre can reach
+  the stick's web UI or ssh. The ISP cannot replace the firmware, and a
+  reboot request from the ISP is refused by default.
+- **Help you find a problem.** A system log, metrics for Prometheus, and
+  a one-click [diagnostics bundle](docs/DIAGNOSTICS.md) to attach to a bug
+  report.
+
+Users report IPTV and phone service working through it
+([#300](https://github.com/AndreZiviani/odi-oss/issues/300)). The
+maintainer's own lines carry neither, so those are not tested in the lab.
+[Highlights](#highlights) and
+[Status and limitations](#status-and-limitations) have the detail and the
+limits.
+
+## Will it work for me?
+
+Three things decide it: the stick, the ISP's line, and your router.
+
+**The stick.** The firmware is written for one board. On a different board
+it will at best not start.
+
+| | boards | what stands behind it |
+|---|---|---|
+| **Maintainer-tested** | ODI DFP-34X-2C2, hardware v06 | written for this board; two sticks on two ISPs' GPON lines run it as their committed image |
+| **Community-reported** | ODI DFP-34X-2C3, ODI DFP-34X-2IY3, Luleey LL-XS2510, and the DFP-34X-2C2 hardware v08 sold as the HSGQ XPON stick | issues linked under [Supported hardware](#supported-hardware); not reproduced in the lab |
+| **Untested** | every other stick, also with the same SoC | the image drives the board directly; do not flash it without reading that section |
+
+**The ISP's line.** The line must be GPON. This firmware does not do EPON,
+and the stick cannot do XGS-PON (the 10 Gb/s kind).
+
+- The ISP's equipment (the OLT) accepts a stick by its identity: a serial
+  number, and on some lines a password (the [PLOAM password](docs/guide/glossary.md#joining-the-line) or the
+  LOID).
+  You enter the values of the line in the stick; a wrong serial number
+  means no service. Usually they are the values of the ISP's ONT, so
+  keep it.
+- Some OLTs also check what the stick says about itself (vendor, model,
+  software version). There are settings for that
+  ([`docs/SETTINGS.md`](docs/SETTINGS.md#the-olt-identity-keys-and-their-switch)).
+- It runs on the maintainer's two lines, from two ISPs, and users have
+  reported it working on others. Every other line is untested, and
+  several OLT behaviours were found only on a user's line. Expect that
+  yours may be the next one, and keep a way back.
+
+**Your router.** It needs an SFP or SFP+ port, or a media converter with
+one. The default is 1 Gb/s with auto-negotiation. A 2.5 Gb/s port needs
+one setting ([`docs/SETTINGS.md`](docs/SETTINGS.md#host-port-serdes-mode)),
+and so does a port forced to 1 Gb/s
+([`docs/SETTINGS.md`](docs/SETTINGS.md#host-port-auto-negotiation)).
+
+[`docs/QUALIFICATION.md`](docs/QUALIFICATION.md) lists every board, router
+and line that was checked, by whom, and on which release.
+[Supported hardware](#supported-hardware) says what each board needs.
+
+## What you need
+
+- A stick from the table above, still running its stock firmware.
+- A router, switch or network card with an SFP port that fits (see above).
+- A computer that can reach the stick's management address. The stock
+  default is 192.168.1.1.
+- Access to the shell of the stock firmware (telnet), to make the backup
+  and to flash.
+- The identity of your line (serial number, and the PLOAM password or
+  LOID if your ISP uses them). The stick keeps its settings when you flash
+  it, so a stick that is already set up for your line stays set up.
+- A backup of the stick's flash, made before you change anything. It holds
+  the identity, and no image can rebuild it.
+- A way back while you try: the ISP's ONT, or the stock firmware that
+  stays in the stick's other slot.
+
+## How to start
+
+1. Read [`docs/FLASHING.md`](docs/FLASHING.md) once, from the top. It is
+   the full procedure, with the recovery.
+2. Follow [Install from the stock firmware](#install-from-the-stock-firmware)
+   below: back up the flash, write the image to the slot you are not
+   running, start it once on trial.
+3. Open the web UI at the stick's address and log in
+   ([Logging in, and getting back in](#logging-in-and-getting-back-in)).
+4. Check that the Status page shows O5 (the line is registered) and that
+   your router is online. Then make the image permanent ("commit").
+
+If the trial does not come up, the stick returns to the stock firmware by
+itself: [`docs/FLASHING.md`](docs/FLASHING.md), "If it does not come up".
+
+## Where to get help
+
+- **Something does not work:** open an
+  [issue](https://github.com/AndreZiviani/odi-oss/issues) and attach the
+  diagnostics bundle. Make the bundle while the problem is there and
+  before you reboot: web UI, System > Logs & tools, "Download
+  diagnostics". [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md) says how to
+  make it, what is in it and what it hides. Look it over before you post
+  it.
+- **Your stick, router or line is not in the lists:** a report helps,
+  working or not ([`docs/QUALIFICATION.md`](docs/QUALIFICATION.md),
+  "Adding a report").
+- **The web UI or the metrics exporter:** they are separate projects
+  ([Related repositories](#related-repositories)); report their issues
+  there.
+- **A security problem:** report it privately
+  ([`SECURITY.md`](SECURITY.md)), not in a public issue.
+
+## Finding your way in the documentation
+
+The documentation has two layers.
+
+- **Guides** are written in plain words, for someone who uses a stick.
+  They explain one task or one idea each and link to the reference for
+  the rest. Start at [`docs/guide/README.md`](docs/guide/README.md); the
+  [glossary](docs/guide/glossary.md) is there too.
+- **Reference** pages are complete and detailed: every setting, every
+  tool, the procedures with their edge cases, how the firmware works
+  inside. They are listed under [Documentation](#documentation).
+
+The rest of this page is reference: the same ground as above, with the
+detail.
+
 ## Highlights
+
+The image is built from source: a current mainline Linux kernel, our own
+drivers and userland, and our own toolchain. It replaces the closed stock
+image, which runs Linux 2.6.30; it is not a repack of it. Users report it
+working on a few close relatives of the stick on the same SoC, listed under
+[Supported hardware](#supported-hardware).
 
 - **Open and buildable.** Mainline Linux 6.18 (LTS), our own GPL switch
   and GPON MAC driver, our own OMCI daemon (`omcid`) and tools; no
@@ -84,6 +268,9 @@ Each point is backed by
 with its evidence in [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 ## Supported hardware
+
+The reference board is the ODI DFP-34X-2C2 GPON SFP ONU stick: a Realtek
+RTL9602C SoC with a Lexra RLX5281 CPU, 32 MB of RAM and 8 MB of NOR flash.
 
 The image drives the board directly (GPIO numbers, I2C wiring of the
 optics, flash layout, switch and PON registers), so on a stick with another
@@ -452,6 +639,17 @@ the timings and their conditions, and the remote-build option.
 
 ## Documentation
 
+**Guides** (plain words, one task or idea each)
+
+- [`docs/guide/README.md`](docs/guide/README.md): the index of the guides.
+- [`docs/guide/glossary.md`](docs/guide/glossary.md): the words a newcomer
+  meets (ONT, OLT, GPON, O5, OMCI, VLAN and others), each in one or two
+  sentences.
+- [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md): the diagnostics bundle for
+  bug reports: how to make it, what is in it, what is masked.
+
+The pages below are the **reference**: complete and detailed.
+
 **Using a stick**
 
 - [`docs/FLASHING.md`](docs/FLASHING.md): verifying a release, backing up
@@ -463,8 +661,6 @@ the timings and their conditions, and the remote-build option.
   or interrupt the internet connection, and the safe mode.
 - [`docs/TOOLS.md`](docs/TOOLS.md): every CLI and daemon: what it does, how
   to run and restart it, what it reads, where it logs, who starts it.
-- [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md): the diagnostics bundle for
-  bug reports: how to make it, what is in it, what is masked.
 - [`docs/QUALIFICATION.md`](docs/QUALIFICATION.md): what has been checked
   on which board, optics, host, SerDes mode and OLT line, who checked it,
   on which release, and what a path must pass to be called supported.
