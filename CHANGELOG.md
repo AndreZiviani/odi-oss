@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: a plain-language guide to VLANs, `docs/guide/vlans.md`: what a VLAN tag
+  is, the three ways the stick can work (the OLT decides, the stick tags, the
+  router tags), how to tell which one a line needs, the management VLAN, the
+  settings for unusual lines, and where to see what the stick did. Diagrams
+  show several services on one fibre, what each of the three ways does to a
+  frame in both directions, and the questions that lead to a choice.
 - Docs: a plain-language guide to the settings, `docs/guide/settings.md`. It
   follows the web UI's Config subtabs (Line, VLAN, ONU identity, Network,
   Services, Stock keys): what each group is for, the few settings most lines
