@@ -3,9 +3,12 @@
 > **In short.** What the stick does from power-on until the internet
 > works, step by step, and why the steps are in this order. It is for
 > people who change the boot scripts. You do not need this page to use
-> the stick; see the [README](../README.md) and the guides in
-> `docs/guide/`. If a new image did not come up, the way back is in
-> [`FLASHING.md`](FLASHING.md), "If it does not come up".
+> the stick; see the [README](../README.md) and the
+> [getting started guide](guide/getting-started.md). If a new image did
+> not come up, the way back is in
+> [`FLASHING.md`](FLASHING.md), "If it does not come up", and in plain
+> words in the
+> [troubleshooting guide](guide/troubleshooting.md#after-an-update-the-stick-runs-the-previous-image-again).
 
 The boot chain, to place the stages below:
 

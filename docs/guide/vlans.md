@@ -5,7 +5,7 @@ had to think about VLANs. It explains the idea, the three ways the stick can
 work, and how to find the one your line needs. The exact rules are in the
 reference pages, linked from each part.
 
-Some words used on this page:
+Some words used on this page (the [glossary](glossary.md) has more):
 
 - **Stick**: the small GPON module that plugs into your router and takes the
   fibre.
@@ -14,8 +14,8 @@ Some words used on this page:
 - **Frame**: one packet of data on an Ethernet cable.
 - **Upstream** and **downstream**: from your router to the ISP, and from the
   ISP to your router.
-- **O5**: the state in which the stick is registered with the OLT. The
-  Status tab of the web UI shows it.
+- **O5**: the [state](glossary.md#joining-the-line) in which the stick is
+  registered with the OLT. The Status tab of the web UI shows it.
 
 ## What a VLAN tag is
 
@@ -49,8 +49,11 @@ frames to send first when it is busy. Use 0 unless your ISP says otherwise.
 If your ISP uses a VLAN, every frame you send must have the right tag when it
 reaches the OLT, and the tag must be handled again on the way back. Something
 between your router and the OLT has to do that. There are three ways, and the
-web UI asks you to pick one, in the setup wizard ("Who tags the VLAN") and
-under Config > VLAN.
+web UI asks you to pick one, in the
+[setup wizard](getting-started.md#4-first-login-and-the-setup-wizard) ("Who
+tags the VLAN") and under Config > VLAN
+(["Choose who tags the VLAN"](settings.md#choose-who-tags-the-vlan) in the
+settings guide).
 
 | in the wizard | under Config > VLAN | what happens |
 |---|---|---|
@@ -202,7 +205,9 @@ does not drop. So you can try a choice, test, and change it again.
 ### Signs of a wrong choice
 
 A wrong VLAN choice is hard to see on the stick: it stays in O5 and
-everything looks healthy. You see it on the router.
+everything looks healthy. You see it on the router. The troubleshooting
+guide covers the other causes of the same symptom under
+["O5 but no internet"](troubleshooting.md#o5-but-no-internet).
 
 | what you see | likely cause |
 |---|---|
@@ -225,7 +230,8 @@ What to try, in this order:
 
 If none of these helps, see
 ["Where to see what the stick did"](#where-to-see-what-the-stick-did) and
-open an issue with the diagnostics bundle.
+open an issue with the diagnostics bundle
+(["Asking for help"](troubleshooting.md#asking-for-help)).
 
 The reference for all three modes is
 ["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)
@@ -246,7 +252,9 @@ never go out on the fibre. If you change this setting, or turn it off, while
 you are connected through it, that connection drops: open the stick again on
 its untagged address. If the OLT uses that VLAN ID for a service, the
 stick refuses the setting, or pauses the management VLAN until the OLT stops
-using it. The detail is in the `MGMT_VLAN` rows of
+using it. The other ways to reach the stick are under
+["Reach the stick"](settings.md#reach-the-stick) in the settings guide. The
+detail is in the `MGMT_VLAN` rows of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads).
 
 ## Nothing is reachable from the fibre
@@ -333,3 +341,13 @@ Where to read more:
   and the logs under `log/`. VLAN IDs are not masked in it. Attach it when
   you report a VLAN problem, and take it while the problem is there. See
   [DIAGNOSTICS.md](../DIAGNOSTICS.md).
+
+## Where to go next
+
+- [When something does not work](troubleshooting.md): the other reasons a
+  registered line has no internet.
+- [Settings, explained](settings.md): the rest of the Config tab.
+- [Getting started](getting-started.md): the whole way from the stock
+  firmware to a working line.
+- [SETTINGS.md](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does):
+  the reference for the VLAN modes.

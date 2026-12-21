@@ -20,7 +20,7 @@ flowchart TD
     check -- no --> help["Table in step 7, then step 8: diagnostics bundle and an issue"]
 ```
 
-Some words used on this page:
+Some words used on this page (the [glossary](glossary.md) has more):
 
 - **Stick**: the small GPON module that plugs into an SFP port and takes the
   fibre.
@@ -95,7 +95,7 @@ Some words used on this page:
    | PLOAM password | on some lines | a short password sent to the OLT while the stick registers. Many ISPs do not use one |
    | LOID and LOID password | on some lines | another name and password. Only some ISPs use them |
    | Hardware version, software version, vendor id, model | on some lines | some OLTs give service only to a device that reports the values they expect |
-   | VLAN ID | on some lines | a number from 1 to 4094 that marks your internet traffic. See [step 6](#6-vlan-basics) |
+   | VLAN ID | on some lines | a number from 1 to 4094 that marks your internet traffic. See [step 6](#6-vlan-basics) and the [VLAN guide](vlans.md) |
 
    Also note how your router logs in to the ISP today (PPPoE with a user
    name and password, or DHCP). That does not change.
@@ -159,10 +159,15 @@ choices:
   the page counts down 90 seconds and shows the new address. Open the new
   address and press **Keep** there. If you do not, the stick goes back to
   the old address by itself, so a typing mistake cannot lock you out. Your
-  computer needs an address in the new network to do this. The detail is in
-  [SETTINGS.md](../SETTINGS.md#management-address-trial).
+  computer needs an address in the new network to do this. The settings
+  guide has more under ["Reach the stick"](settings.md#reach-the-stick), and
+  the detail is in [SETTINGS.md](../SETTINGS.md#management-address-trial).
 - **Or change your home network** to other addresses in the router, for
   example `192.168.10.x`.
+
+If the page still does not open, see
+["Cannot reach the web UI"](troubleshooting.md#cannot-reach-the-web-ui) in
+the troubleshooting guide.
 
 ## 3. Flash odi-oss safely
 
@@ -240,7 +245,10 @@ Read [FLASHING.md](../FLASHING.md) once before you start.
 
 If the trial does not come up, wait a few minutes and then power-cycle the
 stick: it starts the old firmware again. See
-[FLASHING.md](../FLASHING.md#if-it-does-not-come-up).
+[FLASHING.md](../FLASHING.md#if-it-does-not-come-up). Why a trial goes
+back, and how to try it again, is in
+["After an update, the stick runs the previous image again"](troubleshooting.md#after-an-update-the-stick-runs-the-previous-image-again)
+in the troubleshooting guide.
 
 ## 4. First login and the setup wizard
 
@@ -269,7 +277,8 @@ stick: it starts the old firmware again. See
    After you apply, the wizard shows the line registering.
 
 Every step has the button **Skip, I'll use Config**. The same settings are
-under the Config tab at any time.
+under the Config tab at any time; the [settings guide](settings.md) is a
+map of that tab.
 
 If the stick was already set up for your line, it registers by itself, the
 wizard does not open, and you can go straight to
@@ -293,7 +302,8 @@ In the wizard's "Your ISP login" step, or under Config > Line:
 
 Applying a change to any of these makes the stick register again with the
 OLT. The internet drops for that time: about ten seconds, then as long as
-the OLT takes, typically under a minute.
+the OLT takes, typically under a minute. The settings guide says more about
+these fields under ["Join the line"](settings.md#join-the-line).
 
 **When the OLT also checks versions.** Some OLTs give service only to a
 device that reports the hardware version, software version, vendor id or
@@ -302,7 +312,9 @@ type there are sent to the OLT only after you press **Report the stored
 identity** at the top of that page. Until then the stick reports its own
 defaults. Try without them first, and fill them in only if the stick
 registers but gets no service
-([step 7](#7-check-that-it-works)). The detail is in
+([step 7](#7-check-that-it-works)). The settings guide explains the switch
+under ["Tell the OLT what the stick is"](settings.md#tell-the-olt-what-the-stick-is),
+and the detail is in
 [SETTINGS.md](../SETTINGS.md#the-olt-identity-keys-and-their-switch).
 
 ## 6. VLAN basics
@@ -326,8 +338,11 @@ Notes:
   the wrong choice the service stops even though the stick is still
   registered, so check the line after you change it.
 
-The same settings are under Config > VLAN. The full rules, and what the
-stick does with the more unusual OLT rules, are in
+The same settings are under Config > VLAN. The [VLAN guide](vlans.md)
+explains each choice with a picture, and
+["Which one does my line need"](vlans.md#which-one-does-my-line-need) there
+helps you pick. The full rules, and what the stick does with the more
+unusual OLT rules, are in
 [SETTINGS.md](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does).
 
 ## 7. Check that it works
@@ -341,8 +356,12 @@ The stick climbs a ladder of states, O1 to O5, each time it joins the line:
 | O1 | Initial | not started on the line yet |
 | O2, O3 | Standby, Serial number | the stick hears the OLT and offers its serial number |
 | O4 | Ranging | the OLT accepted the serial number and measures the distance |
-| **O5** | **Operational** | **registered. This is the goal** |
+| **O5** | **Operation** | **registered. This is the goal** |
 | O7 | Emergency stop | the OLT disabled this device |
+
+The names are those of the GPON standard. For O5 the web UI says
+"Operational", and "In service" in the drawing at the top of the Status
+page. The [glossary](glossary.md#joining-the-line) has all seven states.
 
 Under the ladder, the **link check** goes through five stages and says in
 one sentence where it stops:
@@ -372,6 +391,9 @@ What the common results mean:
 | O5 and services, but no traffic | the VLAN choice does not fit, or the router sends nothing | check [step 6](#6-vlan-basics) and the router's login to the ISP |
 | O7 | the OLT disabled this device. It is the ISP's decision, not a setting | ask the ISP |
 
+The [troubleshooting guide](troubleshooting.md) takes each of these further,
+by what you see.
+
 **When it works, commit.** If the bar at the top still says **Trial boot**,
 press **Commit to this image** (the same is under System > Firmware). From
 now on the stick starts odi-oss every time. Before you commit, any reboot
@@ -383,6 +405,9 @@ not stored anywhere, and without it the file cannot be read. Keep both
 somewhere safe.
 
 ## 8. When it does not work
+
+The short version is here. The
+[troubleshooting guide](troubleshooting.md) goes through each symptom.
 
 1. **Do not reboot yet.** Most logs are kept in memory and a reboot empties
    them. On a trial, a reboot also takes you back to the old firmware.
@@ -420,10 +445,22 @@ stick's power:
    within 30 minutes, or the stick reboots by itself.
 
 In the safe mode the fibre is off, so there is no internet through the
-stick. The sign-in page explains it under "Forgot your password?", and the
-detail is in [SETTINGS.md](../SETTINGS.md#recovery-the-safe-mode).
+stick. The sign-in page explains it under "Forgot your password?".
+["The safe mode"](troubleshooting.md#the-safe-mode) in the troubleshooting
+guide says what else to expect, and the detail is in
+[SETTINGS.md](../SETTINGS.md#recovery-the-safe-mode).
 
 ## Where to go next
+
+The other guides:
+
+- [Settings, explained](settings.md): which settings most people change,
+  and which to leave alone.
+- [VLANs](vlans.md): the three VLAN choices, and how to find yours.
+- [When something does not work](troubleshooting.md): by what you see.
+- [Glossary](glossary.md): the words, each in one or two sentences.
+
+The reference:
 
 - [FLASHING.md](../FLASHING.md): every flashing step, the trial boot,
   committing, and recovery.

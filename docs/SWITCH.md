@@ -4,7 +4,8 @@
 > driver: which chip registers the kernel writes, and how each value was
 > checked. It is for people who change the driver or want to audit it.
 > You do not need this page to use the stick. For that, start with the
-> [README](../README.md) and the guides in `docs/guide/`; for what a
+> [README](../README.md) and the [guides](guide/README.md); for the VLAN
+> choices in plain words, the [VLAN guide](guide/vlans.md); for what a
 > setting does, see [`SETTINGS.md`](SETTINGS.md).
 
 The path of a frame, to place the names used below:

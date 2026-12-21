@@ -5,8 +5,9 @@
 > writes its log. It is a reference: look up the one
 > program you need, do not read it top to bottom. Most people never need
 > a command line here: the web UI shows the status, changes the settings
-> and installs an update. Read first the guides in `docs/guide/` (getting
-> started, troubleshooting); for a bug report, see
+> and installs an update. Read first the
+> [getting started guide](guide/getting-started.md) and the
+> [troubleshooting guide](guide/troubleshooting.md); for a bug report, see
 > [`DIAGNOSTICS.md`](DIAGNOSTICS.md).
 
 Every program this image ships that you would run, restart or read the log

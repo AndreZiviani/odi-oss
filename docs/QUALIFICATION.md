@@ -4,7 +4,9 @@
 > tested in software or not at all. Read it before you buy or flash a
 > stick, to see if your board, your router and your kind of line are
 > covered; the short list is in the
-> [README](../README.md#supported-hardware). The tables are dense, but
+> [README](../README.md#supported-hardware), and
+> [What you need](guide/getting-started.md#1-what-you-need) in the getting
+> started guide says the same in plain words. The tables are dense, but
 > [Adding a report](#adding-a-report) is a procedure for users: if you
 > ran this firmware on your own hardware, follow it to say what worked.
 

@@ -4,8 +4,11 @@
 > changing it costs (a reboot, a short loss of internet), and how the
 > stick recovers from a bad value. It is a reference: look up the setting
 > you are about to change. Most settings are changed in the web UI.
-> Read first the settings guide and the VLAN guide in `docs/guide/`, then
-> [Read this first](#read-this-first) below.
+> Read first the [settings guide](guide/settings.md) and the
+> [VLAN guide](guide/vlans.md), then
+> [Read this first](#read-this-first) below. Locked out? The steps of the
+> safe mode are in the
+> [troubleshooting guide](guide/troubleshooting.md#the-safe-mode).
 
 What you can configure on a stick running this image, what each setting
 actually does here, and what applying it costs. The config store this image

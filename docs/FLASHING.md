@@ -6,8 +6,11 @@
 > updates the firmware. Do the steps in order and do not skip the backup.
 > Read first [Safety model](../README.md#safety-model) and the short
 > install path in the
-> [README](../README.md#install-from-the-stock-firmware); the getting
-> started guide in `docs/guide/` tells the same in plain words.
+> [README](../README.md#install-from-the-stock-firmware). The
+> [getting started guide](guide/getting-started.md#3-flash-odi-oss-safely)
+> tells the same in plain words, and the
+> [troubleshooting guide](guide/troubleshooting.md#after-an-update-the-stick-runs-the-previous-image-again)
+> says what to do when a trial went back to the previous image.
 
 The full procedure for putting an image built here onto a stick, and for
 getting back out if it does not come up. Read "Safety model" in the top-level
