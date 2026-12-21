@@ -17,7 +17,7 @@ flowchart LR
         U <--> S["Switch core"]
         S <--> P["PON<br>port 2"]
         P <--> G["GPON MAC"]
-        S <--> C["CPU port 3:<br>Linux on the stick<br>(web UI, ssh, exporter)"]
+        S <--> C["CPU port 3:<br>Linux on the stick<br>(web UI, ssh,<br>exporter)"]
     end
     G <-->|fibre| O["OLT<br>(the provider)"]
 ```

@@ -103,20 +103,20 @@ stateDiagram-v2
     O2: O2 Standby
     O3: O3 Serial number
     O4: O4 Ranging
-    O5: O5 Operation, working
+    O5: O5 Operation,<br>working
     O6: O6 POPUP
     O7: O7 Emergency stop
     [*] --> O1
     O1 --> O2: light from the OLT
-    O2 --> O3: the OLT says how to answer
-    O3 --> O4: the OLT accepts the serial number
+    O2 --> O3: the OLT says<br>how to answer
+    O3 --> O4: the OLT accepts<br>the serial number
     O4 --> O5: distance measured
     O5 --> O6: light lost
-    O6 --> O5: the OLT calls the stick back
-    O6 --> O1: not called back in time
-    O5 --> O2: the OLT drops the stick
-    O5 --> O7: the OLT disables the serial number
-    O7 --> O2: the OLT enables it again
+    O6 --> O5: the OLT calls<br>the stick back
+    O6 --> O1: not called back<br>in time
+    O5 --> O2: the OLT drops<br>the stick
+    O5 --> O7: the OLT disables<br>the serial number
+    O7 --> O2: the OLT enables<br>it again
 ```
 
 Left out to keep it small:

@@ -92,10 +92,10 @@ badge of the setting.
 
 ```mermaid
 flowchart LR
-  save["Save<br>changes"] --> live["Live<br>applied at once,<br>nothing is interrupted"]
-  save --> restart["Service restart<br>one program restarts,<br>internet stays up"]
-  save --> internet["Interrupts internet<br>saved, not yet in force"]
-  save --> reboot["Reboot<br>saved, not yet in force"]
+  save["Save<br>changes"] --> live["Live<br>applied at once,<br>nothing is<br>interrupted"]
+  save --> restart["Service restart<br>one program<br>restarts,<br>internet stays up"]
+  save --> internet["Interrupts internet<br>saved, not yet<br>in force"]
+  save --> reboot["Reboot<br>saved, not yet<br>in force"]
   internet -->|Apply now| rejoin["The stick joins<br>the line again,<br>internet drops<br>meanwhile"]
   reboot -->|Reboot| restarted["The stick restarts,<br>internet drops<br>meanwhile"]
 ```
@@ -218,10 +218,10 @@ The diagram shows what happens to a Live VLAN change in each case.
 
 ```mermaid
 flowchart TD
-  v["You save a VLAN change"] --> q{"Is a line identity change<br>saved and not yet applied?"}
-  q -->|No| now["Applied at once<br>the stick stays on the line"]
+  v["You save a<br>VLAN change"] --> q{"Is a line identity<br>change saved and<br>not yet applied?"}
+  q -->|No| now["Applied at once<br>the stick stays on<br>the line"]
   q -->|Yes| wait["Saved, and it waits"]
-  wait -->|you press Apply now| both["Both changes are applied<br>the stick joins the line again"]
+  wait -->|you press Apply now| both["Both changes<br>are applied<br>the stick joins<br>the line again"]
 ```
 
 **Leave alone** unless your line needs it. Each of these is for one
@@ -463,9 +463,9 @@ flowchart TD
   update["Firmware update"] -->|writes one image| a
   subgraph fw["Firmware: two images"]
     a["Image with odi-oss"]
-    b["The other image<br>usually the stock firmware"]
+    b["The other image<br>usually the stock<br>firmware"]
   end
-  a -->|reads| store[("Settings<br>one store for both images<br>an update does not touch it")]
+  a -->|reads| store[("Settings<br>one store for<br>both images<br>an update does<br>not touch it")]
   b -->|reads| store
 ```
 

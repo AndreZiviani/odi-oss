@@ -90,7 +90,7 @@ flowchart TB
     end
     subgraph after["With the stick"]
         direction LR
-        f2(["Fibre from the ISP"]) --- r2["Your router, with the stick in its SFP port"] --- h2["Home network"]
+        f2(["Fibre from the ISP"]) --- r2["Your router,<br>with the stick<br>in its SFP port"] --- h2["Home network"]
     end
     before ~~~ after
 ```

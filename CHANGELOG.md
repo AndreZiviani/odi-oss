@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: the diagrams in the README, BOOT.md, SWITCH.md and the guides break
+  their labels by hand (`<br>`, at most about 20 characters a line). A label
+  wider than the renderer's 200 px wrap width was cut off at the box edge in
+  some browsers, Chrome on macOS among them; no label takes that path now.
 - `omcli mib 171`: the "tagging" lines now say what each row matches, not
   only what it does: the VLAN and priority of the tag it filters on (the outer
   and the inner for a double-tag row) and the EtherType if it names one, e.g.

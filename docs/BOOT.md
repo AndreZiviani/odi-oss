@@ -14,15 +14,15 @@ The boot chain, to place the stages below:
 
 ```mermaid
 flowchart TD
-    UB["U-Boot picks a slot:<br>the committed one, or a new one once, on trial"]
-    K["Linux kernel<br>(all drivers built in)"]
-    R["rcS, stages 1 to 10:<br>mounts, settings, switch init, management address"]
-    D["Daemons: web UI, ssh,<br>exporter, logs, OMCI"]
-    P["rcS.pon, stages 11 on:<br>confirms the boot to the watchdog,<br>brings the fibre side up"]
+    UB["U-Boot picks a slot:<br>the committed one,<br>or a new one once,<br>on trial"]
+    K["Linux kernel<br>(all drivers<br>built in)"]
+    R["rcS, stages 1 to 10:<br>mounts, settings,<br>switch init,<br>management address"]
+    D["Daemons:<br>web UI, ssh,<br>exporter, logs, OMCI"]
+    P["rcS.pon,<br>stages 11 on:<br>confirms the boot<br>to the watchdog,<br>brings the fibre<br>side up"]
     UB --> K --> R
     R --> D
     R --> P
-    P -. "not confirmed within 120 s:<br>the watchdog resets the board;<br>a trial goes back to the committed slot" .-> UB
+    P -. "not confirmed<br>within 120 s:<br>the watchdog resets<br>the board; a trial<br>goes back to the<br>committed slot" .-> UB
 ```
 
 What `/etc/init.d/rcS` (and, after it, `rcS.pon`) does and why each stage

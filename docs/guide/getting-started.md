@@ -10,14 +10,14 @@ each part:
 
 ```mermaid
 flowchart TD
-    need["1. Collect what you need"] --> reach["2. Reach the stick"]
-    reach --> flash["3. Back up, write odi-oss to the spare slot, trial boot"]
-    flash --> login["4. Sign in, set a password, setup wizard"]
+    need["1. Collect what<br>you need"] --> reach["2. Reach the stick"]
+    reach --> flash["3. Back up,<br>write odi-oss to<br>the spare slot,<br>trial boot"]
+    flash --> login["4. Sign in,<br>set a password,<br>setup wizard"]
     login --> ident["5. Line identity"]
     ident --> vlan["6. VLAN choice"]
-    vlan --> check{"7. Does the Status page show O5 and a working line?"}
-    check -- yes --> commit["Commit, then download a settings backup"]
-    check -- no --> help["Table in step 7, then step 8: diagnostics bundle and an issue"]
+    vlan --> check{"7. Does the Status<br>page show O5 and a<br>working line?"}
+    check -- yes --> commit["Commit, then<br>download a<br>settings backup"]
+    check -- no --> help["Table in step 7,<br>then step 8:<br>diagnostics bundle<br>and an issue"]
 ```
 
 Some words used on this page (the [glossary](glossary.md) has more):
@@ -217,13 +217,13 @@ image is to see it work and commit it.
 
 ```mermaid
 flowchart TD
-    run["The old firmware runs in one slot"] --> write["Write odi-oss to the spare slot"]
-    write --> trial["Trial boot: the new slot starts once"]
-    trial --> up{"Does it start, and can you reach it within about five minutes?"}
-    up -- "no: it goes back by itself" --> back["The stick starts the old firmware again"]
-    up -- yes --> line{"Does the line work? See step 7"}
-    line -- yes --> commit["Commit: odi-oss starts every time"]
-    line -- "no: reboot or power cycle" --> back
+    run["The old firmware<br>runs in one slot"] --> write["Write odi-oss to<br>the spare slot"]
+    write --> trial["Trial boot: the new<br>slot starts once"]
+    trial --> up{"Does it start, and<br>can you reach it<br>within about<br>five minutes?"}
+    up -- "no: it goes<br>back by itself" --> back["The stick starts the<br>old firmware again"]
+    up -- yes --> line{"Does the line work?<br>See step 7"}
+    line -- yes --> commit["Commit: odi-oss<br>starts every time"]
+    line -- "no: reboot or<br>power cycle" --> back
 ```
 
 **The rules:**
