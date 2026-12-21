@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Build: `make lint` now checks the busybox, dropbear and iproute2 versions
+  the docs state against `packages/*/build.sh` (their rows of the component
+  table in `docs/LICENSING.md`, and the dropbear version in `docs/ACCESS.md`).
+  `tools/check-doc-pins.sh` covered only the kernel and the confd and metricsd
+  tags, so the docs said dropbear 2026.94 for a while after the pin moved to
+  2026.95 and the check passed. `tools/bump-deps.sh` moves those lines when it
+  bumps a package, and the weekly bump commits the two files, so its pull
+  request stays green. Tests: `test/check_doc_pins_test.sh` (new, part of
+  `make test-host`) and `test/bump_deps_test.sh`.
 - Docs: a second pass over the guides, read as a newcomer and checked against
   the code. The guides now agree on these points: the safe mode needs three
   power cycles when the host port is set to 2.5G or HiSGMII or has
