@@ -607,13 +607,15 @@ page can say "Not live" while the bundle is built. That is normal.
 System > Firmware shows the version your stick runs.
 
 - **On v1.21.0 and earlier** this can take a little more than a minute
-  (65 seconds on a stick with a few settings), and the web UI gives up
-  after 60 seconds. So the download can fail although the stick is fine.
-  The Download diagnostics block there says it "takes a few seconds": on
-  those releases it does not. Press the button once and wait a minute.
-- **On a later image** the bundle is made much faster, and the web UI
-  waits longer and says so while it works. Press the button once and wait
-  for the file.
+  (65 seconds on a stick with a few settings), and the stick gives up on
+  it after 60 seconds. So the download can fail although the stick is
+  fine. The Download diagnostics block there says it "takes a few
+  seconds": on those releases it does not. Press the button once and wait
+  a minute.
+- **On a later image** the bundle is made much faster, so it finishes
+  well inside that minute. A later web UI, not released yet, also waits
+  longer and explains the wait while it works. Press the button once and
+  wait for the file.
 
 If the download fails, do not press again and again: the stick does one
 thing at a time, so every press waits behind the one before. Make the

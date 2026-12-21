@@ -17,7 +17,10 @@ listed here.
   the troubleshooting guide that its own is the detailed one, and each lists
   the paths it leaves out. The troubleshooting guide no longer calls v1.21.0
   "the current release": the slow diagnostics download is "on v1.21.0 and
-  earlier", with what to do on any version. The safe mode text says which
+  earlier", with what to do on any version, and it says that the stick (not
+  the page) gives up after 60 s and that the longer wait with a dialog is in
+  a web UI that is not released yet, only the faster bundle is in a later
+  image. The safe mode text says which
   settings a safe mode reached by the power removes (the two Host port
   settings and the OLT lock of the Ethernet port), that static routes and the
   management VLAN are not used in it, and that the rescue address is named on
