@@ -4,7 +4,7 @@
 > the CPU, the board code, our drivers, the kernel config, and how to
 > build and check it. It is for people who change or review the kernel.
 > You do not need this page to use the stick; for that see the
-> [README](../README.md) and the guides in `docs/guide/`. To build the
+> [README](../README.md) and the [guides](guide/README.md). To build the
 > image as it is, [`BUILDING.md`](BUILDING.md) is enough.
 
 Linux **6.18.68**, the current longterm release, built for the RTL9602C.

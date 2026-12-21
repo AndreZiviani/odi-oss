@@ -9,8 +9,22 @@ says what odi-oss is, whether it will work for you and how to start.
 
 ## The guides
 
+Read them in this order the first time. Later, open the one you need.
+
 - [Glossary](glossary.md): the words you will meet (ONT, OLT, GPON, O5,
   OMCI, VLAN and others), each in one or two sentences.
+- [Getting started](getting-started.md): from a stick with the stock
+  firmware to working internet, step by step: what you need, the safe
+  install, the first login, the line identity, the VLAN choice and the
+  check that it works.
+- [Settings, explained](settings.md): a map of the Config tab. Which
+  settings most people change, which to leave alone, and what saving a
+  change costs.
+- [VLANs](vlans.md): what a VLAN tag is, the three ways the stick can
+  handle it, and how to find the one your line needs.
+- [When something does not work](troubleshooting.md): by what you see. No
+  light, not registered, O5 but no internet, drops, a web UI that cannot
+  be reached, the safe mode, and how to ask for help.
 - [The diagnostics bundle](../DIAGNOSTICS.md): the one file to attach to a
   bug report. How to make it, what is in it, what it hides.
 
@@ -38,6 +52,12 @@ gets one line in the list above.
   engineer. Many readers are not native English speakers: short sentences,
   common words, active voice.
 - Explain a term the first time, or link it to the [glossary](glossary.md).
+- Link another guide where it explains what you only mention, at the first
+  mention in a section.
+- Name an ONU state by its number and its name in the GPON standard
+  (G.984.3), as the [glossary](glossary.md#joining-the-line) does: O5 is
+  "Operation". Where the text says what the web UI shows, use the web UI's
+  own words ("Operational").
 - Name headings after what the reader wants to do.
 - Leave out how the firmware works inside. Link the reference page
   instead.

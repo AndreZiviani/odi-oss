@@ -102,8 +102,9 @@ flowchart TB
   registration, what the ISP configured, and the settings.
 - **Handle the VLAN for you, or leave it to the router.** The stick can
   add the [VLAN](docs/guide/glossary.md#carrying-the-traffic) tag the ISP expects, pass your router's own tags through,
-  or follow the rule the ISP sends
-  ([`docs/SETTINGS.md`](docs/SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)).
+  or follow the rule the ISP sends. The [VLAN guide](docs/guide/vlans.md)
+  helps you choose; the reference is
+  [`docs/SETTINGS.md`](docs/SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does).
 - **Run at 1 Gb/s or 2.5 Gb/s towards the router**, depending on the stick
   and on your router's port.
 - **Protect you from a bad update.** A new image starts once "on trial".
@@ -184,6 +185,11 @@ and line that was checked, by whom, and on which release.
 
 ## How to start
 
+The [getting started guide](docs/guide/getting-started.md) tells the whole
+way in plain words, with pictures: what to collect, the safe install, the
+first login, the line identity, the VLAN choice and the check that it
+works. The steps, in short:
+
 1. Read [`docs/FLASHING.md`](docs/FLASHING.md) once, from the top. It is
    the full procedure, with the recovery.
 2. Follow [Install from the stock firmware](#install-from-the-stock-firmware)
@@ -192,14 +198,23 @@ and line that was checked, by whom, and on which release.
 3. Open the web UI at the stick's address and log in
    ([Logging in, and getting back in](#logging-in-and-getting-back-in)).
 4. Check that the Status page shows O5 (the line is registered) and that
-   your router is online. Then make the image permanent ("commit").
+   your router is online. Then make the image permanent ("commit"). If the
+   line does not come up, the
+   [troubleshooting guide](docs/guide/troubleshooting.md) starts from what
+   the Status page shows.
+
+Afterwards, the [settings guide](docs/guide/settings.md) is a map of the
+web UI's Config tab: what most people change and what to leave alone.
 
 If the trial does not come up, the stick returns to the stock firmware by
 itself: [`docs/FLASHING.md`](docs/FLASHING.md), "If it does not come up".
 
 ## Where to get help
 
-- **Something does not work:** open an
+- **Something does not work:** look in the
+  [troubleshooting guide](docs/guide/troubleshooting.md) first. It goes by
+  what you see: no light, not registered, registered but no internet,
+  drops, a web UI you cannot reach. If that does not solve it, open an
   [issue](https://github.com/AndreZiviani/odi-oss/issues) and attach the
   diagnostics bundle. Make the bundle while the problem is there and
   before you reboot: web UI, System > Logs & tools, "Download
@@ -221,8 +236,11 @@ The documentation has two layers.
 
 - **Guides** are written in plain words, for someone who uses a stick.
   They explain one task or one idea each and link to the reference for
-  the rest. Start at [`docs/guide/README.md`](docs/guide/README.md); the
-  [glossary](docs/guide/glossary.md) is there too.
+  the rest. Start at [`docs/guide/README.md`](docs/guide/README.md). The
+  guides are the [glossary](docs/guide/glossary.md),
+  [getting started](docs/guide/getting-started.md),
+  [settings](docs/guide/settings.md), [VLANs](docs/guide/vlans.md) and
+  [troubleshooting](docs/guide/troubleshooting.md).
 - **Reference** pages are complete and detailed: every setting, every
   tool, the procedures with their edge cases, how the firmware works
   inside. They are listed under [Documentation](#documentation).
@@ -645,6 +663,16 @@ the timings and their conditions, and the remote-build option.
 - [`docs/guide/glossary.md`](docs/guide/glossary.md): the words a newcomer
   meets (ONT, OLT, GPON, O5, OMCI, VLAN and others), each in one or two
   sentences.
+- [`docs/guide/getting-started.md`](docs/guide/getting-started.md): from a
+  stick with the stock firmware to working internet, step by step.
+- [`docs/guide/settings.md`](docs/guide/settings.md): a map of the web
+  UI's Config tab: what most people change, what to leave alone, and what
+  saving a change costs.
+- [`docs/guide/vlans.md`](docs/guide/vlans.md): what a VLAN tag is, the
+  three ways the stick can handle it, and how to find the one a line
+  needs.
+- [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md): what
+  to check when something does not work, by what you see.
 - [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md): the diagnostics bundle for
   bug reports: how to make it, what is in it, what is masked.
 
