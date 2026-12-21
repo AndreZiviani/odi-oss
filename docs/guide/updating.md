@@ -335,10 +335,12 @@ Which way you have depends on where the stock firmware is:
 | committed, and System > Firmware shows "Stock firmware" on the other partition | press **Try partition N** on it, confirm, then **Reboot** |
 | the stock firmware was written over by an update | only from your backup of the whole flash, by hand |
 
-- **Expect to stay on the stock firmware.** On the maintainer's sticks,
-  the stock firmware made itself the default every time it was started
-  this way. odi-oss is then still in its slot; to return to it, start it
-  on trial from the stock command line and commit it again, as in steps 5
+- **You may stay on the stock firmware.** The stock firmware has been
+  seen to make itself the default after it started this way, though not
+  on every start of every stick. If it did, the next reboot stays on the
+  stock firmware; if not, it returns to odi-oss. Either way odi-oss is
+  still in its slot. To return to it from the stock firmware, start it on
+  trial from the stock command line and commit it again, as in steps 5
   to 7 of
   ["Install from the stock firmware"](../../README.md#install-from-the-stock-firmware).
 - **The settings are shared.** The stock firmware uses the same serial
