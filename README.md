@@ -239,8 +239,9 @@ The documentation has two layers.
   the rest. Start at [`docs/guide/README.md`](docs/guide/README.md). The
   guides are the [glossary](docs/guide/glossary.md),
   [getting started](docs/guide/getting-started.md),
-  [settings](docs/guide/settings.md), [VLANs](docs/guide/vlans.md) and
-  [troubleshooting](docs/guide/troubleshooting.md).
+  [settings](docs/guide/settings.md), [VLANs](docs/guide/vlans.md),
+  [troubleshooting](docs/guide/troubleshooting.md) and
+  [updating](docs/guide/updating.md).
 - **Reference** pages are complete and detailed: every setting, every
   tool, the procedures with their edge cases, how the firmware works
   inside. They are listed under [Documentation](#documentation).
@@ -673,6 +674,9 @@ the timings and their conditions, and the remote-build option.
   needs.
 - [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md): what
   to check when something does not work, by what you see.
+- [`docs/guide/updating.md`](docs/guide/updating.md): updating to a new
+  release, committing it or going back, keeping the settings, and
+  returning to the stock firmware.
 - [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md): the diagnostics bundle for
   bug reports: how to make it, what is in it, what is masked.
 

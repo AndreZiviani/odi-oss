@@ -25,6 +25,9 @@ Read them in this order the first time. Later, open the one you need.
 - [When something does not work](troubleshooting.md): by what you see. No
   light, not registered, O5 but no internet, drops, a web UI that cannot
   be reached, the safe mode, and how to ask for help.
+- [Updating, going back, and keeping your settings](updating.md): how to
+  learn about a new release, install it as a trial, commit it or go back,
+  and return to the stock firmware.
 - [The diagnostics bundle](../DIAGNOSTICS.md): the one file to attach to a
   bug report. How to make it, what is in it, what it hides.
 

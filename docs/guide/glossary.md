@@ -176,18 +176,21 @@ replaces it in one of the stick's two slots.
 **Slot.** The stick's flash holds two complete firmware images, in slot 0
 and slot 1. You always write the one you are not running, so the running
 one stays untouched.
-More: [`README.md`](../../README.md#safety-model).
+More: [the updating guide](updating.md#what-an-update-does-to-the-two-slots);
+[`README.md`](../../README.md#safety-model).
 
 **Trial boot.** Starting a newly written image once, as a test. If it
 does not start, or nobody can reach it within a few minutes, the stick
 restarts into the image it ran before.
 More: ["Flash odi-oss safely"](getting-started.md#3-flash-odi-oss-safely)
 in the getting started guide;
-[`FLASHING.md`](../FLASHING.md#trial-booting-it).
+["Updated, now what"](updating.md#updated-now-what-commit-or-go-back) in
+the updating guide; [`FLASHING.md`](../FLASHING.md#trial-booting-it).
 
 **Commit.** Making the image you are trying the permanent one. Do it only
 after you have seen it work, because it removes the automatic way back.
-More: [`FLASHING.md`](../FLASHING.md#committing).
+More: ["Updated, now what"](updating.md#updated-now-what-commit-or-go-back)
+in the updating guide; [`FLASHING.md`](../FLASHING.md#committing).
 
 **Safe mode.** A recovery start, reached by cutting the power several
 times in a row, that lets you back into a stick whose password or port
