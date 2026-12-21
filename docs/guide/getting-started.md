@@ -458,6 +458,8 @@ The other guides:
   and which to leave alone.
 - [VLANs](vlans.md): the three VLAN choices, and how to find yours.
 - [When something does not work](troubleshooting.md): by what you see.
+- [Updating, going back, and keeping your settings](updating.md): the
+  next release, and the way back.
 - [Glossary](glossary.md): the words, each in one or two sentences.
 
 The reference:

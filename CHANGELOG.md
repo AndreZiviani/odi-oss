@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- Docs: a guide for the stick that already runs odi-oss,
+  `docs/guide/updating.md`, "Updating, going back, and keeping your
+  settings". In plain words: the bar that says a newer release exists (the
+  browser asks, the stick contacts nothing) and its switch under System >
+  Firmware; what to do before an update; the update from the web UI, button
+  by button (Upload, Write the uploaded image here, Try partition N, Reboot,
+  Commit to this image), and by ssh; that the first update writes over the
+  stock firmware unless it is done from the stock firmware, with the two
+  ways side by side; committing or going back after the trial; what happens
+  to the settings; the two kinds of backup; going back to the previous
+  release or to the stock firmware; and what a pre-release is and when to
+  install one. Two diagrams: the two slots at each step of an update, and
+  the decision after the trial. Linked from the guide index, the `README.md`
+  lists, the end of the getting started guide and the glossary entries for
+  slot, trial boot and commit.
 - Docs and the bug report form ask for the same things. The form said the
   firmware version is on the web UI's Status page; it is the "Image" line of
   the running partition under System > Firmware, or `cat /etc/version`
