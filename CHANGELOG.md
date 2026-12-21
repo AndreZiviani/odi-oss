@@ -11,6 +11,9 @@ listed here.
   started guide and `README.md` now say how to open the command line of the
   stock firmware (telnet, with the stock login), which no page on that path
   said, and that the first install needs `telnet` and `nc` on the computer.
+  The guide also says to keep that telnet window open until the flash is
+  done, because some stock firmwares accept only the first telnet connection
+  after a boot (`docs/FLASHING.md`, "Flashing").
   The backup before the first install is the whole flash, every partition
   (the guide said "the settings area", while the updating guide relies on
   that backup as the only copy of the stock firmware), and

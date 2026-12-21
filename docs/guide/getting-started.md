@@ -134,7 +134,10 @@ fibre side can reach it.
   address, with its own web page and its own login. Its command line is
   on telnet: `telnet 192.168.1.1`, with the login of the stock firmware
   (`admin` / `admin` unless someone changed it). The first install is
-  done there ([step 3](#3-flash-odi-oss-safely)).
+  done there ([step 3](#3-flash-odi-oss-safely)). Some stock firmwares
+  accept only the first telnet connection after a boot, so keep that
+  window open until the flash is done
+  ([FLASHING.md](../FLASHING.md#flashing)).
 
 Two ways to connect:
 
