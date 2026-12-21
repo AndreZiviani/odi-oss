@@ -533,7 +533,7 @@ flowchart TD
     ok -- no --> back["The stick resets and<br>starts the old image"]
     ok -- yes --> commit{Did you commit?}
     commit -- yes --> stay["The new image<br>starts every time"]
-    commit -- "no, and the stick<br>reboots" --> back
+    commit -- "no, and the<br>stick reboots" --> back
 ```
 
 **How to check.**
