@@ -14,9 +14,9 @@ Nothing in this repo touches a stick.
 
 On the build host: Docker, `bash`, GNU `make`, `git`, `curl`, `xz`, `gpg`,
 `gpgv` and `shasum` (the kernel fetch checks the tarball both ways), and
-about 20 GB free: the pulled toolchain images (the uclibc one is the
-largest), the kernel build volume (`odi-kbuild-618`), the kernel tree and
-`build/` about 1.7 GB each, and the other Docker images about 2.3 GB.
+about 20 GB free: the pulled toolchain images, the kernel build volume
+(`odi-kbuild-618`), the kernel tree and `build/` about 1.7 GB each, and the
+other Docker images about 2.3 GB.
 The containers are `amd64`; on any other host they run under emulation,
 which is slow for the toolchain and the kernel
 ([remote host](#building-on-a-remote-host)).
