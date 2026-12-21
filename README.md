@@ -379,8 +379,9 @@ odi-oss image. Each step names the section with the detail; read
 - [ ] which slot is running, that `sw_commit` names it, and that no trial
       is pending (`sw_tryactive=2`).
 
-1. **Back up the flash**, and keep the copy private: the `config`
-   partition holds the identity the OLT authenticates the line on, in
+1. **Back up the flash**, every partition (one `nc` pair each, the
+   `config` one below as the example), and keep the copy private: the
+   `config` partition holds the identity the OLT authenticates the line on, in
    clear text, and no image can rebuild it. With telnet only, the shell is
    one connection and `nc` a second one: the stick listens, the host
    connects, and a pull needs `-d` on the host or it is silently cut short
