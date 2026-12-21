@@ -76,7 +76,7 @@ activates the GPON MAC once `omcid` has registered.
 | path | what | read first |
 |---|---|---|
 | `Makefile` | the whole build and the gates; `make help` | `lint:` and `test-host:` |
-| `toolchain/` | gcc 16.2.0, binutils 2.47, uClibc-ng 1.0.59 for this CPU, built in a container into a Docker volume | [`toolchain/README.md`](../toolchain/README.md) |
+| `toolchain/` | which toolchain images the build uses: `images.env` (the digest pins) and `image.sh` (pulls them). gcc 16.2.0, binutils 2.47 and uClibc-ng 1.0.59 for this CPU are built in the odi-toolchain repository, not here | [`toolchain/README.md`](../toolchain/README.md) |
 | `kernel/618/fetch.sh`, `mainline/` | fetches and GPG-verifies linux-6.18.68; `mainline/` is the pristine tree (gitignored) | |
 | `kernel/618/patches/` | **only** edits to files mainline already has: 19 lines in 6 files today (`tools/kernel-footprint.sh`) | [`docs/KERNEL.md`](KERNEL.md) "Patches and the overlay" |
 | `kernel/618/debug/` | debug-only mainline edits, applied with `CRUMBS_CORE=1` | |
@@ -141,7 +141,7 @@ file by file against one built with the old pin.
 
 ### From a clean clone
 
-    git clone git@github.com:AndreZiviani/odi-oss.git && cd odi-oss
+    git clone https://github.com/AndreZiviani/odi-oss.git && cd odi-oss
     make image-all                 # out/image/<version>.tar, a few minutes on an 8-core x86_64 host
 
 The toolchain images bring their own kernel headers, so `kernel-tree` no
@@ -637,7 +637,7 @@ shape when you add one.
 `metricsd` sends one fixed batch of commands to `diag` per scrape and
 parses the output. The same exporter build also reads the **stock**
 firmware's `diag`, so those commands keep the stock syntax and output byte
-for byte. `make exporter-test` (inside `test-diag`) runs the batch in
+for byte. `make -C src/diag exporter-test` (part of `make test-diag`) runs the batch in
 `src/diag/test/exporter.txt` through the real binary under qemu, answered
 by a fake hardware layer, and compares the output with
 `src/diag/test/exporter.golden` (and once more without the trailing
@@ -1185,6 +1185,8 @@ added to `CONFIG_CMDLINE` takes effect after a kernel rebuild; U-Boot's
 | `odi_switch.stag8100` | `odi_switch.c` (bool, 0644) | S-VLAN TPID 0x8100 and the UNI out of S-VLAN uplink mode, for a line whose two tags both use TPID 0x8100 (`docs/SWITCH.md`, "S-VLAN TPID 0x8100"); applied after the module-load replay of `switch_init`, or at once when that has run; `/proc/odi_omci` `stag8100` says whether it read back | off (registers untouched) | boot (REBOOT class); `svlan-tpid.sh` writes it from `SVLAN_TPID_8100=1` | prod (through `SVLAN_TPID_8100`) |
 | `odi_switch.pon_isolate` | `odi_switch.c` (bool, 0644) | clear the CPU side from the PON port's isolation mask and the PON port from the CPU port's, so the switch never forwards a frame from the fibre to the CPU, nor one from the CPU to the fibre by lookup (`docs/SWITCH.md`, "PON port isolation"); `N` leaves both masks open, as the stock image does. The NIC drops non-OMCI frames from the PON port either way | on | boot (with the platform settings), or live: applied at once | prod (escape hatch) |
 | `odi_switch.mgmt_vlan` | `odi_switch.c` (uint, 0644) | the VID of the management VLAN of the host link, 0 none (`docs/SWITCH.md`, "The management VLAN"): ACL entry 6 takes the frames of that VID from the UNI to the CPU alone, entry 7 drops them from the PON, and its VLAN row keeps the host port out of the untag set, so the stick sends the VID tagged provisioned or not; 1 and past 4094 are refused, and a write the switch could not take fails and reads 0. Written by `network.sh` from `MGMT_VLAN` | 0 | boot (after the ACL clean of the platform step, before omcid), or live: applied at once, the old rules out first | prod |
+| `odi_switch.service_vids` | `odi_switch.c` (list, 0644) | the VLANs the OLT provisions for a service, a list of VIDs and ranges (`2,100-110`, empty for none); omcid writes it at the end of every rebuild of the bridge connections. The management VLAN never takes one of them: its rules are taken out while its VID is in the list and put back when it leaves (`docs/SWITCH.md`, "The management VLAN"). A list that does not parse changes nothing | empty | live, written by omcid | prod (omcid) |
+| `odi_switch.mgmt_vlan_clash` | `odi_switch.c` (read-only) | the management VLAN asked for, while a service of the OLT holds that VID and its rules are out; `0` when none. `network.sh vlan-status` reads it | -- | read at any time | prod |
 | `odi_switch.ds_sched` | `odi_switch.c` (bool, 0644) | schedule the UNI downstream queues, strict or weighted and the weight, from the OLT's class 277 rows (`docs/SWITCH.md`, "Downstream queues"); `N` leaves them all strict, weight 1, as the stock driver does. Read at each cmd 23, so a write covers the next provisioning and does not undo what is programmed | on | boot, or live for the next provisioning | prod |
 | `odi_switch.ds_steer` | `odi_switch.c` (bool, 0644) | the downstream rows of a bridge connection assign the internal priority of the queue their GEM port points at, so the frames land in that queue (`docs/SWITCH.md`, "Downstream queues"); `N` leaves every downstream frame in queue 0, as the stock driver does. Read at each cmd 25, so a write covers the flows provisioned after it | on | boot, or live for the next flows | prod |
 | `odi_switch.host_autoneg` | `odi_switch.c` (bool, 0644) | the 1000BASE-X auto-negotiation of the host port; `N` forces 1000BASE-X full duplex (`docs/SWITCH.md`, "Host port auto-negotiation"). `host-autoneg.sh` drives it from `HOST_AUTONEG`; set by hand it lasts until the next boot | on | boot (with the platform settings), or live: applied at once | prod (through `HOST_AUTONEG`) |
@@ -1283,12 +1285,14 @@ senders without `CAP_NET_ADMIN`.
    commit body.
 4. **Trial it on your own stick**, never on one carrying someone's only
    connection: stock committed in the other slot, `: >
-   /etc/config/breadcrumbs.on` first, `echo <host address> > confirm-arp`
+   /etc/config/breadcrumbs.on` first, `echo <host address> > /etc/config/confirm-arp`
    if you want an unreachable trial to revert, `sw_tryactive`, never `sw_commit` before it has run. Record what
    you saw.
 5. **Update the docs in the same change**: `docs/SETTINGS.md` for a
    setting, `docs/TOOLS.md` for a command, `docs/KERNEL.md` for a driver,
-   this file for a toggle or a trap, `CHANGELOG.md` when a release is cut.
+   this file for a toggle or a trap, and an entry under `## Unreleased` in
+   `CHANGELOG.md` (CI refuses a pull request without one, unless it is docs
+   or CI only).
 6. **Write down what you learned about the hardware** as a field note in
    `docs/kb/`: one claim per note, a title that states the claim, a
    one-paragraph summary, `*Last verified: <date>*`, then `## What`, `##

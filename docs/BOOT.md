@@ -179,8 +179,8 @@ reset: a trial that never answered still says how far it got
    panic from outside. Its first step is the host SerDes mode
    (`host-serdes.sh boot`, `HOST_SERDES`, `docs/SETTINGS.md`): Fiber 1G
    unless the key says otherwise, nothing written when the registers
-   already hold the mode, and in 2500BASE-X a boot watch left running in
-   the background. Then the host-port auto-negotiation
+   already hold the mode, and in 2500BASE-X and HiSGMII a boot watch left
+   running in the background. Then the host-port auto-negotiation
    (`/etc/scripts/host-autoneg.sh boot`), after `network.sh` has set the
    SerDes mode it changes one bit of: with `HOST_AUTONEG` unset it reads
    the key and returns; with it off it forces 1000BASE-X and leaves the boot watch running in the background
@@ -271,7 +271,11 @@ steps, running concurrently with the respawn entries just started.
 13. **The PON steps**, each one `/proc/odi_init` verb: `i2c 1`, `i2cen 1`,
     `laser`, then the host-side SFP EEPROM (not a verb), `gpon`, `rxsd`,
     `gpondrv`, `gpondev`, then the switch init, then `gponsn`, `gponpw` and
-    `gponact`.
+    `gponact`. Three more steps are in the list and do nothing unless their
+    key in `odi.conf` is `1` (`docs/SETTINGS.md`): `gpondg 1`
+    (`GPON_DYING_GASP`) and `gponkeep 1`, with `gponhold 1` when its marker
+    is there (`GPON_KEEP_DISABLE`), both between `gponpw` and `gponact`, and
+    `mcast-drop.sh boot` (`GPON_MCAST_DROP`, not a verb) after `gponact`.
 
     The host-side SFP EEPROM step runs `sfp-host-ddm.sh boot`: unless
     `SFP_HOST_DDM=0` or this is a safe-mode boot, it writes

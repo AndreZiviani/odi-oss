@@ -521,7 +521,7 @@ Which way back you have depends on where you are:
 | where you are | the way back | what it does not undo |
 |---|---|---|
 | on an uncommitted trial | any reboot or power cycle boots the stock slot again | settings saved on the shared config partition. The stock firmware's own management has been seen to write `sw_commit` by itself: read it back (`nv getenv sw_commit`) |
-| committed, stock still in the other slot | from a working shell, `nv setenv sw_tryactive OLD` and a reboot boot the stock slot. On the maintainer's sticks every such boot had stock write `sw_commit` to its own slot in both environment copies, so expect to stay on stock; `nv getenv sw_commit` under stock shows the copy it reads ([`docs/FLASHING.md`](docs/FLASHING.md)) | the same settings. Nothing sends a committed image back by itself |
+| committed, stock still in the other slot | from a working shell, `nv setenv sw_tryactive OLD` and a reboot boot the stock slot. The stock firmware has been seen to write `sw_commit` to its own slot, in both environment copies, after such a boot: repeatedly on one of the maintainer's sticks, and not on the other the one day it was watched. So the stick may stay on stock: read `sw_commit` back before you reboot or flash from the stock firmware; `nv getenv sw_commit` under stock shows the copy it reads ([`docs/FLASHING.md`](docs/FLASHING.md)) | the same settings. Nothing sends a committed image back by itself |
 | after the first update | the update normally went into the slot that held the stock firmware, so the way back is the odi-oss release you left | the stock image is then gone from the stick; your flash backup is the only copy |
 
 **Updating** is the same procedure with this firmware in the place of the

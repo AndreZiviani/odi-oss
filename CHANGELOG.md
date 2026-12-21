@@ -30,6 +30,39 @@ listed here.
   host test, `make test-rcs`, `make image`, a trial), and `docs/BUILDING.md`
   says `make lint` and `make test-host` run on the host and need
   `shellcheck`, a C compiler and Python 3.
+- Docs: the reference pages checked against the code once more.
+  The troubleshooting guide said "Try partition N" reboots the stick; in the
+  web UI it only arms the trial, and Reboot is a separate button on the same
+  page, so "How to try again" has both steps. `docs/BOOT.md`: the host port
+  boot watch runs in HiSGMII as well as 2500BASE-X, and stage 13 names the
+  three opt-in PON steps it left out (`GPON_DYING_GASP`, `GPON_KEEP_DISABLE`,
+  `GPON_MCAST_DROP`). `docs/HACKING.md`: the toolchain is pulled as images,
+  not "built in a container into a Docker volume"; the kernel parameter table
+  gains `odi_switch.service_vids` and `odi_switch.mgmt_vlan_clash`; the
+  exporter contract test is `make -C src/diag exporter-test` (there is no
+  such target at the top); a change adds its `CHANGELOG.md` entry itself, not
+  "when a release is cut"; `confirm-arp` is written with its path.
+  `AGENTS.md`: `rcS.pon` confirms the boot to the watchdog, through
+  `rcs-lib.sh`, not `rcS`. `docs/BUILDING.md` and `docs/HACKING.md` clone over
+  https like `README.md`, so no GitHub ssh key is needed.
+  `docs/FLASHING.md` uses v1.21.0 as its example release. `README.md`, "Going
+  back, and updating": the stock firmware making itself the default after a
+  one-shot boot of it is what was seen, repeatedly on one stick and not on
+  the other, not what "every such boot" does; check `sw_commit` before
+  flashing from the stock firmware.
+- Safe mode: the header comment of `safe-mode.sh` names all three keys a safe
+  mode reached by short boots removes (`HOST_AUTONEG=off`, a `HOST_SERDES`
+  mode other than `fiber1g`, `OMCI_UNI_LOCK=1`); it left the last one out. A
+  comment only, nothing changes on the stick.
+- Build: `make lint` now checks the busybox, dropbear and iproute2 versions
+  the docs state against `packages/*/build.sh` (their rows of the component
+  table in `docs/LICENSING.md`, and the dropbear version in `docs/ACCESS.md`).
+  `tools/check-doc-pins.sh` covered only the kernel and the confd and metricsd
+  tags, so the docs said dropbear 2026.94 for a while after the pin moved to
+  2026.95 and the check passed. `tools/bump-deps.sh` moves those lines when it
+  bumps a package, and the weekly bump commits the two files, so its pull
+  request stays green. Tests: `test/check_doc_pins_test.sh` (new, part of
+  `make test-host`) and `test/bump_deps_test.sh`.
 - Docs: a guide for the stick that already runs odi-oss,
   `docs/guide/updating.md`, "Updating, going back, and keeping your
   settings". In plain words: the bar that says a newer release exists (the
