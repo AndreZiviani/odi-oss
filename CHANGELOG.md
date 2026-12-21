@@ -14,8 +14,8 @@ listed here.
   type and the OLT vendor if known, as the `README.md` inside the bundle
   already does, and say why. `docs/QUALIFICATION.md` says why its matrix
   carries no OLT make while the form asks for it, and its hardware v06 row
-  names the last check of the ISP2 stick this repository records (the
-  v1.21.0-beta.7 candidate, 2026-12-12) in place of a build of 2026-11-10.
+  names the last check of the ISP2 stick (the v1.21.0 release,
+  2026-12-15) in place of a build of 2026-11-10.
 - Docs: `docs/SETTINGS.md` names the web UI as the web UI does, and its
   safe-mode list is complete. The "UI label" column of the settings table
   carries the labels of the pinned web UI (27 differed: `HOST_SERDES` is
