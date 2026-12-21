@@ -52,7 +52,7 @@ to find the part of this page to read.
 
 ```mermaid
 flowchart TD
-    start(["Something does<br>not work"]) --> ui{"Does the web UI<br>open?"}
+    start(["Something does<br>not work"]) --> ui{"Does the<br>web UI open?"}
     ui -- no --> reach["Cannot reach<br>the web UI"]
     ui -- yes --> light{Link check: Light}
     light -- fails --> nolight["No light on<br>the fibre"]
