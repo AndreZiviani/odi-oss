@@ -92,7 +92,7 @@ badge of the setting.
 
 ```mermaid
 flowchart LR
-  save["Save<br>changes"] --> live["Live<br>applied at once,<br>nothing is<br>interrupted"]
+  save["Save<br>changes"] --> live["Live applied<br>at once, nothing<br>is interrupted"]
   save --> restart["Service restart<br>one program<br>restarts,<br>internet stays up"]
   save --> internet["Interrupts internet<br>saved, not yet<br>in force"]
   save --> reboot["Reboot<br>saved, not yet<br>in force"]
