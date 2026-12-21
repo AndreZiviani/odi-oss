@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- Docs: the flowchart and state diagrams in the README, BOOT.md, SWITCH.md
+  and the guides no longer lose the end of a long label. GitHub draws a
+  label on one line and wraps it only when its measured width equals the
+  wrap width exactly; at some browser zoom levels (90% and 175% in Chrome,
+  among others) the two differ by a fraction of a pixel, the label stays on
+  one line and is cut at the box edge. Each such diagram now starts with an
+  init line whose `themeCSS` makes the label wrap by CSS, whatever was
+  measured; the labels themselves are unchanged. `make lint` checks that
+  every flowchart and state diagram has the line (`docs/HACKING.md`, "Repo
+  rules").
 - `omcli mib 171`: the "tagging" lines now say what each row matches, not
   only what it does: the VLAN and priority of the tag it filters on (the outer
   and the inner for a double-tag row) and the EtherType if it names one, e.g.

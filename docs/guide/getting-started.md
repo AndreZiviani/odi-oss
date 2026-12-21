@@ -9,6 +9,7 @@ The picture shows the whole way, with the step of this page that covers
 each part:
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
     need["1. Collect what you need"] --> reach["2. Reach the stick"]
     reach --> flash["3. Back up, write odi-oss to the spare slot, trial boot"]
@@ -153,6 +154,7 @@ Two ways to connect:
 The picture shows both ways, with the example addresses from above:
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TB
     subgraph direct["Directly"]
         direction LR
@@ -216,6 +218,7 @@ The picture shows the same idea as a path: the only way to stay on the new
 image is to see it work and commit it.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
     run["The old firmware runs in one slot"] --> write["Write odi-oss to the spare slot"]
     write --> trial["Trial boot: the new slot starts once"]

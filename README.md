@@ -83,6 +83,7 @@ The picture shows where the stick sits: it takes the fibre itself, inside
 your router, in place of the ISP's box.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TB
     subgraph before["With the ISP's box"]
         direction LR

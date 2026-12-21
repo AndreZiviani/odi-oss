@@ -551,6 +551,15 @@ lint:
 	@echo "documentation links and anchors resolve: clean"
 	@./tools/check-doc-pins.sh
 	@echo "documented version pins match the code: clean"
+	@# GitHub wraps a flowchart or state diagram label only when its measured
+	@# width equals the wrap width exactly, which fails at some browser zoom
+	@# levels: the label then stays on one line and is cut at the box edge.
+	@# The init line makes it wrap by CSS (docs/HACKING.md, "Repo rules").
+	@if git grep -n -A1 -E '^ *```mermaid' -- '*.md' | grep -E '^[^:]+-[0-9]+- *(flowchart|graph|stateDiagram)'; then \
+		echo "lint: a flowchart or state diagram above does not start with the init line that makes its labels wrap (docs/HACKING.md, Repo rules)" >&2; \
+		exit 1; \
+	fi
+	@echo "diagram labels wrap by CSS: clean"
 	@# REUSE: every file has a copyright and a license, in its header or in
 	@# REUSE.toml, and every license used has its text in LICENSES/. The tool
 	@# is optional locally (pip install --require-hashes -r

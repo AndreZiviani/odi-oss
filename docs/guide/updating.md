@@ -80,6 +80,7 @@ The picture shows the two slots at each step. "Default" is what the web UI
 calls "Committed": the slot the stick starts when nothing else is asked.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
     s1["1. Before<br>Slot A: your release, running, default<br>Slot B: the other image"]
     s2["2. Written<br>Slot A: your release, running, default<br>Slot B: the new release, not started yet"]
@@ -237,6 +238,7 @@ What to know:
 ## Updated, now what: commit or go back
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
 flowchart TD
     trial["The new release starts as a trial"] --> reach{"Can you open the web UI within five minutes?"}
     reach -- no --> auto["Do nothing. The stick restarts by itself into the image it ran before"]

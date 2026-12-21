@@ -1132,6 +1132,17 @@ Each of these has cost real time. The pointer says where the evidence is.
   hostname or user, and nothing may depend on directory order or the host
   umask. A new build step that embeds one of those breaks
   `tools/compare-images.sh`; `docs/BUILDING.md`, "Reproducible builds".
+- **A flowchart or state diagram starts with the label-wrap line**, right
+  after the opening fence:
+  `%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%`.
+  GitHub draws a label on one line, about 120 px wide in a box and 200 px
+  on an arrow, and wraps it only when its measured width equals that
+  number exactly. At some browser zoom levels it does not, and the label
+  is cut at the box edge. The line makes every label wrap by CSS, so
+  write a label as plain text and leave the breaking to the renderer; a
+  `<br>` is for a break the meaning needs. GitHub has no repo-wide diagram
+  configuration, hence one line per diagram; `make lint` checks it is
+  there. Sequence diagrams do not need it.
 
 ## Feature toggles
 
