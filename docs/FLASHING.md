@@ -238,7 +238,8 @@ at a time and verify each before the next:
 - **The bootloader (`boot`)**: do not restore it unless it is damaged. A
   power cut or a bad write during the erase leaves a stick that does not
   boot at all, and this tree has no way to bring one back (see "If it does not
-  come up": recovery needs the board's UART header).
+  come up": recovery needs the UART on the board, which means opening the
+  stick).
 - **The config partition (`config`)**: it is mounted, and a raw write under a
   mounted jffs2 is not safe. Restore settings with the web UI's Restore (or
   the copy `tools/config-backup.sh` keeps, `docs/SETTINGS.md`), which carries
@@ -583,9 +584,9 @@ on the ssh `PATH`) to clear the banner and the metric without a reboot.
 
 ## If it does not come up
 
-There is no serial console on this device, so a trial that never answers on
-the network is otherwise indistinguishable from one that never booted at
-all.
+There is no serial console without opening the stick (the UART is on the
+board, with no connector), so a trial that never answers on the network is
+otherwise indistinguishable from one that never booted at all.
 
 - **Turn on breadcrumbs before the trial, from the currently running
   stick**: `: > /etc/config/breadcrumbs.on`. `rcS` and `rcS.pon` then
@@ -626,8 +627,9 @@ all.
     boot counter says which boot of ours it was.
 - **Power-cycle the stick** if nothing else answers after a few minutes —
   see "What this catches" above for why that alone can be enough.
-- If both slots end up unbootable, recovery needs the board's UART header;
-  there is no other way in. This is the reason for every rule above, and the
+- If both slots end up unbootable, recovery needs the UART on the board
+  (the stick opened, wires on the board: there is no connector); there is
+  no other way in. This is the reason for every rule above, and the
   reason to never commit an image you have not actually watched come up.
 
 ## What answers what, once you are in

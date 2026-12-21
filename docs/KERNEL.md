@@ -880,7 +880,8 @@ The NIC reboot notifier stops its DMA on these paths too.
 
 ## The DRAM ramlog console
 
-This device has no serial console, so a boot that never comes up on the
+This device has no serial console you can reach without opening it (its
+UART has no connector), so a boot that never comes up on the
 network leaves nothing to look at — unless something outside the network
 stack recorded it. `odi_ramlog.c` (`CONFIG_ODI_RAMLOG`) is a `struct console`
 driver that mirrors every kernel console line into two fixed physical DRAM

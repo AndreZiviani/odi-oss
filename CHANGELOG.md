@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- Docs: facts that two pages gave differently now agree with the build.
+  dropbear is 2026.95 in `docs/ACCESS.md` and `docs/LICENSING.md`, the
+  version `packages/dropbear/build.sh` pins (both said 2026.94). The serial
+  console is described the same way in `docs/ACCESS.md`, `docs/FLASHING.md`
+  and `docs/KERNEL.md` as in `docs/HACKING.md`: the stick has a UART, on the
+  board, with no connector, so there is no console without opening it
+  (FLASHING called it a "UART header" in two places and said there is no
+  serial console in a third). `docs/COMPARISON.md` counts 24 stock settings
+  offered for editing, as the other pages do (it said 22). `docs/ACCESS.md`
+  says how the web UI really signs in: a browser uses the sign-in page and
+  a session cookie, and HTTP Basic is what scripts and `curl` send (it said
+  HTTP Basic only).
 - OMCI: an upstream GEM port CTP that names a priority queue (ME 277) of another
   T-CONT than its own is now served. Some OLTs name, for the second T-CONT of a
   line, a queue that hangs off the first; the flow was never built (`gem N has no
