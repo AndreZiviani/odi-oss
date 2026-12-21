@@ -14,6 +14,27 @@ listed here.
   save does for each badge, when a VLAN change waits, and how the two images
   share one store of settings. Each part links the section of
   `docs/SETTINGS.md` with the detail; the reference is unchanged.
+- Docs: `docs/guide/getting-started.md`, a plain-language page for home users,
+  from a stick and an image to a working line: what to have at hand, how to
+  reach the stick, the two slots and the trial boot, the first login and the
+  setup wizard, the line identity, the VLAN choice, how to read the Status
+  page, and what to send when it does not work, with diagrams of the whole
+  way, of the two ways to reach the stick and of the trial boot. It explains
+  the ideas and links to the reference pages for the exact steps; those are
+  unchanged.
+- Documentation: a plain-language layer on top of the reference pages. The
+  top of `README.md` is now a front door for a new user: what odi-oss is, who
+  it is for, what it can do, whether it will work (stick, line, router), what
+  is needed, how to start, where to get help, and how the documentation is
+  split into guides and reference. `docs/guide/README.md` is the index of the
+  guides and `docs/guide/glossary.md` explains the words a newcomer meets (ONT
+  and ONU, OLT, PON, GPON, SFP stick, serial number and its cloning, PLOAM
+  password, LOID, the states O1 to O7, OMCI, T-CONT, GEM port, VLAN, slot,
+  trial boot, commit, safe mode), with diagrams of where the stick sits, of
+  the OLT and its ONUs, and of the states. Nothing was removed from
+  `README.md`: the hardware facts of its old opening paragraph are under
+  "Highlights" and "Supported hardware", and the reference pages are
+  unchanged.
 - OMCI: an extended VLAN table (class 171) with a row that discards every
   single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
   untagged frames is applied, no longer left transparent. Some OLTs send that
