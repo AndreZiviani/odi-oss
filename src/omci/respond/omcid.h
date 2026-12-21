@@ -646,6 +646,8 @@ void ev_sw_image(const char *op, uint16_t inst, long size, unsigned window,
  * `used` instead: logged once per code for the life of the process. */
 void ev_vlan_fwdop(uint16_t inst, uint8_t code, uint8_t used);
 void ev_vlan_fwdop_override(uint16_t inst, uint8_t code, uint8_t used);
+void ev_us_queue(uint16_t gem, uint16_t ctp, uint16_t tcont, uint16_t named,
+		 uint16_t used);
 /* An OLT lock or unlock of an Ethernet UNI, or a lock a MIB reset or start
  * undid (apply_uni.c): event=uni_lock, once per change of a port's state. */
 void ev_uni_lock(uint16_t inst, int port, const char *action);

@@ -216,7 +216,8 @@ struct us_flow_plan {
 	uint16_t ctp;
 	uint16_t port;
 	uint16_t tcontMe;
-	uint16_t pqMe;
+	uint16_t pqMe;                   /* the queue it is served by (us_ctp_queue()) */
+	uint16_t namedMe;                /* the queue the CTP names */
 	uint16_t flow_id;
 };
 
@@ -423,6 +424,39 @@ static void us_queue_rates(struct us_queue *q, unsigned nq,
 			"(OMCI_GEM_US_RATE not 1)\n", (long)ignored);
 }
 
+/* The queue an upstream GEM CTP is served by. G.988 9.2.3 gives the CTP a
+ * T-CONT pointer (attribute 2) and, with traffic management option 2, a
+ * priority queue pointer (attribute 4); the queue names its own T-CONT
+ * through its RelatedPort. When the two disagree (some OLTs name for the
+ * second T-CONT of a line a queue that hangs off the first), the CTP wins:
+ * its T-CONT is the one the OLT grants bandwidth on for this GEM port, so
+ * the flow goes on a queue of that T-CONT, the one in the same position as
+ * the queue named: the same type and the same priority (strict) or weight
+ * (WRR), the choice us_queue_bound() already makes for a flow whose queue
+ * is not programmed. A queue the CTP names on its own T-CONT is kept as it
+ * is, and so is a pointer when no queue of the T-CONT matches (the rebuild
+ * then reports it as it always did). Every reader of attribute 4 goes
+ * through this, so the rebuild and omcli check agree. */
+static uint16_t us_ctp_queue(uint16_t tcontMe, uint16_t pqMe)
+{
+	struct us_queue named, cand;
+
+	if (!us_queue_decode(pqMe, &named) || named.tcontMe == tcontMe)
+		return pqMe;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+
+		if (!r || r->classId != OMCI_ME_PRIORITY_QUEUE || r->inst == pqMe ||
+		    !us_queue_decode(r->inst, &cand) || cand.tcontMe != tcontMe)
+			continue;
+		if (cand.wrr == named.wrr &&
+		    (named.wrr ? cand.weight == named.weight
+			       : cand.priority == named.priority))
+			return r->inst;
+	}
+	return pqMe;
+}
+
 /* Does an upstream GEM port CTP name this class-277 queue? Only such a
  * queue is in the plan, so only its Set dirties it: ISP1 Sets 72 queues,
  * and each would otherwise rerun the delete-and-recreate transaction. */
@@ -439,8 +473,23 @@ int us_queue_referenced(uint16_t pqMe)
 		if (!r || r->classId != OMCI_ME_GEM_PORT_CTP)
 			continue;
 		dir = row_u32(r, ctp, 3);
-		if ((dir == 1 || dir == 3) && row_u32(r, ctp, 4) == pqMe)
+		if (dir != 1 && dir != 3)
+			continue;
+		if (row_u32(r, ctp, 4) == pqMe)
 			return 1;
+		/* A queue on the T-CONT of a CTP that names a queue of another
+		 * one (us_ctp_queue()): it is, or with a Set could become, the
+		 * one the flow goes on, and a Set that takes the present one
+		 * off the priority of the queue named must move the flow too. */
+		{
+			struct us_queue named, q;
+			uint16_t t = (uint16_t)row_u32(r, ctp, 2);
+
+			if (us_queue_decode((uint16_t)row_u32(r, ctp, 4), &named) &&
+			    named.tcontMe != t && us_queue_decode(pqMe, &q) &&
+			    q.tcontMe == t)
+				return 1;
+		}
 	}
 	return 0;
 }
@@ -1080,7 +1129,8 @@ void us_qos_rebuild(void)
 		flows[nf].ctp = r->inst;
 		flows[nf].port = (uint16_t)row_u32(r, ctp, 1);
 		flows[nf].tcontMe = (uint16_t)row_u32(r, ctp, 2);
-		flows[nf].pqMe = (uint16_t)row_u32(r, ctp, 4);
+		flows[nf].namedMe = (uint16_t)row_u32(r, ctp, 4);
+		flows[nf].pqMe = us_ctp_queue(flows[nf].tcontMe, flows[nf].namedMe);
 		id = flow_find(0, flows[nf].port);
 		flows[nf].flow_id = id < 0 ? 0xffff : (uint16_t)id;
 		if (id >= 0)
@@ -1306,6 +1356,9 @@ void us_qos_rebuild(void)
 			"queue %d -> %d\n", apply_hw ? "hw" : "dry",
 			(long)f.gem_port, (long)f.flow_id, (long)flows[i].tcontMe,
 			(long)f.tcont, (long)f.queue, rc);
+		if (flows[i].namedMe != flows[i].pqMe)
+			ev_us_queue(flows[i].port, flows[i].ctp, flows[i].tcontMe,
+				    flows[i].namedMe, flows[i].pqMe);
 		if (rc == 0) {
 			fp->gem = flows[i].port;
 			fp->tcontMe = bound->tcontMe;
@@ -1777,7 +1830,9 @@ static void chk_queue_plan(void)
 		if (dir != 1 && dir != 3)
 			continue;
 		nf++;
-		us_queue_add(chk_mib_q, &chk_mib_n, (uint16_t)row_u32(r, ctp, 4));
+		us_queue_add(chk_mib_q, &chk_mib_n,
+			     us_ctp_queue((uint16_t)row_u32(r, ctp, 2),
+					  (uint16_t)row_u32(r, ctp, 4)));
 	}
 	for (unsigned i = 0; i < chk_mib_n; i++) {
 		unsigned count = 0;
@@ -1951,7 +2006,8 @@ static void chk_queues(void)
 			uint32_t dir, c, p;
 
 			if (!r || r->classId != OMCI_ME_GEM_PORT_CTP ||
-			    (uint16_t)row_u32(r, ctp, 4) != h->meId)
+			    us_ctp_queue((uint16_t)row_u32(r, ctp, 2),
+					 (uint16_t)row_u32(r, ctp, 4)) != h->meId)
 				continue;
 			dir = row_u32(r, ctp, 3);
 			if ((dir == 1 || dir == 3) && gem_us_rate_on() &&
@@ -2024,7 +2080,9 @@ static void chk_us_flows(void)
 		}
 		seen[slot] = 1;
 		out_fmt(" flow %d", (long)slot);
-		b = us_queue_bound((uint16_t)row_u32(r, ctp, 2), (uint16_t)row_u32(r, ctp, 4));
+		b = us_queue_bound((uint16_t)row_u32(r, ctp, 2),
+				    us_ctp_queue((uint16_t)row_u32(r, ctp, 2),
+						 (uint16_t)row_u32(r, ctp, 4)));
 		m = b ? chk_mib_queue(b->meId) : 0;
 		tp = b ? tc_prog_find(b->tcontMe) : 0;
 		pq = tp ? chk_pq(tp->index, b->ordinal) : -1;

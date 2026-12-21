@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an upstream GEM port CTP that names a priority queue (ME 277) of another
+  T-CONT than its own is now served. Some OLTs name, for the second T-CONT of a
+  line, a queue that hangs off the first; the flow was never built (`gem N has no
+  queue ... on tcont ...` in the omcid log, no upstream flow, so PPPoE never left,
+  and `omcli check` listed the port as not set up). The flow now goes on the queue
+  of the CTP's own T-CONT with the same priority, `omcli check` expects it there,
+  and omcid logs `event=us_queue ... result=other_tcont` once. A Set of a queue of
+  that T-CONT rebuilds the upstream, as one of the queue named does. A CTP that
+  names a queue of its own T-CONT is built as before. Refs #639
 - Docs: each reference page under `docs/` (SWITCH, KERNEL, TOOLS, HACKING,
   BOOT, BUILDING, CROSS-COMPILING, LICENSING, SETTINGS, FLASHING, ACCESS,
   QUALIFICATION, IMPROVEMENTS, COMPARISON) now opens with a short "In short"

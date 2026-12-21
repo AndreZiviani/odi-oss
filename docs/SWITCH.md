@@ -938,6 +938,21 @@ is torn down (its flows, then its queues) and built again alone. Only a
 change of the PLOAM Alloc-ID list tears everything down, since the CAM
 rows, and so the T-CONT indexes, may have moved.
 
+A GEM port CTP (ME 268) names its T-CONT (attribute 2) and, with traffic
+management option 2, a priority queue (attribute 4), and the queue names its
+own T-CONT through its RelatedPort. When the two disagree, the CTP wins: its
+T-CONT is the one the OLT grants bandwidth on for that GEM port (G.988
+9.2.3). Some OLTs name for the second T-CONT of a line a queue that hangs off
+the first (queue 0x8001, priority 6 of T-CONT 0x8000, for a CTP on T-CONT
+0x8001). The flow then goes on the queue of the CTP's T-CONT with the same
+type and the same priority (strict) or weight (WRR), here 0x8009, priority 6
+of 0x8001, and omcid logs `event=us_queue ... result=other_tcont` once. The
+priority is kept because it is the only property of the named queue that
+means anything on another T-CONT, and it is the match the rebuild already
+makes for a flow whose queue is not programmed. When no queue of the T-CONT
+matches, the flow is left without one, as before. `omcli check` applies the
+same choice.
+
 `/proc/odi_gpon/ponq` reads these registers back (every one above but
 `DRN_CMD`, plus `US_GEM_PORT_MAP`) next to what cmd 21 and 25 recorded,
 and `omcli check` compares them, with `/proc/odi_gpon/cam`, against what

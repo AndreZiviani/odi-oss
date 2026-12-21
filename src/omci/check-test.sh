@@ -229,5 +229,78 @@ check "a flow bound to a stand-in queue is ok" "$got" \
       "us gem 1710 (ctp 0006) flow N: ok"
 
 omcid_stop "$pid"
+
+# The shape of a provisioning by some OLTs (#639): two T-CONTs, each with an
+# Alloc-ID set over OMCI, ONU-G traffic management option 2, and a CTP on
+# the second T-CONT that names a queue hanging off the first (queue 0x8001,
+# RelatedPort 0x80000006), where the queues of its own T-CONT are 0x8008 and
+# up. The flow must go on the queue of T-CONT 0x8001 with the same priority
+# (0x8009, priority 6), and check must call it ok; the first CTP, which names
+# a queue of its own T-CONT, is built as before.
+fr() {	# fr <tci> <header after the tci> <contents>: pad to 48 bytes
+	_f="$1$2$3"
+	printf '%s%0*d' "$_f" $((96 - ${#_f})) 0
+}
+cam2() {
+	printf 'alloc_cam 0 hw 1029 recorded 1029\nalloc_cam 1 hw 261 recorded 261\n'
+	printf 'alloc_cam 16 hw 26 recorded 26\nalloc_cam_valid 3\n'
+	printf 'gem_cam 0 hw 139 type 0x03\ngem_cam 1 hw 140 type 0x03\ngem_cam 64 hw 26 type 0x03\ngem_cam_valid 3\n'
+}
+printf 'state 5 (O5)\nalloc_ids 2 1029 261\n' > "$D/status"
+: > /tmp/omcid-check2.log
+$Q respond/build/omcid -w 12 -c "$CAPS" -g "$D/status" > /tmp/omcid-check2.log 2>&1 &
+pid=$!
+omcid_up /tmp/omcid-check2.log
+inject_wait /tmp/omcid-check2.log "$(fr 0101 480a01068000 80000405)"
+inject_wait /tmp/omcid-check2.log "$(fr 0102 480a01068001 80000105)"
+tci=0103
+for q in 8000:80000007 8001:80000006 8008:80010007 8009:80010006; do
+	inject_wait /tmp/omcid-check2.log "$(fr "$tci" 480a0115${q%%:*} 0400${q##*:})"
+	tci=$(printf '%04x' $((0x$tci + 1)))
+done
+inject_wait /tmp/omcid-check2.log "$(fr 0110 440a010c0002 008b8000038000)"
+inject_wait /tmp/omcid-check2.log "$(fr 0111 440a010c0003 008c8001038001)"
+settled /tmp/omcid-check2.log
+
+got=$(grep 'gem 140 us flow' /tmp/omcid-check2.log | tail -1 | sed 's/ flow [0-9]*//; s/^ *//')
+check "a CTP naming a queue of another T-CONT goes on its own T-CONT, same priority" "$got" \
+      "[dry] gem 140 us tcont me 32769 index 1 queue 0 -> 0"
+got=$(grep -c 'gem 140 has no queue' /tmp/omcid-check2.log)
+check "and is not left without a flow" "$got" "0"
+got=$(grep '^event=us_queue' /tmp/omcid-check2.log | sed 's/^event=//')
+check "the substitution is logged once" "$got" \
+      "us_queue gem=140 ctp=3 tcont=32769 named=32769 used=32777 result=other_tcont"
+got=$(grep 'gem 139 us flow' /tmp/omcid-check2.log | tail -1 | sed 's/ flow [0-9]*//; s/^ *//')
+check "the consistent CTP is built as before" "$got" \
+      "[dry] gem 139 us tcont me 32768 index 0 queue 0 -> 0"
+
+cam2 > "$D/cam"
+{
+	printf 'tcont 0 en 1 qmap 0x00000001 block 0+1\ntcont 1 en 1 qmap 0x00000002 block 1+1\n'
+	printf 'tcont 16 en 1 qmap 0x00000001 block -\n'
+	printf 'queue 0 wfq 0 weight 1 cir 0 pir 262143\nqueue 1 wfq 0 weight 1 cir 0 pir 262143\n'
+	printf 'queue 64 wfq 0 weight 1 cir 0 pir 262143\n'
+	printf 'flow 0 valid 1 gem 139 queue 0 recorded 1\nflow 1 valid 1 gem 140 queue 1 recorded 1\n'
+	printf 'flow 64 valid 1 gem 0 queue 64 recorded 0\n'
+} > "$D/ponq"
+got=$($Q cli/build/omcli check 2>&1 | grep '^us gem' | sed 's/ flow [0-9]*/ flow N/')
+check "check calls both flows ok, the one on the stand-in queue too" "$got" \
+"us gem 139 (ctp 0002) flow N: ok
+us gem 140 (ctp 0003) flow N: ok"
+got=$($Q cli/build/omcli check 2>&1 | grep '^queue')
+check "and the queue it uses, not the one the CTP names" "$got" \
+"queue me 8000 tcont 0 ordinal 0 (queue 0): ok
+queue me 8009 tcont 1 ordinal 0 (queue 1): ok"
+
+# The queue that stands in is Set off the priority of the queue the CTP
+# names: that Set must rebuild the upstream (a queue the plan does not hold
+# is not referenced otherwise), so the flow is not left on a queue that no
+# longer matches.
+n=$(grep -c 'us qos' /tmp/omcid-check2.log)
+inject_wait /tmp/omcid-check2.log "$(fr 0130 480a01158009 040080010005)"
+wait_for /tmp/omcid-check2.log 'us qos' 30 $((n + 1))
+got=$(grep 'gem 140' /tmp/omcid-check2.log | tail -1 | sed 's/^ *//')
+check "and the flow has no queue now" "$got" "[hw] gem 140 has no queue 8001 on tcont 8001"
+omcid_stop "$pid"
 rm -rf "$D" /var/config/odi.conf
 suite_exit
