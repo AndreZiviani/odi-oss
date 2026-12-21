@@ -24,6 +24,7 @@ that fibre, so each one sends only in the time slots the OLT gives it.
 The picture shows one OLT serving several homes through a splitter:
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart LR
     olt["OLT, at the ISP"] -- "one fibre" --> split{{"Splitter, no power"}}
     split --> a["ONT or stick, home 1"]
@@ -98,6 +99,7 @@ and the most common ways back down. The
 detailed one, with the timeouts.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 stateDiagram-v2
     O1: O1 Initial
     O2: O2 Standby

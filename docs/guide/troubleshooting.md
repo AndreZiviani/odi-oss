@@ -51,6 +51,7 @@ The diagram below shows the same path as the table: follow it from the top
 to find the part of this page to read.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
     start(["Something does<br>not work"]) --> ui{"Does the<br>web UI open?"}
     ui -- no --> reach["Cannot reach<br>the web UI"]
@@ -94,6 +95,7 @@ detailed picture, with the timeouts. The
 most common paths.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 stateDiagram-v2
     direction TB
     O1 --> O2: light found
@@ -310,6 +312,7 @@ itself, or the link between the stick and your router.
 The diagram below shows how those three rows point to the cause.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
     drop([The internet dropped]) --> up{Uptime short?}
     up -- yes --> restart["The stick restarted:<br>read Last restart"]
@@ -527,6 +530,7 @@ The diagram below shows the same thing: every path that does not end in a
 commit leads back to the old image.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
     write["New image written to<br>the other partition"] --> trial["Trial: the new image<br>starts once"]
     trial --> ok{"Does it start, and<br>do you reach it<br>within 5 minutes?"}

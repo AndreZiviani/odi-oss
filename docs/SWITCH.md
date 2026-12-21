@@ -11,6 +11,7 @@
 The path of a frame, to place the names used below:
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart LR
     R["Router<br>(the host)"] <-->|SFP edge| U["UNI<br>port 0"]
     subgraph stick["The stick"]

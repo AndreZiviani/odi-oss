@@ -63,6 +63,7 @@ The diagram shows the same map: the subtabs of the Config tab, and the two
 subtabs of the System tab that hold settings.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart LR
   config["Config tab"] --> line["Line"]
   config --> vlan["VLAN"]
@@ -91,6 +92,7 @@ The diagram shows the same four cases: what happens after a save, by the
 badge of the setting.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart LR
   save["Save<br>changes"] --> live["Live applied<br>at once, nothing<br>is interrupted"]
   save --> restart["Service restart<br>one program<br>restarts,<br>internet stays up"]
@@ -217,6 +219,7 @@ change first.
 The diagram shows what happens to a Live VLAN change in each case.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
   v["You save a<br>VLAN change"] --> q{"Is a line identity<br>change saved and<br>not yet applied?"}
   q -->|No| now["Applied at once<br>the stick stays on<br>the line"]
@@ -459,6 +462,7 @@ The diagram shows it: an update writes one image, and both images read the
 one store of settings.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
   update["Firmware update"] -->|writes one image| a
   subgraph fw["Firmware: two images"]

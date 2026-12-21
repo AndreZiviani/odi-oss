@@ -29,6 +29,7 @@ The diagram shows four services, each on a VLAN of its own, sharing one
 fibre.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart LR
   internet["Internet<br>VLAN 10"] --> fibre(["One fibre"])
   tv["TV<br>VLAN 20"] --> fibre
@@ -183,6 +184,7 @@ Start from how the line worked before.
 The diagram asks the same questions as the table, from the top row down.
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
   q1(["Did the stick<br>already work on this<br>line with its stock<br>firmware?"])
   q1 -->|No| q2(["Did you have the<br>ISP's ONT, and a<br>router with no VLAN<br>in its WAN settings?"])

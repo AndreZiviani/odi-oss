@@ -13,6 +13,7 @@
 The boot chain, to place the stages below:
 
 ```mermaid
+%%{init: {"themeCSS": "foreignObject { overflow: visible; }"}}%%
 flowchart TD
     UB["U-Boot picks a slot:<br>the committed one,<br>or a new one once,<br>on trial"]
     K["Linux kernel<br>(all drivers<br>built in)"]

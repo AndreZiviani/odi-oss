@@ -9,6 +9,9 @@ listed here.
   their labels by hand (`<br>`, at most about 20 characters a line). A label
   wider than the renderer's 200 px wrap width was cut off at the box edge in
   some browsers, Chrome on macOS among them; no label takes that path now.
+  Each flowchart and state diagram also lets its label text run past the
+  label box (`themeCSS`), so a browser that draws the text a little wider
+  than it was measured shows it inside the node padding instead of cutting it.
 - `omcli mib 171`: the "tagging" lines now say what each row matches, not
   only what it does: the VLAN and priority of the tag it filters on (the outer
   and the inner for a double-tag row) and the EtherType if it names one, e.g.
