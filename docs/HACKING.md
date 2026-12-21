@@ -77,7 +77,7 @@ activates the GPON MAC once `omcid` has registered.
 |---|---|---|
 | `Makefile` | the whole build and the gates; `make help` | `lint:` and `test-host:` |
 | `toolchain/` | which toolchain images the build uses: `images.env` (the digest pins) and `image.sh` (pulls them). gcc 16.2.0, binutils 2.47 and uClibc-ng 1.0.59 for this CPU are built in the odi-toolchain repository, not here | [`toolchain/README.md`](../toolchain/README.md) |
-| `kernel/618/fetch.sh`, `mainline/` | fetches and GPG-verifies linux-6.18.68; `mainline/` is the pristine tree (gitignored) | |
+| `kernel/618/fetch.sh`, `mainline/` | fetches and GPG-verifies linux-6.18.70; `mainline/` is the pristine tree (gitignored) | |
 | `kernel/618/patches/` | **only** edits to files mainline already has: 19 lines in 6 files today (`tools/kernel-footprint.sh`) | [`docs/KERNEL.md`](KERNEL.md) "Patches and the overlay" |
 | `kernel/618/debug/` | debug-only mainline edits, applied with `CRUMBS_CORE=1` | |
 | `kernel/618/config` | the seed config, completed by `olddefconfig`; every line has its reason | "The config" in KERNEL.md |
@@ -147,7 +147,7 @@ file by file against one built with the old pin.
 The toolchain images bring their own kernel headers, so `kernel-tree` no
 longer gates them; `image-all` still runs it first, since `kernel` needs
 it. `make image-all` runs, in order: `kernel-tree` (fetch and verify
-linux-6.18.68, pack it into `build/kernel-618/tree.tar`), `toolchain` (pull
+linux-6.18.70, pack it into `build/kernel-618/tree.tar`), `toolchain` (pull
 the two pinned images, under a minute), `toolchain-audit`, `kernel`
 (2 min), `packages`, `src`, `releases`, `image`. After the first build
 every target skips work it has already done; a second `make image-all`
