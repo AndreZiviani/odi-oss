@@ -1,5 +1,12 @@
 # What this firmware does differently from the stock image
 
+> **In short.** What this firmware does better than the one the stick
+> comes with, told as text, by theme. It is for anyone deciding whether
+> to install it; the file names in the text are for those who want to
+> check a claim. The short table is in the
+> [README](../README.md#compared-with-the-stock-firmware). To use the
+> stick, see the guides in `docs/guide/`.
+
 The stock ODI DFP-34X-2C2 firmware works. This project does not repack it —
 it builds a complete replacement from source — and along the way that also
 fixes or improves a number of things the stock firmware gets wrong, leaves

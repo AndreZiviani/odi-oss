@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Docs: each reference page under `docs/` (SWITCH, KERNEL, TOOLS, HACKING,
+  BOOT, BUILDING, CROSS-COMPILING, LICENSING, SETTINGS, FLASHING, ACCESS,
+  QUALIFICATION, IMPROVEMENTS, COMPARISON) now opens with a short "In short"
+  block in plain words: what the page covers, who needs it, and what to read
+  first or instead. `docs/BOOT.md` gains a diagram of the boot chain and
+  `docs/SWITCH.md` one of the path of a frame. The reference text itself is
+  unchanged.
 - Docs: new guide `docs/guide/troubleshooting.md`, "When something does not
   work", in plain language and by symptom: no light, not registered (O1 to
   O4, O7), O5 but no internet, drops, slow upload on a 2.5G router port,

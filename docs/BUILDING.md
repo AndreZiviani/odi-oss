@@ -1,5 +1,12 @@
 # Building
 
+> **In short.** How to build the firmware image from source on your own
+> computer. You do not need to build anything to use the stick: every
+> release comes with a ready image, and the
+> [README](../README.md#install-from-the-stock-firmware) says how to
+> install it. Read this page if you want to change the firmware or make
+> your own image; [`HACKING.md`](HACKING.md) is the next one after it.
+
 Everything that compiles for the target builds inside Docker containers.
 Nothing in this repo touches a stick.
 

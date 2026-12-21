@@ -1,5 +1,14 @@
 # Tools and daemons
 
+> **In short.** A list of the programs on the stick that you would run,
+> restart or read the log of: what each does, how to run it, where it
+> writes its log. It is a reference: look up the one
+> program you need, do not read it top to bottom. Most people never need
+> a command line here: the web UI shows the status, changes the settings
+> and installs an update. Read first the guides in `docs/guide/` (getting
+> started, troubleshooting); for a bug report, see
+> [`DIAGNOSTICS.md`](DIAGNOSTICS.md).
+
 Every program this image ships that you would run, restart or read the log
 of: what it is, how to invoke it, what it reads, where it writes, and who
 starts it. Settings -- the config-store keys, the web UI's controls and the

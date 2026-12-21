@@ -1,5 +1,11 @@
 # Getting into the stick, and moving files
 
+> **In short.** How to reach the stick from your computer: the web UI,
+> ssh, and copying files. This is a page you follow: you need it the
+> first time you log in, and when you add an ssh key. See also
+> [Logging in, and getting back in](../README.md#logging-in-and-getting-back-in)
+> in the README, and the getting started guide in `docs/guide/`.
+
 How to reach a stick running this image, and how to copy things on and off
 it. The stock (OEM) image differs on every point below; `docs/FLASHING.md`
 covers the one moment you are on the stock image (flashing).

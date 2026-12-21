@@ -1,5 +1,12 @@
 # Comparison with the stock firmware, row by row
 
+> **In short.** One long table: the stock firmware against this one, one
+> row per area, with the proof for each claim. The cells are dense and
+> written for people who want to check a claim. For the short version
+> read the [README](../README.md#compared-with-the-stock-firmware); for
+> the same as readable text, [`IMPROVEMENTS.md`](IMPROVEMENTS.md). To use
+> the stick, see the guides in `docs/guide/`.
+
 The full "area / stock / this firmware" table. The top-level
 [`README.md`](../README.md#compared-with-the-stock-firmware) carries one
 short line per area; this page carries every row in full, with the number

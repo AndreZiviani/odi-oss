@@ -1,5 +1,10 @@
 # Hacking on odi-oss
 
+> **In short.** The guide for people who want to change this firmware:
+> how it is built, tested and kept from bricking a stick. If you only
+> want to use the stick you do not need this page; see the
+> [README](../README.md) and the guides in `docs/guide/`.
+
 For a developer who has never seen this project and wants to change it.
 The rest of the docs describe the firmware as a user sees it; this one is
 about how it is built, how it is kept from bricking a stick, how it is

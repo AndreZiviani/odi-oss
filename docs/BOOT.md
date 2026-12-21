@@ -1,5 +1,27 @@
 # The boot, stage by stage
 
+> **In short.** What the stick does from power-on until the internet
+> works, step by step, and why the steps are in this order. It is for
+> people who change the boot scripts. You do not need this page to use
+> the stick; see the [README](../README.md) and the guides in
+> `docs/guide/`. If a new image did not come up, the way back is in
+> [`FLASHING.md`](FLASHING.md), "If it does not come up".
+
+The boot chain, to place the stages below:
+
+```mermaid
+flowchart TD
+    UB["U-Boot picks a slot:<br>the committed one, or a new one once, on trial"]
+    K["Linux kernel<br>(all drivers built in)"]
+    R["rcS, stages 1 to 10:<br>mounts, settings, switch init, management address"]
+    D["Daemons: web UI, ssh,<br>exporter, logs, OMCI"]
+    P["rcS.pon, stages 11 on:<br>confirms the boot to the watchdog,<br>brings the fibre side up"]
+    UB --> K --> R
+    R --> D
+    R --> P
+    P -. "not confirmed within 120 s:<br>the watchdog resets the board;<br>a trial goes back to the committed slot" .-> UB
+```
+
 What `/etc/init.d/rcS` (and, after it, `rcS.pon`) does and why each stage
 sits where it does. The scripts themselves say what each block does; this
 is the reasoning behind the order, for someone about to change it.
