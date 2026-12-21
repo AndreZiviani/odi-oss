@@ -220,13 +220,15 @@ done again.
 
 What to know:
 
-- `fwu.sh` writes only when the stock firmware is both running and the
-  default. On the maintainer's sticks the stock firmware made itself the
-  default each time it started this way
-  ([README](../../README.md#going-back-and-updating)). If yours did not,
-  `fwu.sh` refuses and prints what to do. If its message is not clear to
-  you, stop there: a reboot brings your odi-oss back, and you can ask in
-  an [issue](https://github.com/AndreZiviani/odi-oss/issues).
+- `fwu.sh` never writes the slot that is running, nor the slot the stick
+  starts by default. The stock firmware has been seen to make itself the
+  default after it started this way
+  ([README](../../README.md#going-back-and-updating)), which is what lets
+  the write go ahead. If it did not, `fwu.sh` refuses and prints what to
+  do; if it cannot read the default at all, it warns and goes on, so read
+  the default yourself first, as step 4 of the README says. If its message
+  is not clear to you, stop there: a reboot brings your odi-oss back, and
+  you can ask in an [issue](https://github.com/AndreZiviani/odi-oss/issues).
 - The stock firmware reads the same settings, so it uses the same serial
   number and the same addresses while it runs.
 - There is no previous odi-oss release to go back to afterwards. The
