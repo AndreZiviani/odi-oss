@@ -718,11 +718,11 @@ static int olt_tag(int *pri, const char **why_out)
  *         both ways.
  * Mode 1 as G.988 words it also tags frames that arrive tagged; the rules
  * here tag untagged ones only, as the class 171 shape does, and the tagged
- * ones go by the class 84 rules of the line. With mode 0x0f and no class 84
- * list on the GEM side, the tagged ones pass as they are (me78_tagged_pass),
- * as behind the OLT's own ONU, where the router may tag the service VLAN
- * itself; mode 1 rewrites their tag in G.988, which the rules here cannot,
- * so it gets no pass. Mode 0 (no tagging) and any
+ * ones go by the class 84 rules of the line. With mode 0x0f, a GEM-side
+ * bridge port with no class 84 list also passes the tagged ones as they are
+ * (me78_tagged_pass), as behind the ONU of the ISP, where the router may tag
+ * the service VLAN itself; mode 1 rewrites their tag in G.988, which the
+ * rules here do not do, so it gets no pass. Mode 0 (no tagging) and any
  * other mode are left alone, and the same goes for an instance on an IP host
  * (association type 1): that is the management path, not the UNI.
  * Class 171 on the Ethernet UNI wins: this is not read when one is there, nor
