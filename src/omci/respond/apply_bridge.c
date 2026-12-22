@@ -2704,6 +2704,120 @@ static int mcast_vid_install(const struct omci_class *c47, const struct omci_cla
 	return added;
 }
 
+/* The VLANs of the services the OLT keeps for the stick itself: a unicast
+ * GEM port whose bridge has no Ethernet or VEIP port (an IP host for the OLT
+ * own management, say). No rule is built for them, and that alone keeps their
+ * frames from the router while every other rule names its VID. A downstream
+ * rule that names none (class 84 bridging tagged frames without looking, or
+ * filtering on priority only) takes them too, since the classifier cannot tell
+ * one GEM port from another (docs/SWITCH.md). So, only when such a rule is in
+ * the plan, each of those VLANs gets a downstream drop row, which ranks ahead
+ * of it. A VLAN some rule of the plan names is left alone, and so is one of
+ * the multicast profile, and one the class 84 list of a port on a reached
+ * bridge holds: with such a code that list is the only place that says the
+ * VLAN of the router service. */
+#define OTHER_SVC_MAX 16
+static struct { uint16_t port; int16_t vid, pri; } other_svc[OTHER_SVC_MAX];
+static int n_other_svc;
+/* The VIDs of the class 84 lists of the GEM-side ports on a reached bridge,
+ * whatever their forward operation. */
+static uint8_t uni_listed[MCV_VIDMAP_BYTES];
+
+static void uni_list_mark(uint16_t bp)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
+	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0;
+	uint8_t tbl[24];
+
+	if (!nent)
+		return;
+	for (unsigned b = 0; b < sizeof tbl; b++)
+		tbl[b] = 0;
+	attr_value(c84, bp, 1, tbl);
+	for (unsigned e = 0; e < nent && e < 12; e++) {
+		unsigned vid = ((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff;
+
+		if (vid >= 1 && vid <= 4094)
+			uni_listed[vid >> 3] |= (uint8_t)(1u << (vid & 7));
+	}
+}
+
+static void other_svc_note(uint16_t port, const struct bp_rule *r)
+{
+	/* A TCI filter names the priority with the VID. The one of a VID
+	 * filter is the mapper choice of GEM port going up: not a match here. */
+	int pri = r->kind == KIND_TCI_FILTER ? r->pri : -1;
+
+	if ((r->kind != KIND_VID_FILTER && r->kind != KIND_TCI_FILTER) ||
+	    r->vid < 1 || r->vid > 4094)
+		return;
+	for (int i = 0; i < n_other_svc; i++)
+		if (other_svc[i].vid == r->vid && other_svc[i].pri == pri)
+			return;
+	if (n_other_svc == OTHER_SVC_MAX) {
+		out_fmt("   vlan: too many VLANs of other services, VID %d not kept out\n",
+			(long)r->vid);
+		return;
+	}
+	other_svc[n_other_svc].port = port;
+	other_svc[n_other_svc].vid = (int16_t)r->vid;
+	other_svc[n_other_svc++].pri = (int16_t)pri;
+}
+
+/* Whether the downstream half of a descriptor takes tagged frames of any VID.
+ * A both-ways rule matches coming down the tag it leaves going up. */
+static int ds_any_vid(const struct omci_bdgconn *b)
+{
+	const struct omci_vlan_filter *f = &b->vlan_op.filter;
+	const uint32_t named = OMCI_TAGF_VID | OMCI_TAGF_TCI;
+
+	if (!(b->dir & OMCI_DIR_DS) || b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP)
+		return 0;
+	if (b->dir == OMCI_DIR_BI && b->vlan_op.out.out_tag.vid < OMCI_VID_ANY)
+		return 0;
+	return !(f->inner_mode & (named | OMCI_TAGF_UNTAGGED)) && !(f->outer_mode & named);
+}
+
+static int other_svc_install(const int *ingress, const int *ingress_iphost, int ning)
+{
+	static uint8_t named[MCV_VIDMAP_BYTES];
+	int any = 0, added = 0, g = 0;
+
+	while (g < ning && ingress_iphost[g])
+		g++;
+	if (!n_other_svc || g == ning)
+		return 0;
+	for (unsigned i = 0; i < sizeof named; i++)
+		named[i] = 0;
+	for (int i = 0; i < SERV_MAX; i++) {
+		if (servtab[i].in_use != 1)
+			continue;
+		any |= ds_any_vid(&servtab[i]);
+		mcv_mark(named, &servtab[i].vlan_op);
+	}
+	if (!any)
+		return 0;
+	for (int k = 0; k < mc_nani; k++)
+		if (mc_ani[k] >= 1 && mc_ani[k] <= 4094)
+			named[mc_ani[k] >> 3] |= (uint8_t)(1u << (mc_ani[k] & 7));
+	for (int i = 0; i < n_other_svc; i++) {
+		const struct evtocd_drop d = { .vid = other_svc[i].vid };
+		struct omci_vlan_oper vr;
+
+		if (svc_has(named, (unsigned)d.vid) || svc_has(uni_listed, (unsigned)d.vid))
+			continue;
+		out_fmt("   [%s] gem %d rule other-service drop vid %d pri %d\n",
+			apply_hw ? "hw" : "dry", (long)other_svc[i].port,
+			(long)d.vid, (long)other_svc[i].pri);
+		evtocd_drop_oper(&d, other_svc[i].pri, &vr);
+		/* One row does for every UNI: it names no port. */
+		if (bdgconn_add(ingress[g], other_svc[i].port, OMCI_DIR_DS, &vr) >= 0)
+			added++;
+	}
+	return added;
+}
+
 static int bdgconn_plan(void)
 {
 	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
@@ -2716,8 +2830,9 @@ static int bdgconn_plan(void)
 	int ning = 0, added = 0, mvid, nev = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
-		uc_vids[i] = uc_row_vids[i] = 0;
+		uc_vids[i] = uc_row_vids[i] = uni_listed[i] = 0;
 	mcast_vid_on = 0;
+	n_other_svc = 0;
 	if (!c47 || !c266 || !c268 || !c281 || !c84)
 		return -1;
 	for (int i = 0; i < MIB_ROWS && ning < 8; i++) {
@@ -2935,7 +3050,7 @@ static int bdgconn_plan(void)
 			 * target to: all of them unless the mapper really splits. */
 			unsigned split_pmask = splits ? tgt_pmask[t] : 0xffu;
 			uint32_t port, dir;
-			int nrules, manual, use_ev, plain = 0;
+			int nrules, manual, use_ev, plain = 0, reach = 0;
 
 			iw = tgt_iw[t];
 			ctp = mib_find(OMCI_ME_GEM_PORT_CTP, (uint16_t)row_u32(iw, tpType == 6 ? c281 : c266, 1));
@@ -2956,10 +3071,15 @@ static int bdgconn_plan(void)
 					if (ev_tab[g].active &&
 					    ingress_bridge[g] == (int)row_u32(r, c47, 1))
 						use_ev++;
-			for (int g = 0; g < ning; g++)
-				if (ingress_bridge[g] == (int)row_u32(r, c47, 1) &&
-				    !(use_ev && ev_tab[g].active))
+			for (int g = 0; g < ning; g++) {
+				if (ingress_bridge[g] != (int)row_u32(r, c47, 1))
+					continue;
+				reach++;
+				if (!(use_ev && ev_tab[g].active))
 					plain++;
+			}
+			if (reach)
+				uni_list_mark(r->inst);
 			/* A multicast port: the profile's tag control first, on
 			 * the VLANs it names; the port's own rules below take
 			 * every other frame. Downstream only, as the port is. */
@@ -2986,6 +3106,8 @@ static int bdgconn_plan(void)
 				rules[k].kind, (long)rules[k].vid, (long)rules[k].pri);
 			if (tpType != 6)
 				uc_mark(&rules[k].vr, 0);
+			if (tpType != 6 && !reach && (dir & OMCI_DIR_DS))
+				other_svc_note((uint16_t)port, &rules[k]);
 			for (int g = 0; g < ning; g++) {
 				/* Only ingresses of the SAME bridge. Two bridges are
 				 * covered only by the ISP2 fixture in QEMU; every stick
@@ -3072,6 +3194,7 @@ static int bdgconn_plan(void)
 		}
 	}
 	added += mcast_vid_install(c47, c281, c268, ingress, ingress_iphost, ning);
+	added += other_svc_install(ingress, ingress_iphost, ning);
 	plan_ning = ning;
 	plan_added = added;
 	return 0;
