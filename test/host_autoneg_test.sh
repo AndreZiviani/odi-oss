@@ -324,6 +324,81 @@ out=$(sh "$S" try off 2>&1)
 t "a lock held by a live process makes the caller give up, bounded" "busy" "$out"
 rm -rf "$LOCKDIR"
 
+# ---- the lock is busy when the trial runs out: the expiry waits for it. The
+# sleep stub hands the lock back once the uptime reaches $T/free_at, and runs
+# $T/atfree then, if there is one. $T/slept has each sleep with the port
+# parameter and the deadline it began with.
+cat > "$T/bin/sleep-lock" <<EOF
+#!/bin/sh
+echo "\$1 \$(cat "$T/param/host_autoneg") \$(sed -n 's/^trial_deadline=//p' "$T/run/state")" >> "$T/slept"
+"$T/bin/sleep" "\$@"
+[ -f "$T/free_at" ] || exit 0
+[ "\$(cut -d. -f1 "$T/uptime")" -ge "\$(cat "$T/free_at")" ] || exit 0
+rm -rf "$LOCKDIR" "$T/free_at"
+[ ! -x "$T/atfree" ] || "$T/atfree"
+EOF
+chmod +x "$T/bin/sleep-lock"
+# busy_trial WHEN FREE: a trial of 20 s whose lock a live process takes in the
+# window (WHEN = window) or before the apply (start), and frees FREE s later.
+busy_trial() {
+	newboot 1
+	sh "$S" boot > /dev/null
+	sh "$S" try off > /dev/null
+	id=$(st trial_id)
+	up=$(cut -d. -f1 "$T/uptime")
+	if [ "$1" = window ]; then
+		printf '#!/bin/sh\nmkdir -p "%s"; echo %s > "%s/pid"\n' "$LOCKDIR" "$$" "$LOCKDIR" > "$T/hook"; chmod +x "$T/hook"
+		up=$((up + 21))
+	else
+		mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
+	fi
+	echo $((up + $2)) > "$T/free_at"
+	rm -f "$T/slept"
+	SLEEP=$T/bin/sleep-lock sh "$S" trial-run "$id" 20 > "$T/run.out" 2>&1
+}
+setkey ""
+busy_trial window 25
+t "lock busy at the expiry: the trial still ends" "^trial_expired on steady 1$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
+t "  and the lock is free after it" "^free$" "$([ -d "$LOCKDIR" ] && echo held || echo free)"
+
+# The holder was a confirm: the expiry that waited for it changes nothing.
+printf '#!/bin/sh\nsh "%s" confirm > /dev/null 2>&1\n' "$S" > "$T/atfree"; chmod +x "$T/atfree"
+busy_trial window 25
+t "lock held by a confirm at the expiry: the confirm stands" "^trial_confirmed off steady 0$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
+setkey ""
+
+# The confirm is over, and the next holder has the lock already: the expiry
+# ends without it, and leaves it alone.
+printf '#!/bin/sh\nsh "%s" confirm > /dev/null 2>&1\nmkdir -p "%s"; echo %s > "%s/pid"\n' "$S" "$LOCKDIR" "$$" "$LOCKDIR" > "$T/atfree"
+busy_trial window 25
+rm -f "$T/atfree"
+t "trial over while the lock is busy: the expiry ends" "^trial_confirmed off steady 0$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
+t "  and the lock is left to its holder" "^$$\$" "$(cat "$LOCKDIR/pid" 2>/dev/null)"
+rm -rf "$LOCKDIR"
+setkey ""
+
+# A long holder: no number of tries ends the wait.
+busy_trial window 900
+t "lock busy for 15 minutes: the trial ends after it" "^trial_expired on steady 1$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
+t "  not before" "^yes$" "$([ "$(cut -d. -f1 "$T/uptime")" -ge $((up + 900)) ] && echo yes || echo no)"
+
+# Busy when the trial is to be applied: applied once the lock is free, with
+# its whole window after that.
+busy_trial start 15
+t "lock busy at the apply: applied late, the deadline moved with it" "20 0 $(cut -d. -f1 "$T/uptime")" "$(cat "$T/slept")"
+t "  and ended by its expiry" "^trial_expired on steady 1$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
+t "  after the whole window" "^yes$" "$([ "$(cut -d. -f1 "$T/uptime")" -ge $((up + 15 + 20)) ] && echo yes || echo no)"
+
+# A free lock: a trial run that starts late keeps the deadline try announced.
+newboot 1
+sh "$S" boot > /dev/null
+sh "$S" try off > /dev/null
+dl=$(st trial_deadline)
+echo $(($(cut -d. -f1 "$T/uptime") + 5)) > "$T/uptime"
+rm -f "$T/slept"
+SLEEP=$T/bin/sleep-lock sh "$S" trial-run "$(st trial_id)" 20 > "$T/run.out" 2>&1
+t "lock free at the apply: the deadline of try stands" "^20 0 $dl\$" "$(sed -n '/^20 /p' "$T/slept")"
+
 # ---- no kernel support: off is not applied
 rm -f "$T/param/host_autoneg"
 setkey off

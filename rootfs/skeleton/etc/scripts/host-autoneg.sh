@@ -56,9 +56,10 @@
 # also refuses one while host-serdes.sh runs a trial or its boot watch. Its
 # state, /var/run/host-serdes, is read under the same lock.
 #
-# Every wait is bounded (sysfs writes and reads, flash) and every state
-# change is one rename of the state file, under a mkdir lock, the host-port
-# lock host-serdes.sh takes too.
+# Every wait is bounded (sysfs writes and reads, flash; only the detached
+# trial run waits for the lock until it has it) and every state change is one
+# rename of the state file, under a mkdir lock, the host-port lock
+# host-serdes.sh takes too.
 set -u
 
 # confd starts its children with no environment; export a PATH so that

@@ -117,6 +117,25 @@ spawn() {
 
 # ---- the trial
 
+# trial_lock ID: the lock for the trial ID, waited for as long as that trial is
+# the one running; 1, without the lock, when it is over. For the detached
+# trial run alone, which cannot give up after LOCK_S as lock does: nothing
+# comes after it, so the trial would stay until a reboot. Going back without
+# the lock is no way out either, it could undo a confirm that holds it. A lock
+# without its pid file (/var full) will do, LOCK_STRICT or not: the trial has
+# to end then too. waited is set when LOCK_S alone was not enough.
+trial_lock() {
+	waited=''
+	while :; do
+		lock_try
+		[ $? = 1 ] || return 0
+		waited=1
+		load
+		[ "$phase" = trial ] && [ "$trial_id" = "$1" ] || return 1
+		"$SLEEP" 1
+	done
+}
+
 # trial-run ID SECONDS: one second for the caller answer to leave, the
 # apply (trial_apply), then the window (trial_window), then the expiry.
 # trial_applied and trial_apply_failed record the outcome, under the lock.
@@ -126,13 +145,20 @@ trial_window() { "$SLEEP" "$2"; }
 trial_run() {
 	id=$1 secs=$2
 	"$SLEEP" 1
-	lock
+	trial_lock "$id" || return 0
 	load
 	if [ "$phase" != trial ] || [ "$trial_id" != "$id" ]; then
 		unlock
 		return 0
 	fi
 	if trial_apply; then
+		# An apply that had to wait for the lock starts its window now.
+		# Otherwise the deadline of try stands: the web UI knows a trial
+		# by it, and a new one stops its move to the new address.
+		if [ -n "$waited" ]; then
+			up=$(uptime_s)
+			[ -z "$up" ] || trial_deadline=$((up + secs))
+		fi
 		trial_applied
 	else
 		trial_apply_failed
@@ -144,9 +170,10 @@ trial_run() {
 	expire "$id"
 }
 
+# expire ID: ends the trial ID if it is still the one running.
 expire() {
 	id=$1
-	lock
+	trial_lock "$id" || return 0
 	load
 	_rc=0
 	if [ "$phase" = trial ] && [ "$trial_id" = "$id" ]; then
