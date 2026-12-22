@@ -447,8 +447,8 @@ rules of the line. With mode 0x0f, a GEM-side bridge port with no class 84
 list also passes the frames the router tags, unchanged, beside the added tag,
 as with the class 171 shape above: a line whose OLT names VLAN 1 here while
 the router tags its PPPoE with VLAN 7 itself, as behind the ISP's own ONU,
-gets a rule for both in the automatic mode (checked under qemu, not yet on a
-line). Coming down, that pass rule names no VID, so frames of any VID reach
+gets a rule for both in the automatic mode (checked under qemu, and on a stick
+with a made-up class 78 tag; not yet on a line whose OLT sends it). Coming down, that pass rule names no VID, so frames of any VID reach
 the router, except those of a VLAN omcid keeps out as belonging to another
 service ([VLANs of other services](SWITCH.md#vlans-of-other-services)). Mode
 1 gets no such pass, since G.988 rewrites the tag of tagged frames there. Any
