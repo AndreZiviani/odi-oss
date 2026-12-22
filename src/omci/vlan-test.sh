@@ -730,7 +730,8 @@ untagged = {657: 0, 1000: 0}
 inverse = False
 for (gem, direction), w in rules:
     if gem == 657 and direction == 2 and w[9] == 7:
-        inverse |= w[14] == 100 and w[13] == 5 and w[25] == 2
+        # DsMode 0: VID 100 at any priority, which the mode bit 16 would name.
+        inverse |= w[14] == 100 and not w[17] & 16 and w[25] == 2
     if gem not in seen or not direction & 1:
         continue
     # inner_mode is byte 68, inner priority is byte 52.
@@ -1727,8 +1728,8 @@ rm -f /var/config/odi.conf
 # instead of the tag priority. Not with the manual VID 0, beside a class 84
 # filter that goes by priority alone, or beside the class 171 rules of an IP
 # host (the voice run of drv-test.sh), where the stock row stays and omcid
-# says why. Never for a tag from the OLT. Issue 301; the idea and the guards
-# follow odi-oss 370.
+# says why. Issue 301; the idea and the guards follow odi-oss 370. A tag from
+# the OLT (class 171) is matched the same way with DsMode 0, issue 652.
 rm -f /var/config/odi.conf
 cat > /tmp/anypri.py <<'PYRULES'
 import re, struct, sys
@@ -1789,16 +1790,44 @@ check "a priority filter on ISP1: the add-tag rule keeps the tag priority" \
 check "a priority filter: said once why" \
 	"$(grep -c "$SAID beside a VLAN filter (class 84) that goes by priority" /tmp/omcid-171-anypri-prif.log)" "1"
 
-# A tag from the OLT (class 171, type 0): its downstream half keeps the
-# priority, and nothing is said about the manual tag.
+# A tag from the OLT (class 171, type 0). DsMode 0 undoes the tag, and an OLT
+# may answer at another priority than the one its table adds (issue 652): any
+# priority downstream, the priority of the table upstream. DsMode 2 and 5
+# compare the priority, so theirs stays in the match.
+OSAID='tag from the OLT is stripped downstream only at its own priority'
 store 0 0
 session "$ADD100P5" "$PASS1" "$PASS2" > /tmp/s171-anypri-olt.txt
 run171 anypri-olt /tmp/s171-anypri-olt.txt
-check "VLAN from the OLT: the downstream half keeps priority 5" \
-	"$(python3 /tmp/anypri.py /tmp/omcid-171-anypri-olt.log | grep 'out vid 100')" \
-	"gem 657 dir 3 gen 5 out vid 100 pri 5"
-check "VLAN from the OLT: nothing said about the manual tag" \
-	"$(grep -c "$SAID" /tmp/omcid-171-anypri-olt.log)" "0"
+check "VLAN from the OLT, DsMode 0: any priority downstream, 5 up" \
+	"$(python3 /tmp/anypri.py /tmp/omcid-171-anypri-olt.log | grep 'out vid 100') / $(rebuild /tmp/omcid-171-anypri-olt.log 0 | grep 'manual-add')" \
+	"gem 657 dir 3 gen 5 out vid 100 pri 8 / 47/1002 gem 657 rule manual-add vid 100 pri 5"
+check "VLAN from the OLT: nothing said about a priority" \
+	"$(grep -c "$SAID\|$OSAID" /tmp/omcid-171-anypri-olt.log)" "0"
+run171 anypri-652 /tmp/s171-652.txt
+check "#652: VLAN 1300 from the OLT is taken off at any priority" \
+	"$(python3 /tmp/anypri.py /tmp/omcid-171-anypri-652.log | grep 'out vid 1300')" \
+	"gem 657 dir 3 gen 5 out vid 1300 pri 8"
+for m in 02 05; do
+	sed "s/3800810081000000/380081008100${m}00/" /tmp/s171-anypri-olt.txt > /tmp/s171-anypri-ds.txt
+	run171 "anypri-ds$m" /tmp/s171-anypri-ds.txt
+	check "VLAN from the OLT, DsMode $m: the downstream half keeps priority 5" \
+		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-ds$m.log" | grep 'out vid 100')" \
+		"gem 657 dir 3 gen 5 out vid 100 pri 5"
+done
+# The class 84 entry of the VID stays beside a tag from the OLT. When it names
+# a priority as well (FwdOp 0x14, the whole TCI) its row would rank ahead of a
+# strip that names the VID alone, so the strip keeps its priority; a list that
+# names the VID alone (0x10) does not stop it.
+for c in "10 8 0" "14 5 1"; do
+	# shellcheck disable=SC2086
+	set -- $c
+	{ cat /tmp/s171-anypri-olt.txt
+	  frame 44 0054 1002 "a064$(printf '%044d' 0)${1}01"; } > /tmp/s171-anypri-c84.txt
+	run171 "anypri-c84-$1" /tmp/s171-anypri-c84.txt
+	check "VLAN from the OLT beside a class 84 list, FwdOp 0x$1: out priority $2, said $3 times" \
+		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-c84-$1.log" | grep 'gen 5 out vid 100') $(grep -c "$OSAID" "/tmp/omcid-171-anypri-c84-$1.log")" \
+		"gem 657 dir 3 gen 5 out vid 100 pri $2 $3"
+done
 
 # ---- OMCI_MCAST_VID (odi.conf) ------------------------------------------------
 # A multicast GEM (class 281) that no bridge port of TP type 6 points to has no

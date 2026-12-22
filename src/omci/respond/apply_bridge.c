@@ -345,8 +345,8 @@ void gen_no_vlan_filter_rule(struct omci_vlan_oper *vr)
  * `isMc` 2 is the same match with the tag kept as received, for a profile
  * whose downstream tag control (309 attribute 16) is type 0, transparent.
  * `any_pri` is 1 when the downstream half matches the VID alone (the manual
- * tag, any_pri_note() says when); 0 keeps the priority in the match, as the
- * stock rule does and as a class 171 tag needs (DsMode).
+ * tag, and a class 171 tag with DsMode 0; any_pri_note() says when); 0 keeps
+ * the priority in the match, as the stock rule does.
  */
 void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc, int any_pri)
 {
@@ -395,8 +395,8 @@ void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc,
 		 * ignore sentinel makes the row match the VID alone, whatever
 		 * the priority. A deliberate improvement over stock: the
 		 * priority only sets what the upstream tag carries. A class 171
-		 * tag keeps its priority in the match (DsMode), and so does any case
-		 * any_pri_note() stops. */
+		 * tag whose DsMode compares the priority (2, 5) keeps it in the
+		 * match, and so does any case any_pri_note() stops. */
 		vr->out.out_tag.pri  = any_pri ? OMCI_PRI_ANY : (uint32_t)pri;
 		vr->out.out_tag.vid  = (uint32_t)vid;
 		vr->out.out_tag.tpid = OMCI_TREAT_TPID_COPY_INNER;
@@ -567,6 +567,11 @@ static int tag_from_olt;
  * (its single-tag default rule passes, or it has none). Set by olt_tag(). */
 static int olt_tagged_pass;
 
+/* Whether that table undoes the tag downstream by DsMode 0, the inverse of
+ * the upstream operation, rather than by a mode that compares the priority
+ * (2 and 5). Set by olt_tag(). */
+static int olt_ds_inverse;
+
 /* Whether the class 78 tag the OLT names (me78_tag()) lets single-tagged
  * frames through as they are: mode 0x0f does, as the class 171 shape with a
  * passing default rule does. Set by me78_tag(). */
@@ -691,6 +696,7 @@ static int olt_tag(int *pri, const char **why_out)
 		if (!why) {
 			vid = v;
 			*pri = p;
+			olt_ds_inverse = row_u32(r, c171, 5) == EVTOCD_DSMODE_INVERSE;
 			if (olt_logged || olt_logged_vid != v || olt_logged_pri != p)
 				out_fmt("   ext vlan 171/%04x: untagged frames get VLAN %d pri %d from the OLT\n",
 					(long)r->inst, (long)v, (long)p);
@@ -998,10 +1004,10 @@ static int bp_eapol(struct bp_rule *rules)
 	return n;
 }
 
-/* Whether the downstream half of the manual add-tag rule matches the VID at
+/* Whether the downstream half of the add-tag rule matches the VID at
  * every priority (see gen_manual_vlan_rule()). Set by bdgconn_rebuild(); 0
  * whenever a guard below stops it, and then the rule is the stock one, VID
- * and VLAN_MANU_TAG_PRI. The idea and the guards follow a proposal by
+ * and tag priority. The idea and the guards follow a proposal by
  * Optic00 (odi-oss #370). */
 static int any_pri_on;
 static const char *any_pri_said;
@@ -1038,26 +1044,59 @@ static int c84_pri_filter(void)
 	return 0;
 }
 
-/* Whether the manual tag is stripped downstream at any priority, given the
- * manual VID (-1 none, or a tag from class 171), whether a class 84 filter of
- * the line goes by priority alone, and whether an IP host lane has rules from
- * its own class 171 table. The row that names the VID alone ranks after the
- * rows that name a priority, so either of the latter could take frames of the
- * manual VID first and pass them tagged; the manual VID 0 row would sort
- * behind the multicast VID 0 priority 0 row. In those cases the stock row
- * stays. Why is said once, and again when the reason changes. */
-static int any_pri_note(int mvid, int pri_filter, int lane_ev)
+/* Whether a class 84 list that filters on the whole TCI names `vid`, so a row
+ * with a priority passes that VID. The manual tag replaces such an entry; a
+ * tag from class 171 leaves it in place (bp_rules()). */
+static int c84_tci_names(int vid)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+
+	if (!c84)
+		return 0;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i);
+		uint8_t tbl[24];
+		uint32_t nent;
+
+		if (!r || r->classId != OMCI_ME_VLAN_TAGGING_FILTER_DATA)
+			continue;
+		nent = row_u32(r, c84, 3);
+		if (!nent || fwdop_decode(cfg_fwdop(r->inst, row_u32(r, c84, 2))).tagged != FWD_TAG_TCI)
+			continue;
+		if (nent > 12)
+			nent = 12;
+		for (unsigned b = 0; b < sizeof tbl; b++)
+			tbl[b] = 0;
+		attr_value(c84, r->inst, 1, tbl);
+		for (unsigned e = 0; e < nent; e++)
+			if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == vid)
+				return 1;
+	}
+	return 0;
+}
+
+/* Whether the added tag is stripped downstream at any priority, given its VID
+ * (-1 none, or a class 171 tag whose DsMode compares the priority), whether it
+ * came from class 171, whether a class 84 filter of the line goes by priority
+ * alone, and whether an IP host lane has rules from its own class 171 table.
+ * The row that names the VID alone ranks after the rows that name a priority,
+ * so those could take frames of that VID first and pass them tagged; the VID 0
+ * row would sort behind the multicast VID 0 priority 0 row. In those cases the
+ * stock row stays. Why is said once, and again when the reason changes. */
+static int any_pri_note(int vid, int from_olt, int pri_filter, int lane_ev)
 {
 	const char *why = 0;
 
-	if (mvid < 0) {
+	if (vid < 0) {
 		any_pri_said = 0;
 		return 0;
 	}
-	if (mvid < 1 || mvid > 4094)
+	if (vid < 1 || vid > 4094)
 		why = "with the manual VID 0";
 	else if (pri_filter)
 		why = "beside a VLAN filter (class 84) that goes by priority";
+	else if (from_olt && c84_tci_names(vid))
+		why = "beside a VLAN filter (class 84) that names its VID with a priority";
 	else if (lane_ev)
 		why = "beside the class 171 rules of an IP host";
 	if (!why) {
@@ -1065,8 +1104,9 @@ static int any_pri_note(int mvid, int pri_filter, int lane_ev)
 		return 1;
 	}
 	if (any_pri_said != why)
-		out_fmt("   vlan: the manual tag is stripped downstream only at"
-			" VLAN_MANU_TAG_PRI %s\n", why);
+		out_fmt("   vlan: the %s %s\n",
+			from_olt ? "tag from the OLT is stripped downstream only at its own priority" :
+				   "manual tag is stripped downstream only at VLAN_MANU_TAG_PRI", why);
 	any_pri_said = why;
 	return 0;
 }
@@ -1125,7 +1165,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0, code = vt ? row_u32(vt, c84, 2) : 0;
 	struct fwdop f;
 	uint8_t tbl[24];
-	int n = 0;
+	int n = 0, any_pri;
 
 	*manual = 0;
 	/* Downstream only (multicast) under the manual tag: the tag comes off. */
@@ -1205,6 +1245,10 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	}
 	if (ev && ev->skip_tagged)
 		f.tagged = FWD_TAG_NONE;
+	/* Beside a class 171 tag the entry of its VID stays, and with the one
+	 * priority of a mapper it names it: that row ranks ahead of one that
+	 * names the VID alone, so the strip keeps its priority here. */
+	any_pri = any_pri_on && !(tag_from_olt && f.tagged == FWD_TAG_VID && pbit >= 0);
 	for (unsigned e = 0; e < nent && f.tagged >= FWD_TAG_VID; e++) {
 		int vid = (int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff);
 		int pri = tbl[2 * e] >> 5;
@@ -1216,7 +1260,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 			 * rule. */
 			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 			if (n > had) {
-				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri_on);
+				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri);
 				*manual = 1;
 			}
 			had = n;
@@ -1255,7 +1299,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 		if (mvid >= 0) {
 			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 			if (n > had)
-				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri_on);
+				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri);
 		} else {
 			n = bp_put(rules, n, "untagged", -1, -1);
 			if (n > had)
@@ -2866,6 +2910,7 @@ static int bdgconn_plan(void)
 	tag_pri = vlanCfg.pri;
 	tag_from_olt = 0;
 	olt_tagged_pass = 0;
+	olt_ds_inverse = 0;
 	me78_tagged_pass = 0;
 	for (int g = 0; g < 8; g++)
 		ev_tab[g].active = 0;
@@ -2911,9 +2956,9 @@ static int bdgconn_plan(void)
 
 		for (int g = 0; g < ning; g++)
 			lane_ev |= ingress_iphost[g] && ev_tab[g].active;
-		/* The manual tag only (tag_from_olt: the class 171 path). */
-		any_pri_on = any_pri_note(tag_from_olt ? -1 : mvid,
-					  c84_pri_filter(), lane_ev);
+		/* A class 171 tag whose DsMode compares the priority keeps it. */
+		any_pri_on = any_pri_note(tag_from_olt && !olt_ds_inverse ? -1 : mvid,
+					  tag_from_olt, c84_pri_filter(), lane_ev);
 	}
 	/* Service ids are classifier priority. OEM installs the configured
 	 * untagged service first, the other unicast services in reverse MIB order,

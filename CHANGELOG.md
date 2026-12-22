@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- omcid: a VLAN tag that comes from the OLT's rules (class 171, with
+  `VLAN_CFG_TYPE` other than 1) is now taken off incoming frames whatever
+  their priority, as the manual tag already was. Before, a frame whose priority
+  was not the one in the OLT's rule was dropped. The priority still counts when
+  the OLT asks for it (DsMode 2 or 5) and beside a VLAN filter that names one.
+  Refs #652
+
 - omcid: with the OLT's class 78 tag in upstream mode 0x0f, on a GEM-side
   bridge port with no class 84 list, frames the router tags itself now pass
   unchanged beside the added tag, as with the class 171 shape of #302. On a
