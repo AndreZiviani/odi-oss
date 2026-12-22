@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- omcid: with the OLT's class 78 tag in upstream mode 0x0f, on a GEM-side
+  bridge port with no class 84 list, frames the router tags itself now pass
+  unchanged beside the added tag, as with the class 171 shape of #302. On a
+  line whose OLT names VLAN 1 in class 78 while the router tags its PPPoE with VLAN 7,
+  the automatic mode built only the rule for untagged frames, and VLAN 7 had
+  nothing to match. Mode 1 is unchanged, and so is a line with class 84 lists.
+  Refs #530
+
 - VLANs of another service no longer reach the router when the VLAN filter
   lets any tag through. With the forward operation 0x00 or 0x02 (from the OLT,
   or set with `RTK_DEVINFO_SPECVER`), frames of a service the OLT keeps for

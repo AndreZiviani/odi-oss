@@ -1959,14 +1959,17 @@ UNI78=0101
 HOST78=0000
 
 # 1. Mode 0x0f on the UNI, VID 100 priority 0: the add-tag rule, the rule
-#    downstream, and the log says where the tag came from.
+#    downstream, and the log says where the tag came from. With no class 84
+#    list on the GEM side, frames the router tags itself pass as they are,
+#    as with the class 171 shape of #302.
 store78 isp2 0 0
 session78 isp2 $UNI78 "0f006400000101" > /tmp/s78-0f.txt
 run171 m78-0f /tmp/s78-0f.txt
 got=$(rebuild /tmp/omcid-171-m78-0f.log 0)
-check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule" "$got" \
+check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule, tagged frames forwarded" "$got" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
-47/1002 gem 657 rule manual-add vid 100 pri 0"
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 got=$(grep -c 'untagged frames get VLAN 100 pri 0 from the OLT' /tmp/omcid-171-m78-0f.log)
 check "and the log says where the tag came from" "$got" "1"
 
@@ -1977,9 +1980,22 @@ run171 m78-0f-eapol /tmp/s78-0f.txt
 rm -f /var/config/odi.conf
 check "class 78 tag, VLAN_EAPOL_UNTAGGED on: the add-tag rule and the three EAPOL rules" \
 	"$(rebuild /tmp/omcid-171-m78-0f-eapol.log 0 | grep 'gem 657 ')" "$(printf '%s\n' "$EAPOL3" | sed 's|^|47/1002 gem 657 rule |')
-47/1002 gem 657 rule manual-add vid 100 pri 0"
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 check "and nothing said about it having no effect" \
 	"$(grep -c 'VLAN_EAPOL_UNTAGGED has no effect' /tmp/omcid-171-m78-0f-eapol.log)" "0"
+
+# 1c. The second line of #530: mode 0x0f with TCI 1 (VLAN 1 priority 0), no
+#     class 171, and a router that tags its PPPoE with VLAN 7 itself, as it
+#     does behind the ISP's own ONU. The untagged frames get VLAN 1; a frame
+#     the router tags with VLAN 7 matches the tagged rule and passes as it is.
+session78 isp2 $UNI78 "0f000100000101" > /tmp/s78-0f-v1.txt
+run171 m78-0f-v1 /tmp/s78-0f-v1.txt
+check "class 78 mode 0x0f, TCI 1: VLAN 1 added, the router's VLAN 7 forwarded" \
+	"$(rebuild /tmp/omcid-171-m78-0f-v1.log 0)" \
+"47/0ffe gem 4094 rule manual-pass vid 1 pri 0
+47/1002 gem 657 rule manual-add vid 1 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 
 # 2. Its priority is the TCI's (5 << 13 | 100).
 session78 isp2 $UNI78 "0fa06400000101" > /tmp/s78-p5.txt
@@ -1991,7 +2007,7 @@ check "class 78 TCI priority 5 is kept" "$got" "47/1002 gem 657 rule manual-add 
 session78 isp2 $UNI78 "01006401000101" > /tmp/s78-m1.txt
 run171 m78-m1 /tmp/s78-m1.txt
 got=$(rebuild /tmp/omcid-171-m78-m1.log 0)
-check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule" "$got" \
+check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule, no tagged pass" "$got" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
 47/1002 gem 657 rule manual-add vid 100 pri 0"
 
@@ -2013,15 +2029,24 @@ done
 
 # 4. The descriptors are the manual tag's: the manual store (VLAN_MANU_TAG_VID
 #    10) against the same session with class 78 naming VLAN 10, on both line
-#    shapes (ISP1 has class 84 lists, one of them naming the manual VID).
+#    shapes (ISP1 has class 84 lists, one of them naming the manual VID, as
+#    the GEM-side ports of the first #530 line do: FwdOp 0x04 there, 0x10
+#    here, which build the same rules, so mode 0x0f adds no tagged pass). On
+#    ISP2, with no class 84, mode 1 is the manual tag exactly; mode 0x0f is
+#    the manual tag and the tagged pass of 1c, nothing else.
 eapol_run isp2 1 m78-man-isp2
 store78 isp2 0 0
-session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2.txt
+session78 isp2 $UNI78 "01000a01000101" > /tmp/s78-eq2.txt
 run171 m78-eq-isp2 /tmp/s78-eq2.txt
 check "ISP2: the class 78 tag has the descriptors of the manual tag" \
 	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log)" "$(dryblock /tmp/omcid-171-m78-man-isp2.log)"
 check "ISP2: and those are not empty" \
 	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log | grep -c 'manual-add')" "1"
+session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2f.txt
+run171 m78-eq-isp2f /tmp/s78-eq2f.txt
+check "ISP2, mode 0x0f: the manual tag's rules and the tagged pass" \
+	"$(rebuild /tmp/omcid-171-m78-eq-isp2f.log 0)" \
+	"$( (rebuild /tmp/omcid-171-m78-man-isp2.log 0; echo '47/1002 gem 657 rule tagged vid -1 pri -1') | sort)"
 eapol_run isp1 1 m78-man-isp1
 store78 isp1 0 0
 session78 isp1 $UNI78 "0f000b00000101" > /tmp/s78-eq1.txt
@@ -2081,6 +2106,57 @@ check "Set of the TCI: the rule follows to VLAN 200" "$(rebuild /tmp/omcid-171-m
 	"47/1002 gem 657 rule manual-add vid 200 pri 0"
 check "Delete of the instance: back to transparent" "$(rebuild /tmp/omcid-171-m78-live.log 0 | sed -n 2p)" \
 	"47/1002 gem 657 rule forward-all vid -1 pri -1"
+
+# 8b. The tagged pass of mode 0x0f goes with the rebuild that sets it: a class
+#     171 table on the UNI that discards tagged frames (#29), created under
+#     the same omcid, wins over class 78 and leaves no tagged rule. me78_tag()
+#     is not read then, so only the reset at the start of each rebuild clears
+#     the pass.
+{
+	frame 44 00ab 0001 "020101"
+	frame 48 00ab 0001 "3800810081000000"
+	set171 0001 "$ADD100"
+	set171 0001 "$DEF1"
+	set171 0001 "$DEF2"
+} > /tmp/s78-171.txt
+run171 m78-live171 /tmp/s78-a.txt /tmp/s78-171.txt
+check "class 78 mode 0x0f: the tagged pass" "$(rebuild /tmp/omcid-171-m78-live171.log 1)" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
+check "then a discarding class 171 table on the UNI: its tag, no tagged pass" \
+	"$(rebuild /tmp/omcid-171-m78-live171.log 0)" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0"
+
+# 8c. The tagged pass names no VID, so downstream it would take the frames of
+#     a service the OLT keeps for the stick (a GEM port on a bridge with no
+#     UNI, VID 707 in its class 84 list) to the router: that VID gets the drop
+#     row of "VLANs of other services" (docs/SWITCH.md). Not so for the VID of
+#     the class 78 tag, which the add-tag rule names, nor in mode 1, where no
+#     rule takes tagged frames of any VID.
+otherdrops() {
+	awk '/\] gem [0-9]+ rule other-service / { sub(/.*\] /, ""); cur = cur $0 "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+{
+	frame 44 010c 0004 03e9800003800600
+	frame 44 010a 0004 00040500010000000200
+	frame 44 002f 0021 000201030004
+	frame 44 0054 0021 02c3000000000000000000000000000000000000000000001001
+} > /tmp/s78-oth.txt
+run171 m78-oth /tmp/s78-a.txt /tmp/s78-oth.txt
+check "class 78 mode 0x0f beside another service: its VLAN 707 is dropped downstream" \
+	"$(otherdrops /tmp/omcid-171-m78-oth.log)" "gem 1001 rule other-service drop vid 707 pri -1"
+frame 48 0054 0021 80000064 > /tmp/s78-oth100.txt
+run171 m78-oth100 /tmp/s78-a.txt /tmp/s78-oth.txt /tmp/s78-oth100.txt
+check "the other service on VLAN 100, the VID of the class 78 tag: not dropped" \
+	"$(otherdrops /tmp/omcid-171-m78-oth100.log)" ""
+session78 isp2 $UNI78 "01006401000101" > /tmp/s78-oth-m1.txt
+run171 m78-oth-m1 /tmp/s78-oth-m1.txt /tmp/s78-oth.txt
+check "class 78 mode 1 beside another service: no drop row needed" \
+	"$(otherdrops /tmp/omcid-171-m78-oth-m1.log)" ""
 
 # 9. The management VLAN against the VLANs of the OLT (MGMT_VLAN, docs/SWITCH.md).
 #    omcid writes the VIDs its rules name to the odi_switch parameter
