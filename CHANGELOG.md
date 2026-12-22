@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.26.0. The Status page has a live Errors and drops card,
+  with Count from now (the browser does the counting, the stick keeps no
+  history); System > Logs has a search box; the identity fields fill in as soon
+  as the first password is saved; Download diagnostics copes with a bundle that
+  takes a minute; the clock line shows the stick's local time; web files are
+  sent in chunks, so they are no longer limited to 64 KB. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS, checked by `make releases`;
+  source.tar.gz is the GitHub tag archive. Refs #669, #673
+
 - omcid: a VLAN tag that comes from the OLT's rules (class 171, with
   `VLAN_CFG_TYPE` other than 1) is now taken off incoming frames whatever
   their priority, as the manual tag already was. Before, a frame whose priority
