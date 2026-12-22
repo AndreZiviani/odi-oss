@@ -1317,9 +1317,10 @@ An OLT often provisions a second service for the stick itself, its own
 management for example: a GEM port on a bridge with no Ethernet or VEIP port,
 with a VLAN filter (class 84). omcid builds no rule for it, and while every
 other downstream rule names its VID, nothing matches its frames and they are
-dropped. A rule that names no VID (the forward operation 0x00 or 0x02, or a
-priority filter; from the OLT or from `RTK_DEVINFO_SPECVER`) takes them to the
-router as well, since a row cannot tell one GEM port from another.
+dropped. A rule that names no VID (the forward operation 0x00 or 0x02 or a
+priority filter, from the OLT or from `RTK_DEVINFO_SPECVER`; or a port with no
+VLAN filter, a multicast one included) takes them to the router as well, since
+a row cannot tell one GEM port from another.
 
 So when such a rule is in the plan, each VLAN that the VLAN filter of a
 service like that selects frames by (a VID or whole TCI filter) gets one more
