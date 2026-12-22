@@ -81,11 +81,14 @@
 #define OMCI_VLAN_OPER_EXTVLAN_GEN        7
 
 /* An extended VLAN entry that discards the C-tagged frames it matches (the
- * ACL has a drop action, the classifier has none). Upstream only
- * (OMCI_DIR_US), the frame named by filter.inner alone: the VID, and the
- * priority when inner_mode has OMCI_TAGF_PRI. Nothing else of the descriptor
- * is read, and it writes no classifier row and no VLAN row. The rule drops
- * the frames of the UNI ports of uni_mask. */
+ * ACL has a drop action, the classifier has none). The frame is named by
+ * filter.inner alone: the VID, and the priority when inner_mode has
+ * OMCI_TAGF_PRI. Nothing else of the descriptor is read, and it writes no
+ * VLAN row. Upstream (OMCI_DIR_US) it is an ACL row, no classifier row, and
+ * drops the frames of the UNI ports of uni_mask. Downstream (OMCI_DIR_DS) it
+ * is a classifier row that forwards to no port, ahead of every other row, and
+ * drops the frames of every GEM port (docs/SWITCH.md, "VLANs of other
+ * services"). */
 #define OMCI_VLAN_OPER_EXTVLAN_DROP       8
 
 /* Filter mode bits, for outer_mode / inner_mode. */

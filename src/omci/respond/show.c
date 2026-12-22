@@ -775,8 +775,12 @@ uint32_t cli_services(void)
 		known = r->in_use == 1;
 		if (v->rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP) {
 			kind = "drop";
-			if (known)
+			if (known && r->dir == OMCI_DIR_DS) {
+				pi = service_match_tag(v->filter.inner_mode, &v->filter.inner, 1);
+				dg = service_gem(flow_ds, r->ds_flow);
+			} else if (known) {
 				wi = service_match_tag(v->filter.inner_mode, &v->filter.inner, 1);
+			}
 		} else if (known) {
 			/* Legacy rules ignore S-tag VID comparisons. A BI rule has
 			 * an implicit inverse, so interpret only the known shapes.

@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- VLANs of another service no longer reach the router when the VLAN filter
+  lets any tag through. With the forward operation 0x00 or 0x02 (from the OLT,
+  or set with `RTK_DEVINFO_SPECVER`), frames of a service the OLT keeps for
+  the stick itself, such as its own management VLAN, were also sent to the
+  router. The stick now drops that VLAN coming down. Lines whose rules all
+  name a VLAN are unchanged. (docs/SWITCH.md, "VLANs of other services".)
+  Refs #651
+
 **Automated dependency bump.**
 - linux 6.18.68 -> 6.18.70
 

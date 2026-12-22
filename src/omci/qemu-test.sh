@@ -1319,6 +1319,38 @@ check "and the OLT code built" "$(fwdop 10)" \
 vid-filter vid 200 pri -1"
 check "an empty key: no override" "$(ovr '')" ""
 
+# A second GEM port whose bridge has no UNI (a service the OLT keeps for the
+# stick): GEM 1001, VID 707. A rule that names no VID would take its frames to
+# the router, so its VID gets a downstream drop row; without such a rule nothing
+# is added, and neither is it for a VID the router service names itself.
+for f in "$(f84 01e0 44 010c 0004 03e9800003800600)" \
+         "$(f84 01e1 44 010a 0004 00040500010000000200)" \
+         "$(f84 01e2 44 002f 0021 000201030004)" \
+         "$(f84 01e3 44 0054 0021 02c3000000000000000000000000000000000000000000001001)"; do
+	$Q cli/build/omcli --inject "$f" > /dev/null 2>&1
+done
+settled /tmp/omcid4.log
+drops() {   # drops <code>: the drop rules of the rebuild after setting it
+	n=$(wc -l < /tmp/omcid4.log)
+	fwdop "$1" > /dev/null
+	tail -n +"$((n + 1))" /tmp/omcid4.log | sed -n 's/.*\] \(gem [0-9]* rule other-service.*\)/\1/p'
+}
+D707="gem 1001 rule other-service drop vid 707 pri -1"
+check "another service, 0x10: every rule names a VID, no drop" "$(drops 10)" ""
+check "0x02, tagged frames of any VID: the other VID is dropped" "$(drops 02)" "$D707"
+got=$($Q cli/build/omcli services 2>&1 | grep -c 'dir=2 kind=drop .*pon_inner=707')
+check "and omcli services shows it" "$got" "1"
+check "0x00, everything: the same" "$(drops 00)" "$D707"
+check "0x12, a priority filter names no VID either" "$(drops 12)" "$D707"
+check "0x01, untagged only: no drop" "$(drops 01)" ""
+$Q cli/build/omcli --inject "$(f84 01e4 48 0054 0021 80000064)" > /dev/null 2>&1
+settled /tmp/omcid4.log
+check "the other service moved to VID 100: that one is dropped" "$(drops 02)" \
+      "gem 1001 rule other-service drop vid 100 pri -1"
+$Q cli/build/omcli --inject "$(f84 01e5 4b 0054 0021 "")" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(f84 01e6 46 002f 0021 "")" > /dev/null 2>&1
+settled /tmp/omcid4.log
+
 # The manual tag on (VID 10, priority 0 from the fixture store): an
 # untagged-bridging code builds the manual add-tag rule in place of the
 # plain untagged one, and a list entry that IS the manual VID becomes that

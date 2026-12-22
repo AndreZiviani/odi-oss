@@ -1311,10 +1311,29 @@ rule is written with the lookup and the permit turned on for its ports first
 programmed from the OLT's table, and one split by priority, has not been run
 through an OLT by anyone yet; only the drop on a C-tag has.
 
+#### VLANs of other services
+
+An OLT often provisions a second service for the stick itself, its own
+management for example: a GEM port on a bridge with no Ethernet or VEIP port,
+with a VLAN filter (class 84). omcid builds no rule for it, and while every
+other downstream rule names its VID, nothing matches its frames and they are
+dropped. A rule that names no VID (the forward operation 0x00 or 0x02, or a
+priority filter; from the OLT or from `RTK_DEVINFO_SPECVER`) takes them to the
+router as well, since a row cannot tell one GEM port from another.
+
+So when such a rule is in the plan, each VLAN of a service like that gets one
+more row (rule_gen `OMCI_VLAN_OPER_EXTVLAN_DROP`, direction downstream): a
+C-tag of that VID, no S-tag, forwarded to an empty port mask, first in the
+ordered region. The log says `rule other-service drop vid N`, and `omcli
+services` lists it as `dir=2 kind=drop`. No row is added for a VID that some
+rule of the line or the multicast profile names, nor on a line whose rules all
+name a VID. What the router sends up with that VID is not affected.
+
 #### What is not known
 
-- a classifier drop action (the discards go through the ACL, on the UNI ports
-  and upstream only; a downstream discard of DsMode 5 to 8 is not carried out);
+- a classifier drop action (the upstream discards go through the ACL, on the
+  UNI ports, the downstream drop above through an empty port mask; a downstream
+  discard of DsMode 5 to 8 is not carried out);
 - the EtherType of a frame behind a tag, and what the ACL's C-tag field holds
   for the C-tag behind an S-tag;
 - the VID and priority source codes other than "keep", "assign" and, for the

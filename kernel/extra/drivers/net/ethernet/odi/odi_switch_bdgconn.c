@@ -1030,6 +1030,27 @@ static int bdgconn_activate_drop(const struct omci_bdgconn *b)
 	return 0;
 }
 
+/* The same descriptor downstream: a classifier row for the C-tagged frames
+ * (no S-tag) it names, with an empty port mask, which drops them. Class 0, the
+ * first of the ordered region, so it is ahead of every row that names no VID.
+ */
+static int bdgconn_derive_drop_ds(const struct omci_bdgconn *b, struct odi_sw_cf_leg *us,
+				  struct odi_sw_cf_leg *ds)
+{
+	const struct omci_vlan_filter *f = &b->vlan_op.filter;
+	int pri = ((f->inner_mode & OMCI_TAGF_PRI) && f->inner.pri < 8U) ? (int)f->inner.pri : -1;
+
+	if (!(f->inner_mode & OMCI_TAGF_TAGGED) || !(f->inner_mode & OMCI_TAGF_VID) ||
+	    f->inner.vid < 1U || f->inner.vid > 4094U)
+		return -1;
+	us->present = 0;
+	cf_match(ds, 1, (int)f->inner.vid, pri, 0, 1, -1);
+	ds->key = 0;
+	ds->act[0] = ds->act[1] = ds->act[2] = 0;
+	cf_act_ds_fwd(ds, 0);
+	return 0;
+}
+
 int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 {
 	struct omci_bdgconn *b = (struct omci_bdgconn *)buf;
@@ -1038,14 +1059,21 @@ int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 	uint32_t vlan_vid, vlan_val, vlan_any;
 	uint32_t us_top = 0, ds_top = 0, r;
 	unsigned int i;
-	int ds_flow;
+	int ds_flow, drop;
 
 	if (!b || len < sizeof(*b))
 		return -1;
 
-	if (b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP)
+	drop = b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP;
+	if (drop && b->dir != OMCI_DIR_DS)
 		return bdgconn_activate_drop(b);
-	if (b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_GEN) {
+	if (drop) {
+		if (bdgconn_derive_drop_ds(b, &us, &ds)) {
+			ODI_SW_CMD_LOG("bdgconn: downstream VLAN drop not expressible, refused\n");
+			return ODI_SW_EOPNOTSUPP;
+		}
+		vlan_vid = vlan_val = vlan_any = 0;
+	} else if (b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_GEN) {
 		if (bdgconn_derive_gen(b, &us, &ds, &vlan_vid, &vlan_val, &vlan_any)) {
 			ODI_SW_CMD_LOG("bdgconn: extended VLAN rule not expressible, refused\n");
 			return ODI_SW_EOPNOTSUPP;
@@ -1056,8 +1084,8 @@ int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 	odi_sw_cf_out_n = 0;
 	/* The flow of the GEM port that carries the downstream leg: its queue
 	 * decides the priority the leg's frames take. */
-	ds_flow = (ds.present && b->ds_flow < ODI_SW_CMD_GEM_DS_MAX) ? (int)b->ds_flow : -1;
-	if (ds.present)
+	ds_flow = (!drop && ds.present && b->ds_flow < ODI_SW_CMD_GEM_DS_MAX) ? (int)b->ds_flow : -1;
+	if (ds.present && !drop)
 		ds.act[1] = ds_act1(ds.act[1], ds_flow);
 
 	for (i = 0; i < ODI_SW_CMD_BDGCONN_MAX; i++) {
