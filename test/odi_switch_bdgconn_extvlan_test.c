@@ -966,8 +966,8 @@ int main(void)
 			struct omci_bdgconn b;
 
 			evtocd_drop_oper(&d, -1, &vr);
-			bdg_conn(&b, 98, OMCI_DIR_DS, 5, 4, 5, &vr);
-			ok(odi_switch_cmd(51, &b, sizeof b) != 0, "downstream: refused");
+			bdg_conn(&b, 98, OMCI_DIR_BI, 5, 4, 5, &vr);
+			ok(odi_switch_cmd(51, &b, sizeof b) != 0, "both ways: refused");
 		}
 		/* The ACL lookup is turned on, never off: a stick that reads it off. */
 		odi_mock_reset();
