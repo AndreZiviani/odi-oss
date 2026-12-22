@@ -443,7 +443,12 @@ mode 0x0f, which is not a G.988 value and which one OLT make provisions for
 the same thing, gives the same rule as the manual tag with that VID and
 priority. G.988 mode 1 tags every upstream frame; this adds the tag to
 untagged frames only, and frames the router already tags go by the class 84
-rules of the line. Any other mode, a VID outside 1 to 4094, a drop-eligible
+rules of the line. With mode 0x0f and no class 84 list on the GEM side, the
+frames the router tags pass unchanged both ways, beside the added tag, as
+with the class 171 shape above: a line whose OLT names VLAN 1 here while the
+router tags its PPPoE with VLAN 7 itself, as behind the ISP's own ONU, works
+in the automatic mode. Mode 1 gets no such pass, since G.988 rewrites the tag
+of those frames. Any other mode, a VID outside 1 to 4094, a drop-eligible
 tag, or a downstream mode that keeps the tag leaves the stick transparent,
 and omcid logs once `vlan tag 78: OLT tag not applied (<reason>),
 transparent`; an instance associated with an IP host (type 1) is the

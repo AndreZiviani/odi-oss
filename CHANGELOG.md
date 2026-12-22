@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- omcid: with the OLT's class 78 tag in upstream mode 0x0f and no class 84
+  list on the GEM side, frames the router tags itself now pass unchanged
+  beside the added tag, as with the class 171 shape of #302. On a line whose
+  OLT names VLAN 1 in class 78 while the router tags its PPPoE with VLAN 7,
+  the automatic mode built only the rule for untagged frames, and VLAN 7 had
+  nothing to match. Mode 1 is unchanged, and so is a line with class 84 lists.
+  Refs #530
+
 **Automated dependency bump.**
 - linux 6.18.68 -> 6.18.70
 

@@ -1959,14 +1959,17 @@ UNI78=0101
 HOST78=0000
 
 # 1. Mode 0x0f on the UNI, VID 100 priority 0: the add-tag rule, the rule
-#    downstream, and the log says where the tag came from.
+#    downstream, and the log says where the tag came from. With no class 84
+#    list on the GEM side, frames the router tags itself pass as they are,
+#    as with the class 171 shape of #302.
 store78 isp2 0 0
 session78 isp2 $UNI78 "0f006400000101" > /tmp/s78-0f.txt
 run171 m78-0f /tmp/s78-0f.txt
 got=$(rebuild /tmp/omcid-171-m78-0f.log 0)
-check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule" "$got" \
+check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule, tagged frames forwarded" "$got" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
-47/1002 gem 657 rule manual-add vid 100 pri 0"
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 got=$(grep -c 'untagged frames get VLAN 100 pri 0 from the OLT' /tmp/omcid-171-m78-0f.log)
 check "and the log says where the tag came from" "$got" "1"
 
@@ -1977,9 +1980,22 @@ run171 m78-0f-eapol /tmp/s78-0f.txt
 rm -f /var/config/odi.conf
 check "class 78 tag, VLAN_EAPOL_UNTAGGED on: the add-tag rule and the three EAPOL rules" \
 	"$(rebuild /tmp/omcid-171-m78-0f-eapol.log 0 | grep 'gem 657 ')" "$(printf '%s\n' "$EAPOL3" | sed 's|^|47/1002 gem 657 rule |')
-47/1002 gem 657 rule manual-add vid 100 pri 0"
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 check "and nothing said about it having no effect" \
 	"$(grep -c 'VLAN_EAPOL_UNTAGGED has no effect' /tmp/omcid-171-m78-0f-eapol.log)" "0"
+
+# 1c. The second line of #530: mode 0x0f with TCI 1 (VLAN 1 priority 0), no
+#     class 171, and a router that tags its PPPoE with VLAN 7 itself, as it
+#     does behind the ISP's own ONU. The untagged frames get VLAN 1; a frame
+#     the router tags with VLAN 7 matches the tagged rule and passes as it is.
+session78 isp2 $UNI78 "0f000100000101" > /tmp/s78-0f-v1.txt
+run171 m78-0f-v1 /tmp/s78-0f-v1.txt
+check "class 78 mode 0x0f, TCI 1: VLAN 1 added, the router's VLAN 7 forwarded" \
+	"$(rebuild /tmp/omcid-171-m78-0f-v1.log 0)" \
+"47/0ffe gem 4094 rule manual-pass vid 1 pri 0
+47/1002 gem 657 rule manual-add vid 1 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 
 # 2. Its priority is the TCI's (5 << 13 | 100).
 session78 isp2 $UNI78 "0fa06400000101" > /tmp/s78-p5.txt
@@ -1991,7 +2007,7 @@ check "class 78 TCI priority 5 is kept" "$got" "47/1002 gem 657 rule manual-add 
 session78 isp2 $UNI78 "01006401000101" > /tmp/s78-m1.txt
 run171 m78-m1 /tmp/s78-m1.txt
 got=$(rebuild /tmp/omcid-171-m78-m1.log 0)
-check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule" "$got" \
+check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule, no tagged pass" "$got" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
 47/1002 gem 657 rule manual-add vid 100 pri 0"
 
@@ -2013,15 +2029,24 @@ done
 
 # 4. The descriptors are the manual tag's: the manual store (VLAN_MANU_TAG_VID
 #    10) against the same session with class 78 naming VLAN 10, on both line
-#    shapes (ISP1 has class 84 lists, one of them naming the manual VID).
+#    shapes (ISP1 has class 84 lists, one of them naming the manual VID, as
+#    the GEM-side ports of the first #530 line do: FwdOp 0x04 there, 0x10
+#    here, which build the same rules, so mode 0x0f adds no tagged pass). On
+#    ISP2, with no class 84, mode 1 is the manual tag exactly; mode 0x0f is
+#    the manual tag and the tagged pass of 1c, nothing else.
 eapol_run isp2 1 m78-man-isp2
 store78 isp2 0 0
-session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2.txt
+session78 isp2 $UNI78 "01000a01000101" > /tmp/s78-eq2.txt
 run171 m78-eq-isp2 /tmp/s78-eq2.txt
 check "ISP2: the class 78 tag has the descriptors of the manual tag" \
 	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log)" "$(dryblock /tmp/omcid-171-m78-man-isp2.log)"
 check "ISP2: and those are not empty" \
 	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log | grep -c 'manual-add')" "1"
+session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2f.txt
+run171 m78-eq-isp2f /tmp/s78-eq2f.txt
+check "ISP2, mode 0x0f: the manual tag's rules and the tagged pass" \
+	"$(rebuild /tmp/omcid-171-m78-eq-isp2f.log 0)" \
+	"$( (rebuild /tmp/omcid-171-m78-man-isp2.log 0; echo '47/1002 gem 657 rule tagged vid -1 pri -1') | sort)"
 eapol_run isp1 1 m78-man-isp1
 store78 isp1 0 0
 session78 isp1 $UNI78 "0f000b00000101" > /tmp/s78-eq1.txt

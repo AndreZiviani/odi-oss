@@ -567,6 +567,11 @@ static int tag_from_olt;
  * (its single-tag default rule passes, or it has none). Set by olt_tag(). */
 static int olt_tagged_pass;
 
+/* Whether the class 78 tag the OLT names (me78_tag()) lets single-tagged
+ * frames through as they are: mode 0x0f does, as the class 171 shape with a
+ * passing default rule does. Set by me78_tag(). */
+static int me78_tagged_pass;
+
 /* The tag the OLT's class 171 provisions on the UNI, when the stick is not in
  * manual mode (VLAN_CFG_TYPE other than 1, as the stock firmware gates it):
  * the one shape evtocd_olt_tag() accepts, in the instance associated with the
@@ -713,7 +718,11 @@ static int olt_tag(int *pri, const char **why_out)
  *         both ways.
  * Mode 1 as G.988 words it also tags frames that arrive tagged; the rules
  * here tag untagged ones only, as the class 171 shape does, and the tagged
- * ones go by the class 84 rules of the line. Mode 0 (no tagging) and any
+ * ones go by the class 84 rules of the line. With mode 0x0f and no class 84
+ * list on the GEM side, the tagged ones pass as they are (me78_tagged_pass),
+ * as behind the OLT's own ONU, where the router may tag the service VLAN
+ * itself; mode 1 rewrites their tag in G.988, which the rules here cannot,
+ * so it gets no pass. Mode 0 (no tagging) and any
  * other mode are left alone, and the same goes for an instance on an IP host
  * (association type 1): that is the management path, not the UNI.
  * Class 171 on the Ethernet UNI wins: this is not read when one is there, nor
@@ -766,6 +775,7 @@ static int me78_tag(int *pri)
 		else {
 			vid = (int)(tci & 0xfff);
 			*pri = (int)(tci >> 13);
+			me78_tagged_pass = mode == VLANTAG78_MODE_UNTAGGED;
 			if (me78_logged || me78_logged_vid != vid || me78_logged_pri != *pri)
 				out_fmt("   vlan tag 78/%04x: untagged frames get VLAN %d pri %d from the OLT\n",
 					(long)r->inst, (long)vid, (long)*pri);
@@ -1162,7 +1172,8 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 				n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 				gen_manual_vlan_rule(&rules[0].vr, mvid, tag_pri, 0, any_pri_on);
 			}
-			if (no_untagged || (tag_from_olt && olt_tagged_pass && !no_tagged)) {
+			if (no_untagged ||
+			    (((tag_from_olt && olt_tagged_pass) || me78_tagged_pass) && !no_tagged)) {
 				n = bp_put(rules, n, "tagged", -1, -1);
 				gen_tagged_rule(&rules[n - 1].vr);
 			}
@@ -2739,6 +2750,7 @@ static int bdgconn_plan(void)
 	tag_pri = vlanCfg.pri;
 	tag_from_olt = 0;
 	olt_tagged_pass = 0;
+	me78_tagged_pass = 0;
 	for (int g = 0; g < 8; g++)
 		ev_tab[g].active = 0;
 	/* Read for every rebuild: a replay of the svlan verb can clear it
