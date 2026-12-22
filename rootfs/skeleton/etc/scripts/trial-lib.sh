@@ -123,11 +123,13 @@ spawn() {
 # comes after it, so the trial would stay until a reboot. Going back without
 # the lock is no way out either, it could undo a confirm that holds it. A lock
 # without its pid file (/var full) will do, LOCK_STRICT or not: the trial has
-# to end then too.
+# to end then too. waited is set when LOCK_S alone was not enough.
 trial_lock() {
+	waited=''
 	while :; do
 		lock_try
 		[ $? = 1 ] || return 0
+		waited=1
 		load
 		[ "$phase" = trial ] && [ "$trial_id" = "$1" ] || return 1
 		"$SLEEP" 1
@@ -150,9 +152,13 @@ trial_run() {
 		return 0
 	fi
 	if trial_apply; then
-		# The window starts now, however long the lock and the apply took.
-		up=$(uptime_s)
-		[ -z "$up" ] || trial_deadline=$((up + secs))
+		# An apply that had to wait for the lock starts its window now.
+		# Otherwise the deadline of try stands: the web UI knows a trial
+		# by it, and a new one stops its move to the new address.
+		if [ -n "$waited" ]; then
+			up=$(uptime_s)
+			[ -z "$up" ] || trial_deadline=$((up + secs))
+		fi
 		trial_applied
 	else
 		trial_apply_failed

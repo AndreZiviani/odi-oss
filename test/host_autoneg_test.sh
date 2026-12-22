@@ -389,6 +389,16 @@ t "lock busy at the apply: applied late, the deadline moved with it" "20 0 $(cut
 t "  and ended by its expiry" "^trial_expired on steady 1$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
 t "  after the whole window" "^yes$" "$([ "$(cut -d. -f1 "$T/uptime")" -ge $((up + 15 + 20)) ] && echo yes || echo no)"
 
+# A free lock: a trial run that starts late keeps the deadline try announced.
+newboot 1
+sh "$S" boot > /dev/null
+sh "$S" try off > /dev/null
+dl=$(st trial_deadline)
+echo $(($(cut -d. -f1 "$T/uptime") + 5)) > "$T/uptime"
+rm -f "$T/slept"
+SLEEP=$T/bin/sleep-lock sh "$S" trial-run "$(st trial_id)" 20 > "$T/run.out" 2>&1
+t "lock free at the apply: the deadline of try stands" "^20 0 $dl\$" "$(sed -n '/^20 /p' "$T/slept")"
+
 # ---- no kernel support: off is not applied
 rm -f "$T/param/host_autoneg"
 setkey off

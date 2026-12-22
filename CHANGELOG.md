@@ -10,7 +10,7 @@ listed here.
   another call holds the lock. The expiry gave up after 10 s of waiting, and
   the trial setting stayed until a reboot. It now waits until it has the
   lock or the trial is over. The apply at the start of a trial waits the
-  same way, and `trial_deadline` moves with it; it gave up too, and the
+  same way, and `trial_deadline` then moves with it; it gave up too, and the
   trial then stayed open and refused the next one.
 
 - Releases: confd v1.26.0. The Status page has a live Errors and drops card,
