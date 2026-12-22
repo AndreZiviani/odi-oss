@@ -369,7 +369,14 @@ omcid. Two ways, tried in this order:
    and nothing else but default rules that drop or pass. It builds the same
    rule as the manual tag with that VID and priority: untagged frames get the
    tag upstream, the tag is removed downstream and from multicast, and the
-   router sees untagged frames. That is the downstream half of DsMode 0, 2 and
+   router sees untagged frames. With DsMode 0 the tag is removed whatever
+   priority the OLT sends, as with the manual tag; with 2 and 5, which compare
+   it, only at the priority of the table. So it is beside a class 84 filter of
+   the line that goes by priority or names the VID with one, beside an 802.1p
+   mapper that splits the priorities of a listed VID (on that GEM port), and
+   beside the class 171 rules of an IP host. Where the tag is removed at any
+   priority, a router that tags that VID itself gets the frames back
+   untagged. That is the downstream half of DsMode 0, 2 and
    5 (the table's attribute 5); a table with another DsMode (1, forward
    unchanged, 3, 4, 6 to 8) goes to the second way, which follows it. Frames the router already tags with that VID
    still pass upstream unchanged when the OLT's VLAN filter (class 84) on the
