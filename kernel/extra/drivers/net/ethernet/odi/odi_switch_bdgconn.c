@@ -1032,7 +1032,8 @@ static int bdgconn_activate_drop(const struct omci_bdgconn *b)
 
 /* The same descriptor downstream: a classifier row for the C-tagged frames
  * (no S-tag) it names, with an empty port mask, which drops them. Class 0, the
- * first of the ordered region, so it is ahead of every row that names no VID.
+ * first class of the ordered region, so it is ahead of every row that names no
+ * VID.
  */
 static int bdgconn_derive_drop_ds(const struct omci_bdgconn *b, struct odi_sw_cf_leg *us,
 				  struct odi_sw_cf_leg *ds)
