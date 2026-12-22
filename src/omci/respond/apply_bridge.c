@@ -1079,10 +1079,12 @@ static int c84_tci_names(int vid)
  * (-1 none, or a class 171 tag whose DsMode compares the priority), whether it
  * came from class 171, whether a class 84 filter of the line goes by priority
  * alone, and whether an IP host lane has rules from its own class 171 table.
- * The row that names the VID alone ranks after the rows that name a priority,
- * so those could take frames of that VID first and pass them tagged; the VID 0
- * row would sort behind the multicast VID 0 priority 0 row. In those cases the
- * stock row stays. Why is said once, and again when the reason changes. */
+ * A row that matches the VID at any priority ranks after the rows that name the
+ * VID, a priority and the tag flags. Beside a filter row that names the VID and
+ * a priority, which of the two takes a frame goes by the order they went in.
+ * The VID 0 row would sort behind the multicast VID 0 priority 0 row. In all of
+ * the cases below the stock row stays. Why is said once, and again when the
+ * reason changes. */
 static int any_pri_note(int vid, int from_olt, int pri_filter, int lane_ev)
 {
 	const char *why = 0;
@@ -1246,9 +1248,14 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	if (ev && ev->skip_tagged)
 		f.tagged = FWD_TAG_NONE;
 	/* Beside a class 171 tag the entry of its VID stays, and with the one
-	 * priority of a mapper it names it: that row ranks ahead of one that
-	 * names the VID alone, so the strip keeps its priority here. */
-	any_pri = any_pri_on && !(tag_from_olt && f.tagged == FWD_TAG_VID && pbit >= 0);
+	 * priority of a mapper it names that priority. That row and a strip at
+	 * any priority are of one class, so which takes a frame would go by the
+	 * order they went in: the strip keeps its priority here. A list without
+	 * the VID has no such row. */
+	any_pri = any_pri_on;
+	for (unsigned e = 0; e < nent && tag_from_olt && f.tagged == FWD_TAG_VID && pbit >= 0; e++)
+		if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == mvid)
+			any_pri = 0;
 	for (unsigned e = 0; e < nent && f.tagged >= FWD_TAG_VID; e++) {
 		int vid = (int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff);
 		int pri = tbl[2 * e] >> 5;

@@ -1815,9 +1815,9 @@ for m in 02 05; do
 		"gem 657 dir 3 gen 5 out vid 100 pri 5"
 done
 # The class 84 entry of the VID stays beside a tag from the OLT. When it names
-# a priority as well (FwdOp 0x14, the whole TCI) its row would rank ahead of a
-# strip that names the VID alone, so the strip keeps its priority; a list that
-# names the VID alone (0x10) does not stop it.
+# a priority as well (FwdOp 0x14, the whole TCI) its row is of the class of a
+# strip at any priority, so the strip keeps its priority; a list that names the
+# VID alone (0x10) does not stop it.
 for c in "10 8 0" "14 5 1"; do
 	# shellcheck disable=SC2086
 	set -- $c
@@ -1827,6 +1827,23 @@ for c in "10 8 0" "14 5 1"; do
 	check "VLAN from the OLT beside a class 84 list, FwdOp 0x$1: out priority $2, said $3 times" \
 		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-c84-$1.log" | grep 'gen 5 out vid 100') $(grep -c "$OSAID" "/tmp/omcid-171-anypri-c84-$1.log")" \
 		"gem 657 dir 3 gen 5 out vid 100 pri $2 $3"
+done
+# A mapper that splits the priorities (0 to IW TP 0x1001, 5 to IW TP 0x1003,
+# CTP 3 on GEM 1000) filters the VID by priority on each port: the strip keeps
+# its priority there when the list names the VID, and not when it names only
+# another one (FwdOp 0x03, which still tags the untagged frames).
+for c in "0064 10 5" "00c8 03 8"; do
+	# shellcheck disable=SC2086
+	set -- $c
+	{ cat /tmp/s171-anypri-olt.txt
+	  frame 44 010c 0003 "03e8800003800700000008"
+	  frame 44 010a 1003 "00030510020000000200"
+	  frame 48 0082 1002 "7f801001ffffffffffffffff1003ffffffff"
+	  frame 44 0054 1002 "${1}$(printf '%044d' 0)${2}01"; } > /tmp/s171-anypri-split.txt
+	run171 "anypri-split-$2" /tmp/s171-anypri-split.txt
+	check "VLAN from the OLT, split mapper, list VID 0x$1: out priority $3 on the port of priority 5" \
+		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-split-$2.log" | grep 'gem 1000 .*gen 5 out vid 100')" \
+		"gem 1000 dir 3 gen 5 out vid 100 pri $3"
 done
 
 # ---- OMCI_MCAST_VID (odi.conf) ------------------------------------------------
