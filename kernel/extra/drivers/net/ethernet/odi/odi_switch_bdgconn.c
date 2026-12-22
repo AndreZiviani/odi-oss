@@ -949,8 +949,9 @@ static void bdgconn_release(struct odi_sw_bdgconn_slot *sl)
 /* ---- rule_gen OMCI_VLAN_OPER_EXTVLAN_DROP ---------------------------------
  *
  * An entry of the class 171 table that discards the C-tagged frames it names
- * (uapi/omci_bdgconn.h): one ACL row on the UNI ports of the descriptor, no
- * classifier row, no VLAN row. The ACL decides before the classifier, which
+ * (uapi/omci_bdgconn.h). Upstream it is one ACL row on the UNI ports of the
+ * descriptor, no classifier row, no VLAN row (downstream is
+ * bdgconn_derive_drop_ds(), below). The ACL decides before the classifier, which
  * is why omcid leaves out of a discard the priorities another entry of the
  * same VID names. What the row compares and how it drops is in
  * odi_sw_acl_drop_set().
