@@ -2701,10 +2701,35 @@ static int mcast_vid_install(const struct omci_class *c47, const struct omci_cla
  * one GEM port from another (docs/SWITCH.md). So, only when such a rule is in
  * the plan, each of those VLANs gets a downstream drop row, which ranks ahead
  * of it. A VLAN some rule of the plan names is left alone, and so is one of
- * the multicast profile. */
+ * the multicast profile, and one the class 84 list of a port on a reached
+ * bridge holds: with such a code that list is the only place that says the
+ * VLAN of the router service. */
 #define OTHER_SVC_MAX 16
 static struct { uint16_t port; int16_t vid, pri; } other_svc[OTHER_SVC_MAX];
 static int n_other_svc;
+/* The VIDs of the class 84 lists of the GEM-side ports on a reached bridge,
+ * whatever their forward operation. */
+static uint8_t uni_listed[MCV_VIDMAP_BYTES];
+
+static void uni_list_mark(uint16_t bp)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
+	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0;
+	uint8_t tbl[24];
+
+	if (!nent)
+		return;
+	for (unsigned b = 0; b < sizeof tbl; b++)
+		tbl[b] = 0;
+	attr_value(c84, bp, 1, tbl);
+	for (unsigned e = 0; e < nent && e < 12; e++) {
+		unsigned vid = ((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff;
+
+		if (vid >= 1 && vid <= 4094)
+			uni_listed[vid >> 3] |= (uint8_t)(1u << (vid & 7));
+	}
+}
 
 static void other_svc_note(uint16_t port, const struct bp_rule *r)
 {
@@ -2768,7 +2793,7 @@ static int other_svc_install(const int *ingress, const int *ingress_iphost, int 
 		const struct evtocd_drop d = { .vid = other_svc[i].vid };
 		struct omci_vlan_oper vr;
 
-		if (svc_has(named, (unsigned)d.vid))
+		if (svc_has(named, (unsigned)d.vid) || svc_has(uni_listed, (unsigned)d.vid))
 			continue;
 		out_fmt("   [%s] gem %d rule other-service drop vid %d pri %d\n",
 			apply_hw ? "hw" : "dry", (long)other_svc[i].port,
@@ -2793,7 +2818,7 @@ static int bdgconn_plan(void)
 	int ning = 0, added = 0, mvid, nev = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
-		uc_vids[i] = uc_row_vids[i] = 0;
+		uc_vids[i] = uc_row_vids[i] = uni_listed[i] = 0;
 	mcast_vid_on = 0;
 	n_other_svc = 0;
 	if (!c47 || !c266 || !c268 || !c281 || !c84)
@@ -3040,6 +3065,8 @@ static int bdgconn_plan(void)
 				if (!(use_ev && ev_tab[g].active))
 					plain++;
 			}
+			if (reach)
+				uni_list_mark(r->inst);
 			/* A multicast port: the profile's tag control first, on
 			 * the VLANs it names; the port's own rules below take
 			 * every other frame. Downstream only, as the port is. */

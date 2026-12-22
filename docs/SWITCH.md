@@ -1321,13 +1321,20 @@ dropped. A rule that names no VID (the forward operation 0x00 or 0x02, or a
 priority filter; from the OLT or from `RTK_DEVINFO_SPECVER`) takes them to the
 router as well, since a row cannot tell one GEM port from another.
 
-So when such a rule is in the plan, each VLAN of a service like that gets one
-more row (rule_gen `OMCI_VLAN_OPER_EXTVLAN_DROP`, direction downstream): a
-C-tag of that VID, no S-tag, forwarded to an empty port mask, first in the
-ordered region. The log says `rule other-service drop vid N`, and `omcli
-services` lists it as `dir=2 kind=drop`. No row is added for a VID that some
-rule of the line or the multicast profile names, nor on a line whose rules all
-name a VID. What the router sends up with that VID is not affected.
+So when such a rule is in the plan, each VLAN that the VLAN filter of a
+service like that selects frames by (a VID or whole TCI filter) gets one more
+row (rule_gen `OMCI_VLAN_OPER_EXTVLAN_DROP`, direction downstream): a C-tag of
+that VID, no S-tag, forwarded to an empty port mask, in the first class of the
+ordered region, ahead of every row that names no VID. A TCI filter gives the
+row its priority as well. The log says `rule other-service drop vid N`, and
+`omcli services` lists it as `dir=2 kind=drop`. No row is added for a VID that
+some rule of the line or the multicast profile names, or that the class 84
+list of a port on a bridge with a UNI or VEIP holds, nor on a line whose rules
+all name a VID. What the router sends up with that VID is not affected.
+
+A service whose own forward operation names no VID (0x02, say) gives omcid no
+VLAN to drop, so its frames still reach the router. At most 16 VID and
+priority pairs are kept out; the log names each one past that.
 
 #### What is not known
 
