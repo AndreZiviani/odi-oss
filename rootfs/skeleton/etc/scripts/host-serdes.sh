@@ -90,9 +90,10 @@
 # the boot watch here runs. Back in fiber1g the bit goes back to what
 # host-autoneg.sh last ran (its state file; on when it has none).
 #
-# Every wait is bounded (diag, sysfs, flash, the lock) and every state
-# change is one rename of the state file, under the host-port lock it
-# shares with host-autoneg.sh, so the two never change the port at once.
+# Every wait is bounded (diag, sysfs, flash, the lock; only the detached
+# trial run waits for the lock until it has it) and every state change is one
+# rename of the state file, under the host-port lock it shares with
+# host-autoneg.sh, so the two never change the port at once.
 set -u
 
 # confd starts its children with no environment; export a PATH so that

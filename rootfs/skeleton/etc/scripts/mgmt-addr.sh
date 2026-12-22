@@ -60,8 +60,9 @@
 # trial in it: try refuses, and the web UI stores the keys directly then. The
 # stored LAN_ROUTES are not applied in that boot either.
 #
-# Every wait is bounded (flash, network.sh) and every state change is one
-# rename of the state file, under a mkdir lock.
+# Every wait is bounded (flash, network.sh; only the detached trial run waits
+# for the lock until it has it) and every state change is one rename of the
+# state file, under a mkdir lock.
 set -u
 
 # confd starts its children with no environment; export a PATH so that
