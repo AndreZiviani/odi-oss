@@ -1144,6 +1144,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	 * line has been seen to mean. A tag from class 171 is added to
 	 * untagged frames only; the tagged ones go by the table's single-tag
 	 * default rule, which passes them unchanged unless it discards them.
+	 * A class 78 tag in mode 0x0f passes them too (me78_tagged_pass).
 	 * The manual tag keeps the stock stack's one rule. */
 	if (!vt || !nent) {
 		/* A FwdOp that says what happens to tagged or untagged frames

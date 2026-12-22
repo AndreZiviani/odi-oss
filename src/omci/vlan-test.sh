@@ -2107,6 +2107,28 @@ check "Set of the TCI: the rule follows to VLAN 200" "$(rebuild /tmp/omcid-171-m
 check "Delete of the instance: back to transparent" "$(rebuild /tmp/omcid-171-m78-live.log 0 | sed -n 2p)" \
 	"47/1002 gem 657 rule forward-all vid -1 pri -1"
 
+# 8b. The tagged pass of mode 0x0f goes with the rebuild that sets it: a class
+#     171 table on the UNI that discards tagged frames (#29), created under
+#     the same omcid, wins over class 78 and leaves no tagged rule. me78_tag()
+#     is not read then, so only the reset at the start of each rebuild clears
+#     the pass.
+{
+	frame 44 00ab 0001 "020101"
+	frame 48 00ab 0001 "3800810081000000"
+	set171 0001 "$ADD100"
+	set171 0001 "$DEF1"
+	set171 0001 "$DEF2"
+} > /tmp/s78-171.txt
+run171 m78-live171 /tmp/s78-a.txt /tmp/s78-171.txt
+check "class 78 mode 0x0f: the tagged pass" "$(rebuild /tmp/omcid-171-m78-live171.log 1)" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
+check "then a discarding class 171 table on the UNI: its tag, no tagged pass" \
+	"$(rebuild /tmp/omcid-171-m78-live171.log 0)" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0"
+
 # 9. The management VLAN against the VLANs of the OLT (MGMT_VLAN, docs/SWITCH.md).
 #    omcid writes the VIDs its rules name to the odi_switch parameter
 #    service_vids after every rebuild, and says once, with an event line, when
