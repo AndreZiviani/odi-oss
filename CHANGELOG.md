@@ -11,7 +11,8 @@ listed here.
   was not the one in the OLT's rule was dropped. The priority still counts when
   the OLT asks for it (DsMode 2 or 5), beside a VLAN filter that goes by
   priority or names that VLAN with one, on a split 802.1p mapper port whose
-  list names it, and beside the rules of an IP host. Refs #652
+  list names it, and beside the rules of an IP host. A router that tags that
+  VLAN itself now gets those frames back untagged. Refs #652
 
 - omcid: with the OLT's class 78 tag in upstream mode 0x0f, on a GEM-side
   bridge port with no class 84 list, frames the router tags itself now pass

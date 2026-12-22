@@ -1218,8 +1218,14 @@ again when the reason changes: the manual VID is 0 (the row would sort behind
 the multicast VID 0 priority 0 row), a class 84 filter of the line goes by
 priority alone (FwdOp 0x07, 0x08, 0x11, 0x12, 0x1e, 0x1f, after the
 `RTK_DEVINFO_SPECVER` override), or an IP host lane has rules from its own
-class 171 table. The class 171 tag (`tag_from_olt`) is never changed: its
-downstream half follows DsMode. The multicast rows (`manual-remove`,
+class 171 table. The class 171 tag (`tag_from_olt`) is matched the same way
+with DsMode 0, the inverse, where G.988 leaves the fields the downstream
+filter uses to the ONU; with DsMode 2 and 5 it keeps the priority of the
+table. Its class 84 entry stays beside it (the manual tag replaces it), so it
+also keeps the priority when a list that filters on the whole TCI names the
+VID, and on a port of a split 802.1p mapper whose list names it: the add-tag
+row and those rows are both class 1, and which takes a frame would go by the
+order they went in. The multicast rows (`manual-remove`,
 `manual-pass`) are not changed either: they are downstream-only rules built
 from a filter of VID 0 priority 0 that does not depend on
 `VLAN_MANU_TAG_PRI`, as on the stock stack.
