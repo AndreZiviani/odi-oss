@@ -2129,6 +2129,35 @@ check "then a discarding class 171 table on the UNI: its tag, no tagged pass" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
 47/1002 gem 657 rule manual-add vid 100 pri 0"
 
+# 8c. The tagged pass names no VID, so downstream it would take the frames of
+#     a service the OLT keeps for the stick (a GEM port on a bridge with no
+#     UNI, VID 707 in its class 84 list) to the router: that VID gets the drop
+#     row of "VLANs of other services" (docs/SWITCH.md). Not so for the VID of
+#     the class 78 tag, which the add-tag rule names, nor in mode 1, where no
+#     rule takes tagged frames of any VID.
+otherdrops() {
+	awk '/\] gem [0-9]+ rule other-service / { sub(/.*\] /, ""); cur = cur $0 "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+{
+	frame 44 010c 0004 03e9800003800600
+	frame 44 010a 0004 00040500010000000200
+	frame 44 002f 0021 000201030004
+	frame 44 0054 0021 02c3000000000000000000000000000000000000000000001001
+} > /tmp/s78-oth.txt
+run171 m78-oth /tmp/s78-a.txt /tmp/s78-oth.txt
+check "class 78 mode 0x0f beside another service: its VLAN 707 is dropped downstream" \
+	"$(otherdrops /tmp/omcid-171-m78-oth.log)" "gem 1001 rule other-service drop vid 707 pri -1"
+frame 48 0054 0021 80000064 > /tmp/s78-oth100.txt
+run171 m78-oth100 /tmp/s78-a.txt /tmp/s78-oth.txt /tmp/s78-oth100.txt
+check "the other service on VLAN 100, the VID of the class 78 tag: not dropped" \
+	"$(otherdrops /tmp/omcid-171-m78-oth100.log)" ""
+session78 isp2 $UNI78 "01006401000101" > /tmp/s78-oth-m1.txt
+run171 m78-oth-m1 /tmp/s78-oth-m1.txt /tmp/s78-oth.txt
+check "class 78 mode 1 beside another service: no drop row needed" \
+	"$(otherdrops /tmp/omcid-171-m78-oth-m1.log)" ""
+
 # 9. The management VLAN against the VLANs of the OLT (MGMT_VLAN, docs/SWITCH.md).
 #    omcid writes the VIDs its rules name to the odi_switch parameter
 #    service_vids after every rebuild, and says once, with an event line, when
