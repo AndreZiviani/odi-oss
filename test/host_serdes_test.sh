@@ -457,6 +457,19 @@ t "host-autoneg status in Fiber 1G: running on, owner host-autoneg, no owner_mes
 n "  ... no owner_message" "owner_message" "$out"
 setkey ""
 
+# The same in sgmii.
+setkey sgmii
+newboot
+echo xsg > "$T/model"
+sh "$S" boot > /dev/null 2>&1
+sh "$S" watch > /dev/null 2>&1
+"$F" set HOST_AUTONEG off > /dev/null
+anrun boot > /dev/null 2>&1
+t "host-autoneg boot with sgmii: event=serdes_mode, the bit left on" "^serdes_mode 1$" "$(sed -n 's/^event=//p' "$AN_STATE") $(p host_autoneg)"
+t "host-autoneg try with sgmii running is refused" "HOST_SERDES sgmii" "$(anrun try on 2>&1)"
+"$F" set HOST_AUTONEG "" > /dev/null
+setkey ""
+
 # ---- hisgmii
 setkey hisgmii
 newboot
