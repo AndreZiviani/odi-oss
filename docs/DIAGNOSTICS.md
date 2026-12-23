@@ -94,6 +94,9 @@ By default (the web UI always does this):
   files under `module/` the bytes are blanked (`XX`) instead: the module
   serial (A0h bytes 68-83) always, and any of the values above wherever they
   appear in a dump, in `a0.txt`, `a2.txt` or the page files.
+- **A MAC setting that holds more than one MAC** (the stock store writes 16
+  bytes for an `EPON_LLID_TBL` `macAddr`) is masked as a whole, and so is each
+  whole MAC inside it wherever else it appears.
 - **The OMCI frame capture** (`pon/omci.pcap`) is left out if a secret or an
   identity value shows in it.
 - **The PLOAM bodies** that carry a password, a key or the serial number are

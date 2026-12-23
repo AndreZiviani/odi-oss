@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: a MAC setting that holds more than one MAC is masked as
+  a whole. The stock store writes 16 bytes for each `EPON_LLID_TBL` `macAddr`
+  in `config/lastgood.xml`; only the whole MACs inside were masked, and what
+  was left of the values was enough to put the MAC together. Look at bundles
+  you have already posted. Refs #530
+
 - A trial of the host port (`host-autoneg.sh`, `host-serdes.sh`) or of the
   management address (`mgmt-addr.sh`) no longer outlives its time because
   another call holds the lock. The expiry gave up after 10 s of waiting, and

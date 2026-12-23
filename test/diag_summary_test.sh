@@ -536,6 +536,68 @@ tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
 	no "a later OMCI_POTS_PORTS=0 line does not ship the logs" "$(ls "$T/x/odi-diag" "$T/x/odi-diag/log" 2>&1)"
 mv "$T/odi.conf.keep" "$T/cfg/odi.conf"
 
+# ------------------------------------------------- the masking gaps of 530
+# fresh_bundle ARGS...: run the bundle and unpack it into $X.
+fresh_bundle() {
+	rm -rf "$T/x" "$T/out.tar.gz" && mkdir "$T/x"
+	run_bundle "$@" "$T/out.tar.gz"
+	tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null || no "the bundle is written ($*)" "$(cat "$T/run.out")"
+	X=$T/x/odi-diag
+}
+
+# A MAC key that holds more than one MAC: the stock store writes 16 bytes for
+# an LLID macAddr. The MACs here are made up and not derived from the ELAN
+# one, so only the long value can have them masked.
+cp "$T/cfg/lastgood.xml" "$T/lastgood.keep"
+cp "$T/log/messages" "$T/messages.keep"
+L1=02a1:b2c3:d4e5:02a1:b2c3:d4e6:02a1:b2c3
+L2='06 FA EE DD CC BB 06 FA EE DD CC BC 0'
+{
+	printf '<Value Name="macAddr" Value="%s"/>\n' "$L1"
+	printf '<Value Name="MacAddr" Value="%s"/>\n' "$L2"
+	printf '<Value Name="macAddr" Value="0000:0000:0000:0000:0000:0000:0000:0000"/>\n'
+	printf '<Value Name="macAddr" Value="0ebb:ccdd"/>\n'
+} > "$T/cfg/lastgood.xml"
+cp "$T/cfg/lastgood.xml" "$T/cfg/lastgood_hs.xml"
+{
+	echo "inner 02:a1:b2:c3:d4:e5 and 02A1B2C3D4E6 and 06fa.eedd.ccbc"
+	echo "whole 02a1b2c3d4e502a1b2c3d4e602a1b2c3"
+	echo "upper 02A1-B2C3-D4E5-02A1-B2C3-D4E6-02A1-B2C3"
+	echo "spaced 02 a1 b2 c3 d4 e5 02 a1 b2 c3 d4 e6 02 a1 b2 c3"
+} > "$T/log/messages"
+fresh_bundle
+for f in lastgood.xml lastgood_hs.xml; do
+	has "$X/config/$f" '<Value Name="macAddr" Value="MASKED-d4e5"/>' "$f: a 16-byte macAddr is masked whole"
+	has "$X/config/$f" '<Value Name="MacAddr" Value="MASKED-ccbb"/>' "$f: an odd length, spaces and upper case too"
+	has "$X/config/$f" '<Value Name="macAddr" Value="0000:0000:0000:0000:0000:0000:0000:0000"/>' "$f: a long all-zero value stays"
+	has "$X/config/$f" '<Value Name="macAddr" Value="0ebb:ccdd"/>' "$f: a value shorter than a MAC stays"
+done
+grep -r -i -E '02[ :.-]?a1[ :.-]?b2|b2[ :.-]?c3|06[ :.-]?fa|ee[ :.-]?dd' "$X" > "$T/left" &&
+	no "no part of a long MAC value is in any file" "$(cat "$T/left")" || ok "no part of a long MAC value is in any file"
+has "$X/log/messages" "inner MASKED-d4e5 and MASKED-d4e6 and MASKED-ccbc" "the MACs inside a long value are masked on their own"
+has "$X/log/messages" "whole MASKED-d4e5" "the long value run together is masked whole"
+has "$X/log/messages" "upper MASKED-d4e5" "and with other separators, upper case"
+has "$X/log/messages" "spaced MASKED-d4e5" "and space-separated"
+# ELAN_MAC_ADDR longer than a MAC: no second mask from the identity keys.
+printf 'ELAN_MAC_ADDR=0a1b2c3d4eff0a1b\n' > "$T/cfg/odi.conf.long"
+cp "$T/cfg/odi.conf" "$T/odi.conf.keep"
+cp "$T/cfg/odi.conf.long" "$T/cfg/odi.conf"
+printf 'derived 0a1b2c3d4f06 long 0a1b2c3d4eff0a1b\n' > "$T/log/messages"
+fresh_bundle
+has "$X/config/odi.conf" "ELAN_MAC_ADDR=MASKED-4eff" "a long ELAN_MAC_ADDR is masked whole"
+has "$X/log/messages" "derived MASKED-4f06 long MASKED-4eff" "and the MACs counted up from its first one too"
+mv "$T/odi.conf.keep" "$T/cfg/odi.conf"
+rm -f "$T/cfg/odi.conf.long"
+cp "$T/messages.keep" "$T/log/messages"
+printf '<Value Name="macAddr" Value="%s"/>\n' "$L1" > "$T/cfg/lastgood.xml"
+printf 'whole %s\n' "$L1" > "$T/log/messages"
+fresh_bundle --full
+has "$X/config/lastgood.xml" "<Value Name=\"macAddr\" Value=\"$L1\"/>" "--full: a long MAC value stays"
+has "$X/log/messages" "whole $L1" "--full: and in the logs"
+mv "$T/lastgood.keep" "$T/cfg/lastgood.xml"
+mv "$T/messages.keep" "$T/log/messages"
+rm -f "$T/cfg/lastgood_hs.xml"
+
 echo
 echo "diag_summary_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

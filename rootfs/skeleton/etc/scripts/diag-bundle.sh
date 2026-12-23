@@ -150,6 +150,12 @@ IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD HW_SERIAL_NO"
 # any other value is left alone. MAC_DERIVED MACs after the ELAN one are
 # masked too: the stock store derives the LLID and WAN MACs from it by
 # counting up, and writes eight LLID entries.
+# A value in one of those keys, or in ELAN_MAC_ADDR, can also be longer than
+# one MAC (#530: the stock store writes 16 bytes for an LLID macAddr, two
+# MACs and the start of a third). Twelve hex digits followed by more, with
+# any separators, is masked whole, as MASKED- and the last four characters
+# of its first MAC (the tail of the value would be part of another MAC), and
+# every whole MAC inside it is masked wherever else it appears.
 MAC_KEYS="WLAN_MAC_ADDR MacAddr macAddr"
 MAC_DERIVED=7
 # Below SHORT_LEN characters a value is scrubbed as a whole token only: as
@@ -792,9 +798,13 @@ fi
 # --full, which only skips the rules.
 idents=$work/idents
 : > "$idents"
+# The values longer than one MAC, one a line: the replacement, a blank, one
+# spelling of the value.
+longmacs=$work/longmacs
+: > "$longmacs"
 for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	[ -f "$CONFIG_DIR/$f" ] || continue
-	awk -v keys="$IDENT_KEYS" -v mkeys="$MAC_KEYS" -v nder="$MAC_DERIVED" '
+	awk -v keys="$IDENT_KEYS" -v mkeys="$MAC_KEYS" -v nder="$MAC_DERIVED" -v longf="$longmacs" '
 	# V as one run of lowercase hex when it is MAC-shaped and neither all
 	# zeros nor all ones, else "".
 	function macbits(v,   b) {
@@ -815,9 +825,54 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		}
 		return out
 	}
+	function mackey(name) {
+		return index(" " mkeys " ", " " name " ") || name == "ELAN_MAC_ADDR"
+	}
+	# V as one run of lowercase hex when it holds more than one MAC and is
+	# not all zeros or all ones, else "". Anything but a letter or a digit
+	# is a separator.
+	function longbits(v,   b) {
+		b = tolower(v)
+		gsub(/[^0-9a-z]/, "", b)
+		if (length(b) <= 12 || b ~ /[^0-9a-f]/ || b ~ /^0+$/ || b ~ /^f+$/)
+			return ""
+		return b
+	}
+	function groups(b, n, sep,   i, o) {
+		o = ""
+		for (i = 1; i <= length(b); i += n)
+			o = o (i > 1 ? sep : "") substr(b, i, n)
+		return o
+	}
+	# The whole value goes to the long list in its spellings; each whole MAC
+	# in it goes to the identity list, which gives it all of its own.
+	function longmac(name, v, b,   m, i, s, sep, c, k) {
+		m = "MASKED-" substr(b, 9, 4)
+		print m " " v >> longf
+		print m " " b >> longf
+		for (s = 1; s <= 4; s++) {
+			sep = substr(":-. ", s, 1)
+			print m " " groups(b, 2, sep) >> longf
+			print m " " groups(b, 4, sep) >> longf
+		}
+		for (i = 1; i + 11 <= length(b); i += 12) {
+			c = substr(b, i, 12)
+			if (c !~ /^0+$/ && c !~ /^f+$/) {
+				print c
+				if (i == 1 && name == "ELAN_MAC_ADDR")
+					for (k = 1; k <= nder; k++)
+						print plus(c, k)
+			}
+		}
+	}
 	function macs(name, v,   b, k) {
-		if (!index(" " mkeys " ", " " name " ") && name != "ELAN_MAC_ADDR")
+		if (!mackey(name))
 			return
+		b = longbits(v)
+		if (b != "") {
+			longmac(name, v, b)
+			return
+		}
 		b = macbits(v)
 		if (b == "")
 			return
@@ -836,7 +891,8 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		name = substr($0, RSTART + 6, RLENGTH - 7)
 		if (match($0, /Value="[^"]*"/)) {
 			v = substr($0, RSTART + 7, RLENGTH - 8)
-			if (index(" " keys " ", " " name " ") && v !~ /^0+[0-9]?$/) {
+			if (index(" " keys " ", " " name " ") && v !~ /^0+[0-9]?$/ &&
+			    !(mackey(name) && longbits(v) != "")) {
 				print v
 				if (dec(v) != v)
 					print dec(v)
@@ -848,7 +904,8 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	/^[A-Za-z_][A-Za-z0-9_]*=/ {
 		eq = index($0, "=")
 		name = substr($0, 1, eq - 1)
-		if (index(" " keys " ", " " name " ") && substr($0, eq + 1) !~ /^0+[0-9]?$/)
+		if (index(" " keys " ", " " name " ") && substr($0, eq + 1) !~ /^0+[0-9]?$/ &&
+		    !(mackey(name) && longbits(substr($0, eq + 1)) != ""))
 			print substr($0, eq + 1)
 		macs(name, substr($0, eq + 1))
 	}' "$CONFIG_DIR/$f" >> "$idents" || fail "scrub failed: cannot list the identity in $f"
@@ -889,7 +946,7 @@ if [ -f "$pcap" ]; then
 	why=$sip_why
 	if [ -n "$why" ]; then
 		:
-	elif ! { cat "$secrets" && { [ "$full" = 1 ] || cat "$idents"; }; } > "$work/pcap.list" ||
+	elif ! { cat "$secrets" && { [ "$full" = 1 ] || { cat "$idents" && cut -d' ' -f2- "$longmacs"; }; }; } > "$work/pcap.list" ||
 	   ! sort -u "$work/pcap.list" > "$work/pcap.values" ||
 	   ! cat "$pcap" > /dev/null; then
 		why="the check could not run"
@@ -1058,6 +1115,21 @@ if [ "$full" = 0 ]; then
 		fi
 	done < "$work/idents.sorted"
 	read_all "$work/idents.sorted" "$n"
+	# The values longer than one MAC. Longer than every MAC inside them, so
+	# these rules run first and the value goes out as one mask.
+	sort -u "$longmacs" > "$work/longmacs.sorted" || fail "scrub failed: cannot sort the long MAC values"
+	n=0
+	while IFS= read -r v; do
+		n=$((n + 1))
+		m=${v%% *}
+		v=${v#* }
+		for x in "$v" "$(upper "$v")" "$(lower "$v")"; do
+			rule "$x" "$m"
+		done
+		hexof "$v"
+		hexforms "$hx" "$m"
+	done < "$work/longmacs.sorted"
+	read_all "$work/longmacs.sorted" "$n"
 fi
 
 # README.md and SUMMARY.txt: the way into the bundle for someone who did
@@ -1267,7 +1339,7 @@ if [ -s "$script" ]; then
 	read_all "$work/files" "$n"
 	rm -f "$work/files" "$work/scrub.out" "$work"/rules.any "$work"/rules.ere "$work"/hit.? "$work"/sub.in "$work"/sub.out
 fi
-rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$rules" "$script" \
+rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "$work/longmacs.sorted" "$rules" "$script" \
 	"$work/secrets.sorted" "$work/idents.sorted" "$work/rules.u" "$work/rules.s" "$work"/gpon-*.raw "$work/module.serial" "$work/i2c.out"
 
 # The pcap joins after the scrub, which would shift its records; only once

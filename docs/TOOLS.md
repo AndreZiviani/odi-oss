@@ -2131,7 +2131,14 @@ The MACs of the stick are masked in every spelling the store uses: with or
 without `:`, `-` or `.`, in groups of two or four digits, either case, and
 the seven MACs after `ELAN_MAC_ADDR` (the WAN `MacAddr` and the eight
 `EPON_LLID_TBL` entries count up from it) as well as the `MacAddr`,
-`macAddr` and `WLAN_MAC_ADDR` values of the config store.
+`macAddr` and `WLAN_MAC_ADDR` values of the config store. A value of one of
+those keys, or of `ELAN_MAC_ADDR`, that holds more than twelve hex digits
+(the stock store writes 16 bytes for an LLID `macAddr`: two MACs and the start
+of a third) is replaced whole, by `MASKED-` and the last four characters of
+its first MAC, also where another file holds the same value run together or
+in groups of two or four. Each whole MAC inside it is masked wherever it
+appears. A cut copy of such a value keeps the bytes after its last whole MAC.
+All-zero and all-ones values are left as they are.
 
 Two files at the top are the way in for someone who did not take the
 bundle. `README.md` names the image, says what is redacted and whether the
