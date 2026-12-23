@@ -1856,8 +1856,8 @@ diagnostics bundle (`host-link.txt`):
 |---|---|
 | `setting` | `fiber1g`, `2500basex`, `hisgmii` or `sgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
 | `running` | the mode the host SerDes runs now; `unmanaged` with `sds.off` or without `diag`, `unknown` when the registers could not be read (nothing written) or, in `status`, with no state file |
-| `phase` | `steady`, `watch` (the boot watch of 2500basex is deciding), `trial` or `reapply` |
-| `fallback` | `1` while the port runs Fiber 1G with the key at 2500basex because only Fiber 1G linked this boot, or nothing linked in either mode |
+| `phase` | `steady`, `watch` (the boot watch of a mode other than `fiber1g` is deciding), `trial` or `reapply` |
+| `fallback` | `1` while the port runs Fiber 1G with the key at another mode because only Fiber 1G linked this boot, or nothing linked in either mode |
 | `trial_mode`, `trial_deadline` | the mode on trial and the uptime, in seconds, at which it reverts |
 | `watch_until` | the uptime by which the boot watch ends at the latest |
 | `event`, `event_uptime`, `message` | the last event, below |

@@ -1868,8 +1868,8 @@ mode: 0x214 `HOLD_CLK_GLITCH` bit 13 := 1, `LINK_MODE` [4:0] := 0x1f
 (parked), 20 ms, then the word read before with the mode word under 0xa11f
 (0x16 in 2500BASE-X, 0x112 in HiSGMII, 0x2 in SGMII, bit 13 clear), the word a lane in
 that mode held. A re-latch cut before that last write leaves the lane
-parked; the next one starts it again. A `2500basex` or `hisgmii` trial and
-each 2500BASE-X phase of the boot watch run it every 5 s (`RESYNC_S`) while
+parked; the next one starts it again. A trial of `2500basex`, `hisgmii` or
+`sgmii`, and each boot-watch phase in one of those modes, run it every 5 s (`RESYNC_S`) while
 bit 17 reads clear, and never on a lane in sync: the re-latch reads bit 17
 again under the lock and leaves a lane that synced since alone. The keeper
 of a 2500BASE-X link seen in sync runs it too, once bit 17 reads clear
