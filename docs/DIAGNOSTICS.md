@@ -92,8 +92,14 @@ By default (the web UI always does this):
   still tell two sticks apart. A board serial that is still the factory
   default (`000000000002`) is not a serial and is left as it is. In the
   files under `module/` the bytes are blanked (`XX`) instead: the module
-  serial (A0h bytes 68-83) always, and any of the values above wherever they
+  serial (A0h bytes 68-83), the module date code (bytes 84-91) and the check
+  byte that covers both (95) always, and any of the values above wherever they
   appear in a dump, in `a0.txt`, `a2.txt` or the page files.
+- **A MAC setting that holds more than one MAC** (the stock store writes 16
+  bytes for an `EPON_LLID_TBL` `macAddr`) is masked as a whole, and so is each
+  whole MAC inside it wherever else it appears.
+- **SSH key fingerprints**, which the SSH server logs at every key login,
+  read `SHA256:MASKED` (`md5 MASKED` and `sha1!! MASKED` for the older forms).
 - **The OMCI frame capture** (`pon/omci.pcap`) is left out if a secret or an
   identity value shows in it.
 - **The PLOAM bodies** that carry a password, a key or the serial number are
@@ -106,10 +112,15 @@ and the OMCI capture are left out, and `MANIFEST.txt` and `README.md` say so.
 
 **What is NOT masked:** everything else. IP addresses, VLAN IDs, names and
 text in the logs and in the settings, including values you typed yourself.
+Also not masked are the ONU-ID and the Alloc-IDs the ISP gave the line, the
+ranging delay (which depends on the fibre length) and the traffic counters.
+They are often needed to find a problem, but an ISP could use them to tell
+which line a public bundle came from. The A2h dumps under `module/` hold the
+module calibration, which likely differs from one module to the next.
 **Look the bundle over before you post it in a public issue.**
 
 `diag-bundle.sh --full` keeps the serial number, the board serial, the MACs,
-the LOID and the module serial. It is only for sending the bundle privately. Passwords are still removed. The web
+the LOID, the module serial and date code, and the SSH key fingerprints. It is only for sending the bundle privately. Passwords are still removed. The web
 UI never uses `--full`.
 
 ## Reading it yourself

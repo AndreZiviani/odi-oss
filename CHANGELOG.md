@@ -17,6 +17,21 @@ listed here.
   UI does not offer it yet. The default and the
   other modes are unchanged.
 
+- Diagnostics bundle: the module date code (A0h bytes 84-91) and the check byte
+  at 95 are blanked in `module/a0.txt` with the module serial. The docs and the
+  bundle README now say that the ONU-ID, the Alloc-IDs, the ranging delay and
+  the traffic counters are not masked. Refs #530
+
+- Diagnostics bundle: SSH key fingerprints are masked. The SSH server logs one
+  at every key login, and the same key is often used elsewhere. `--full` keeps
+  them. Refs #530
+
+- Diagnostics bundle: a MAC setting that holds more than one MAC is masked as
+  a whole. The stock store writes 16 bytes for each `EPON_LLID_TBL` `macAddr`
+  in `config/lastgood.xml`; only the whole MACs inside were masked, and what
+  was left of the values was enough to put the MAC together. Look at bundles
+  you have already posted. Refs #530
+
 - A trial of the host port (`host-autoneg.sh`, `host-serdes.sh`) or of the
   management address (`mgmt-addr.sh`) no longer outlives its time because
   another call holds the lock. The expiry gave up after 10 s of waiting, and

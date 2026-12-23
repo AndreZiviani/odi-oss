@@ -636,8 +636,9 @@ the web UI.
    When the link check finds a fault, it offers the same download under its
    sentence.
 2. **Look the file over before you post it.** Passwords are removed, and
-   the serial number, the MAC addresses and the LOID are masked. IP
-   addresses, VLAN IDs and text you typed yourself are not.
+   the serial number, the MAC addresses, the LOID and SSH key fingerprints
+   are masked. IP addresses, VLAN IDs, the ONU-ID, the Alloc-IDs, traffic
+   counters and text you typed yourself are not.
    [DIAGNOSTICS.md](../DIAGNOSTICS.md) says what is inside.
 3. **Open an issue** at
    <https://github.com/AndreZiviani/odi-oss/issues> and attach the bundle.

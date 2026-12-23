@@ -444,7 +444,8 @@ The short version is here. The
 2. **Make a diagnostics bundle** while the problem is there: System >
    Logs & tools > **Download diagnostics**. It is one file with the logs
    and the state of the line. Passwords are removed, and the serial number,
-   the MAC addresses and the LOID are masked. IP addresses, VLAN IDs and
+   the MAC addresses, the LOID and SSH key fingerprints are masked. IP
+   addresses, VLAN IDs, the ONU-ID, the Alloc-IDs, traffic counters and
    text you typed yourself are not masked, so look the file over before you
    post it. [DIAGNOSTICS.md](../DIAGNOSTICS.md) says what is inside, and
    what to do if the button fails.
