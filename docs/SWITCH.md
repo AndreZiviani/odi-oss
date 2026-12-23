@@ -1565,7 +1565,8 @@ and `host_autoneg` both `Y`) nothing gives the field a value: a 2IY3 behind a
 and sent no PAUSE, and `0x56` once the value was forced to 1. So there `Y`
 forces `TX_PAUSE` to 1 instead, with its select bit set; 2500BASE-X read
 `0x56` with the select bit clear on the same stick and keeps the negotiated
-way. A write of `host_autoneg` applies the policy again, so a mode change
+way. SGMII sets the port up as HiSGMII does (forced, `host_autoneg` `Y`), so
+`Y` forces `TX_PAUSE` there too; not measured on a stick. A write of `host_autoneg` applies the policy again, so a mode change
 lands on the right one, and so does the keeper's re-force
 (`odi_sw_host_forced_apply()` applies it after). On the command line it takes
 effect with the platform settings, and written to

@@ -19,8 +19,8 @@
 #     host-pause.sh status   setting= (the key) param= (the parameter)
 #
 # The key: 1 means Y, the port goes back to the negotiated PAUSE as the
-# stock image ran it (in HiSGMII, where nothing negotiates it, the kernel
-# forces it on instead, docs/SWITCH.md); empty, absent, 0 or anything else means N, the
+# stock image ran it (in HiSGMII and SGMII, the kernel forces it on
+# instead, docs/SWITCH.md); empty, absent, 0 or anything else means N, the
 # default. A host that honours PAUSE can be paused by a stick whose upstream
 # stops draining, see docs/SWITCH.md.
 #

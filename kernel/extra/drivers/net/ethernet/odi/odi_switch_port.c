@@ -125,7 +125,8 @@ void odi_sw_port_admin_set(uint32_t port, int enable)
  *   read TX_PAUSE 0 with the select bit clear (PORT_ABILITY(0) 0x16 on a
  *   2IY3 behind a 2.5G media converter), and sent PAUSE only once forced;
  *   2500BASE-X read 1 with the select bit clear on the same stick, so it
- *   keeps the negotiated way.
+ *   keeps the negotiated way. SGMII is set up as HiSGMII is, so it is
+ *   forced there too; not measured in that mode.
  */
 static bool odi_sw_host_pause_forced_on(void)
 {
