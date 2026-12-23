@@ -536,6 +536,122 @@ tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
 	no "a later OMCI_POTS_PORTS=0 line does not ship the logs" "$(ls "$T/x/odi-diag" "$T/x/odi-diag/log" 2>&1)"
 mv "$T/odi.conf.keep" "$T/cfg/odi.conf"
 
+# ------------------------------------------------- the masking gaps of 530
+# fresh_bundle ARGS...: run the bundle and unpack it into $X.
+fresh_bundle() {
+	rm -rf "$T/x" "$T/out.tar.gz" && mkdir "$T/x"
+	run_bundle "$@" "$T/out.tar.gz"
+	tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null || no "the bundle is written ($*)" "$(cat "$T/run.out")"
+	X=$T/x/odi-diag
+}
+
+# A MAC key that holds more than one MAC: the stock store writes 16 bytes for
+# an LLID macAddr. The MACs here are made up and not derived from the ELAN
+# one, so only the long value can have them masked.
+cp "$T/cfg/lastgood.xml" "$T/lastgood.keep"
+cp "$T/log/messages" "$T/messages.keep"
+L1=02a1:b2c3:d4e5:02a1:b2c3:d4e6:02a1:b2c3
+L2='06 FA EE DD CC BB 06 FA EE DD CC BC 0'
+{
+	printf '<Value Name="macAddr" Value="%s"/>\n' "$L1"
+	printf '<Value Name="MacAddr" Value="%s"/>\n' "$L2"
+	printf '<Value Name="macAddr" Value="0000:0000:0000:0000:0000:0000:0000:0000"/>\n'
+	printf '<Value Name="macAddr" Value="0ebb:ccdd"/>\n'
+} > "$T/cfg/lastgood.xml"
+cp "$T/cfg/lastgood.xml" "$T/cfg/lastgood_hs.xml"
+{
+	echo "inner 02:a1:b2:c3:d4:e5 and 02A1B2C3D4E6 and 06fa.eedd.ccbc"
+	echo "whole 02a1b2c3d4e502a1b2c3d4e602a1b2c3"
+	echo "upper 02A1-B2C3-D4E5-02A1-B2C3-D4E6-02A1-B2C3"
+	echo "spaced 02 a1 b2 c3 d4 e5 02 a1 b2 c3 d4 e6 02 a1 b2 c3"
+	echo "ashex $(printf '%s' "$L1" | od -An -v -tx1 | tr -d ' \n')"
+	echo "ashexsp $(printf '%s' "$L1" | od -An -v -tx1 | tr 'a-f' 'A-F' | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')"
+} > "$T/log/messages"
+fresh_bundle
+for f in lastgood.xml lastgood_hs.xml; do
+	has "$X/config/$f" '<Value Name="macAddr" Value="MASKED-d4e5"/>' "$f: a 16-byte macAddr is masked whole"
+	has "$X/config/$f" '<Value Name="MacAddr" Value="MASKED-ccbb"/>' "$f: an odd length, spaces and upper case too"
+	has "$X/config/$f" '<Value Name="macAddr" Value="0000:0000:0000:0000:0000:0000:0000:0000"/>' "$f: a long all-zero value stays"
+	has "$X/config/$f" '<Value Name="macAddr" Value="0ebb:ccdd"/>' "$f: a value shorter than a MAC stays"
+done
+grep -r -i -E '02[ :.-]?a1[ :.-]?b2|b2[ :.-]?c3|06[ :.-]?fa|ee[ :.-]?dd' "$X" > "$T/left" &&
+	no "no part of a long MAC value is in any file" "$(cat "$T/left")" || ok "no part of a long MAC value is in any file"
+has "$X/log/messages" "inner MASKED-d4e5 and MASKED-d4e6 and MASKED-ccbc" "the MACs inside a long value are masked on their own"
+has "$X/log/messages" "whole MASKED-d4e5" "the long value run together is masked whole"
+has "$X/log/messages" "upper MASKED-d4e5" "and with other separators, upper case"
+has "$X/log/messages" "spaced MASKED-d4e5" "and space-separated"
+has "$X/log/messages" "ashex MASKED-d4e5" "and as the hex of its text"
+has "$X/log/messages" "ashexsp MASKED-d4e5" "and as spaced upper case hex"
+# ELAN_MAC_ADDR longer than a MAC: no second mask from the identity keys.
+printf 'ELAN_MAC_ADDR=0a1b2c3d4eff0a1b\n' > "$T/cfg/odi.conf.long"
+cp "$T/cfg/odi.conf" "$T/odi.conf.keep"
+cp "$T/cfg/odi.conf.long" "$T/cfg/odi.conf"
+printf 'derived 0a1b2c3d4f06 long 0a1b2c3d4eff0a1b\n' > "$T/log/messages"
+fresh_bundle
+has "$X/config/odi.conf" "ELAN_MAC_ADDR=MASKED-4eff" "a long ELAN_MAC_ADDR is masked whole"
+has "$X/log/messages" "derived MASKED-4f06 long MASKED-4eff" "and the MACs counted up from its first one too"
+mv "$T/odi.conf.keep" "$T/cfg/odi.conf"
+rm -f "$T/cfg/odi.conf.long"
+cp "$T/messages.keep" "$T/log/messages"
+printf '<Value Name="macAddr" Value="%s"/>\n' "$L1" > "$T/cfg/lastgood.xml"
+printf 'whole %s\n' "$L1" > "$T/log/messages"
+fresh_bundle --full
+has "$X/config/lastgood.xml" "<Value Name=\"macAddr\" Value=\"$L1\"/>" "--full: a long MAC value stays"
+has "$X/log/messages" "whole $L1" "--full: and in the logs"
+mv "$T/lastgood.keep" "$T/cfg/lastgood.xml"
+mv "$T/messages.keep" "$T/log/messages"
+rm -f "$T/cfg/lastgood_hs.xml"
+
+# SSH key fingerprints: dropbear logs one at every key login. Made up.
+cp "$T/log/messages" "$T/messages.keep"
+cp "$T/bin/logread" "$T/logread.keep"
+FP=SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdE
+MD=0f:1e:2d:3c:4b:5a:69:78:87:96:a5:b4:c3:d2:e1:f0
+SH=0f:1e:2d:3c:4b:5a:69:78:87:96:a5:b4:c3:d2:e1:f0:11:22:33:44
+printf '#!/bin/sh\necho "dropbear[9]: Pubkey auth succeeded for %s with ssh-ed25519 key %s from 192.0.2.7:5000"\n' "'root'" "$FP" > "$T/bin/logread"
+{
+	echo "Generated hostkey /var/config/k, fingerprint is $FP"
+	echo "old: key md5 $MD from x"
+	echo "older: key sha1!! $SH from x"
+	echo "md5 of the image ok, sha256: 00ff"
+} > "$T/log/messages"
+rm -rf "$T/x" "$T/out.tar.gz" && mkdir "$T/x"
+run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
+X=$T/x/odi-diag
+grep -r -e 'AbCdEfGh' -e '0f:1e:2d' "$X" > "$T/left" && no "no key fingerprint is in any file" "$(cat "$T/left")" ||
+	ok "no key fingerprint is in any file"
+has "$X/syslog.txt" "dropbear[9]: Pubkey auth succeeded for 'root' with ssh-ed25519 key SHA256:MASKED from 192.0.2.7:5000" "a key login line keeps the rest"
+has "$X/log/messages" "Generated hostkey /var/config/k, fingerprint is SHA256:MASKED" "a host key fingerprint is masked"
+has "$X/log/messages" "old: key md5 MASKED from x" "the md5 form is masked"
+has "$X/log/messages" "older: key sha1!! MASKED from x" "the sha1!! form is masked"
+has "$X/log/messages" "md5 of the image ok, sha256: 00ff" "other md5 and sha256 words stay"
+rm -rf "$T/x" "$T/full.tar.gz" && mkdir "$T/x"
+run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev/null
+has "$X/log/messages" "old: key md5 $MD from x" "--full: fingerprints stay"
+mv "$T/messages.keep" "$T/log/messages"
+mv "$T/logread.keep" "$T/bin/logread"
+
+# The module date code (A0h 84-91) and CC_EXT (95) next to the serial. The
+# date is made up: 991231 and lot ZQ.
+cp "$T/bin/i2cdump" "$T/i2cdump.keep"
+cat > "$T/bin/i2cdump" <<'EOF'
+#!/bin/sh
+[ "$*" = "-y 0 0x50" ] || exit 1
+echo "     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f    0123456789abcdef"
+echo "40: 00 00 00 00 53 45 52 49 41 4c 31 32 33 34 35 36    ....SERIAL123456"
+echo "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    78909 91231ZQh???" | sed 's/78909 /78909/'
+EOF
+chmod +x "$T/bin/i2cdump"
+rm -rf "$T/x" "$T/out.tar.gz" && mkdir "$T/x"
+run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
+X=$T/x/odi-diag
+has "$X/module/a0.txt" "50: XX XX XX XX XX XX XX XX XX XX XX XX 68 f0 05 XX    XXXXXXXXXXXXh??X" \
+	"the date code and the check byte are blanked, hex and text"
+rm -rf "$T/x" "$T/full.tar.gz" && mkdir "$T/x"
+run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev/null
+has "$X/module/a0.txt" "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    7890991231ZQh???" "--full: the date code stays"
+mv "$T/i2cdump.keep" "$T/bin/i2cdump"
+
 echo
 echo "diag_summary_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

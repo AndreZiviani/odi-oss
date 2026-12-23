@@ -50,10 +50,16 @@
 # shorter than SHORT_LEN is scrubbed only where it stands as a whole token,
 # so a USER_PASSWORD of "user" does not turn userland_ok into REDACTEDland_ok.
 # confd.auth, the dropbear keys and /etc/passwd are never collected at all.
+# SSH key fingerprints, which dropbear logs at every key login and which
+# name a key its owner may use elsewhere, read SHA256:MASKED (md5 MASKED and
+# sha1!! MASKED for the forms of older releases), in every file, unless
+# --full.
 #
 # What is masked: the serial number, the board serial, the MACs, the LOID and
 # the module serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the
-# interface MACs, A0h bytes 68-83, which are also blanked in module/a0.txt;
+# interface MACs, A0h bytes 68-83, which are also blanked in module/a0.txt,
+# with the module date code, bytes 84-91, and byte 95, the check byte over
+# bytes 64-94, which would give away part of what was blanked;
 # any of these values found elsewhere in a module dump is blanked there too).
 # Many OLTs authenticate by
 # serial number alone, so a bundle posted in a public issue would otherwise
@@ -150,6 +156,12 @@ IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD HW_SERIAL_NO"
 # any other value is left alone. MAC_DERIVED MACs after the ELAN one are
 # masked too: the stock store derives the LLID and WAN MACs from it by
 # counting up, and writes eight LLID entries.
+# A value in one of those keys, or in ELAN_MAC_ADDR, can also be longer than
+# one MAC (#530: the stock store writes 16 bytes for an LLID macAddr, two
+# MACs and the start of a third). Twelve hex digits followed by more, with
+# any separators, is masked whole, as MASKED- and the last four characters
+# of its first MAC (the tail of the value would be part of another MAC), and
+# every whole MAC inside it is masked wherever else it appears.
 MAC_KEYS="WLAN_MAC_ADDR MacAddr macAddr"
 MAC_DERIVED=7
 # Below SHORT_LEN characters a value is scrubbed as a whole token only: as
@@ -248,9 +260,9 @@ grab() {
 	echo "uptime: $(cut -d' ' -f1 /proc/uptime 2>/dev/null) s"
 	echo "redacted keys: $(echo "$SECRET_KEYS" | tr '\n' ' ')and any key containing: $SECRET_WORDS"
 	if [ "$full" = 1 ]; then
-		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs and the module serial"
+		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	else
-		echo "identity: masked: $IDENT_KEYS, the serial, the MACs and the module serial"
+		echo "identity: masked: $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	fi
 	echo
 	echo "rc      bytes  file"
@@ -418,7 +430,9 @@ step module/a2.txt i2cdump -y 0 0x51
 # padding, anything else unprintable is dropped. It joins the identity
 # below, and unless --full its 16 bytes are blanked in a0.txt, hex and
 # ASCII, as XX and X (how i2cdump shows a byte it could not read): the
-# dump splits it over two lines, where no scrub rule would find it.
+# dump splits it over two lines, where no scrub rule would find it. So are
+# the date code, bytes 84-91, and the check byte at 95 (SFF-8472: a sum over
+# bytes 64-94, so it would tell something of the blanked ones).
 awk '
 function h(c) { return index("0123456789abcdef", c) - 1 }
 $1 == "40:" { for (i = 6; i <= 17; i++) s = s " " $i }
@@ -449,7 +463,7 @@ if [ "$full" = 0 ]; then
 		return line
 	}
 	$1 == "40:" { $0 = blank($0, 4, 15) }
-	$1 == "50:" { $0 = blank($0, 0, 3) }
+	$1 == "50:" { $0 = blank(blank($0, 0, 11), 15, 15) }
 	{ print }' "$b/module/a0.txt" > "$work/a0.blank" && mv "$work/a0.blank" "$b/module/a0.txt" ||
 		fail "scrub failed: cannot mask the module serial in module/a0.txt"
 fi
@@ -792,9 +806,13 @@ fi
 # --full, which only skips the rules.
 idents=$work/idents
 : > "$idents"
+# The values longer than one MAC, one a line: the replacement, a blank, one
+# spelling of the value.
+longmacs=$work/longmacs
+: > "$longmacs"
 for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	[ -f "$CONFIG_DIR/$f" ] || continue
-	awk -v keys="$IDENT_KEYS" -v mkeys="$MAC_KEYS" -v nder="$MAC_DERIVED" '
+	awk -v keys="$IDENT_KEYS" -v mkeys="$MAC_KEYS" -v nder="$MAC_DERIVED" -v longf="$longmacs" '
 	# V as one run of lowercase hex when it is MAC-shaped and neither all
 	# zeros nor all ones, else "".
 	function macbits(v,   b) {
@@ -815,9 +833,54 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		}
 		return out
 	}
+	function mackey(name) {
+		return index(" " mkeys " ", " " name " ") || name == "ELAN_MAC_ADDR"
+	}
+	# V as one run of lowercase hex when it holds more than one MAC and is
+	# not all zeros or all ones, else "". Anything but a letter or a digit
+	# is a separator.
+	function longbits(v,   b) {
+		b = tolower(v)
+		gsub(/[^0-9a-z]/, "", b)
+		if (length(b) <= 12 || b ~ /[^0-9a-f]/ || b ~ /^0+$/ || b ~ /^f+$/)
+			return ""
+		return b
+	}
+	function groups(b, n, sep,   i, o) {
+		o = ""
+		for (i = 1; i <= length(b); i += n)
+			o = o (i > 1 ? sep : "") substr(b, i, n)
+		return o
+	}
+	# The whole value goes to the long list in its spellings; each whole MAC
+	# in it goes to the identity list, which gives it all of its own.
+	function longmac(name, v, b,   m, i, s, sep, c, k) {
+		m = "MASKED-" substr(b, 9, 4)
+		print m " " v >> longf
+		print m " " b >> longf
+		for (s = 1; s <= 4; s++) {
+			sep = substr(":-. ", s, 1)
+			print m " " groups(b, 2, sep) >> longf
+			print m " " groups(b, 4, sep) >> longf
+		}
+		for (i = 1; i + 11 <= length(b); i += 12) {
+			c = substr(b, i, 12)
+			if (c !~ /^0+$/ && c !~ /^f+$/) {
+				print c
+				if (i == 1 && name == "ELAN_MAC_ADDR")
+					for (k = 1; k <= nder; k++)
+						print plus(c, k)
+			}
+		}
+	}
 	function macs(name, v,   b, k) {
-		if (!index(" " mkeys " ", " " name " ") && name != "ELAN_MAC_ADDR")
+		if (!mackey(name))
 			return
+		b = longbits(v)
+		if (b != "") {
+			longmac(name, v, b)
+			return
+		}
 		b = macbits(v)
 		if (b == "")
 			return
@@ -836,7 +899,8 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		name = substr($0, RSTART + 6, RLENGTH - 7)
 		if (match($0, /Value="[^"]*"/)) {
 			v = substr($0, RSTART + 7, RLENGTH - 8)
-			if (index(" " keys " ", " " name " ") && v !~ /^0+[0-9]?$/) {
+			if (index(" " keys " ", " " name " ") && v !~ /^0+[0-9]?$/ &&
+			    !(mackey(name) && longbits(v) != "")) {
 				print v
 				if (dec(v) != v)
 					print dec(v)
@@ -848,7 +912,8 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	/^[A-Za-z_][A-Za-z0-9_]*=/ {
 		eq = index($0, "=")
 		name = substr($0, 1, eq - 1)
-		if (index(" " keys " ", " " name " ") && substr($0, eq + 1) !~ /^0+[0-9]?$/)
+		if (index(" " keys " ", " " name " ") && substr($0, eq + 1) !~ /^0+[0-9]?$/ &&
+		    !(mackey(name) && longbits(substr($0, eq + 1)) != ""))
 			print substr($0, eq + 1)
 		macs(name, substr($0, eq + 1))
 	}' "$CONFIG_DIR/$f" >> "$idents" || fail "scrub failed: cannot list the identity in $f"
@@ -889,7 +954,7 @@ if [ -f "$pcap" ]; then
 	why=$sip_why
 	if [ -n "$why" ]; then
 		:
-	elif ! { cat "$secrets" && { [ "$full" = 1 ] || cat "$idents"; }; } > "$work/pcap.list" ||
+	elif ! { cat "$secrets" && { [ "$full" = 1 ] || { cat "$idents" && cut -d' ' -f2- "$longmacs"; }; }; } > "$work/pcap.list" ||
 	   ! sort -u "$work/pcap.list" > "$work/pcap.values" ||
 	   ! cat "$pcap" > /dev/null; then
 		why="the check could not run"
@@ -1058,6 +1123,47 @@ if [ "$full" = 0 ]; then
 		fi
 	done < "$work/idents.sorted"
 	read_all "$work/idents.sorted" "$n"
+	# The values longer than one MAC. Longer than every MAC inside them, so
+	# these rules run first and the value goes out as one mask. Their rules
+	# are made by one awk rather than by rule and hexforms, which fork
+	# several times a spelling: the eight LLID entries of a stock store, ten
+	# spellings each, would add too much to the time of the bundle. Seven
+	# rules a line: the value as written, upper and lower case, and its hex,
+	# run together and spaced, in both cases.
+	sort -u "$longmacs" > "$work/longmacs.sorted" || fail "scrub failed: cannot sort the long MAC values"
+	n=$(sort -u "$longmacs" | wc -l) || fail "scrub failed: cannot count the long MAC values"
+	awk '
+	function rule(p) { printf "%d\tany\t%s\t%s\n", length(p), p, m }
+	function hexrules(x,   i, o) {
+		rule(x)
+		o = substr(x, 1, 2)
+		for (i = 3; i <= length(x); i += 2)
+			o = o " " substr(x, i, 2)
+		rule(o)
+	}
+	BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
+	{
+		if (index($0, "\t"))
+			exit 1
+		i = index($0, " ")
+		m = substr($0, 1, i - 1)
+		v = substr($0, i + 1)
+		rule(v)
+		rule(toupper(v))
+		rule(tolower(v))
+		h = ""
+		for (i = 1; i <= length(v); i++) {
+			c = substr(v, i, 1)
+			if (!(c in ord))
+				exit 1
+			h = h ord[c]
+		}
+		hexrules(h)
+		hexrules(toupper(h))
+	}' "$work/longmacs.sorted" > "$work/longmacs.rules" || fail "scrub failed: cannot make the long MAC rules (a value holds a tab?)"
+	# Counted into a pipe, as below: busybox sort and awk exit 0 on a full /tmp.
+	[ "$(wc -l < "$work/longmacs.rules")" -eq $((7 * n)) ] || fail "scrub failed: the long MAC rules are not whole"
+	cat "$work/longmacs.rules" >> "$rules" || fail "scrub failed: cannot write a rule"
 fi
 
 # README.md and SUMMARY.txt: the way into the bundle for someone who did
@@ -1066,9 +1172,9 @@ fi
 readme() {
 	img=$(sed -n 's/^image=//p' "$b/odi-build.txt" 2>/dev/null | head -n 1)
 	if [ "$full" = 1 ]; then
-		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID and the module serial. Share it privately only."
+		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID, the module serial and date code and the SSH key fingerprints. Share it privately only."
 	else
-		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values are XX."
+		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values, and of the module date code and check byte, are XX; SSH key fingerprints read MASKED."
 	fi
 	sipline=
 	[ -n "$sip_why" ] && sipline="- Left out: the logs and the pcap, because $sip_why. Fetch /var/log/omcid.log by hand if it is needed, and send it privately, never to a public issue."
@@ -1086,6 +1192,8 @@ readme() {
 	- Secrets: every password and key in the config store reads REDACTED,
 	  and the same values are scrubbed from the other files, as text and hex.
 	- Identity: $idline
+	- Not hidden: the ONU-ID, the Alloc-IDs, the ranging delay (eqd) and the
+	  traffic counters, which can point to one line at the ISP.
 	$sipline
 
 	## Where to look
@@ -1121,6 +1229,31 @@ manifest - "$(size_of "$b/README.md")" README.md
 timeout "$STEP_TIMEOUT_S" sh "$DIAG_SUMMARY_SH" "$b" > "$b/SUMMARY.txt" 2>&1
 manifest "$?" "$(size_of "$b/SUMMARY.txt")" SUMMARY.txt
 
+# SSH key fingerprints, unless --full: dropbear logs the fingerprint of the
+# key at each key login ("... with ssh-ed25519 key SHA256:<base64> from
+# ..."), and of a host key it generates. They are no value this script can
+# list, so they are masked by shape, before the value rules: a MAC rule that
+# matched two bytes of an md5 form would otherwise break the shape. The md5
+# and sha1!! forms are those of older dropbear releases, as in a stock log.
+if [ "$full" = 0 ]; then
+	find "$b" -type f > "$work/fp.files" || fail "scrub failed: cannot list the bundle"
+	n=0
+	while IFS= read -r f; do
+		n=$((n + 1))
+		grep -q -e 'SHA256:[A-Za-z0-9+/]' -e 'md5 [0-9a-fA-F][0-9a-fA-F]:' -e 'sha1!! [0-9a-fA-F][0-9a-fA-F]:' "$f" 2>/dev/null
+		[ "$?" = 1 ] && continue
+		sed -e 's|SHA256:[A-Za-z0-9+/][A-Za-z0-9+/=]*|SHA256:MASKED|g' \
+			-e 's/md5 \([0-9a-fA-F][0-9a-fA-F]:\)\{1,\}[0-9a-fA-F]*/md5 MASKED/g' \
+			-e 's/sha1!! \([0-9a-fA-F][0-9a-fA-F]:\)\{1,\}[0-9a-fA-F]*/sha1!! MASKED/g' \
+			"$f" > "$work/fp.out" || fail "scrub failed: cannot mask the key fingerprints in ${f#"$work"/}"
+		# A full /tmp can cut the output; the lines are counted on both sides.
+		[ "$(awk 'END { print NR }' "$work/fp.out")" = "$(awk 'END { print NR }' "$f")" ] &&
+			cat "$work/fp.out" > "$f" || fail "scrub failed: cannot mask the key fingerprints in ${f#"$work"/}"
+	done < "$work/fp.files"
+	read_all "$work/fp.files" "$n"
+	rm -f "$work/fp.files" "$work/fp.out"
+fi
+
 # A token rule is plain POSIX BRE, no \b, \< or alternation: a bound is a
 # character outside the class, kept by \1 and \2, or the start or end of
 # the line, each its own command. A match takes its bounds with it, so of
@@ -1141,7 +1274,13 @@ while IFS="$tab" read -r _ kind pat rep; do
 	# before the slash is the delimiter quote, so the backslash is not in it)
 	# and BSD sed, and a value with a backslash (a password can) was never
 	# matched, or made the pattern invalid and failed the bundle.
-	p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g')
+	# Most values need no quoting, and the fork is skipped for them: a
+	# stock store gives several hundred rules.
+	case $pat in
+	*[!A-Za-z0-9:\ -]*)
+		p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g') ;;
+	*) p=$pat ;;
+	esac
 	[ -n "$p" ] || fail "scrub failed: cannot quote a rule"
 	case $kind in
 	word) c=A-Za-z0-9 ;;
@@ -1267,7 +1406,7 @@ if [ -s "$script" ]; then
 	read_all "$work/files" "$n"
 	rm -f "$work/files" "$work/scrub.out" "$work"/rules.any "$work"/rules.ere "$work"/hit.? "$work"/sub.in "$work"/sub.out
 fi
-rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$rules" "$script" \
+rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "$work/longmacs.sorted" "$work/longmacs.rules" "$rules" "$script" \
 	"$work/secrets.sorted" "$work/idents.sorted" "$work/rules.u" "$work/rules.s" "$work"/gpon-*.raw "$work/module.serial" "$work/i2c.out"
 
 # The pcap joins after the scrub, which would shift its records; only once
