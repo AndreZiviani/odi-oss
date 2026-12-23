@@ -394,7 +394,7 @@ if [ ! -f "$R/var/tmp/sdsset" ] && ! grep -q "SerDes" /tmp/sds5.log; then
 else bad "sds.off did not stop the SerDes code" "$(cat /tmp/sds5.log)"; fi
 rm -f "$R/etc/config/sds.off" "$R/var/tmp/regs"
 
-# The other two modes, under the image's own ash: HOST_SERDES in odi.conf,
+# The other modes, under the image's own ash: HOST_SERDES in odi.conf,
 # the kernel parameters plain files (network.sh passes PARAM_DIR on to
 # host-serdes.sh). The 3.125G page reads 0 until 2500BASE-X writes it. The
 # write lists are test/host_serdes_test.sh's, from the same starting values.
@@ -473,6 +473,29 @@ if grep -q "SerDes now HiSGMII" /tmp/sds-hisgmii.log && cmp -s /tmp/sds-want-his
    [ "$(cat "$R/var/tmp/param/host_forced") $(cat "$R/var/tmp/param/host_autoneg")" = "1 1" ]; then
 	ok "the HiSGMII sequence, in order, reads back; host_forced 1, host_autoneg 1"
 else bad "the HiSGMII sequence or port side is not the expected one" "$(cat /tmp/sds-hisgmii.log; echo ---; diff /tmp/sds-want-hisgmii "$R/var/tmp/sdsset" 2>&1)"; fi
+
+note "SerDes: HOST_SERDES=sgmii, its fourteen writes, no 3.125G page, 0x21808 last"
+serdes_mode sgmii
+cat > /tmp/sds-want-sgmii <<'WANT'
+set 0x214 0x262004
+set 0x214 0x26201f
+set 0x21c00 0x1940
+set 0x22e4c 0x431b
+set 0x21680 0x0
+set 0x2168c 0x3001
+set 0x21698 0x68
+set 0x215b8 0x98c5
+set 0x215b4 0x1264
+set 0x215bc 0x400f
+set 0x215e4 0xfc00
+set 0x214 0x260002
+set 0x110 0x1
+set 0x21808 0x71e0
+WANT
+if grep -q "SerDes now SGMII" /tmp/sds-sgmii.log && cmp -s /tmp/sds-want-sgmii "$R/var/tmp/sdsset" &&
+   [ "$(cat "$R/var/tmp/param/host_forced") $(cat "$R/var/tmp/param/host_autoneg")" = "1 1" ]; then
+	ok "the SGMII sequence, in order, reads back; host_forced 1, host_autoneg 1"
+else bad "the SGMII sequence or port side is not the expected one" "$(cat /tmp/sds-sgmii.log; echo ---; diff /tmp/sds-want-sgmii "$R/var/tmp/sdsset" 2>&1)"; fi
 rm -rf "$R/var/config/odi.conf" "$R/var/tmp/param" "$R/var/tmp/regs" "$R/var/run/host-serdes"
 mv "$R/bin/diag.real" "$R/bin/diag" 2>/dev/null
 rm -f "$R/stubdiag"

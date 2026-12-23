@@ -534,7 +534,7 @@ To start it:
 1. Plug the stick in, wait about 80 seconds, pull it out and wait a few
    seconds.
 2. Do that five times in a row. Three times are enough when the host port
-   is set to 2.5G or HiSGMII, or has auto-negotiation off.
+   is set to 2.5G, HiSGMII or SGMII, or has auto-negotiation off.
 3. Then plug it in and leave it. Do not pull it again.
 
 What to expect:

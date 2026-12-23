@@ -50,11 +50,11 @@
 # script writes nothing and refuses a trial.
 #
 # The host SerDes mode (HOST_SERDES, host-serdes.sh). HOST_AUTONEG is the
-# auto-negotiation of Fiber 1G. While the port runs 2500basex or hisgmii,
-# host-serdes.sh sets the bit itself, so this script applies nothing at boot
-# (it logs event=serdes_mode when the key is off) and refuses a trial; it
-# also refuses one while host-serdes.sh runs a trial or its boot watch. Its
-# state, /var/run/host-serdes, is read under the same lock.
+# auto-negotiation of Fiber 1G. While the port runs 2500basex, hisgmii or
+# sgmii, host-serdes.sh sets the bit itself, so this script applies nothing
+# at boot (it logs event=serdes_mode when the key is off) and refuses a
+# trial; it also refuses one while host-serdes.sh runs a trial or its boot
+# watch. Its state, /var/run/host-serdes, is read under the same lock.
 #
 # Every wait is bounded (sysfs writes and reads, flash; only the detached
 # trial run waits for the lock until it has it) and every state change is one
@@ -155,7 +155,7 @@ serdes_owns() {
 			esac
 		done < "$SERDES_STATE"
 	fi
-	case $sd_running in 2500basex|hisgmii) return 0 ;; esac
+	case $sd_running in 2500basex|hisgmii|sgmii) return 0 ;; esac
 	case $sd_phase in watch|trial|reapply) return 0 ;; esac
 	return 1
 }

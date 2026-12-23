@@ -1807,7 +1807,7 @@ A boot with the key unset logs nothing and writes nothing.
 
 ### `host-serdes.sh` -- the host SerDes mode
 
-    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii [SECONDS]
+    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii [SECONDS]
                                                      a trial, 120 s by default (10 to 600)
     /etc/scripts/host-serdes.sh confirm              keep it: stores HOST_SERDES
     /etc/scripts/host-serdes.sh revert               end the trial now
@@ -1842,7 +1842,7 @@ whole sequence of the running mode and its port side again, with no trial
 and nothing stored; the event says whether the registers read back. `try` and `reapply` refuse while a trial, a reapply or the boot
 watch runs, while `host-autoneg.sh` runs a trial or its boot watch, in a
 safe-mode boot (`try`), with `/etc/config/sds.off`, without `diag`, and for
-2500BASE-X and HiSGMII on a kernel without `host_forced`; `try` says so
+every mode but Fiber 1G on a kernel without `host_forced`; `try` says so
 when the mode asked for is already running and stored. Exit 1 on every
 refusal; the reason is on stderr. State changes take the host-port lock
 (`/var/run/host-autoneg.lock`, shared with `host-autoneg.sh`) and replace
@@ -1854,7 +1854,7 @@ diagnostics bundle (`host-link.txt`):
 
 | key | value |
 |---|---|
-| `setting` | `fiber1g`, `2500basex` or `hisgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
+| `setting` | `fiber1g`, `2500basex`, `hisgmii` or `sgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
 | `running` | the mode the host SerDes runs now; `unmanaged` with `sds.off` or without `diag`, `unknown` when the registers could not be read (nothing written) or, in `status`, with no state file |
 | `phase` | `steady`, `watch` (the boot watch of 2500basex is deciding), `trial` or `reapply` |
 | `fallback` | `1` while the port runs Fiber 1G with the key at 2500basex because only Fiber 1G linked this boot, or nothing linked in either mode |
@@ -1865,7 +1865,7 @@ diagnostics bundle (`host-link.txt`):
 | `autoneg` (`status` only) | `on`, `off` or `unknown`: `odi_switch.host_autoneg` now |
 | `forced` (`status` only) | `1`, `0` or `unknown`: `odi_switch.host_forced` now |
 | `link` (`status` only) | `1`, `0` or `unknown`, from `link_source` |
-| `link_source` (`status` only) | `host_link` (Fiber 1G: the kernel parameter), or `serdes_sync` (2500BASE-X and HiSGMII: bit 17 of 0x214) |
+| `link_source` (`status` only) | `host_link` (Fiber 1G: the kernel parameter), or `serdes_sync` (the other modes: bit 17 of 0x214) |
 | `safe_mode_boot` (`status` only) | `1` on a safe-mode boot (`safe-mode.sh`) |
 | `keeper` (`status` only) | the pid of the keeper (`serdes_lost` and `fallback_lost` below), or `none`: nothing starts one again once it has ended |
 
@@ -1875,9 +1875,9 @@ klogd), at notice:
 
 | event | when |
 |---|---|
-| `applied` | a boot applied 2500basex or hisgmii and started the boot watch |
-| `serdes_link` | the boot watch saw the 2500BASE-X or HiSGMII sync; no fallback |
-| `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex` or `hisgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
+| `applied` | a boot applied 2500basex, hisgmii or sgmii and started the boot watch |
+| `serdes_link` | the boot watch saw the SerDes sync; no fallback |
+| `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex`, `hisgmii` or `sgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
 | `watch_switch` | no link for 30 s; the watch switches mode |
 | `fallback` | the host linked only in Fiber 1G; the key stays as it was |
 | `fallback_lost` | the Fiber 1G link of a fallback stayed down for three keeper ticks (the keeper); the boot watch starts again from the mode of the key |
@@ -2053,7 +2053,7 @@ about 54 s after a cold power-on on the sticks measured (the count lands at
 about 5 s of uptime), so a power-up counts as short when it is cut roughly
 60 to 110 s after power-on: "plug in, wait about 80 s, pull" (docs/SETTINGS.md). A boot that finds five short boots
 before it (three with `HOST_AUTONEG=off`, or with `HOST_SERDES` at
-`2500basex` or `hisgmii`) is a safe-mode boot: it writes
+`2500basex`, `hisgmii` or `sgmii`) is a safe-mode boot: it writes
 `/var/run/safe-mode` and the record `/etc/config/safe-mode`, removes
 `HOST_AUTONEG` when that was off and `HOST_SERDES` when it held another
 mode than `fiber1g`, and, when a power cycle led into it (`login=default`),
@@ -2307,7 +2307,7 @@ drivers behind them.
 | `/proc/odi_wdt/ping` | -- | `"<name>"`: a registered client's own ping, which restarts its deadline; refused (`-EINVAL`) for an unregistered name |
 | `/proc/odi_wdt/clients` | one line per registered client: name, deadline, armed, last-ping age | -- |
 | `/sys/module/odi_switch/parameters/host_autoneg` | `Y` or `N`: the host port negotiates, or runs forced 1000BASE-X | `1`/`0`: applied at once (`host-autoneg.sh` does this; by hand it lasts until the next boot) |
-| `/sys/module/odi_switch/parameters/host_forced` | `Y` or `N`: the host port runs forced (link up, 1000 full duplex), as 2500BASE-X and HiSGMII need | `1`/`0`: applied at once (`host-serdes.sh` does this; by hand it lasts until the next boot) |
+| `/sys/module/odi_switch/parameters/host_forced` | `Y` or `N`: the host port runs forced (link up, 1000 full duplex), as 2500BASE-X, HiSGMII and SGMII need | `1`/`0`: applied at once (`host-serdes.sh` does this; by hand it lasts until the next boot) |
 | `/sys/module/odi_switch/parameters/host_link` | `1` while the host port has a link; always `1` while `host_forced` is `Y` | -- |
 | `/sys/module/odi_switch/parameters/host_pause` | `Y` or `N`: the host port PAUSE asked for or not | `1`/`0`: applied at once (`host-pause.sh` does this, `HOST_PAUSE`) |
 | `/sys/module/odi_switch/parameters/mgmt_vlan` | the management VID asked for, 0 for none | a VID (2 to 4094) or 0: the switch rules of the management VLAN, at once (`network.sh vlan` does this, `MGMT_VLAN`); a refused VID keeps the one in force |

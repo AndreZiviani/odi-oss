@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
+  negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
+  host whose SFP port runs at 1G with auto-negotiation off. It uses the
+  register values the stock firmware of a DFP-34X-2C3 writes, and has not
+  been run on a stick with this image yet. Start with a trial over ssh,
+  `/etc/scripts/host-serdes.sh try sgmii`: it goes back by itself after 120 s
+  unless confirmed. The web UI does not offer it yet. The default and the
+  other modes are unchanged.
+
 - A trial of the host port (`host-autoneg.sh`, `host-serdes.sh`) or of the
   management address (`mgmt-addr.sh`) no longer outlives its time because
   another call holds the lock. The expiry gave up after 10 s of waiting, and

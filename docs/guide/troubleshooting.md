@@ -467,7 +467,7 @@ use.
 
 1. Plug the stick in, wait about 80 seconds, pull it, wait a few seconds.
 2. Do that **five times** in a row. Three times are enough when the host
-   port is set to 2.5G or HiSGMII, or has auto-negotiation off. If you are
+   port is set to 2.5G, HiSGMII or SGMII, or has auto-negotiation off. If you are
    not sure, do it three times first.
 3. Plug it in once more and **leave it in**. That start is the safe mode.
 4. After a few minutes, open the web UI and sign in with `admin` /
