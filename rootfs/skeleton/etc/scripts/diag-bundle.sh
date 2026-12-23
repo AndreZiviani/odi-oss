@@ -1124,20 +1124,46 @@ if [ "$full" = 0 ]; then
 	done < "$work/idents.sorted"
 	read_all "$work/idents.sorted" "$n"
 	# The values longer than one MAC. Longer than every MAC inside them, so
-	# these rules run first and the value goes out as one mask.
+	# these rules run first and the value goes out as one mask. Their rules
+	# are made by one awk rather than by rule and hexforms, which fork
+	# several times a spelling: the eight LLID entries of a stock store, ten
+	# spellings each, would add too much to the time of the bundle. Seven
+	# rules a line: the value as written, upper and lower case, and its hex,
+	# run together and spaced, in both cases.
 	sort -u "$longmacs" > "$work/longmacs.sorted" || fail "scrub failed: cannot sort the long MAC values"
-	n=0
-	while IFS= read -r v; do
-		n=$((n + 1))
-		m=${v%% *}
-		v=${v#* }
-		for x in "$v" "$(upper "$v")" "$(lower "$v")"; do
-			rule "$x" "$m"
-		done
-		hexof "$v"
-		hexforms "$hx" "$m"
-	done < "$work/longmacs.sorted"
-	read_all "$work/longmacs.sorted" "$n"
+	n=$(sort -u "$longmacs" | wc -l) || fail "scrub failed: cannot count the long MAC values"
+	awk '
+	function rule(p) { printf "%d\tany\t%s\t%s\n", length(p), p, m }
+	function hexrules(x,   i, o) {
+		rule(x)
+		o = substr(x, 1, 2)
+		for (i = 3; i <= length(x); i += 2)
+			o = o " " substr(x, i, 2)
+		rule(o)
+	}
+	BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
+	{
+		if (index($0, "\t"))
+			exit 1
+		i = index($0, " ")
+		m = substr($0, 1, i - 1)
+		v = substr($0, i + 1)
+		rule(v)
+		rule(toupper(v))
+		rule(tolower(v))
+		h = ""
+		for (i = 1; i <= length(v); i++) {
+			c = substr(v, i, 1)
+			if (!(c in ord))
+				exit 1
+			h = h ord[c]
+		}
+		hexrules(h)
+		hexrules(toupper(h))
+	}' "$work/longmacs.sorted" > "$work/longmacs.rules" || fail "scrub failed: cannot make the long MAC rules (a value holds a tab?)"
+	# Counted into a pipe, as below: busybox sort and awk exit 0 on a full /tmp.
+	[ "$(wc -l < "$work/longmacs.rules")" -eq $((7 * n)) ] || fail "scrub failed: the long MAC rules are not whole"
+	cat "$work/longmacs.rules" >> "$rules" || fail "scrub failed: cannot write a rule"
 fi
 
 # README.md and SUMMARY.txt: the way into the bundle for someone who did
@@ -1248,7 +1274,13 @@ while IFS="$tab" read -r _ kind pat rep; do
 	# before the slash is the delimiter quote, so the backslash is not in it)
 	# and BSD sed, and a value with a backslash (a password can) was never
 	# matched, or made the pattern invalid and failed the bundle.
-	p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g')
+	# Most values need no quoting, and the fork is skipped for them: a
+	# stock store gives several hundred rules.
+	case $pat in
+	*[!A-Za-z0-9:\ -]*)
+		p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g') ;;
+	*) p=$pat ;;
+	esac
 	[ -n "$p" ] || fail "scrub failed: cannot quote a rule"
 	case $kind in
 	word) c=A-Za-z0-9 ;;
@@ -1374,7 +1406,7 @@ if [ -s "$script" ]; then
 	read_all "$work/files" "$n"
 	rm -f "$work/files" "$work/scrub.out" "$work"/rules.any "$work"/rules.ere "$work"/hit.? "$work"/sub.in "$work"/sub.out
 fi
-rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "$work/longmacs.sorted" "$rules" "$script" \
+rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "$work/longmacs.sorted" "$work/longmacs.rules" "$rules" "$script" \
 	"$work/secrets.sorted" "$work/idents.sorted" "$work/rules.u" "$work/rules.s" "$work"/gpon-*.raw "$work/module.serial" "$work/i2c.out"
 
 # The pcap joins after the scrub, which would shift its records; only once

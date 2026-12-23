@@ -564,6 +564,8 @@ cp "$T/cfg/lastgood.xml" "$T/cfg/lastgood_hs.xml"
 	echo "whole 02a1b2c3d4e502a1b2c3d4e602a1b2c3"
 	echo "upper 02A1-B2C3-D4E5-02A1-B2C3-D4E6-02A1-B2C3"
 	echo "spaced 02 a1 b2 c3 d4 e5 02 a1 b2 c3 d4 e6 02 a1 b2 c3"
+	echo "ashex $(printf '%s' "$L1" | od -An -v -tx1 | tr -d ' \n')"
+	echo "ashexsp $(printf '%s' "$L1" | od -An -v -tx1 | tr 'a-f' 'A-F' | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')"
 } > "$T/log/messages"
 fresh_bundle
 for f in lastgood.xml lastgood_hs.xml; do
@@ -578,6 +580,8 @@ has "$X/log/messages" "inner MASKED-d4e5 and MASKED-d4e6 and MASKED-ccbc" "the M
 has "$X/log/messages" "whole MASKED-d4e5" "the long value run together is masked whole"
 has "$X/log/messages" "upper MASKED-d4e5" "and with other separators, upper case"
 has "$X/log/messages" "spaced MASKED-d4e5" "and space-separated"
+has "$X/log/messages" "ashex MASKED-d4e5" "and as the hex of its text"
+has "$X/log/messages" "ashexsp MASKED-d4e5" "and as spaced upper case hex"
 # ELAN_MAC_ADDR longer than a MAC: no second mask from the identity keys.
 printf 'ELAN_MAC_ADDR=0a1b2c3d4eff0a1b\n' > "$T/cfg/odi.conf.long"
 cp "$T/cfg/odi.conf" "$T/odi.conf.keep"
