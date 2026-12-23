@@ -50,6 +50,10 @@
 # shorter than SHORT_LEN is scrubbed only where it stands as a whole token,
 # so a USER_PASSWORD of "user" does not turn userland_ok into REDACTEDland_ok.
 # confd.auth, the dropbear keys and /etc/passwd are never collected at all.
+# SSH key fingerprints, which dropbear logs at every key login and which
+# name a key its owner may use elsewhere, read SHA256:MASKED (md5 MASKED and
+# sha1!! MASKED for the forms of older releases), in every file, unless
+# --full.
 #
 # What is masked: the serial number, the board serial, the MACs, the LOID and
 # the module serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the
@@ -1192,6 +1196,31 @@ readme > "$b/README.md"
 manifest - "$(size_of "$b/README.md")" README.md
 timeout "$STEP_TIMEOUT_S" sh "$DIAG_SUMMARY_SH" "$b" > "$b/SUMMARY.txt" 2>&1
 manifest "$?" "$(size_of "$b/SUMMARY.txt")" SUMMARY.txt
+
+# SSH key fingerprints, unless --full: dropbear logs the fingerprint of the
+# key at each key login ("... with ssh-ed25519 key SHA256:<base64> from
+# ..."), and of a host key it generates. They are no value this script can
+# list, so they are masked by shape, before the value rules: a MAC rule that
+# matched two bytes of an md5 form would otherwise break the shape. The md5
+# and sha1!! forms are those of older dropbear releases, as in a stock log.
+if [ "$full" = 0 ]; then
+	find "$b" -type f > "$work/fp.files" || fail "scrub failed: cannot list the bundle"
+	n=0
+	while IFS= read -r f; do
+		n=$((n + 1))
+		grep -q -e 'SHA256:[A-Za-z0-9+/]' -e 'md5 [0-9a-fA-F][0-9a-fA-F]:' -e 'sha1!! [0-9a-fA-F][0-9a-fA-F]:' "$f" 2>/dev/null
+		[ "$?" = 1 ] && continue
+		sed -e 's|SHA256:[A-Za-z0-9+/][A-Za-z0-9+/=]*|SHA256:MASKED|g' \
+			-e 's/md5 \([0-9a-fA-F][0-9a-fA-F]:\)\{1,\}[0-9a-fA-F]*/md5 MASKED/g' \
+			-e 's/sha1!! \([0-9a-fA-F][0-9a-fA-F]:\)\{1,\}[0-9a-fA-F]*/sha1!! MASKED/g' \
+			"$f" > "$work/fp.out" || fail "scrub failed: cannot mask the key fingerprints in ${f#"$work"/}"
+		# A full /tmp can cut the output; the lines are counted on both sides.
+		[ "$(awk 'END { print NR }' "$work/fp.out")" = "$(awk 'END { print NR }' "$f")" ] &&
+			cat "$work/fp.out" > "$f" || fail "scrub failed: cannot mask the key fingerprints in ${f#"$work"/}"
+	done < "$work/fp.files"
+	read_all "$work/fp.files" "$n"
+	rm -f "$work/fp.files" "$work/fp.out"
+fi
 
 # A token rule is plain POSIX BRE, no \b, \< or alternation: a bound is a
 # character outside the class, kept by \1 and \2, or the start or end of

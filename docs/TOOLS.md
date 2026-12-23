@@ -2231,6 +2231,12 @@ rather than shipped unscrubbed; the rest of the bundle is written, and
 `MANIFEST.txt` and `README.md` say why. With `OMCI_POTS_PORTS` off there
 are no SIP credentials, and the bundle is whole.
 
+SSH key fingerprints are masked by their shape in every file, unless
+`--full`: `SHA256:` and base64, as dropbear logs at each key login and for a
+host key it generates, becomes `SHA256:MASKED`; the `md5 xx:xx:...` and
+`sha1!! xx:xx:...` forms of older releases become `md5 MASKED` and
+`sha1!! MASKED`.
+
 **Masking.** Many OLTs authenticate an ONU by its serial number alone, so a
 bundle posted in a public issue would hand out what it takes to clone the
 line. By default the serial number (`GPON_SN` and the one in

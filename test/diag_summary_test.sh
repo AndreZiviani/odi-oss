@@ -598,6 +598,35 @@ mv "$T/lastgood.keep" "$T/cfg/lastgood.xml"
 mv "$T/messages.keep" "$T/log/messages"
 rm -f "$T/cfg/lastgood_hs.xml"
 
+# SSH key fingerprints: dropbear logs one at every key login. Made up.
+cp "$T/log/messages" "$T/messages.keep"
+cp "$T/bin/logread" "$T/logread.keep"
+FP=SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdE
+MD=0f:1e:2d:3c:4b:5a:69:78:87:96:a5:b4:c3:d2:e1:f0
+SH=0f:1e:2d:3c:4b:5a:69:78:87:96:a5:b4:c3:d2:e1:f0:11:22:33:44
+printf '#!/bin/sh\necho "dropbear[9]: Pubkey auth succeeded for %s with ssh-ed25519 key %s from 192.0.2.7:5000"\n' "'root'" "$FP" > "$T/bin/logread"
+{
+	echo "Generated hostkey /var/config/k, fingerprint is $FP"
+	echo "old: key md5 $MD from x"
+	echo "older: key sha1!! $SH from x"
+	echo "md5 of the image ok, sha256: 00ff"
+} > "$T/log/messages"
+rm -rf "$T/x" "$T/out.tar.gz" && mkdir "$T/x"
+run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
+X=$T/x/odi-diag
+grep -r -e 'AbCdEfGh' -e '0f:1e:2d' "$X" > "$T/left" && no "no key fingerprint is in any file" "$(cat "$T/left")" ||
+	ok "no key fingerprint is in any file"
+has "$X/syslog.txt" "dropbear[9]: Pubkey auth succeeded for 'root' with ssh-ed25519 key SHA256:MASKED from 192.0.2.7:5000" "a key login line keeps the rest"
+has "$X/log/messages" "Generated hostkey /var/config/k, fingerprint is SHA256:MASKED" "a host key fingerprint is masked"
+has "$X/log/messages" "old: key md5 MASKED from x" "the md5 form is masked"
+has "$X/log/messages" "older: key sha1!! MASKED from x" "the sha1!! form is masked"
+has "$X/log/messages" "md5 of the image ok, sha256: 00ff" "other md5 and sha256 words stay"
+rm -rf "$T/x" "$T/full.tar.gz" && mkdir "$T/x"
+run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev/null
+has "$X/log/messages" "old: key md5 $MD from x" "--full: fingerprints stay"
+mv "$T/messages.keep" "$T/log/messages"
+mv "$T/logread.keep" "$T/bin/logread"
+
 echo
 echo "diag_summary_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

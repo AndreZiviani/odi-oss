@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: SSH key fingerprints are masked. The SSH server logs one
+  at every key login, and the same key is often used elsewhere. `--full` keeps
+  them. Refs #530
+
 - Diagnostics bundle: a MAC setting that holds more than one MAC is masked as
   a whole. The stock store writes 16 bytes for each `EPON_LLID_TBL` `macAddr`
   in `config/lastgood.xml`; only the whole MACs inside were masked, and what

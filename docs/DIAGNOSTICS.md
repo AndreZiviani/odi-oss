@@ -97,6 +97,8 @@ By default (the web UI always does this):
 - **A MAC setting that holds more than one MAC** (the stock store writes 16
   bytes for an `EPON_LLID_TBL` `macAddr`) is masked as a whole, and so is each
   whole MAC inside it wherever else it appears.
+- **SSH key fingerprints**, which the SSH server logs at every key login,
+  read `SHA256:MASKED` (`md5 MASKED` and `sha1!! MASKED` for the older forms).
 - **The OMCI frame capture** (`pon/omci.pcap`) is left out if a secret or an
   identity value shows in it.
 - **The PLOAM bodies** that carry a password, a key or the serial number are
