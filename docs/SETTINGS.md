@@ -1048,12 +1048,16 @@ speaks. `HOST_SERDES` picks another:
   `LAN_SDS_MODE` 7 ("SGMII Force"). A DFP-34X-2C3 on its stock firmware
   linked in it to a MediaTek MT7988A host (Banana Pi BPI-R4, OpenWrt) with
   the port at 1G and auto-negotiation off. The sequence is the one the stock
-  firmware writes for that mode (`docs/SWITCH.md`, "Host port SerDes mode").
+  firmware writes for that mode, plus 0x21c00 and 0x22e4c set as in
+  `hisgmii` (`docs/SWITCH.md`, "Host port SerDes mode").
   **It has not been run on a stick with this image yet**, so start with a
   trial. The web UI does not offer it: `host-serdes.sh try sgmii` over ssh,
   then `host-serdes.sh confirm`. The way back is Fiber 1G here too, so a
   host that links in SGMII only does not reach the stick after a fallback
-  or in the safe mode.
+  or in the safe mode. The boot watch takes bit 17 of 0x214 as the link,
+  and how that bit reads in SGMII without one is not known: if it reads set,
+  a later boot against a host that does not link stays in `sgmii` with no
+  fallback, and the way back is the safe mode (three short boots).
 
 **What the host reads from the module.** Which EEPROM the host reads
 depends on the board. On the boards that wire the SoC's SFP EEPROM
@@ -2175,7 +2179,8 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   (2.5G media converters and a UniFi gateway: `docs/QUALIFICATION.md`), who ran
   its trials and, in #478, the sync bit across link drops (bit 17 of 0x214
   followed the lane). `sgmii` has not been run on any stick with this image:
-  its values are what the stock firmware of a DFP-34X-2C3 writes. Not run on
+  its values are what the stock firmware of a DFP-34X-2C3 writes, but for
+  0x21c00 and 0x22e4c, which take the `hisgmii` values. Not run on
   hardware: the safe
   mode with the key set, whether the HSGQ board links in Fiber 1G, and bit 17
   of 0x214 as the sync signal beyond those runs (`test/host_serdes_test.sh`

@@ -243,7 +243,7 @@ mode_vars() {
 # under mask once the mode is set. Every target was read back from a stick
 # running that mode, but for SGMII: there 0x214, 0x21c00, 0x21808 and
 # 0x2d8b8 were read back, the analog words are the ones the stock firmware
-# writes. The two 3.125 Gbaud modes, 2500BASE-X and HiSGMII,
+# writes, and 0x22e4c is neither (mode_vars, above). The two 3.125 Gbaud modes, 2500BASE-X and HiSGMII,
 # also program the 3.125G analog page (0x21700, 0x2170c, 0x21718) before
 # the mode is selected, and end with a receive pulse (0x21500 0x10, 0x30,
 # 0). The pulse is a sequence, not a state: the word reads 0 after it, and

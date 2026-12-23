@@ -8,11 +8,13 @@ listed here.
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
   negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
   host whose SFP port runs at 1G with auto-negotiation off. It uses the
-  register values the stock firmware of a DFP-34X-2C3 writes, and has not
-  been run on a stick with this image yet. Start with a trial over ssh,
+  register values the stock firmware of a DFP-34X-2C3 writes (two PCS words
+  it leaves alone are set as in `hisgmii`), and has not been run on a stick with this image yet. Start with a trial over ssh,
   `/etc/scripts/host-serdes.sh try sgmii`: it goes back by itself after 120 s
   unless confirmed. With `HOST_PAUSE=1` the PAUSE is forced on in this mode,
-  as in HiSGMII. The web UI does not offer it yet. The default and the
+  as in HiSGMII. How the link reads in this mode with no host is not known,
+  so a boot may not fall back to Fiber 1G; the safe mode still does. The web
+  UI does not offer it yet. The default and the
   other modes are unchanged.
 
 - A trial of the host port (`host-autoneg.sh`, `host-serdes.sh`) or of the
