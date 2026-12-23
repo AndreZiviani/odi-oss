@@ -57,7 +57,9 @@
 #
 # What is masked: the serial number, the board serial, the MACs, the LOID and
 # the module serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the
-# interface MACs, A0h bytes 68-83, which are also blanked in module/a0.txt;
+# interface MACs, A0h bytes 68-83, which are also blanked in module/a0.txt,
+# with the module date code, bytes 84-91, and byte 95, the check byte over
+# bytes 64-94, which would give away part of what was blanked;
 # any of these values found elsewhere in a module dump is blanked there too).
 # Many OLTs authenticate by
 # serial number alone, so a bundle posted in a public issue would otherwise
@@ -258,9 +260,9 @@ grab() {
 	echo "uptime: $(cut -d' ' -f1 /proc/uptime 2>/dev/null) s"
 	echo "redacted keys: $(echo "$SECRET_KEYS" | tr '\n' ' ')and any key containing: $SECRET_WORDS"
 	if [ "$full" = 1 ]; then
-		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs and the module serial"
+		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	else
-		echo "identity: masked: $IDENT_KEYS, the serial, the MACs and the module serial"
+		echo "identity: masked: $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	fi
 	echo
 	echo "rc      bytes  file"
@@ -428,7 +430,9 @@ step module/a2.txt i2cdump -y 0 0x51
 # padding, anything else unprintable is dropped. It joins the identity
 # below, and unless --full its 16 bytes are blanked in a0.txt, hex and
 # ASCII, as XX and X (how i2cdump shows a byte it could not read): the
-# dump splits it over two lines, where no scrub rule would find it.
+# dump splits it over two lines, where no scrub rule would find it. So are
+# the date code, bytes 84-91, and the check byte at 95 (SFF-8472: a sum over
+# bytes 64-94, so it would tell something of the blanked ones).
 awk '
 function h(c) { return index("0123456789abcdef", c) - 1 }
 $1 == "40:" { for (i = 6; i <= 17; i++) s = s " " $i }
@@ -459,7 +463,7 @@ if [ "$full" = 0 ]; then
 		return line
 	}
 	$1 == "40:" { $0 = blank($0, 4, 15) }
-	$1 == "50:" { $0 = blank($0, 0, 3) }
+	$1 == "50:" { $0 = blank(blank($0, 0, 11), 15, 15) }
 	{ print }' "$b/module/a0.txt" > "$work/a0.blank" && mv "$work/a0.blank" "$b/module/a0.txt" ||
 		fail "scrub failed: cannot mask the module serial in module/a0.txt"
 fi
@@ -1142,9 +1146,9 @@ fi
 readme() {
 	img=$(sed -n 's/^image=//p' "$b/odi-build.txt" 2>/dev/null | head -n 1)
 	if [ "$full" = 1 ]; then
-		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID and the module serial. Share it privately only."
+		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID, the module serial and date code and the SSH key fingerprints. Share it privately only."
 	else
-		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values are XX."
+		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values, and of the module date code and check byte, are XX; SSH key fingerprints read MASKED."
 	fi
 	sipline=
 	[ -n "$sip_why" ] && sipline="- Left out: the logs and the pcap, because $sip_why. Fetch /var/log/omcid.log by hand if it is needed, and send it privately, never to a public issue."
@@ -1162,6 +1166,8 @@ readme() {
 	- Secrets: every password and key in the config store reads REDACTED,
 	  and the same values are scrubbed from the other files, as text and hex.
 	- Identity: $idline
+	- Not hidden: the ONU-ID, the Alloc-IDs, the ranging delay (eqd) and the
+	  traffic counters, which can point to one line at the ISP.
 	$sipline
 
 	## Where to look

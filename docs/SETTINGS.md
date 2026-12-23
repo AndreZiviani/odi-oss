@@ -1695,7 +1695,7 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 | Sign-in for this page (System > Access) | `/etc/config/confd.auth` | LIVE (sign in again) |
 | SSH keys (System > Access) | `/etc/config/dropbear.d/authorized_keys`, read at every login; a confd newer than v1.19.0 adds no key (403) while no password is saved in `confd.auth` or a safe-mode boot opens `admin`/`admin`, so the credential above comes first | LIVE |
 | Download encrypted backup, Download without encryption (System > Backup & reset) | both stores, every key, identity included; `tools/config-backup.sh` takes the same file from a host (below). A confd newer than v1.19.0 refuses it (403) while no password is saved in `confd.auth` or a safe-mode boot opens `admin`/`admin` | -- |
-| Download diagnostics (System > Logs & tools) | logs, the previous boot ramlog, slot state, the GPON/OMCI state and the config, every password redacted and the serial number, MACs and LOID masked, as a tar.gz (`/etc/scripts/diag-bundle.sh`, `docs/TOOLS.md`) | -- |
+| Download diagnostics (System > Logs & tools) | logs, the previous boot ramlog, slot state, the GPON/OMCI state and the config, every password redacted and the serial number, MACs, LOID and SSH key fingerprints masked, as a tar.gz (`/etc/scripts/diag-bundle.sh`, `docs/TOOLS.md`) | -- |
 | Restore (System > Backup & reset) | writes the differences, every key, through the same checks as Save | per key; restored keys are not applied |
 | Reset the service config (System > Backup & reset) | `flash default cs`: merges `/etc/config_default.xml` into CS (below) | LOID keys and `OMCI_CUSTOM_ME` bits 64 and 256: INTERRUPTS INTERNET; the rest are stock-only |
 | Ping (System > Logs & tools) | IPv4 literals, three packets | LIVE |

@@ -2186,7 +2186,7 @@ driver the stick has and what state its calibration is in:
 
 | file | from |
 |---|---|
-| `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial) blanked as `XX`, and any other identity value found in the dump (the board serial, a MAC, the ONU serial), unless `--full` |
+| `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial), 84-91 (the date code) and 95 (CC_EXT, the check byte over bytes 64-94) blanked as `XX`, and any other identity value found in the dump (the board serial, a MAC, the ONU serial), unless `--full` |
 | `a2.txt` | `i2cdump -y 0 0x51`: A2h with the page select as found: DDM, and the upper half of whatever page was selected; bytes of an identity value, if any is there, blanked as in `a0.txt` unless `--full` |
 | `chip.txt` | A2h byte 127 (the page select) as found; for each page selected, what byte 127 read back; page 2 bytes 0xa0 (0x6a: Semtech GN25L95), 0x80 and 0xdc (the UX3320 variant markers); page 3 byte 0xf0 (UX3320 INIT_STATE); and the page select written back and read back |
 | `a2-p<N>.txt` | `i2cdump -y -r 0x80-0xff 0 0x51` with page N selected, for N in 2, 3, 0, 4, 5, 6, only when byte 127 read back N |
@@ -2251,7 +2251,8 @@ replaced in every file, in every spelling
 four characters, which still tells two sticks apart. The i2cdump files under
 `module/` print sixteen bytes a line, so no text rule finds a value that
 crosses a line: there the module serial (bytes 68-83) is always blanked as
-`XX` (and `X` in the ASCII column), and so are the bytes of any identity value
+`XX` (and `X` in the ASCII column), with the date code (bytes 84-91) and the
+check byte at 95, which would tell something of the blanked bytes, and so are the bytes of any identity value
 of eight characters or more found anywhere in the dump (a vendor area that
 repeats the board serial or the MAC, a user area of A2h), as text in either
 case, or as raw bytes for a MAC, a 16-digit serial, or vendor id and four bytes (and a MAC as text with any separator). A value
@@ -2268,6 +2269,10 @@ Serial_Number_Mask, Assign_ONU-ID, Disable_Serial_Number) unless `--full`.
 The PON identifier of a PON-ID message, which names the OLT port, is `xx`
 in the ring and `MASKED` on the `pon_id` line of `odi_gpon-status.txt`
 unless `--full`; the ODN class and the TOL stay.
+
+Not masked: the ONU-ID, the Alloc-IDs, the ranging delay (`eqd`) and the
+traffic counters, in the GPON and OMCI files, `metrics.txt` and the logs; and
+the calibration data of the A2h dumps.
 
 Every command runs under busybox `timeout` (5 s, 10 s for the exporter
 scrape; each `i2cget`, `i2cset` and `i2cdump` on its own), and a bundle over 2 MB is refused rather than written. Exits 1, with

@@ -627,6 +627,27 @@ has "$X/log/messages" "old: key md5 $MD from x" "--full: fingerprints stay"
 mv "$T/messages.keep" "$T/log/messages"
 mv "$T/logread.keep" "$T/bin/logread"
 
+# The module date code (A0h 84-91) and CC_EXT (95) next to the serial. The
+# date is made up: 991231 and lot ZQ.
+cp "$T/bin/i2cdump" "$T/i2cdump.keep"
+cat > "$T/bin/i2cdump" <<'EOF'
+#!/bin/sh
+[ "$*" = "-y 0 0x50" ] || exit 1
+echo "     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f    0123456789abcdef"
+echo "40: 00 00 00 00 53 45 52 49 41 4c 31 32 33 34 35 36    ....SERIAL123456"
+echo "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    78909 91231ZQh???" | sed 's/78909 /78909/'
+EOF
+chmod +x "$T/bin/i2cdump"
+rm -rf "$T/x" "$T/out.tar.gz" && mkdir "$T/x"
+run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
+X=$T/x/odi-diag
+has "$X/module/a0.txt" "50: XX XX XX XX XX XX XX XX XX XX XX XX 68 f0 05 XX    XXXXXXXXXXXXh??X" \
+	"the date code and the check byte are blanked, hex and text"
+rm -rf "$T/x" "$T/full.tar.gz" && mkdir "$T/x"
+run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev/null
+has "$X/module/a0.txt" "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    7890991231ZQh???" "--full: the date code stays"
+mv "$T/i2cdump.keep" "$T/bin/i2cdump"
+
 echo
 echo "diag_summary_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

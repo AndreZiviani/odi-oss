@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: the module date code (A0h bytes 84-91) and the check byte
+  at 95 are blanked in `module/a0.txt` with the module serial. The docs and the
+  bundle README now say that the ONU-ID, the Alloc-IDs, the ranging delay and
+  the traffic counters are not masked. Refs #530
+
 - Diagnostics bundle: SSH key fingerprints are masked. The SSH server logs one
   at every key login, and the same key is often used elsewhere. `--full` keeps
   them. Refs #530
