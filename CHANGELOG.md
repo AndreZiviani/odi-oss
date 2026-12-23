@@ -5,6 +5,8 @@ listed here.
 
 ## Unreleased
 
+## v1.22.0 (2026-12-23)
+
 - Releases: confd v1.26.1. A command the web UI runs is stopped at its time
   limit even while it keeps printing, so it can no longer hold the whole web
   UI; on a wide screen a Config field stays near its label. The asset hashes
