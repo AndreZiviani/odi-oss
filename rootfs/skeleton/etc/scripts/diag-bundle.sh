@@ -212,7 +212,8 @@ COUNTER_REGS="0xf0a060 2
 # and answered in 0x20. Only the boot steps write 0x1c besides this.
 FUSE_WORDS="0 1 2"
 # The idle bytes in the grants of T-CONT 0 to 16, two words each, low first.
-# A read clears them, so they are read twice, the uptime noted each time.
+# A read clears them and nothing else does, not even a boot: the first read
+# can be garbage, so it is dropped, and only the second goes into the bundle.
 IDLE_REGS="0x706c00 34"
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
@@ -369,10 +370,12 @@ mkdir "$b/pon"
 # 0x16000 and 0x16004 describe the last packet the classifier saw, so they
 # are sampled a few times, spread between the other reads.
 last_cf="register get 0x16000 2"
-# idle_mark: the uptime of a read of IDLE_REGS, for the bytes in a second.
-idle_mark() { echo "# uptime at the read of 0x706c00: $(cut -d' ' -f1 /proc/uptime 2>/dev/null) s"; }
-idle_mark > "$b/pon/diag.txt"
-printf '%s\n' "register get $IDLE_REGS" "gpon get onu-state" "gpon get alarm-status" "gpon get flows" "$last_cf" \
+idle_read() { echo "register get $IDLE_REGS" | timeout "$STEP_TIMEOUT_S" diag 2>&1; }
+uptime_s() { cut -d' ' -f1 /proc/uptime 2>/dev/null; }
+idle_read > /dev/null
+idle_rc=$?
+idle_from=$(uptime_s)
+printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" "$last_cf" \
 	"mib dump counter port all" "$last_cf" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
 	"pon get transceiver rx-power" "$last_cf" "pon get transceiver tx-power" \
 	"pon get transceiver temperature" "$last_cf" "pon get transceiver bias-current" \
@@ -380,7 +383,7 @@ printf '%s\n' "register get $IDLE_REGS" "gpon get onu-state" "gpon get alarm-sta
 		echo "register set 0x1c 0x1000$i"
 		echo "register get 0x20 1"
 	done)" "$(echo "$COUNTER_REGS" | sed 's/^/register get /')" |
-	timeout "$STEP_TIMEOUT_S" diag >> "$b/pon/diag.txt" 2>&1
+	timeout "$STEP_TIMEOUT_S" diag > "$b/pon/diag.txt" 2>&1
 diag_rc=$?
 grab pon/odi_omci.txt /proc/odi_omci
 
@@ -717,14 +720,19 @@ module_pages() {
 module_pages > "$b/module/chip.txt" 2>&1 9> /tmp/odi-diag-i2c.lock
 manifest "$?" "$(size_of "$b/module/chip.txt")" module/chip.txt
 
-# /var/log: the tail of each file, newest lines being the ones that matter,
-# within a total budget.
 # The second read of the idle bytes, now that the omcli and module steps have
-# taken some seconds. The step is listed here, with the size of both parts.
-idle_mark >> "$b/pon/diag.txt"
-echo "register get $IDLE_REGS" | timeout "$STEP_TIMEOUT_S" diag >> "$b/pon/diag.txt" 2>&1 || diag_rc=$?
+# taken some seconds. pon/diag.txt is listed here, whole.
+if [ "$idle_rc" = 0 ]; then
+	echo "# 0x706c00: idle bytes in the grants from uptime $idle_from s to $(uptime_s) s"
+	idle_read
+else
+	echo "# 0x706c00: not read, the read that clears it failed"
+	(exit "$idle_rc")
+fi >> "$b/pon/diag.txt" || diag_rc=$?
 manifest "$diag_rc" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
 
+# /var/log: the tail of each file, newest lines being the ones that matter,
+# within a total budget.
 mkdir "$b/log"
 left=$LOG_TOTAL_MAX
 for f in "$LOG_DIR"/*; do
@@ -1249,7 +1257,7 @@ readme() {
 	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
 	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |
 	| packets lost downstream | SUMMARY.txt, downstream; pon/diag.txt, the 0x00f0a060 line: dropped, errors |
-	| upload slower than the plan | SUMMARY.txt, upstream; pon/diag.txt, the 0x00706c00 lines: the bytes granted by the OLT and not used, T-CONT 0 to 16, two words each, low word first. A read clears them: the second block counts from the first one, and the uptime is above each |
+	| upload slower than the plan | SUMMARY.txt, upstream; pon/diag.txt, the 0x00706c00 lines: the bytes granted by the OLT and not used, T-CONT 0 to 16, two words each, low word first, counted between the two uptimes on the line above them |
 	| settings | config/ (redacted) |
 	| services and their logs | log/, ps.txt |
 	| memory: which process grew, a full /var | meminfo.txt, rss.txt, df.txt |

@@ -2009,7 +2009,7 @@ idle, after a 50 MB download and after a 25 MB upload.
 | `PONQ_DS_DROPPED` 0xf0a060, `PONQ_DS_ERRORS` 0xf0a064 | packets the downstream buffer, before the switch, dropped or found in error | 0 and 0 |
 | `PONQ_DS_PAGES` 0xf0a100, `SWITCH_PAGES` 0x23100, `PORT_TX_PAGES` 0x2d028 + 4p | peak pages of the downstream buffer (25:13), of the switch buffer (25:16) and of its output port p (25:16) | idle 1, 22 and 12 0 1 12; after the download 501, 615 and 591 on port 0. The peaks hold, a read does not clear them |
 | the queue window from `PONQ_US_PAGES` 0xf02560 on ([Upstream PON queues](#upstream-pon-queues)) | upstream buffer peak, latched flows, rate limits | peak 2 idle, 259 after the download, 6247 after the upload; no flow latched; every rate 0x3ffff |
-| `US_GRANT_IDLE_BYTES` 0x706c00 + 8t | bytes granted to T-CONT t and sent idle, low word first | a read clears them; about 925,000 in 2 s on an idle line |
+| `US_GRANT_IDLE_BYTES` 0x706c00 + 8t | bytes granted to T-CONT t and sent idle, low word first | a read clears them, a boot does not: the first read of a T-CONT can be garbage, only what follows it counts. About 925,000 in 2 s on an idle line |
 | `PORT_DROP_REASON` 0x1c098 | newest drop or trap reason of each port, 10 bits a port, three ports a word | 0x0f7 for the CPU port (the low bits of 0x1c09c) on a healthy line |
 | `US_GEM_EVENTS` 0x706000, `DSK_EVENTS` 0x703000 | event bits of the upstream framer and of the downstream decryption | 0x706000 steady at 0x100 on a healthy line |
 

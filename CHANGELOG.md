@@ -17,8 +17,8 @@ listed here.
   downstream buffer dropped packets, with the buffer peaks. `upstream` says
   whether a rate limit is set on a queue, a T-CONT or the port, with the buffer
   peak and the flows that went over their threshold. `pon/diag.txt` also has
-  the bytes the OLT granted and the stick did not use, read twice, and the last
-  drop reason of each port. A bundle taken before this reads `not read` on
+  the bytes the OLT granted and the stick did not use, counted over the seconds
+  the bundle takes, and the last drop reason of each port. A bundle taken before this reads `not read` on
   those lines (`docs/SWITCH.md`, "Counters read by the bundle").
 
 - NIC driver: the optional second receive ring for OMCI frames

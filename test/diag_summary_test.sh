@@ -585,7 +585,10 @@ grep -x -A1 'register set .*' "$T/diag.stdin" | grep -v '^--' | cmp -s - "$T/fus
 	ok "the diag batch asks for the three chip words, each read right after, and writes nothing else" ||
 	no "the diag batch asks for the three chip words, each read right after, and writes nothing else" "$(cat "$T/diag.stdin")"
 [ "$(grep -cx 'register get 0x706c00 34' "$T/diag.stdin")" = 2 ] && ok "the idle bytes are read twice" || no "the idle bytes are read twice"
-[ "$(grep -c '^# uptime at the read of 0x706c00: ' "$X/pon/diag.txt")" = 2 ] && ok "with the uptime above each" || no "with the uptime above each"
+# The stub answers every run with the same text: three runs, two kept.
+grep -B1 -x 'gpon get onu-state' "$T/diag.stdin" | grep -qx 'register get 0x706c00 34' && [ "$(grep -c '^Rx Power: ' "$X/pon/diag.txt")" = 2 ] &&
+	grep -q '^# 0x706c00: idle bytes in the grants from uptime ' "$X/pon/diag.txt" &&
+	ok "the first read of the idle bytes is dropped" || no "the first read of the idle bytes is dropped" "$(cat "$X/pon/diag.txt")"
 awk -v n="$(wc -c < "$X/pon/diag.txt")" '$3 == "pon/diag.txt" { k++; if ($1 == 0 && $2 == n) g++ } END { exit !(k == 1 && g == 1) }' "$X/MANIFEST.txt" &&
 	ok "MANIFEST lists pon/diag.txt once, whole" || no "MANIFEST lists pon/diag.txt once, whole" "$(grep diag.txt "$X/MANIFEST.txt")"
 for c in rx-power tx-power temperature bias-current voltage; do
@@ -600,6 +603,7 @@ rm -rf "$T/x" && mkdir "$T/x"
 run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
 grep -q '^1 .* pon/diag.txt$' "$X/MANIFEST.txt" && ok "a failing diag is listed as failed" || no "a failing diag is listed as failed" "$(cat "$T/run.out")"
 has "$X/SUMMARY.txt" "omci frames    : not read  (pon/diag.txt)" "and its counters read not read"
+has "$X/pon/diag.txt" "# 0x706c00: not read, the read that clears it failed" "idle bytes nothing cleared are not collected"
 mv "$T/diagbin.keep" "$T/bin/diag"
 
 rm -rf "$T/x"

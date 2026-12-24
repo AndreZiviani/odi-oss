@@ -417,7 +417,7 @@ reg 0x02d028 PORT_TX_PAGES     25:16=PEAK 9:0=NOW
 reg 0x706000 US_GEM_EVENTS
 reg 0x703000 DSK_EVENTS
 # Idle bytes in the grants of each T-CONT, one 64-bit entry each, low word
-# first; a read clears them.
+# first; a read clears them, a boot does not (the first read can be garbage).
 reg 0x706c00 US_GRANT_IDLE_BYTES
 
 # PON queue block
