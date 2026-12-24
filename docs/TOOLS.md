@@ -2055,8 +2055,8 @@ about 5 s of uptime), so a power-up counts as short when it is cut roughly
 before it (three with `HOST_AUTONEG=off`, or with `HOST_SERDES` at
 `2500basex`, `hisgmii` or `sgmii`) is a safe-mode boot: it writes
 `/var/run/safe-mode` and the record `/etc/config/safe-mode`, removes
-`HOST_AUTONEG` when that was off and `HOST_SERDES` when it held another
-mode than `fiber1g`, and, when a power cycle led into it (`login=default`),
+`HOST_AUTONEG` when that was off and `HOST_SERDES` when it held
+`2500basex` or `hisgmii`, and, when a power cycle led into it (`login=default`),
 bind-mounts a RAM copy of
 `/etc/passwd` with root's password `admin` over the read-only one
 (`docs/SETTINGS.md`, "Recovery: the safe mode"). The flag in `/var/run` is

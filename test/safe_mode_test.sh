@@ -191,7 +191,11 @@ sh "$S" ack > /dev/null; rm -f "$FLAG"
 "$F" set HOST_SERDES sgmii > /dev/null
 newboot 12; sh "$S" count > /dev/null
 t "HOST_SERDES=sgmii: the limit is 3" "short_before=0 limit=3" "$(cat "$T/kmsg")"
-rm -f "$COUNTER"
+setkey off
+for i in 1 2 3; do newboot 12; sh "$S" count > /dev/null; done
+t "HOST_SERDES=sgmii and HOST_AUTONEG=off: the safe boot removes HOST_AUTONEG only" "event=safe_mode cause=short_boots short_boots=3 wdt_resets=0 cleared=HOST_AUTONEG root_password=default" "$(cat "$T/kmsg")"
+t "  HOST_SERDES stays sgmii" "^ sgmii$" "$(key) $(sed -n 's/^HOST_SERDES=//p' "$ODI_CONF")"
+sh "$S" ack > /dev/null; rm -f "$FLAG" "$COUNTER"
 "$F" set HOST_SERDES sideways > /dev/null
 newboot 12; sh "$S" count > /dev/null
 t "HOST_SERDES with a bad value (it runs fiber1g): the limit stays 5" "limit=5" "$(cat "$T/kmsg")"

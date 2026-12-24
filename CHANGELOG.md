@@ -13,7 +13,9 @@ listed here.
   `/etc/scripts/host-serdes.sh try sgmii`: it goes back by itself after 120 s
   unless confirmed. With `HOST_PAUSE=1` the PAUSE is forced on in this mode,
   as in HiSGMII. How the link reads in this mode with no host is not known,
-  so a boot may not fall back to Fiber 1G; the safe mode still does. The web
+  so a boot may not fall back to Fiber 1G; the safe mode still does, for that
+  boot only: it keeps this setting, where it removes the other modes, because
+  a host that needs it may have no link in Fiber 1G. The web
   UI does not offer it yet. The default and the
   other modes are unchanged.
 

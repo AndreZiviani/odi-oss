@@ -80,8 +80,9 @@
 #                      and once it stays down starts the boot watch again.
 #     safe mode        safe-mode.sh: three short boots in a row with a mode
 #                      other than fiber1g make the next boot a recovery
-#                      boot, which runs fiber1g and removes the key, as it
-#                      removes HOST_AUTONEG=off; there this script refuses a
+#                      boot, which runs fiber1g and removes the key (not
+#                      for sgmii, whose host may have no Fiber 1G link), as
+#                      it removes HOST_AUTONEG=off; there this script refuses a
 #                      trial.
 #
 # The PCS auto-negotiation. In 2500basex it is off (the only state seen to

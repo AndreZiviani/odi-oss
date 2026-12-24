@@ -56,8 +56,8 @@
 # The safe mode lasts this one boot, and writes nothing to the config
 # partition but its record (and, after short boots only, the removal of
 # the keys that may have taken the host link away, which are the settings
-# that needed undoing: HOST_AUTONEG=off, a HOST_SERDES mode other than
-# fiber1g, and OMCI_UNI_LOCK=1):
+# that needed undoing: HOST_AUTONEG=off, HOST_SERDES=2500basex or hisgmii,
+# and OMCI_UNI_LOCK=1; HOST_SERDES=sgmii stays, see enter):
 #   - the host port runs Fiber 1G (1000BASE-X), the most compatible host
 #     mode, with auto-negotiation (host-serdes.sh does not apply
 #     HOST_SERDES this boot, host-autoneg.sh not HOST_AUTONEG);
@@ -343,7 +343,11 @@ clear_key() {
 # stored mode when it is not fiber1g, empty otherwise. REASON is why the
 # previous boot ended, which decides the login (login_for). After short boots,
 # the host-port keys that lowered the count are removed, so the boots
-# after this one stay in Fiber 1G with auto-negotiation too, and so is
+# after this one stay in Fiber 1G with auto-negotiation too. Not
+# HOST_SERDES=sgmii: a host that needs it may have no link in Fiber 1G (two
+# do not, #680), so removing it would leave the stick out of reach for good.
+# This boot is Fiber 1G all the same, and the next one runs sgmii again, with
+# the boot watch to fall back when there is no link. Removed too is
 # OMCI_UNI_LOCK=1, so an OLT lock that took the host link away cannot do
 # it again on the next normal boot.
 enter() {
@@ -351,7 +355,7 @@ enter() {
 	login=$(login_for "$cause" "$reason")
 	if [ "$cause" = short_boots ]; then
 		[ "$an" != off ] || clear_key HOST_AUTONEG
-		[ -z "$hs" ] || clear_key HOST_SERDES
+		case $hs in ''|sgmii) ;; *) clear_key HOST_SERDES ;; esac
 		[ "$(key OMCI_UNI_LOCK)" != 1 ] || clear_key OMCI_UNI_LOCK
 	fi
 	rm -f "$COUNTER" "$WDTFILE"
