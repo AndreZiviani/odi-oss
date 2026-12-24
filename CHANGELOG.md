@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- NIC driver: the optional second receive ring for OMCI frames
+  (`odi_nic.omci_ring`, off by default) is gone, with its lines in
+  `/proc/odi_nic` (`omci_ring`, `rx1_taken`, `rx2_taken`, `rx2_other`). In a
+  30 s flood from the host every OMCI frame arrived with it off as well as
+  on, because the NIC's flow control makes the switch hold the flood back;
+  that stays. A default boot makes the same register writes to the NIC as
+  before, in the same order (`test/odi_nic_init_test.sh`), and no longer
+  allocates the second ring and its 32 receive buffers. The kernel
+  ignores `odi_nic.omci_ring=` on a command line that still has it.
 - NIC driver: `odi_nic.debug` no longer dumps the NIC state 15 s and 45 s
   after boot, nor the ring registers at the first open. That part only ran
   with the parameter already on when the first interface opened, in practice

@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * odi_nic_rx_test.c -- the RX path and the error counters of odi_nic.c.
- * odi_rx_ring(), odi_mib_fold_locked(), odi_mib_fold(), odi_poll(),
+ * odi_rx(), odi_mib_fold_locked(), odi_mib_fold(), odi_poll(),
  * odi_ndo_open() and odi_ndo_get_stats64() are the driver text (cut out by
  * the .sh); the kernel calls around them are stubs that count what happened.
  *
@@ -52,18 +52,12 @@ struct sk_buff {
 
 #define ETH_HLEN 14
 #define ETH_FCS_LEN 4
-#define DEPTH 4
-enum { ODI_RXR_DATA, ODI_RXR_OMCI, ODI_RXR_NUM };
-struct odi_rxr {
-	struct odi_rx_desc *desc;
-	struct sk_buff **skb;
-	unsigned int depth, head;
-	u32 taken;
-};
-
+#define DEPTH ODI_RX_RING_DEPTH
 static struct {
-	struct odi_rxr rx[ODI_RXR_NUM];
-	u32 rx_taken, rx_pon, rx_pon_dropped, rx_split_dropped, rx_dma_errors, rx2_other;
+	struct odi_rx_desc *rx_ring;
+	struct sk_buff **rx_skb;
+	unsigned int rx_head;
+	u32 rx_taken, rx_pon, rx_pon_dropped, rx_split_dropped, rx_dma_errors;
 	u32 mib[ODI_NIC_MIB_NUM];
 	u16 mib_last[ODI_NIC_MIB_NUM];
 	int lock;
@@ -73,7 +67,7 @@ static struct {
 	unsigned long mib_jiffy;
 	unsigned int napi_polls, irq_entries, tok_irqs, tok_work, tok_idle, backstop_reclaims;
 	unsigned int tok_seen_queued, tx_queued, tx_tail, tx_reclaim;
-	int irq_requested, irq_storm_tripped, rx2_routed;
+	int irq_requested, irq_storm_tripped;
 	struct { int count; } irq_storm;
 	struct net_device *napi_dev;
 	int napi;
@@ -104,7 +98,7 @@ static unsigned int odi_rx_log_count;
 #define skb_put(s, n) ((void)(s))
 #define eth_type_trans(s, d) 0
 #define odi_dma_wmb() ((void)0)
-#define odi_rx_cpu_idx_update(r) ((void)(r))
+#define odi_rx_cpu_idx_update() ((void)0)
 
 static int hooked, delivered;
 static int odi_dispatch_rxhooks(const struct odi_rx_desc *d, unsigned int port, struct sk_buff *skb)
@@ -138,7 +132,6 @@ static int open_count, odi_irq_log_count;
 #define atomic_dec(v) (--*(v))
 #define ODI_NIC_IRQ_NUM 7
 #define IRQF_SHARED 0
-static _Bool odi_nic_omci_ring;
 #define pr_err(...) ((void)0)
 #define odi_rings_alloc(d) ((void)(d), 0)
 #define odi_rings_free(d) ((void)(d))
@@ -146,14 +139,13 @@ static _Bool odi_nic_omci_ring;
 #define request_irq(i, h, f, n, p) 0
 #define napi_enable(n) ((void)(n))
 #define odi_start_hw() ((void)0)
-#define odi_rx_multi_apply(on) ((void)(on))
 #define schedule_delayed_work(w, t) ((void)(w))
 #define msecs_to_jiffies(t) (t)
 #define netif_carrier_on(d) ((void)(d))
 #define netif_start_queue(d) ((void)(d))
 #define READ_ONCE(x) (x)
 
-#include "odi_rx_ring.inc"
+#include "odi_rx.inc"
 #include "odi_mib_fold_locked.inc"
 #include "odi_mib_fold.inc"
 #include "odi_ndo_get_stats64.inc"
@@ -258,8 +250,7 @@ static struct sk_buff *skbs[DEPTH];
 /* One 64-byte frame in the next descriptor, the given opts1 bits added. */
 static unsigned int arrive(uint32_t bits)
 {
-	struct odi_rxr *r = &odi.rx[ODI_RXR_DATA];
-	unsigned int i = r->head;
+	unsigned int i = odi.rx_head;
 
 	desc[i].opts1 = ODI_RXD_FIRST | ODI_RXD_LAST | bits | 64U;
 	return i;
@@ -267,7 +258,6 @@ static unsigned int arrive(uint32_t bits)
 
 int main(void)
 {
-	struct odi_rxr *r = &odi.rx[ODI_RXR_DATA];
 	struct sk_buff *held;
 	uint32_t addr;
 	unsigned int i;
@@ -277,19 +267,18 @@ int main(void)
 		desc[i].addr = (uint32_t)(uintptr_t)skbs[i]->data;
 		desc[i].opts1 = ODI_RXD_HW;
 	}
-	r->desc = desc;
-	r->skb = skbs;
-	r->depth = DEPTH;
+	odi.rx_ring = desc;
+	odi.rx_skb = skbs;
 
 	arrive(0);
-	CHECK(odi_rx_ring(ODI_RXR_DATA, DEPTH) == 1, "one frame taken");
+	CHECK(odi_rx(DEPTH) == 1, "one frame taken");
 	CHECK(delivered == 1 && eth0.stats.rx_packets == 1, "a good frame reaches the stack");
 
 	hooked = delivered = 0;
 	i = arrive(ODI_RXD_BIT24);
 	held = skbs[i];
 	addr = desc[i].addr;
-	CHECK(odi_rx_ring(ODI_RXR_DATA, DEPTH) == 1, "the DMA error descriptor is taken");
+	CHECK(odi_rx(DEPTH) == 1, "the DMA error descriptor is taken");
 	CHECK(!hooked && !delivered, "a DMA error frame reaches no hook and no stack");
 	CHECK(odi.rx_dma_errors == 1 && eth0.stats.rx_errors == 1 && eth0.stats.rx_fifo_errors == 1,
 	      "a DMA error is counted");
