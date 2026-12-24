@@ -16,7 +16,10 @@ listed here.
   classifier and VLAN words, the transient O6 write of a deactivate, and what
   is believed to keep the laser off. `docs/SWITCH.md` also says now that rule
   bits 30..23 are the downstream GEM flow from classifier row 128 up (measured;
-  this firmware does not use it yet).
+  this firmware does not use it yet). Two measurements are recorded too: the
+  classifier hit word 0x16000 reading `0x1ff` alone does not mean that no rule
+  matched (rows below 128 show in 0x16004), and `USF_SETUP` bit 14 turns the
+  laser off (not used by the firmware).
 
 ## v1.22.0 (2026-12-23)
 

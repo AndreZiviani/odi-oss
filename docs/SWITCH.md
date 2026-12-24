@@ -1987,9 +1987,16 @@ latched bit can be cleared by the read, so read twice.
 | `HOST_LANE_IDLE` 0x21a7c | bit 0 latches a past loss of signal | read 1, then 0 |
 | `HOST_FIBER_STATUS` 0x21c04 | bit 5 negotiation complete, 2 link, latched low until read | link bit clear on the first read and set on the next, also while the link was silent (reported): it does not tell whether frames pass |
 | `HOST_FIBER_PARTNER` 0x21c14 | the clause-37 word received from the host: what the router advertises | `0x41a0`: full duplex, both pause bits, acknowledge |
-| `CLASSIFY_LAST_HIT` 0x16000 | the classifier row hit last | measured: `0x180` for row 128, `0x1ff` for row 255 |
-| `CLASSIFY_LAST_HIT_LAYOUT1` 0x16004 | the same for the rows below 128 | measured: `0x41` for row 65, 0 with no hit there |
+| `CLASSIFY_LAST_HIT` 0x16000 | the classifier hit among rows 128 and up, row in bits 7:0 | measured: `0x180` with row 128 passing traffic; `0x1ff` also while a rule below 128 passed traffic, so `0x1ff` alone does not mean that no rule matched |
+| `CLASSIFY_LAST_HIT_LAYOUT1` 0x16004 | the same for the rows below 128, row in the low bits | measured with one row only: `0x05068341` for row 65; 0 for a hit in row 128. Only `0x1ff` in 0x16000 together with 0 here went with dropped frames |
 | `PORT_DROP_REASON` 0x1c098 | why the switch last dropped or trapped a frame of a port | the codes are not listed here |
+
+`USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
+forced laser bits. Bit 14 (`FORCE_LASER_OFF`) turned the laser off on a
+stick: no transmit power, bias current 0 mA, receive unchanged, and the link
+back about 6 s after the bit was cleared. The firmware does not use it. Bit
+15 (`FORCE_LASER_ON`) must never be set: a stick that lights the fibre blinds
+every ONU on it.
 
 `LANE_RESET`, bit 6 of `HOST_LANE_RESET` (0x2180c), holds the lane digital
 logic in reset while set; setting and clearing it on a Fiber 1G stick

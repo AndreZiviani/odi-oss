@@ -102,9 +102,10 @@ reg 0x02d8b8 PORT0_SHAPER_2G5  19:19=OVERRIDE_ON 18:0=RATE
 # Which 16-bit field each slot of each ACL template compares.
 reg 0x015008 ACL_TEMPLATE      6:0=FIELD_CODE
 reg 0x015048 ACL_ACT_EN 7:7=NEGATE 6:6=ROUTE 5:5=CLASSIFY_TAG 4:4=FORWARD 3:3=POLICE 2:2=PRIORITY 1:1=SVLAN 0:0=CVLAN
-# The classifier row hit last (read it to see which row took a frame).
-reg 0x016000 CLASSIFY_LAST_HIT 8:0=HIT_ROW
-reg 0x016004 CLASSIFY_LAST_HIT_LAYOUT1 8:0=HIT_ROW
+# The classifier row hit last: 0x16000 shows rows 128 and up, 0x16004 the
+# rows below. 0x16000 = 0x1ff alone does not mean that no rule matched.
+reg 0x016000 CLASSIFY_LAST_HIT 8:0=HIT_WORD
+reg 0x016004 CLASSIFY_LAST_HIT_LAYOUT1 8:0=HIT_WORD
 # Why the switch last dropped or trapped a frame of a port.
 reg 0x01c098 PORT_DROP_REASON  9:0=REASON_CODE
 reg 0x01c0f4 PRIO_SOURCE_WEIGHT 17:15=FROM_SVLAN 14:12=FROM_L4 11:9=FROM_ACL 8:6=FROM_DSCP 5:3=FROM_CTAG 2:0=FROM_PORT
@@ -255,6 +256,8 @@ reg 0x7040a0 DS_MC_PREFIX_IPV6 15:0=PREFIX
 
 # Upstream setup, write protected by the key word. Bit 15 (FORCE_LASER_ON)
 # must never be set: a stick that lights the fibre blinds every ONU on it.
+# Bit 14 written under the key turned the laser off (measured on a stick);
+# the firmware does not use it.
 reg 0x705014 USF_SETUP         15:15=FORCE_LASER_ON 14:14=FORCE_LASER_OFF 10:10=IND_ANY_PLOAM 9:9=PLOAM_OFF 8:8=DBRU_OFF 4:4=AUTO_DYING_GASP 3:3=BURST_ENABLE_HIGH 0:0=SCRAMBLE_OFF
 reg 0x705018 USF_SETUP_KEY     15:0=KEY
 reg 0x705180 USF_RDI           0:0=ONU_RDI
