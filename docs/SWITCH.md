@@ -1992,10 +1992,10 @@ latched bit can be cleared by the read, so read twice.
 | `PORT_DROP_REASON` 0x1c098 | why the switch last dropped or trapped a frame of a port | the codes are not listed here |
 
 `USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
-forced laser bits. Bit 14 (`FORCE_LASER_OFF`) turned the laser off on a
+forced laser bits. Bit 14 (`LASER_FORCED_OFF`) turned the laser off on a
 stick: no transmit power, bias current 0 mA, receive unchanged, and the link
 back about 6 s after the bit was cleared. The firmware does not use it. Bit
-15 (`FORCE_LASER_ON`) must never be set: a stick that lights the fibre blinds
+15 (`LASER_FORCED_ON`) must never be set: a stick that lights the fibre blinds
 every ONU on it.
 
 `LANE_RESET`, bit 6 of `HOST_LANE_RESET` (0x2180c), holds the lane digital
