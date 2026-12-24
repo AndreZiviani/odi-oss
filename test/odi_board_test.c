@@ -264,6 +264,8 @@ static void test_tx_disable(void)
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U, "O7: GPIO 13 high, bit 0 kept");
 	odi_board_laser_get(&l);
 	CHECK(l.emergency_stop && l.laser_on, "O7: recorded, laser verb state kept");
+	odi_mock.log_n = 0;
+	CHECK(odi_board_tx_disable(1) == 0 && odi_mock.log_n == 0, "O7 again: nothing written");
 	CHECK(odi_board_tx_disable(0) == 0, "leaving O7: tx_disable(0) returns 0");
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "leaving O7: GPIO 13 low again");
 	odi_board_laser_get(&l);
@@ -295,10 +297,12 @@ static void test_laser_verb_again(void)
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "and O7 still ends with it low");
 
 	fake_ldd_id = -1;
-	(void)odi_board_laser(NULL);
+	odi_mock.log_n = 0;
+	CHECK(odi_board_laser(NULL) == 0 && odi_mock.log_n == 0, "laser again: returns 0, nothing written");
 	odi_board_laser_get(&l);
 	CHECK(l.laser_on && odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U,
 	      "laser again, no answer from the id byte: still on, and still recorded as on");
+	CHECK(l.ldd_id == 0x6a, "laser again: the id is not read again");
 	(void)odi_board_tx_disable(1);
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U, "then O7: the line goes high");
 
