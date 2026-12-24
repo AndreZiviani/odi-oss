@@ -306,11 +306,15 @@ static void test_laser_verb_again(void)
 	optics_setup(0x55, 0U);
 	(void)odi_board_laser(NULL);
 	(void)odi_board_tx_disable(1);
+	odi_board_laser_get(&l);
+	CHECK(!l.laser_on && !l.emergency_stop, "O7 held, the line not driven: not reported as high");
 	fake_ldd_id = 0x6a;
 	odi_mock.log_n = 0;
 	CHECK(odi_board_laser(NULL) == 0 && odi_mock.log_n == 2 && odi_mock.log[0].addr == 0xb800330cU &&
 	      odi_mock.log[0].val == 0x00002001U && odi_mock.log[1].val == 0x00002004U,
 	      "laser turned on under a held O7: driven high from the first write");
+	odi_board_laser_get(&l);
+	CHECK(l.laser_on && l.emergency_stop, "and now reported");
 	(void)odi_board_tx_disable(0);
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "released: low");
 }

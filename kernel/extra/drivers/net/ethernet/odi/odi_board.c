@@ -61,6 +61,8 @@ static struct odi_board_laser odi_board_laser_state = { .laser_on = 0, .ldd_id =
 void odi_board_laser_get(struct odi_board_laser *out)
 {
 	*out = odi_board_laser_state;
+	/* The wish alone, with the line not driven yet, is not reported. */
+	out->emergency_stop = out->laser_on && out->emergency_stop;
 }
 
 /* A write to A2h byte 127 makes some laser drivers stop acknowledging for

@@ -90,7 +90,7 @@ struct odi_board_laser {
 	int laser_on;
 	int ldd_id;
 	int unverified;
-	int emergency_stop;	/* the last odi_board_tx_disable(): 1 keeps the laser off */
+	int emergency_stop;	/* 1 while odi_board_tx_disable(1) holds the line high */
 };
 void odi_board_laser_get(struct odi_board_laser *out);
 
