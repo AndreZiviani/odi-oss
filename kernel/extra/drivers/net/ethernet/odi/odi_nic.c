@@ -234,11 +234,13 @@ struct odi_nic {
 	int rx2_routed;
 	u32 rx2_other;
 
-	/* RX_NO_DESC_CNT folded in at every poll: frames the engine dropped
-	 * with no free descriptor, on either ring.
+	/* The hardware error counters (odi_nic_hw.h, ODI_NIC_MIB_*), summed
+	 * from their 16-bit registers by odi_mib_fold(), under lock;
+	 * mib_jiffy keeps the poll to one fold a jiffy.
 	 */
-	u32 rx_missed;
-	u16 rx_missed_last;
+	u32 mib[ODI_NIC_MIB_NUM];
+	u16 mib_last[ODI_NIC_MIB_NUM];
+	unsigned long mib_jiffy;
 };
 
 static struct odi_nic odi;
@@ -361,6 +363,36 @@ int odi_nic_tx_words(const void *frame, unsigned short len, const struct odi_tx_
 		len = ODI_NIC_RX_BUF_SIZE;
 	return odi_nic_xmit_raw(tx->opts1 & ODI_TXINFO_OPTS1_KEEP, tx->opts2, tx->opts3,
 				frame, len);
+}
+
+/* ---- Hardware error counters ------------------------------------------ */
+
+/* Add what each counter advanced since it was last read. Under odi.lock,
+ * with the hardware up.
+ */
+static void odi_mib_fold_locked(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < ODI_NIC_MIB_NUM; i++) {
+		u16 now = odi_r16(odi_nic_mib_off[i]);
+
+		odi.mib[i] += odi_nic_u16_delta(now, odi.mib_last[i]);
+		odi.mib_last[i] = now;
+	}
+}
+
+/* The same for a caller that holds nothing. With the hardware down the sums
+ * stay as the last stop left them.
+ */
+static void odi_mib_fold(void)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&odi.lock, flags);
+	if (odi.tx_up)
+		odi_mib_fold_locked();
+	spin_unlock_irqrestore(&odi.lock, flags);
 }
 
 /* ---- Ring setup --------------------------------------------------------
@@ -1186,19 +1218,19 @@ requeue:
 /* The OMCI ring first, so a full budget of ring-1 frames cannot hold an
  * OMCI frame back; it is served even while nothing is routed to it, so a
  * frame that arrived before a route change is never left behind. Then the
- * frames the engine dropped for want of a descriptor, read once a poll.
+ * hardware error counters, at most once a jiffy: they are 16 bits wide.
  */
 static int odi_poll(struct napi_struct *napi, int budget)
 {
-	u16 missed_now;
 	int done;
 
 	done = odi_rx_ring(ODI_RXR_OMCI, budget);
 	done += odi_rx_ring(ODI_RXR_DATA, budget - done);
 
-	missed_now = odi_r16(ODI_NIC_RX_NO_DESC_CNT);
-	odi.rx_missed += odi_nic_u16_delta(missed_now, odi.rx_missed_last);
-	odi.rx_missed_last = missed_now;
+	if (odi.mib_jiffy != jiffies) {
+		odi.mib_jiffy = jiffies;
+		odi_mib_fold();
+	}
 
 	odi.napi_polls++;
 	odi_tx_reclaim();
@@ -1432,6 +1464,7 @@ MODULE_PARM_DESC(omci_ring, "run a second receive ring and route the OMCI frames
 static int odi_ndo_open(struct net_device *dev)
 {
 	unsigned long flags;
+	unsigned int i;
 
 	if (odi_nic_debug)
 		pr_info(DRV_NAME ": ndo_open(%s), open_count was %d\n",
@@ -1463,6 +1496,9 @@ static int odi_ndo_open(struct net_device *dev)
 		napi_enable(&odi.napi);
 		odi_start_hw();
 		spin_lock_irqsave(&odi.lock, flags);
+		/* The hardware counters as they stand are not counted. */
+		for (i = 0; i < ODI_NIC_MIB_NUM; i++)
+			odi.mib_last[i] = odi_r16(odi_nic_mib_off[i]);
 		odi.tx_up = true;
 		spin_unlock_irqrestore(&odi.lock, flags);
 		pr_info(DRV_NAME ": IRQ requested, NAPI enabled, hardware live\n");
@@ -1474,7 +1510,6 @@ static int odi_ndo_open(struct net_device *dev)
 		odi.tok_idle = 0;
 		odi.tok_seen_queued = READ_ONCE(odi.tx_queued);
 		odi.backstop_reclaims = 0;
-		odi.rx_missed_last = odi_r16(ODI_NIC_RX_NO_DESC_CNT);
 		odi.state_dump_fire = 0;
 		/* odi_reset_hw() left one RX ring running, whatever ran before. */
 		odi.rx2_routed = 0;
@@ -1505,6 +1540,7 @@ static int odi_ndo_stop(struct net_device *dev)
 		 * new one gets in, and none can re-arm the backstop below.
 		 */
 		spin_lock_irqsave(&odi.lock, flags);
+		odi_mib_fold_locked();
 		odi.tx_up = false;
 		spin_unlock_irqrestore(&odi.lock, flags);
 		cancel_delayed_work_sync(&odi.state_dump_work);
@@ -1551,7 +1587,8 @@ void odi_nic_report(void)
 		 odi_r16(ODI_NIC_IRQ_STATUS), odi_r16(ODI_NIC_IRQ_MASK),
 		 odi_r32(ODI_NIC_RX1_INDEX), odi_r32(ODI_NIC_RX1_CPU_IDX),
 		 odi_r32(ODI_NIC_RX2_INDEX), odi_r32(ODI_NIC_RX2_CPU_IDX), odi_r8(ODI_NIC_MSR),
-		 odi.rx[ODI_RXR_DATA].head, odi.rx[ODI_RXR_OMCI].head, odi.rx_taken, odi.rx_missed,
+		 odi.rx[ODI_RXR_DATA].head, odi.rx[ODI_RXR_OMCI].head, odi.rx_taken,
+		 odi.mib[ODI_NIC_MIB_RX_NO_DESC],
 		 odi.irq_entries, odi.napi_polls,
 		 odi.tok_irqs, odi.tok_work, odi.backstop_reclaims, odi.irq_storm_tripped);
 }
@@ -1566,7 +1603,8 @@ void odi_nic_report(void)
  * rx1_taken and rx2_taken the descriptors taken from each ring (their sum
  * is rx_taken while the counters have not wrapped), rx2_other the frames on
  * the OMCI ring that were not OMCI, and rx_missed the frames the engine
- * dropped with no free descriptor on either ring. tok_irqs
+ * dropped with no free descriptor on either ring, and the other hardware
+ * error counters (rx_err to tx_underrun, odi_nic_hw.h). tok_irqs
  * is the number of interrupt entries that carried the TX-completion bit:
  * zero under TX traffic means the interrupt does not fire on this unit and
  * every reclaim came from the poll, the xmit path or the backstop.
@@ -1575,6 +1613,7 @@ void odi_nic_report(void)
  */
 static int odi_nic_proc_show(struct seq_file *m, void *v)
 {
+	odi_mib_fold();
 	seq_printf(m, "irq_entries %u\nnapi_polls %u\ntok_irqs %u\ntok_work %u\ntok_idle %u\nbackstop_reclaims %u\nrx_taken %u\nstorm_tripped %d\nrx_pon %u\nrx_pon_dropped %u\nrx_split_dropped %u\nrx_dma_errors %u\n",
 		   odi.irq_entries, odi.napi_polls, odi.tok_irqs, odi.tok_work,
 		   odi.tok_idle, odi.backstop_reclaims, odi.rx_taken, odi.irq_storm_tripped,
@@ -1582,8 +1621,31 @@ static int odi_nic_proc_show(struct seq_file *m, void *v)
 		   odi.rx_dma_errors);
 	seq_printf(m, "omci_ring %d\nrx1_taken %u\nrx2_taken %u\nrx2_other %u\nrx_missed %u\n",
 		   READ_ONCE(odi.rx2_routed), odi.rx[ODI_RXR_DATA].taken,
-		   odi.rx[ODI_RXR_OMCI].taken, odi.rx2_other, odi.rx_missed);
+		   odi.rx[ODI_RXR_OMCI].taken, odi.rx2_other, odi.mib[ODI_NIC_MIB_RX_NO_DESC]);
+	seq_printf(m, "rx_err %u\nrx_fifo_full %u\nrx_frame_align %u\ntx_err %u\ntx_abort %u\ntx_underrun %u\n",
+		   odi.mib[ODI_NIC_MIB_RX_ERR], odi.mib[ODI_NIC_MIB_RX_FIFO_FULL],
+		   odi.mib[ODI_NIC_MIB_RX_FRAME_ALIGN], odi.mib[ODI_NIC_MIB_TX_ERR],
+		   odi.mib[ODI_NIC_MIB_TX_ABORT], odi.mib[ODI_NIC_MIB_TX_UNDERRUN]);
 	return 0;
+}
+
+/* The software counters of the device, and on eth0 alone the hardware ones:
+ * there is one NIC behind the five devices, so a sum over the interfaces
+ * counts each error once.
+ */
+static void odi_ndo_get_stats64(struct net_device *dev, struct rtnl_link_stats64 *s)
+{
+	netdev_stats_to_stats64(s, &dev->stats);
+	if (dev != odi.ports[0].dev)
+		return;
+	odi_mib_fold();
+	s->rx_errors += odi.mib[ODI_NIC_MIB_RX_ERR];
+	s->rx_fifo_errors += odi.mib[ODI_NIC_MIB_RX_FIFO_FULL];
+	s->rx_frame_errors += odi.mib[ODI_NIC_MIB_RX_FRAME_ALIGN];
+	s->rx_missed_errors += odi.mib[ODI_NIC_MIB_RX_NO_DESC];
+	s->tx_errors += odi.mib[ODI_NIC_MIB_TX_ERR];
+	s->tx_aborted_errors += odi.mib[ODI_NIC_MIB_TX_ABORT];
+	s->tx_fifo_errors += odi.mib[ODI_NIC_MIB_TX_UNDERRUN];
 }
 
 static int odi_ndo_set_mac_address(struct net_device *dev, void *p)
@@ -1628,6 +1690,7 @@ static const struct net_device_ops odi_netdev_ops = {
 	.ndo_open = odi_ndo_open,
 	.ndo_stop = odi_ndo_stop,
 	.ndo_start_xmit = odi_start_xmit,
+	.ndo_get_stats64 = odi_ndo_get_stats64,
 	.ndo_set_mac_address = odi_ndo_set_mac_address,
 	.ndo_validate_addr = eth_validate_addr,
 	/* .ndo_change_mtu unset: the core enforces min_mtu/max_mtu itself. */

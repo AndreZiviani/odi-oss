@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # odi_nic_rx_test.sh -- compiles and runs odi_nic_rx_test.c: the RX path of
-# odi_nic.c on descriptors written by hand. The functions under test are cut
+# odi_nic.c on descriptors written by hand, and its error counters. The functions under test are cut
 # out of odi_nic.c as they stand, so the test follows the driver. No kernel,
 # no target toolchain. Part of `make test-host`.
 set -euo pipefail
@@ -25,8 +25,10 @@ extract() {
 		}' "$SRC"
 }
 
-extract odi_rx_ring > "$DIR/odi_rx_ring.inc"
-[ -s "$DIR/odi_rx_ring.inc" ] || { echo "odi_nic_rx_test: odi_rx_ring not found in odi_nic.c" >&2; exit 1; }
+for f in odi_rx_ring odi_mib_fold_locked odi_mib_fold odi_ndo_get_stats64; do
+	extract "$f" > "$DIR/$f.inc"
+	[ -s "$DIR/$f.inc" ] || { echo "odi_nic_rx_test: $f not found in odi_nic.c" >&2; exit 1; }
+done
 
 cc ${ODI_SAN_CFLAGS-} -std=gnu99 -Wall -Wextra -Werror -I "$DIR" -o "$DIR/test" \
 	"$ROOT/test/odi_nic_rx_test.c"

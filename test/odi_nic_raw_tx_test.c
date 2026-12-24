@@ -94,6 +94,7 @@ static void step(const char *what)
 #define cancel_delayed_work_sync(w) step("cancel")
 #define napi_disable(n) step("napi_disable")
 #define free_irq(i, d) step("free_irq")
+#define odi_mib_fold_locked() ((void)0)
 static void odi_stop_hw(void) { step("stop_hw"); }
 static void odi_rings_free(struct device *dev) { (void)dev; step("rings_free"); }
 

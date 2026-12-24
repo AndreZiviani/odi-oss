@@ -267,6 +267,33 @@ static inline uint32_t odi_nic_u16_delta(uint16_t now, uint16_t last)
 	return (uint16_t)(now - last);
 }
 
+/* The hardware error counters, 16-bit each, RX_NO_DESC_CNT among them. The
+ * stock kernel is believed to have them at these offsets; what each one
+ * counts is believed from a related chip of the family, and so is that they
+ * run free like RX_NO_DESC_CNT: not measured on a stick. A counter that
+ * cleared on read would be summed wrongly.
+ */
+enum {
+	ODI_NIC_MIB_TX_ERR,
+	ODI_NIC_MIB_RX_ERR,		/* bad CRC and missed frames */
+	ODI_NIC_MIB_RX_FIFO_FULL,	/* missed, the RX FIFO was full */
+	ODI_NIC_MIB_RX_FRAME_ALIGN,
+	ODI_NIC_MIB_TX_ABORT,
+	ODI_NIC_MIB_TX_UNDERRUN,
+	ODI_NIC_MIB_RX_NO_DESC,
+	ODI_NIC_MIB_NUM
+};
+
+static const uint8_t odi_nic_mib_off[ODI_NIC_MIB_NUM] = {
+	[ODI_NIC_MIB_TX_ERR] = 0x14,
+	[ODI_NIC_MIB_RX_ERR] = 0x16,
+	[ODI_NIC_MIB_RX_FIFO_FULL] = 0x18,
+	[ODI_NIC_MIB_RX_FRAME_ALIGN] = 0x1A,
+	[ODI_NIC_MIB_TX_ABORT] = 0x26,
+	[ODI_NIC_MIB_TX_UNDERRUN] = 0x28,
+	[ODI_NIC_MIB_RX_NO_DESC] = ODI_NIC_RX_NO_DESC_CNT,
+};
+
 #define ODI_NIC_RX1_RING		0x13F0
 #define ODI_NIC_RX1_INDEX		0x13F4
 /* RX ring 1 depth, expressed as (depth - 1), split low byte / high nibble
