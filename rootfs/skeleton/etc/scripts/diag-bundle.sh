@@ -314,8 +314,9 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 # boot, the record, the boot count), then the words that decide the host link: the PCS
 # control word (HOST_FIBER_CTRL), the port ability the link runs with, the
 # forced-ability pair of port 0, the host SerDes lane's control and
-# in-band negotiation words, and the words the SerDes modes differ in. All
-# read before on a running stick.
+# in-band negotiation words, the words the SerDes modes differ in, and in
+# Fiber 1G the two configuration words of the auto-negotiation and the lane
+# state. All read before on a running stick.
 {
 	echo "# host-serdes.sh status"
 	timeout "$STEP_TIMEOUT_S" sh "$HOST_SERDES_SH" status 2>&1
@@ -329,9 +330,11 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 	echo "# SerDes pages, one word each, read-only: 0x214 host SerDes mode (bit 17 = in sync), 0x110 host port,"
 	echo "# 0x21500 RX enable, 0x2160x 0x2161x 0x2166x 0x2168x 0x2169x 1.25G page, 0x2170x 0x2171x 0x2176x 3.125G page,"
 	echo "# 0x215bx 0x215e4 analog, 0x21c04 fiber word 2, 0x22e4c"
+	echo "# Fiber 1G: 0x21c10 our config word, 0x21c14 the one received from the router, 0x21a74 lane state"
+	echo "# (0x111 = signal, link and sync; 0x100 = signal only), 0x21a00 symbol errors (low 16 bits)"
 	for a in 0x21c00 0x198 0x1b4 0x180 0x214 0x21808 0x110 0x21500 0x21600 0x2160c 0x21618 0x2166c \
 		0x21680 0x2168c 0x21698 0x21700 0x2170c 0x21718 0x2176c 0x215b4 0x215b8 0x215bc 0x215e4 \
-		0x21c04 0x22e4c; do
+		0x21c04 0x22e4c 0x21c10 0x21c14 0x21a74 0x21a00; do
 		echo "register get $a 1"
 	done | timeout "$STEP_TIMEOUT_S" diag 2>&1
 } > "$b/host-link.txt"
@@ -342,10 +345,13 @@ manifest - "$(size_of "$b/host-link.txt")" host-link.txt
 mkdir "$b/pon"
 # The transceiver reads are the ones the exporter makes on every scrape;
 # SUMMARY.txt takes the optics from them.
-printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" \
-	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
-	"pon get transceiver rx-power" "pon get transceiver tx-power" \
-	"pon get transceiver temperature" "pon get transceiver bias-current" \
+# 0x16000 and 0x16004 describe the last packet the classifier saw, so they
+# are sampled a few times, spread between the other reads.
+last_cf="register get 0x16000 2"
+printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" "$last_cf" \
+	"mib dump counter port all" "$last_cf" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
+	"pon get transceiver rx-power" "$last_cf" "pon get transceiver tx-power" \
+	"pon get transceiver temperature" "$last_cf" "pon get transceiver bias-current" \
 	"pon get transceiver voltage" |
 	timeout "$STEP_TIMEOUT_S" diag > "$b/pon/diag.txt" 2>&1
 manifest "$?" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
@@ -1207,6 +1213,7 @@ readme() {
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| the host link to the router | host-link.txt |
+	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
 	| settings | config/ (redacted) |
 	| services and their logs | log/, ps.txt |
 	| memory: which process grew, a full /var | meminfo.txt, rss.txt, df.txt |

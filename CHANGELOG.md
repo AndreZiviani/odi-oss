@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: `SUMMARY.txt` has a `host link` line: in Fiber 1G, what
+  the router advertised in auto-negotiation, or that there is no signal, no
+  sync or no completed negotiation. `host-link.txt` also holds the two configuration words, the lane
+  state and the symbol error count, and `pon/diag.txt` four samples of the
+  classifier row the last packet hit (two words: the row is in one or the
+  other, `README.md` in the bundle says how to read them).
 - The error counters of the CPU-port NIC are now reported. On `eth0` (there is
   one NIC behind all the devices): `rx_errors`, `rx_fifo_errors`,
   `rx_frame_errors`, `rx_missed_errors`, `tx_errors`, `tx_aborted_errors` and
