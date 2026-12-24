@@ -8,10 +8,12 @@ listed here.
 - The error counters of the CPU-port NIC are now reported. On `eth0` (there is
   one NIC behind all the devices): `rx_errors`, `rx_fifo_errors`,
   `rx_frame_errors`, `rx_missed_errors`, `tx_errors`, `tx_aborted_errors` and
-  `tx_fifo_errors`; `/proc/odi_nic` has the same as `rx_err` to `tx_underrun`.
-  Before, only the no-descriptor count was read, and only `/proc/odi_nic`
-  showed it. What each counter counts is believed from a related chip, not
-  measured on a stick.
+  `tx_fifo_errors`; `/proc/odi_nic` has the same as `rx_err` to
+  `tx_underrun`, and `rx_missed` as before. In `/proc/net/dev` the missed
+  frames are part of the receive `drop` column. Before, only the count of
+  frames with no free descriptor (`rx_missed`) was read, and no interface
+  statistic had it. What each error counter counts is believed from a related
+  chip, not measured on a stick.
 - Deactivating the ONU (`gpondeact`, also part of re-registration) writes the
   intermediate state O6 only when the ONU is in O5, as the stock kernel does.
   Before, it wrote the next state number from any state, so from O7 a value

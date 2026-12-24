@@ -269,8 +269,8 @@ static inline uint32_t odi_nic_u16_delta(uint16_t now, uint16_t last)
 
 /* The hardware error counters, 16-bit each, RX_NO_DESC_CNT among them. The
  * block starts at 0x10 with the frames sent and at 0x12 the frames received:
- * measured with one-way traffic, 0x12 advances exactly as the driver counts
- * received frames, and neither clears on read. The error counters read 0 on
+ * measured with a bulk transfer each way, 0x12 advances exactly as the driver
+ * counts received frames, and neither clears on read. The error counters read 0 on
  * that stick, so what each one counts, and that they run free like their
  * neighbours, is believed and not measured.
  */
