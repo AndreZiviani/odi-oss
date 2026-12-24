@@ -1,8 +1,9 @@
 /* SPDX-FileCopyrightText: 2026 Andre Ziviani */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * odi_nic_init_test.c -- every register write odi_nic.c makes to bring the
- * NIC up, in order. odi_init_hw() and what it calls, and odi_start_hw(), are
+ * odi_nic_init_test.c -- every NIC register write odi_nic.c makes to bring
+ * the NIC up, in order (the clock-gate cycle of odi_reset_hw(), a write
+ * outside the NIC block, is a stub). odi_init_hw() and what it calls, and odi_start_hw(), are
  * the driver text (cut out by the .sh); the MMIO accessors record. The NIC
  * carries the management path, so a change here is one to try on a stick
  * with a way back.

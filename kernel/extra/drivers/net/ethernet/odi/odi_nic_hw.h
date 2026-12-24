@@ -281,8 +281,9 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
  * believed to enable RX rings 6 to 1, from a related chip, not measured
  * here); it reads back 0. The other bits are not named.
  *
- * This driver never sets bit 25 (MULTI_RX, more than one RX ring): set without
- * giving rings 3 to 6 valid descriptors, it stranded a stick.
+ * This driver never sets bit 25 (MULTI_RX, more than one RX ring). A build that
+ * set it and left rings 3 to 6 unprogrammed made a stick unreachable; the
+ * likely cause, not confirmed, is that those rings then hold PAUSE for good.
  */
 #define ODI_NIC_RUN1_VAL	0x30010001U
 

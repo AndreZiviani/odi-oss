@@ -33,7 +33,6 @@
 #include <linux/unaligned.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
-#include <linux/rtnetlink.h>
 #include <asm/mach-rtl8686/irq.h>
 #include <asm/mach-rtl8686/rtl8686regs.h>
 
@@ -534,7 +533,7 @@ static void odi_init_hw_rings(void)
 	odi_w8(ODI_NIC_FC_OFF_LEVEL, ODI_NIC_FC_OFF);
 	odi_w8(ODI_NIC_RX1_CPU_IDX, (u8)odi_nic_rx_cpu_idx(0, ODI_RX_RING_DEPTH));
 
-	/* Rings 2 to 6 are left at their reset values: with RUN1 MULTI_RX
+	/* The registers of rings 2 to 6 are not written: with RUN1 MULTI_RX
 	 * clear the engine runs ring 1 only (odi_nic_hw.h).
 	 */
 
