@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- `fwu_starter.sh`: a comment described the time limit of an older web UI. No
+  change in what it does.
+
 - `apply.sh omci` keeps closer to its 20 s wait, and so further from the 25 s
   after which the web UI gives up: reading the state omcid reports no longer
   runs `sed` and `head` (four processes in each second of the wait).

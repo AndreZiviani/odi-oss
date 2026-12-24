@@ -115,8 +115,8 @@ fi
 [ -n "$running" ] || die "cannot tell which slot is running; refusing to write either"
 [ "$running" != "$slot" ] || die "slot $slot is the one this stick is running; write slot $((1 - slot))"
 
-# A line before the next nv read: confd ends a child that stays silent for
-# its timeout, and older confds allow 5 s.
+# Before the next nv read, which can take its whole timeout: the output says
+# how far this got.
 say "running slot $running; reading sw_commit"
 
 # The revert target. fwu.sh only warns when it cannot read sw_commit, because
