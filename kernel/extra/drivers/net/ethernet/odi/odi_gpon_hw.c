@@ -226,9 +226,8 @@ void odi_gpon_hw_test_set_key_source(void (*fn)(uint8_t key[16]))
  * not show that it stops bursting in O7. So the line
  * follows the state written: asserted when it is O7, released when any
  * other state is written after it, whichever path leaves O7 (the enable,
- * the activate verb, gpondeact). Not tied to the FSM's laser_enable(),
- * which also fires on Deactivate_ONU-ID and LOS, where stock leaves the
- * laser alone and nothing would turn it back on before O3.
+ * the activate verb, gpondeact). Deactivate_ONU-ID and LOS do not touch
+ * it: stock leaves the line alone there too.
  *
  * Why not O1, O2 and O6 as well (another open implementation asserts the
  * line there too). G.984.3 10.2.2 asks for no light in two places only: O7
@@ -594,23 +593,6 @@ static void hw_send_us_ploam(void *ctx, const struct odi_gpon_ploam *msg)
 	(void)hw_push_us_ploam(msg);
 }
 
-/* TO1/TO2 are software timers, not GPON MAC block registers -- arming/
- * disarming a real kernel timer for them is odi_gpon.c's own concern, not
- * a register leaf; these are deliberate no-ops here.
- */
-static void hw_start_to1(void *ctx) { (void)ctx; }
-static void hw_stop_to1(void *ctx) { (void)ctx; }
-static void hw_start_to2(void *ctx) { (void)ctx; }
-static void hw_stop_to2(void *ctx) { (void)ctx; }
-
-/* Laser on/off gating is outside the 0x700000-0x706fff GPON MAC block --
- * USF_LASER_MARGIN (odi_gpon_hw.h) has timing fields, but not evidence for
- * exactly when/what this driver itself writes to them versus a fixed
- * hardware default; not reproduced, a deliberate no-op, not a
- * silently-forgotten leaf.
- */
-static void hw_laser_enable(void *ctx, int enable) { (void)ctx; (void)enable; }	/* O7: hw_tx_gate() */
-
 /* link_force_up: named for odi_gpon_fsm.c's own design (its header comment:
  * "forcing the PON port MAC link up entering O5, down leaving it"), but the
  * two switch-core registers this capture actually shows written at the
@@ -842,11 +824,6 @@ static const struct odi_gpon_fsm_ops odi_gpon_hw_ops_table = {
 	.set_eqd = hw_set_eqd,
 	.set_upstream_overhead = hw_set_upstream_overhead,
 	.send_us_ploam = hw_send_us_ploam,
-	.start_to1 = hw_start_to1,
-	.stop_to1 = hw_stop_to1,
-	.start_to2 = hw_start_to2,
-	.stop_to2 = hw_stop_to2,
-	.laser_enable = hw_laser_enable,
 	.new_key = hw_new_key,
 	.load_key = hw_load_key,
 	.switch_key = hw_switch_key,

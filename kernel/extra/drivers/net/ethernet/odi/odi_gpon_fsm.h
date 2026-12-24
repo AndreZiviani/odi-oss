@@ -70,7 +70,8 @@ enum odi_gpon_event {
  */
 struct odi_gpon_fsm_ops {
 	/* Write the O1-O7 state into the hardware-mirrored state register
-	 * (DSF_ONU_STATE.ACTIVATION_STATE).
+	 * (DSF_ONU_STATE.ACTIVATION_STATE). The laser follows it: the leaf
+	 * holds the TX-disable line in O7 and releases it in any other state.
 	 */
 	void (*set_state)(void *ctx, enum odi_gpon_state state);
 
@@ -97,8 +98,8 @@ struct odi_gpon_fsm_ops {
 
 	/* Apply Upstream_Overhead burst timing/preamble config (G.984.3
 	 * clause 9.2.3.1) -- not itself a state transition (the O2->O3
-	 * transition and the TO1 start that go with receiving this message
-	 * are the FSM's own doing, not this leaf's own).
+	 * transition that goes with receiving this message is done by the
+	 * FSM, not by this leaf).
 	 *
 	 * preassigned_delay is the pre-assigned delay in 32-byte units, and
 	 * is 0 whenever the message's e flag is clear: the flag is folded
@@ -114,24 +115,6 @@ struct odi_gpon_fsm_ops {
 	 * already a complete wire message (onu_id/type/content).
 	 */
 	void (*send_us_ploam)(void *ctx, const struct odi_gpon_ploam *msg);
-
-	/* TO1 (recommended initial value 10 s, G.984.3 clause 10.2.1): bounds
-	 * O3 (waiting for Assign_ONU-ID) and O4 (waiting for Ranging_Time).
-	 */
-	void (*start_to1)(void *ctx);
-	void (*stop_to1)(void *ctx);
-
-	/* TO2 (recommended initial value 100 ms, G.984.3 clause 10.2.1):
-	 * bounds the O6 POPUP-state window.
-	 */
-	void (*start_to2)(void *ctx);
-	void (*stop_to2)(void *ctx);
-
-	/* Enable/disable the upstream laser (USF_LASER_MARGIN timing is a
-	 * later leaf concern; this is the on/off gate) -- on entering O2
-	 * (ready to range) and O7 (emergency stop), and back on leaving O7.
-	 */
-	void (*laser_enable)(void *ctx, int enable);
 
 	/* Fill key with a fresh 128-bit AES key, for one Request_Key: G.984.3
 	 * clause 12.3 has the ONU generate a cryptographically unpredictable

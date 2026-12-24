@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Kernel: the GPON state machine no longer calls five leaves that did
+  nothing (laser on/off, start and stop of TO1 and TO2). The timers follow
+  the state in `odi_gpon.c` and the TX-disable line follows it in
+  `odi_gpon_hw.c`, as before. No behaviour change.
 - The laser: writing `laser` to `/proc/odi_init` a second time does nothing
   once the laser is on. Before, a second run while the OLT held the ONU in
   Emergency Stop (O7) drove the TX-disable line low again, and one whose read
