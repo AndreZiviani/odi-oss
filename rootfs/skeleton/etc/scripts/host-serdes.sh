@@ -215,9 +215,10 @@ sds_rmw() {
 #             HOLD_CLK_GLITCH bit13, PHY_SIDE_SEL bit8, LINK_MODE [4:0].
 #             Fiber 1G 0x4; 2500BASE-X 0x16; HiSGMII 0x12 with
 #             PHY_SIDE_SEL, 0x112; SGMII 0x2
-#   SDS_FIB   HOST_FIBER_CTRL 0x21c00 POWER_DOWN bit11: 0, or 1 in HiSGMII
-#             and SGMII (AUTONEG, bit12, is set after the sequence, below)
-#   SDS_TX    HOST_FIBER_TX 0x22e4c TX_MODE [15:14]: 0 in Fiber 1G, 1 else
+#   SDS_FIB   HOST_FIBER_CTRL 0x21c00 POWER_DOWN bit11: 1 in HiSGMII, 0
+#             else (AUTONEG, bit12, is set after the sequence, below)
+#   SDS_TX    HOST_FIBER_TX 0x22e4c TX_MODE [15:14]: 1 in 2500BASE-X
+#             and HiSGMII, 0 at 1G
 #   SDS_ANA   0x215b4, the TX amplitude word: 0x1264 (Fiber 1G and SGMII),
 #             0x1764, 0x1564
 #   SDS_ANF   SDS_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on
@@ -228,24 +229,23 @@ sds_rmw() {
 #             hisgmii, 0 at 1G (sds_shp, below)
 #
 # SGMII is LAN SerDes mode 7 of the stock firmware of a DFP-34X-2C3. That
-# mode leaves 0x21c00 and 0x22e4c as they are out of reset, as mode 4 does;
-# the words here are the HiSGMII ones, so a change from Fiber 1G ends the
-# same as a boot.
+# mode leaves 0x21c00 and 0x22e4c alone, as mode 4 does; the words here are
+# the Fiber 1G ones, so every change of mode ends the same. Frames passed
+# with them and with the HiSGMII ones (docs/SWITCH.md, "SGMII").
 mode_vars() {
 	case $1 in
 	2500basex) SDS_MODE=0x16  SDS_FIB=0x0   SDS_TX=0x4000 SDS_ANA=0x1764 SDS_ANF=0x0   SDS_SHP=0x80000 ;;
 	hisgmii)   SDS_MODE=0x112 SDS_FIB=0x800 SDS_TX=0x4000 SDS_ANA=0x1564 SDS_ANF=0x100 SDS_SHP=0x80000 ;;
-	sgmii)     SDS_MODE=0x2   SDS_FIB=0x800 SDS_TX=0x4000 SDS_ANA=0x1264 SDS_ANF=0x100 SDS_SHP=0x0 ;;
+	sgmii)     SDS_MODE=0x2   SDS_FIB=0x0   SDS_TX=0x0    SDS_ANA=0x1264 SDS_ANF=0x100 SDS_SHP=0x0 ;;
 	*)         SDS_MODE=0x4   SDS_FIB=0x0   SDS_TX=0x0    SDS_ANA=0x1264 SDS_ANF=0x0   SDS_SHP=0x0 ;;
 	esac
 }
 
 # sds_target MODE: addr mask want, one per line: the registers hold want
 # under mask once the mode is set. Every target was read back from a stick
-# running that mode, but for SGMII: there 0x214, 0x21c00, 0x21808 and
-# 0x2d8b8 were read back, the analog words are the ones the stock firmware
-# writes, and 0x22e4c is neither (mode_vars, above). The two 3.125 Gbaud modes, 2500BASE-X and HiSGMII,
-# also program the 3.125G analog page (0x21700, 0x2170c, 0x21718) before
+# running that mode, but for the analog words of SGMII, which are the ones
+# the stock firmware writes. The two 3.125 Gbaud modes, 2500BASE-X and
+# HiSGMII, also program the 3.125G analog page (0x21700, 0x2170c, 0x21718) before
 # the mode is selected, and end with a receive pulse (0x21500 0x10, 0x30,
 # 0). The pulse is a sequence, not a state: the word reads 0 after it, and
 # is not compared.
@@ -497,8 +497,9 @@ sds_sync() {
 # 655 reads with bit 17 set (the rest: the copper side of the converter
 # unplugged, and the second after a sync) and in 3 of 257 with it clear,
 # the read at a drop (#478, an LL-XS2510 behind an LL-25SFMC). In SGMII
-# the bit read set on a linked stick running its stock firmware (0x214
-# 0x00260002).
+# the bit read set on a linked stick (0x214 0x00260002) and clear with the
+# host port off (#680); in both modes it can read set with no frame received
+# after the host reset its port (docs/SWITCH.md, "A link with no frames").
 sds_mode() { case $1 in 2500basex|hisgmii|sgmii) return 0 ;; esac; return 1; }
 
 # link MODE: 1, 0, or nothing when the read failed.

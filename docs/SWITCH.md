@@ -1816,8 +1816,8 @@ RMW is a read-modify-write of the bits named; the rest are plain writes.
 |---|---|---|---|---|---|
 | 1 | `HOST_SERDES_MODE` 0x214 `HOLD_CLK_GLITCH` bit 13 := 1 (RMW) | same | same | same | same |
 | 2 | 0x214 `PCIE_SELECT` bit 15 := 0, `LINK_MODE` [4:0] := 0x1f, parked (RMW) | same | same | same | same |
-| 3 | `HOST_FIBER_CTRL` 0x21c00 `POWER_DOWN` bit 11 (RMW) | 0 | 0 | 1 | 1 |
-| 4 | `HOST_FIBER_TX` 0x22e4c `TX_MODE` [15:14] (RMW) | 0 | 1 | 1 | 1 |
+| 3 | `HOST_FIBER_CTRL` 0x21c00 `POWER_DOWN` bit 11 (RMW) | 0 | 0 | 1 | 0 |
+| 4 | `HOST_FIBER_TX` 0x22e4c `TX_MODE` [15:14] (RMW) | 0 | 1 | 1 | 0 |
 | 5-8 | 0x21680 := 0, 0x2168c := 0x3001, 0x21698 := 0x68, 0x215b8 := 0x98c5 | same | same | same | same |
 | 9 | 0x215b4, the TX amplitude word | 0x1264 | 0x1764 | 0x1564 | 0x1264 |
 | 10-11 | 0x215bc := 0x400f, 0x215e4 := 0xfc00 | same | same | same | same |
@@ -1856,9 +1856,27 @@ that mode; the same method gives the thirteen writes above for mode 1, Fiber
 port with auto-negotiation off, read 0x214 = 0x00260002, 0x21c00 = 0x1940,
 0x21808 = 0x71e0 and 0x02d8b8 = 0x0003ffff. Steps 3 and 4 are the exception:
 the stock firmware writes neither word in mode 7, nor in mode 4, and the
-HiSGMII values are used, so that a live change from Fiber 1G ends the same as
-a boot (0x22e4c was not read in mode 7). The sequence has not been run on a
-stick with this image.
+Fiber 1G values are used, so that every change of mode ends the same. A
+DFP-34X-2IY2 on its stock firmware reads 0x21c00 = 0x1140, those values, in
+SGMII (0x22e4c was not read in mode 7 on either stick). The value of the two
+words made no difference in trials on the DFP-34X-2C3 against the same host
+(#680): with the host port left alone, frames passed in 6 of 6 starts with
+the Fiber 1G values (0x1140, 0x031b) and in 2 of 2 with the HiSGMII ones
+(0x1940, 0x431b). With the host port off, bit 17 of 0x214 read clear in 21
+of 21 samples, taken with the HiSGMII values. Not run on a stick: SGMII as a
+boot setting, and its fallback.
+
+**A link with no frames.** On that stick and host the lane can come up with
+bit 17 of 0x214 set, the host receiving from the stick, and no frame
+received from the host (the RX counters of the port stand still). It was seen
+in SGMII and in HiSGMII, after the host reset its port or a reboot (1 of 7
+resets of the host port in HiSGMII at 2.5G), and in none of 13 changes made
+on the stick with the host port left alone. `host-serdes.sh reapply` did not
+clear it in 4 of 4 tries; setting the host port down and up did. The cause is
+not known, and neither the boot watch nor the keeper sees it, since both read
+bit 17. Bit 2 of 0x21c04 does not tell it from a good link either: it holds a
+past loss until it is read, so a first read can show it clear on a link that
+works, and a second read showed it set while no frames arrived.
 
 **The re-latch.** A 2500BASE-X lane started before the host sends 3.125
 Gbaud does not sync when the host starts later: bit 17 of 0x214 reads set
@@ -1903,8 +1921,8 @@ After the sequence, in 2500BASE-X, HiSGMII and SGMII, the port side and the PCS:
   0x0140; the only setting seen to link to the 2.5G router port it was
   measured on, while another open implementation's measurements linked
   2500BASE-X with it on and off against a matching host, see
-  `docs/SETTINGS.md`), `Y` in HiSGMII and SGMII (0x1940, the stock value; the PCS
-  is powered down).
+  `docs/SETTINGS.md`), `Y` in HiSGMII (0x1940, the stock value; the PCS is
+  powered down) and SGMII (0x1140).
 
 Back in Fiber 1G during a boot, `host_forced` goes back to `N` (only when
 it was `Y`) and `host_autoneg` to what `host-autoneg.sh` last ran. A boot
@@ -1926,7 +1944,8 @@ restore, the port RX counter moved in 601 of 655 reads with it set and 3 of
 257 with it clear, and a copper cable pulled behind the converter left it
 set). Without 0x21808 bit 8 it read set with no frames passing (#321), so
 it is the link of HiSGMII with this sequence only. In SGMII it read
-0x00260002 on a linked stick; the word without a link was not read. The boot
+0x00260002 on a linked stick, and the bit was clear with the host port off
+("SGMII", above). The boot
 watch and the keeper read it in all three modes, twice a second apart.
 
 `odi_switch.host_forced` (bool, default `N`, 0644), `odi_sw_host_forced_apply()`

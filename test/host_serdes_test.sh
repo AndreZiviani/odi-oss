@@ -279,8 +279,8 @@ WANT
 cat > "$T/want-sgmii" <<'WANT'
 set 0x214 0x262004
 set 0x214 0x26201f
-set 0x21c00 0x1940
-set 0x22e4c 0x431b
+set 0x21c00 0x1140
+set 0x22e4c 0x31b
 set 0x21680 0x0
 set 0x2168c 0x3001
 set 0x21698 0x68
@@ -538,13 +538,13 @@ out=$(sh "$S" boot 2>&1)
 t "hisgmii boot, 0x21808 at 0x70e0: the twenty-one writes, 0x21808 last" "^21 set 0x21808 0x71e0$" "$(wc -l < "$T/sdsset" | tr -d ' ') $(tail -n 1 "$T/sdsset")"
 t "hisgmii boot, 0x21808 at 0x70e0: reads back" "SerDes now HiSGMII \(3\.125 Gbaud\)" "$out"
 
-# ---- sgmii: 0x214 0x260002, 0x21c00 0x1940, 0x21808 0x71e0 and 0x2d8b8
-# 0x3ffff are what a DFP-34X-2C3 reads in LAN SerDes mode 7 of its stock
-# firmware.
+# ---- sgmii: 0x214 0x260002, 0x21808 0x71e0 and 0x2d8b8 0x3ffff are what a
+# DFP-34X-2C3 reads in LAN SerDes mode 7 of its stock firmware; 0x21c00
+# 0x1140 is what a DFP-34X-2IY2 reads there.
 setkey sgmii
 newboot
 out=$(sh "$S" boot 2>&1)
-same "sgmii boot: its fourteen writes (PCS powered down, 0x214 mode 0x2, no 3.125G page, RX pulse or 0x2d8b8 override, 0x21808 last)" "$T/want-sgmii"
+same "sgmii boot: its fourteen writes (PCS up, 0x214 mode 0x2, no 3.125G page, RX pulse or 0x2d8b8 override, 0x21808 last)" "$T/want-sgmii"
 t "sgmii boot: reads back, the label" "SerDes now SGMII \(1G, no negotiation\)" "$out"
 t "sgmii boot: port forced, auto-negotiation bit on" "^1 1$" "$(p host_forced) $(p host_autoneg)"
 t "sgmii boot: running sgmii, the watch spawned" "^sgmii watch applied watch$" "$(st running) $(st phase) $(st event) $(spawned_with watch)"
@@ -575,8 +575,8 @@ t "sgmii boot over SGMII: recognised" "SerDes already SGMII" "$out"
 # From HiSGMII: the 2.5G override and the HiSGMII words go.
 newboot; cp "$T/regs.hisgmii" "$T/regs"
 out=$(sh "$S" boot 2>&1)
-t "sgmii boot over HiSGMII: reads back, 0x2d8b8 bit 19 clear" "SerDes now SGMII.* 0x260002 0x1264 0x3ffff 0x71e0$" \
-	"$(printf '%s' "$out" | tr '\n' ' ') $(reg 0x214) $(reg 0x215b4) $(reg 0x2d8b8) $(reg 0x21808)"
+t "sgmii boot over HiSGMII: reads back, 0x2d8b8 bit 19 clear" "SerDes now SGMII.* 0x260002 0x1264 0x3ffff 0x71e0 0x1140 0x31b$" \
+	"$(printf '%s' "$out" | tr '\n' ' ') $(reg 0x214) $(reg 0x215b4) $(reg 0x2d8b8) $(reg 0x21808) $(reg 0x21c00) $(reg 0x22e4c)"
 rm -f "$T/regs.hisgmii" "$T/regs.sgmii"
 
 # ---- a value that is none of them: Fiber 1G, logged
