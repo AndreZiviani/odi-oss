@@ -237,7 +237,8 @@ void odi_gpon_hw_hold_set(int hold);
 void odi_gpon_hw_hold_enter(struct odi_gpon_fsm *fsm);
 
 /* Whether the feature is on at all (hold_enable(), the gponkeep verb), and
- * what a transition did to the hold. Off, nothing is tracked.
+ * what a transition did to the hold. Off, no hold starts; one in force
+ * still ends with the OLT enable.
  */
 enum odi_gpon_hold_change {
 	ODI_GPON_HOLD_UNCHANGED,

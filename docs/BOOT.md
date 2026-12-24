@@ -212,7 +212,9 @@ reset: a trial that never answered still says how far it got
 9. **The log trim**, a background loop: `/var` is tmpfs now, capped, but
    still not evicted on its own, and omcid logs every OMCI frame (about
    1.7 MB a day on a busy OLT). Past 256 KB each log is cut back to its
-   last 128 KB; the writers append, so they carry on at the new end. The
+   last 128 KB, less the line the cut falls in, whose rest could hold half a
+   password that the diagnostics bundle no longer finds to mask; the writers
+   append, so they carry on at the new end. The
    copy for the cut is written to `/var/tmp`, a tmpfs of its own, so a
    full `/var` keeps those 128 KB too; a log whose copy cannot be made
    whole there either is emptied (`log_trim`, `rcs-lib.sh`).

@@ -281,6 +281,25 @@ t "status: the RAM file is there" "trial_file=present" "$out"
 n "status: no value" "newsecret" "$out"
 settle
 
+# ---- a lock that can never be made, and a stale one that cannot be removed:
+# the script gives up after LOCK_S. The mkdir stub ends a script that asks
+# for ever.
+mkdir -p "$T/nolock"
+printf '#!/bin/sh\necho x >> "%s/mkdirs"\n[ "$(wc -l < "%s/mkdirs")" -lt 50 ] || kill "$PPID"\nexit 1\n' "$T" "$T" > "$T/nolock/mkdir"
+printf '#!/bin/sh\ncase "$*" in *lock) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$T/nolock/rm"
+chmod +x "$T/nolock/"*
+fresh
+nolock() {
+	PATH="$T/nolock:$PATH" STATE=$T/state TRIAL=$T/trial.conf REQ=$T/req LOCKDIR=$T/lock LOG=$T/log \
+	    KMSG=$T/kmsg UPTIME=$T/uptime LOCK_S=3 SLEEP=: sh "$S" try LOID=x 2>&1
+}
+out=$(nolock); rc=$?
+t "a lock that cannot be made: the caller is told, bounded" "^1 .*cannot make the lock" "$rc $out"
+mkdir -p "$T/lock"; echo 999999 > "$T/lock/pid"; rm -f "$T/mkdirs"
+out=$(nolock); rc=$?
+t "a stale lock that cannot be removed: the caller gives up, bounded" "^1 .*busy" "$rc $out"
+rm -rf "$T/lock"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
