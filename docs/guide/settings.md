@@ -393,7 +393,8 @@ stick falls back to the default mode for that start and a banner says so
 (["The link to the router goes down and up"](troubleshooting.md#the-link-to-the-router-goes-down-and-up)
 in the troubleshooting guide).
 If you still cannot reach it, the safe mode removes these two settings
-(and the OLT lock of the Ethernet port, if it was on):
+(except the link mode `sgmii`, which only the command line can set, and
+which it keeps) and the OLT lock of the Ethernet port, if it was on:
 ["If you are locked out"](#if-you-are-locked-out) below.
 
 Two more settings concern this port:
@@ -523,7 +524,8 @@ for a scheduled backup from another machine.
 A forgotten web UI password, lost SSH keys or a port mode the router does
 not speak: the safe mode gets you back in with nothing but the power. It
 keeps your settings, except the ones that can cut the way in (the two
-Host port settings and the OLT lock of the Ethernet port).
+Host port settings, but not a link mode of `sgmii`, and the OLT lock of
+the Ethernet port).
 The steps, one by one, are under
 ["The safe mode"](troubleshooting.md#the-safe-mode) in the troubleshooting
 guide; the reference is

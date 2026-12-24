@@ -1111,7 +1111,7 @@ stock slot by itself.
 **Fiber 1G is the fallback everywhere.** 1000BASE-X is the most compatible
 host mode, so every way back below ends in it: the trial revert from a
 Fiber 1G boot, the boot watch of the other modes when nothing links, and the
-safe mode, which also clears the key.
+safe mode, which also clears the key (except `sgmii`).
 
 The register sequence of each mode and the port force are in
 `docs/SWITCH.md`, "Host port SerDes mode". `network.sh` runs
@@ -1165,7 +1165,7 @@ protections are not the same in every mode, and not the same as
 | `fiber1g` | yes | `HOST_AUTONEG`'s, when that is off (above) | the mode of every safe-mode boot |
 | `2500basex` | yes | yes: the SerDes sync, falling back to Fiber 1G and ending there (below) | counts after three short boots; that boot runs Fiber 1G and clears the key |
 | `hisgmii` | yes | as `2500basex` | as `2500basex` |
-| `sgmii` | yes | as `2500basex` | as `2500basex` |
+| `sgmii` | yes | as `2500basex` | counts after three short boots; that boot runs Fiber 1G and keeps the key |
 
 **The boot watch of 2500basex, hisgmii and sgmii.** A boot with `HOST_SERDES=2500basex`
 (or `hisgmii` or `sgmii`, the same way in that mode throughout) applies it and watches the SerDes sync for 30 s, re-latching the lane
@@ -1296,9 +1296,10 @@ someone acknowledges it ("The timed exit" below). It:
   `/etc/config/safe-mode`, and, after short boots only
   (`cause=short_boots`), the removal of three keys when they hold the
   value that can lock a person out: `HOST_AUTONEG` when it is `off`,
-  `HOST_SERDES` when it names a mode other than `fiber1g`, and
+  `HOST_SERDES` when it is `2500basex` or `hisgmii`, and
   `OMCI_UNI_LOCK` when it is `1`. So the boots after it stay in Fiber 1G
-  with auto-negotiation too, and an OLT lock of the host port is answered
+  with auto-negotiation too (except with `HOST_SERDES=sgmii`, which is
+  kept, "The SerDes mode" below), and an OLT lock of the host port is answered
   without being obeyed ("An OLT lock of the host port" below). `cleared=`
   in the record names what was removed. A safe mode after watchdog resets,
   or for a config partition that is not there, removes none of them. The

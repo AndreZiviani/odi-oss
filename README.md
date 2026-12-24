@@ -509,8 +509,8 @@ nothing but the power:
    a new password, acknowledge, reboot.
 
 The passwords are temporary; the host port keys are not: a safe mode
-reached by power cycles removes `HOST_AUTONEG`, `HOST_SERDES` and
-`OMCI_UNI_LOCK=1` from the saved configuration. Physical access to the
+reached by power cycles removes `HOST_AUTONEG`, `HOST_SERDES` (but not
+`sgmii`) and `OMCI_UNI_LOCK=1` from the saved configuration. Physical access to the
 power is enough for all of this, which is the documented trade-off. On
 hardware, the three-cycle path ran with real power cycles and the
 five-cycle path by setting the counter

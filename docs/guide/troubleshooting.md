@@ -486,7 +486,9 @@ What to know about it:
   each of them can cut the way in: the two Host port settings (link mode
   and auto-negotiation), and the OLT lock of the Ethernet port if it was
   on. So the stick stays reachable after the next reboot. Set them again
-  if you need them. Your other settings are kept.
+  if you need them. Your other settings are kept, and so is a link mode
+  of `sgmii`, which only the command line can set: the next start runs it
+  again ([how to leave it](../SETTINGS.md#recovery-the-safe-mode)).
 - **Use the plain address.** Static routes and the management VLAN are not
   used during the safe mode. Reach the stick on its normal, untagged
   address, from the same network.
