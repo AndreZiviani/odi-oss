@@ -1416,14 +1416,16 @@ void odi_gpon_verb_deactivate(struct odi_gpon_fsm *fsm)
 	odi_reg_write(ODI_GPON_DSF_IRQ_ENABLE_OFF, 0U);
 	odi_reg_write(ODI_GPON_PONMAC_IRQ_ENABLE_OFF, 0x22U);
 
-	/* State O5 -> a transient value (state + 1) -> O1, exactly as
-	 * captured (react.txt L7-9: 0x1a05 -> 0x1a06 -> 0x1a01) -- the
-	 * transient write purpose is not resolved (unexplained); reproduced
-	 * as observed, not silently smoothed over into a single write.
+	/* From O5 the state goes to O6 and then to rest, as captured (0x1a05 ->
+	 * 0x1a06 -> 0x1a01): the stock kernel does this as a simulated loss of
+	 * signal, which reaches O6 from O5 only. From any other state the rest
+	 * state is the one write.
 	 */
-	reg = odi_reg_read(ODI_GPON_DSF_ONU_STATE_OFF);
-	odi_reg_write(ODI_GPON_DSF_ONU_STATE_OFF,
-		       ODI_GPON_DSF_ONU_STATE_ACTIVATION_STATE_SET(reg, (uint32_t)fsm->state + 1U));
+	if (fsm->state == ODI_GPON_STATE_O5) {
+		reg = odi_reg_read(ODI_GPON_DSF_ONU_STATE_OFF);
+		odi_reg_write(ODI_GPON_DSF_ONU_STATE_OFF,
+			       ODI_GPON_DSF_ONU_STATE_ACTIVATION_STATE_SET(reg, (uint32_t)ODI_GPON_STATE_O6));
+	}
 	reg = odi_reg_read(ODI_GPON_DSF_ONU_STATE_OFF);
 	odi_reg_write(ODI_GPON_DSF_ONU_STATE_OFF,
 		       ODI_GPON_DSF_ONU_STATE_ACTIVATION_STATE_SET(reg, (uint32_t)rest));

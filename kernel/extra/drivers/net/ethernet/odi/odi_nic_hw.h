@@ -267,6 +267,34 @@ static inline uint32_t odi_nic_u16_delta(uint16_t now, uint16_t last)
 	return (uint16_t)(now - last);
 }
 
+/* The hardware error counters, 16-bit each, RX_NO_DESC_CNT among them. The
+ * block starts at 0x10 with the frames sent and at 0x12 the frames received:
+ * measured with a bulk transfer each way, 0x12 advances exactly as the driver
+ * counts received frames, and neither clears on read. The error counters read 0 on
+ * that stick, so what each one counts, and that they run free like their
+ * neighbours, is believed and not measured.
+ */
+enum {
+	ODI_NIC_MIB_TX_ERR,
+	ODI_NIC_MIB_RX_ERR,		/* bad CRC and missed frames */
+	ODI_NIC_MIB_RX_FIFO_FULL,	/* missed, the RX FIFO was full */
+	ODI_NIC_MIB_RX_FRAME_ALIGN,
+	ODI_NIC_MIB_TX_ABORT,
+	ODI_NIC_MIB_TX_UNDERRUN,
+	ODI_NIC_MIB_RX_NO_DESC,
+	ODI_NIC_MIB_NUM
+};
+
+static const uint8_t odi_nic_mib_off[ODI_NIC_MIB_NUM] = {
+	[ODI_NIC_MIB_TX_ERR] = 0x14,
+	[ODI_NIC_MIB_RX_ERR] = 0x16,
+	[ODI_NIC_MIB_RX_FIFO_FULL] = 0x18,
+	[ODI_NIC_MIB_RX_FRAME_ALIGN] = 0x1A,
+	[ODI_NIC_MIB_TX_ABORT] = 0x26,
+	[ODI_NIC_MIB_TX_UNDERRUN] = 0x28,
+	[ODI_NIC_MIB_RX_NO_DESC] = ODI_NIC_RX_NO_DESC_CNT,
+};
+
 #define ODI_NIC_RX1_RING		0x13F0
 #define ODI_NIC_RX1_INDEX		0x13F4
 /* RX ring 1 depth, expressed as (depth - 1), split low byte / high nibble
@@ -444,7 +472,7 @@ struct odi_tx_desc {
 #define ODI_RXD_BAD_CRC		(1U << 27)
 #define ODI_RXD_BAD_IPCSUM		(1U << 26)
 #define ODI_RXD_BAD_L4CSUM		(1U << 25)
-#define ODI_RXD_BIT24		(1U << 24)
+#define ODI_RXD_BIT24		(1U << 24)	/* DMA error: the stock kernel drops the frame */
 #define ODI_RXD_FRAGMENT		(1U << 23)
 #define ODI_RXD_PPPOE	(1U << 22)
 #define ODI_RXD_TOO_LONG		(1U << 21)
