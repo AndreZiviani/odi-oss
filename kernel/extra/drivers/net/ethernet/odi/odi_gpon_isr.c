@@ -27,7 +27,8 @@
 #endif
 
 /* The most downstream PLOAM messages one interrupt drains. The FIFO depth
- * is not decoded; the most queued at one interrupt in any capture is two
+ * is not known (DSF_PLOAM_RX_CTL has only full and empty bits, and
+ * DSF_PLOAM_ERRS counts overflows); the most queued at one interrupt in any capture is two
  * (the stock driver popping two in one pass, twice, early in an
  * activation). The bound only keeps a FIFO_EMPTY that never sets from
  * looping with interrupts off; what it leaves is drained at the next

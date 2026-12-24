@@ -244,10 +244,10 @@ void odi_gpon_hw_test_set_key_source(void (*fn)(uint8_t key[16]))
  * ramp (the other implementation measured under a second) before the
  * directed POPUP can be answered in O5, past TO2: every blip would become a
  * deactivation, and the same ramp would eat the first serial number
- * requests after O2 -> O3. What the MAC itself does with a grant in O6 is
- * not decoded (odi_gpon_fsm.c, odi_gpon_fsm_do_los()) and cannot be tested
- * without a second ONU on the fibre, so the line follows O7 alone until it
- * is.
+ * requests after O2 -> O3. The MAC is believed to keep the laser off by
+ * itself in O6 (odi_gpon_fsm.c, odi_gpon_fsm_do_los()); that is not
+ * measured, and cannot be tested without a second ONU on the fibre or an
+ * optical probe. The line follows O7 alone.
  */
 static void hw_tx_gate(enum odi_gpon_state state)
 {
@@ -1416,10 +1416,11 @@ void odi_gpon_verb_deactivate(struct odi_gpon_fsm *fsm)
 	odi_reg_write(ODI_GPON_DSF_IRQ_ENABLE_OFF, 0U);
 	odi_reg_write(ODI_GPON_PONMAC_IRQ_ENABLE_OFF, 0x22U);
 
-	/* State O5 -> a transient value (state + 1) -> O1, exactly as
-	 * captured (react.txt L7-9: 0x1a05 -> 0x1a06 -> 0x1a01) -- the
-	 * transient write purpose is not resolved (unexplained); reproduced
-	 * as observed, not silently smoothed over into a single write.
+	/* State O5 -> O6 -> O1, as captured (react.txt L7-9: 0x1a05 ->
+	 * 0x1a06 -> 0x1a01). The stock driver is taken to do a simulated loss
+	 * of signal here: O5 -> O6, as a real LOS in O5 goes, then O1. This
+	 * code writes state + 1 for the first step, which is the same value
+	 * only from O5; from another state it writes a value a LOS would not.
 	 */
 	reg = odi_reg_read(ODI_GPON_DSF_ONU_STATE_OFF);
 	odi_reg_write(ODI_GPON_DSF_ONU_STATE_OFF,

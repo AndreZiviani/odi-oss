@@ -12,6 +12,9 @@ listed here.
   `PON_FIBER_EXT_TX`: it is a word of the PON SerDes block, not of the host
   lane. `docs/SWITCH.md` names the status registers worth reading on a link
   problem, and several "not decoded" notes now say what is known and how.
+  Driver comments do the same: the NIC start words, the I2C setup word, the
+  classifier and VLAN words, the transient O6 write of a deactivate, and what
+  is believed to keep the laser off.
 
 ## v1.22.0 (2026-12-23)
 

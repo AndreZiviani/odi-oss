@@ -128,11 +128,11 @@ static inline int odi_nic_irq_has_work(uint32_t isr, int tx_reclaimable)
 #define ODI_NIC_MSR_TX_FC_EN	(1U << 5)	/* TX flow control enable */
 #define ODI_NIC_MSR_SPEED_1000	(1U << 4)	/* status: 1000 Mb/s */
 #define ODI_NIC_MSR_SPEED_10	(1U << 3)	/* status: 10 Mb/s */
-/* Status: link. It reads clear on a running stick whose CPU port carries
- * traffic, so what it tracks on this chip is unconfirmed; nothing here
- * reads it.
+/* Status: link, believed inverted (0 = link up), from a related chip of the
+ * family and not measured here. It fits that the bit reads clear on a
+ * running stick whose CPU port carries traffic. Nothing here reads it.
  */
-#define ODI_NIC_MSR_LINK	(1U << 2)
+#define ODI_NIC_MSR_LINK_DOWN	(1U << 2)
 #define ODI_NIC_MSR_TX_PAUSE_ST	(1U << 1)	/* status: TX pause */
 #define ODI_NIC_MSR_RX_PAUSE_ST	(1U << 0)	/* status: RX pause */
 
@@ -316,12 +316,19 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
 
 #define ODI_NIC_RUN		0x1434	/* master go/doorbell register, 32-bit */
 #define ODI_NIC_RUN_TX_KICK	(1U << 0)	/* ring 1 doorbell -- the only ring we use */
-/* The full start word, not merely the packet timer field (timer = 15,
- * bits 11:8). This is the value the register holds on a stick running
- * the stock firmware, read one register at a time, and ours reads back
- * the same. Writing the timer field alone left RX and TX disabled: full
- * open, zero interrupts, no traffic at all. Bit meanings beyond the
- * timer field are not decoded here.
+/* The full start word. This is the value the register holds on a stick
+ * running the stock firmware, read one register at a time, and ours reads
+ * back the same. Writing only a timer value left RX and TX disabled: full
+ * open, zero interrupts, no traffic at all.
+ *
+ * Its fields, believed from a related chip of the family and not measured
+ * here: bit 5 RX enable and bit 4 TX enable (so a word without them stops
+ * both); the RX packet timer is bit 22 (its high bit) with bits 15:13, 15
+ * in this word, in units of a timer tick of unknown length; the RX
+ * interrupt packet count is bit 21 with bits 10:8, and the TX one bit 23
+ * with bits 18:16, both 1 here, taken to mean 4 packets; bits 20:19 and
+ * 12:11 are the TX and RX FIFO thresholds; bits 3:0 kick TX rings 4 to 1
+ * (bit 0 is the doorbell above).
  */
 #define ODI_NIC_RUN_VAL	0xC059F130U
 
@@ -332,8 +339,9 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
  * back 0). With more: bit 25 (MULTI_RX) set and the bitmap bits clear,
  * 0x32000001, the value the register reads on a stick running the stock
  * firmware (which runs three RX rings) and the value another open
- * implementation writes to run the same two rings as this driver. Bit
- * meanings beyond these fields are not decoded here.
+ * implementation writes to run the same two rings as this driver. Bits
+ * 21:16 are believed to enable RX rings 6 to 1 (from a related chip, not
+ * measured here); the other bits are not named.
  */
 #define ODI_NIC_RUN1_MULTI_RX	(1U << 25)
 #define ODI_NIC_RUN1_VAL	0x30010001U

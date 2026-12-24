@@ -286,12 +286,17 @@ static void odi_gpon_fsm_do_to2_expire(struct odi_gpon_fsm *fsm, const struct od
  * instead, see odi_gpon_fsm_do_los_clear()).
  *
  * "Ceases upstream transmission" is the O6 state write: with the light or
- * the framing gone there is no bandwidth map, so no grant to answer.
- * Whether the MAC also refuses a grant on the O6 state alone, once the
- * light is back and before TO2 runs out, is not decoded, and neither is
- * any register that gates the transmitter by itself (laser_enable() is a
- * no-op leaf, odi_gpon_hw.c). The port link goes down too, so the switch
- * stops queueing frames for the PON while nothing can carry them.
+ * the framing gone there is no bandwidth map, so no grant to answer. Once
+ * the light is back and before TO2 runs out, the MAC is believed to keep the
+ * laser off by itself outside O3, O4 and O5, from the state in
+ * DSF_ONU_STATE, while USF_PROC_MODE LASER_SUPPRESS_OFF is 0 (the GPON init
+ * writes 1 to that word, which leaves it 0). Not measured on a stick. A
+ * forced laser off bit is also believed to exist (USF_SETUP FORCE_LASER_OFF,
+ * under the USF_SETUP_KEY write protection), not tried. Its neighbour
+ * FORCE_LASER_ON must never be set: it blinds every ONU on the fibre.
+ * laser_enable() is a no-op leaf (odi_gpon_hw.c). The port link goes down
+ * too, so the switch stops queueing frames for the PON while nothing can
+ * carry them.
  */
 static void odi_gpon_fsm_do_los(struct odi_gpon_fsm *fsm, const struct odi_gpon_fsm_ops *ops,
 				 void *ctx)

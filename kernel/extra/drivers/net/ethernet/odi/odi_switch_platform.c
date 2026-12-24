@@ -169,7 +169,9 @@ static void odi_switch_platform_acl(void)
  * on the port SVID. PORT_VLAN_INDEX holds two ports per word (12 bits
  * each), so the two plain writes below, to words 0 and 1, set ports 0-1 and
  * ports 2-3 to PVID 0: whole-word writes, no read-modify-write. The
- * per-port SVID is not written: its stride is not decoded.
+ * per-port SVID (PORT_SVLAN_INDEX) is not written. It is 12 bits a port,
+ * believed to pack the same way, two ports a word (0x014004 ports 0-1,
+ * 0x014008 ports 2-3).
  */
 static void odi_switch_platform_vlan(void)
 {

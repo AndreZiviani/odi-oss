@@ -59,25 +59,31 @@
 /* I2C_MASTER_SETUP fields. The decode is cross-checked against an
  * independent driver for a later chip of the same family; the values are
  * unchanged from the captured words. Both words carry data width and
- * memory-address width 0; what the other codes mean is not decoded.
+ * memory-address width 0, believed to mean 8 bits, and 1 to mean 16 bits
+ * (from a related chip, not measured here); codes 2 and 3 are not known.
  *   9:0    CLK_DIV, clock divider (0x13a in both words)
  *   11:10  data width code
  *   13:12  memory-address width code
  *   20:14  DEV_ADDR, the 7-bit bus address: 0x50 (A0h) or 0x51 (A2h)
- *   21, 25 set in both captured words; not decoded
+ *   21     bus enable: another open implementation measured that without
+ *          it a transfer never drives the bus, and returns the same byte
+ *          with no NOT_ACKED
+ *   25     set in both captured words; believed to be one of two bits
+ *          (25:24) that make the master wait for the clock line, from a
+ *          related chip, not measured here
  */
 #define ODI_I2C_SETUP_CLK_DIV(v)	(((uint32_t)(v) & 0x3ffu) << 0)
 #define ODI_I2C_SETUP_DATA_WIDTH(v)	(((uint32_t)(v) & 0x3u) << 10)
 #define ODI_I2C_SETUP_MEM_ADDR_WIDTH(v)	(((uint32_t)(v) & 0x3u) << 12)
 #define ODI_I2C_SETUP_DEV_ADDR(v)	(((uint32_t)(v) & 0x7fu) << 14)
-#define ODI_I2C_SETUP_BIT21		(1u << 21)	/* set, not decoded */
-#define ODI_I2C_SETUP_BIT25		(1u << 25)	/* set, not decoded */
+#define ODI_I2C_SETUP_BUS_ENABLE	(1u << 21)
+#define ODI_I2C_SETUP_CLOCK_WAIT	(1u << 25)	/* believed, see above */
 
 #define ODI_I2C_SETUP_CLK_DIV_CAPTURED	0x13au
 #define ODI_I2C_SETUP(dev_addr) \
 	(ODI_I2C_SETUP_CLK_DIV(ODI_I2C_SETUP_CLK_DIV_CAPTURED) | \
 	 ODI_I2C_SETUP_DATA_WIDTH(0) | ODI_I2C_SETUP_MEM_ADDR_WIDTH(0) | \
-	 ODI_I2C_SETUP_DEV_ADDR(dev_addr) | ODI_I2C_SETUP_BIT21 | ODI_I2C_SETUP_BIT25)
+	 ODI_I2C_SETUP_DEV_ADDR(dev_addr) | ODI_I2C_SETUP_BUS_ENABLE | ODI_I2C_SETUP_CLOCK_WAIT)
 
 /* The two I2C_MASTER_SETUP words the capture writes: SFF-8472 device address
  * A0h (identification: vendor name, part number) and A2h (DDMI:

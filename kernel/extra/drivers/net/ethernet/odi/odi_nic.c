@@ -570,7 +570,9 @@ static void odi_init_hw_mac(void)
 	odi_w32(ODI_NIC_TAG_CTRL, ODI_NIC_TAG_CTRL_ON);
 
 	/* VDSL and PON port fields: 0. The LAN and management path does not
-	 * use them, and their switch-side port numbers are not documented.
+	 * use them, and OMCI RX works with them 0. The switch numbers the PON
+	 * port 2 and the CPU port 3; the stock kernel is believed to put 2 in
+	 * the PON field and 7 in the VDSL one, not read back from a stick.
 	 */
 	odi_w32(ODI_NIC_TAG_CTRL1, ODI_NIC_TAG1_VAL(0, 0, ODI_NIC_TAG1_SID0));
 }

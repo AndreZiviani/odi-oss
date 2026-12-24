@@ -12,7 +12,11 @@
 #include "odi_switch_reg.h"
 
 /* The three UNI PHY registers cmd 30 reads and writes, named by their
- * indirect PHY address: their fields are not decoded.
+ * indirect PHY address. They are believed to be at 0xa400 + 2 * register,
+ * which makes them the IEEE 802.3 clause 22 registers 0 (control), 4
+ * (advertisement) and 9 (1000BASE-T control); not measured on a stick. Read
+ * that way, the replayed control value 0x3a00 powers the internal PHY down
+ * (bit 11), which carries no traffic here: the host link is the SerDes.
  */
 #define ODI_SW_PHY_ADDR_A400		0xa400U
 #define ODI_SW_PHY_ADDR_A408		0xa408U
