@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- NIC driver: the optional second receive ring for OMCI frames
+  (`odi_nic.omci_ring`, off by default) is gone, with its lines in
+  `/proc/odi_nic` (`omci_ring`, `rx1_taken`, `rx2_taken`, `rx2_other`). In a
+  30 s flood from the host every OMCI frame arrived with it off as well as
+  on. The likely reason is the NIC's flow control, which asks the switch to
+  hold frames back; that stays. A default boot makes the same register
+  writes to the NIC as before, in the same order
+  (`test/odi_nic_init_test.sh`), and no longer allocates the second ring,
+  its 32 receive buffers and the parking ring only the second one needed.
+  The kernel ignores `odi_nic.omci_ring=` on a command line that still has
+  it. A script that writes `/sys/module/odi_nic/parameters/omci_ring` now
+  gets an error, as the file is gone: remove that line.
 - The ACL rules of the extended VLAN discards, IGMP/MLD snooping, the group
   counters and the management VLAN are written by one shared function instead
   of a copy in each. A working line gets the same register writes in the same

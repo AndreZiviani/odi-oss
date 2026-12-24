@@ -143,7 +143,7 @@ cat > "$W/bin/dmesg" <<'STUB'
 #!/bin/sh
 echo "[   1.000000] odi_nic: up"
 if [ -f "$FAKE_STATE/debug_was_on" ]; then
-	echo "[ 100.000000] odi_nic: rx ring 0 desc[3] opts1=0x36000048 opts2=0x00000000 opts3=0x0010c000 len=64 src_port=0 bytes 12-23 81000fa0 08060001 08000604"
+	echo "[ 100.000000] odi_nic: rx ring desc[3] opts1=0x36000048 opts2=0x00000000 opts3=0x0010c000 len=64 src_port=0 bytes 12-23 81000fa0 08060001 08000604"
 fi
 STUB
 
