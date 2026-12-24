@@ -15,7 +15,8 @@ listed here.
   (`test/odi_nic_init_test.sh`), and no longer allocates the second ring,
   its 32 receive buffers and the parking ring only the second one needed.
   The kernel ignores `odi_nic.omci_ring=` on a command line that still has
-  it.
+  it. A script that writes `/sys/module/odi_nic/parameters/omci_ring` now
+  gets an error, as the file is gone: remove that line.
 - NIC driver: `odi_nic.debug` no longer dumps the NIC state 15 s and 45 s
   after boot, nor the ring registers at the first open. That part only ran
   with the parameter already on when the first interface opened, in practice
