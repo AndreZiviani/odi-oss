@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- A received frame that the NIC marks with a DMA error is now dropped, as the
+  stock kernel does, and counted: `rx_errors` and `rx_fifo_errors` of `eth0`,
+  and `rx_dma_errors` in `/proc/odi_nic`. Before, it went on to the network
+  stack or to omcid.
+
 ## v1.22.0 (2026-12-23)
 
 - Releases: confd v1.26.1. A command the web UI runs is stopped at its time

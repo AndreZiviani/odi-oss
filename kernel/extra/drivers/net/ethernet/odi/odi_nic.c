@@ -217,6 +217,7 @@ struct odi_nic {
 	u32 rx_pon;
 	u32 rx_pon_dropped;
 	u32 rx_split_dropped;
+	u32 rx_dma_errors;	/* frames dropped for ODI_RXD_BIT24 */
 
 	/* The parking ring for RX rings 3 to 6 (odi_nic_hw.h, "Multi-ring
 	 * RX"): two descriptors the CPU owns, and a buffer they point at so
@@ -1079,6 +1080,17 @@ static int odi_rx_ring(unsigned int ring, int budget)
 			goto requeue;
 		}
 
+		if (d->opts1 & ODI_RXD_BIT24) {
+			/* DMA error: the buffer may not hold the frame. */
+			odi.rx_dma_errors++;
+			dev = odi_dev_for_port(ODI_PORT_CATCHALL);
+			if (dev) {
+				dev->stats.rx_errors++;
+				dev->stats.rx_fifo_errors++;
+			}
+			goto requeue;
+		}
+
 		if ((d->opts1 & (ODI_RXD_BAD_CRC | ODI_RXD_TOO_LONG)) ||
 		    len < ETH_HLEN + ETH_FCS_LEN || len > ODI_NIC_RX_BUF_SIZE) {
 			/* Drop, and give the same buffer back: it is still mapped
@@ -1547,7 +1559,8 @@ void odi_nic_report(void)
 /* /proc/odi_nic: the interrupt and reclaim counters, one per line, then
  * the frames from the PON port (rx_pon, OMCI included) and those dropped
  * because no RX hook took them (rx_pon_dropped), then the descriptors
- * dropped for not being a whole frame (rx_split_dropped). Then the OMCI
+ * dropped for not being a whole frame (rx_split_dropped) and the frames
+ * dropped for a DMA error (rx_dma_errors). Then the OMCI
  * ring: omci_ring 1 while priority 7 is routed to it (0 when
  * odi_nic.omci_ring is off or its engine index was beyond it at open),
  * rx1_taken and rx2_taken the descriptors taken from each ring (their sum
@@ -1562,10 +1575,11 @@ void odi_nic_report(void)
  */
 static int odi_nic_proc_show(struct seq_file *m, void *v)
 {
-	seq_printf(m, "irq_entries %u\nnapi_polls %u\ntok_irqs %u\ntok_work %u\ntok_idle %u\nbackstop_reclaims %u\nrx_taken %u\nstorm_tripped %d\nrx_pon %u\nrx_pon_dropped %u\nrx_split_dropped %u\n",
+	seq_printf(m, "irq_entries %u\nnapi_polls %u\ntok_irqs %u\ntok_work %u\ntok_idle %u\nbackstop_reclaims %u\nrx_taken %u\nstorm_tripped %d\nrx_pon %u\nrx_pon_dropped %u\nrx_split_dropped %u\nrx_dma_errors %u\n",
 		   odi.irq_entries, odi.napi_polls, odi.tok_irqs, odi.tok_work,
 		   odi.tok_idle, odi.backstop_reclaims, odi.rx_taken, odi.irq_storm_tripped,
-		   odi.rx_pon, odi.rx_pon_dropped, odi.rx_split_dropped);
+		   odi.rx_pon, odi.rx_pon_dropped, odi.rx_split_dropped,
+		   odi.rx_dma_errors);
 	seq_printf(m, "omci_ring %d\nrx1_taken %u\nrx2_taken %u\nrx2_other %u\nrx_missed %u\n",
 		   READ_ONCE(odi.rx2_routed), odi.rx[ODI_RXR_DATA].taken,
 		   odi.rx[ODI_RXR_OMCI].taken, odi.rx2_other, odi.rx_missed);

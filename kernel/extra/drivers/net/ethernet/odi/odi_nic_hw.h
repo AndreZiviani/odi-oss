@@ -444,7 +444,7 @@ struct odi_tx_desc {
 #define ODI_RXD_BAD_CRC		(1U << 27)
 #define ODI_RXD_BAD_IPCSUM		(1U << 26)
 #define ODI_RXD_BAD_L4CSUM		(1U << 25)
-#define ODI_RXD_BIT24		(1U << 24)
+#define ODI_RXD_BIT24		(1U << 24)	/* DMA error: the stock kernel drops the frame */
 #define ODI_RXD_FRAGMENT		(1U << 23)
 #define ODI_RXD_PPPOE	(1U << 22)
 #define ODI_RXD_TOO_LONG		(1U << 21)
