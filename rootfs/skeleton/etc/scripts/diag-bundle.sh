@@ -226,8 +226,20 @@ if [ "$1" = --full ]; then
 	shift
 fi
 out=${1:-/tmp/odi-diag.tar.gz}
+# A bundle killed with SIGKILL runs no trap and leaves its work directory in
+# RAM, with nothing redacted in it yet. A bundle holds a lock on its own
+# directory (fd 8, which its commands inherit) until it and they are gone, so
+# one that can be locked here has no owner and is removed. The pattern is what
+# mktemp makes below: it does not match odi-diag.tar.gz. An empty one is left,
+# it may be of a bundle that has not taken its lock yet.
+c='[A-Za-z0-9]'
+for d in /tmp/odi-diag.$c$c$c$c$c$c; do
+	[ ! -L "$d" ] && [ -d "$d/odi-diag" ] && flock -n "$d" rm -rf "$d"
+done
 work=$(mktemp -d /tmp/odi-diag.XXXXXX) || { echo "diag-bundle: cannot create a work directory in /tmp" >&2; exit 1; }
 b=$work/odi-diag
+exec 8< "$work"
+flock -n 8
 mkdir "$b"
 # restore_page is set while the module section has a page selected that
 # is not the one it found (below): an exit then puts that page back.

@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: a bundle that is killed while it runs no longer leaves
+  its work directory, up to several MB with nothing redacted, in RAM until
+  the next reboot. The next bundle removes it. The directory of a bundle that
+  is still running is left alone.
+
 - OMCI: a log line when one of the held optical alarms is sent to the OLT,
   `event=alarm class=263 inst=32769 alarm=high_tx_power state=raised`, and
   one when it is cleared; the hold keeps a value at its limit to two lines in

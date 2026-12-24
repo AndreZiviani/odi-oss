@@ -2228,6 +2228,11 @@ interrupted. Without the bus (qemu, or a build without the adapter)
 every `module/` step is listed in `MANIFEST.txt` with a failing status
 and the bundle still succeeds.
 
+The files are collected unredacted in a work directory, `/tmp/odi-diag.XXXXXX`,
+which goes when the bundle ends. A bundle killed with SIGKILL cannot remove
+it, so the next one does: each bundle holds a lock (`flock`) on its own
+directory, and one that nobody holds is removed at the start.
+
 **Redaction.** In the copies of `lastgood.xml`, `lastgood_hs.xml`, `odi.conf` and
 `config-reseeded` (when present), the value of every key below is replaced by `REDACTED` (an empty
 value stays empty, so "not set" still shows):
