@@ -48,13 +48,11 @@
 #define DRV_NAME "odi_nic"
 
 /* Development tracing, off by default: the first interrupts and RX
- * descriptors, the ring register read-backs at open, and a state dump
- * 15 s and 45 s after the first open (odi_state_dump_work()). The storm
- * guard in odi_irq() stays on regardless.
+ * descriptors. The storm guard in odi_irq() stays on regardless.
  */
 static bool odi_nic_debug;
 module_param_named(debug, odi_nic_debug, bool, 0644);
-MODULE_PARM_DESC(debug, "trace the first interrupts and RX descriptors, dump the NIC state after open (default off)");
+MODULE_PARM_DESC(debug, "trace the first interrupts and RX descriptors (default off)");
 
 /* odi_nic.omci_ring: run the second RX ring and route the OMCI frames to
  * it, or (the default) run ring 1 alone, with the same register values as
@@ -174,12 +172,6 @@ struct odi_nic {
 	struct odi_irq_storm irq_storm;
 	int irq_storm_tripped;
 
-	/* The development state dump, after the first open only
-	 * (odi_nic.debug).
-	 */
-	struct delayed_work state_dump_work;
-	int state_dump_fire;		/* 0 before first firing, 1 after it */
-
 	/* TX reclaim runs from NAPI (RX and the TX-completion interrupt) and
 	 * from ndo_start_xmit. Two safety nets cover an interrupt that does
 	 * not come, so a missing TOK is the old polled behaviour and never a
@@ -191,7 +183,7 @@ struct odi_nic {
 	struct delayed_work tx_stall_work;
 	struct delayed_work tx_backstop_work;
 
-	/* Diagnostic counters (/proc/odi_nic, the dump, the pre-reset line),
+	/* Diagnostic counters (/proc/odi_nic, the pre-reset line),
 	 * read without locking.
 	 */
 	unsigned int irq_entries;
@@ -621,10 +613,6 @@ static void odi_init_hw_rings(void)
 
 	odi_w32(ODI_NIC_TX1_RING, (u32)odi.tx_ring_dma);
 	odi_w32(ODI_NIC_TX1_INDEX, 0);
-	if (odi_nic_debug)
-		pr_info(DRV_NAME ": tx1_ring wrote 0x%08x read back 0x%08x, tx1_index read back 0x%08x\n",
-			(u32)odi.tx_ring_dma, odi_r32(ODI_NIC_TX1_RING), odi_r32(ODI_NIC_TX1_INDEX));
-
 	odi_w32(ODI_NIC_RX1_RING, (u32)r1->dma);
 	r1->head = 0;
 
@@ -643,11 +631,6 @@ static void odi_init_hw_rings(void)
 	odi_w8(ODI_NIC_FC_ON_LEVEL, ODI_NIC_FC_ON);
 	odi_w8(ODI_NIC_FC_OFF_LEVEL, ODI_NIC_FC_OFF);
 	odi_w8(ODI_NIC_RX1_CPU_IDX, (u8)odi_nic_rx_cpu_idx(0, ODI_RX_RING_DEPTH));
-
-	if (odi_nic_debug)
-		pr_info(DRV_NAME ": rx1_ring wrote 0x%08x read back 0x%08x, rx1_last read back %u/%u, fc word read back 0x%08x\n",
-			(u32)r1->dma, odi_r32(ODI_NIC_RX1_RING),
-			odi_r8(ODI_NIC_RX1_LAST), odi_r8(ODI_NIC_RX1_LAST_HI), odi_r32(ODI_NIC_RX1_CPU_IDX));
 
 	/* The OMCI ring and rings 3 to 6 are left alone here: with RUN1
 	 * MULTI_RX clear the engine runs ring 1 only, and odi_rx_multi_apply()
@@ -1310,56 +1293,6 @@ static irqreturn_t odi_irq(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-/* odi_nic.debug: the NIC registers, the ring state and the counters, three
- * lines, 15 s after the first open and again 30 s later. The ramlog keeps
- * them across a watchdog revert.
- */
-#define ODI_STATE_DUMP_DELAY_MS		15000	/* first dump, after ndo_open */
-#define ODI_STATE_DUMP_RETRY_MS		30000	/* second dump, only if fire == 1 */
-static void odi_state_dump_work(struct work_struct *work)
-{
-	unsigned int i, tx_own = 0, rx_owned_clear = 0;
-	struct net_device *eth0 = odi.ports[0].dev;
-	struct net_device *eth0_2 = odi.ports[1].dev;
-
-	(void)work;
-	odi.state_dump_fire++;
-
-	pr_info(DRV_NAME ": dump%d regs: irq_status=0x%04x irq_mask=0x%04x ring_irq_mask=0x%08x ring_irq_status=0x%08x run=0x%08x run1=0x%08x xfer=0x%08x pause=0x%02x tag_ctrl=0x%08x fifo_cfg=0x%08x\n",
-		odi.state_dump_fire,
-		odi_r16(ODI_NIC_IRQ_STATUS), odi_r16(ODI_NIC_IRQ_MASK), odi_r32(ODI_NIC_RING_IRQ_MASK),
-		odi_r32(ODI_NIC_RING_IRQ_STATUS), odi_r32(ODI_NIC_RUN), odi_r32(ODI_NIC_RUN1),
-		odi_r32(ODI_NIC_XFER_STATUS), odi_r8(ODI_NIC_MSR), odi_r32(ODI_NIC_TAG_CTRL),
-		odi_r32(ODI_NIC_FIFO_CFG));
-
-	for (i = 0; i < ODI_TX_RING_DEPTH; i++)
-		if (odi.tx_ring[i].opts1 & ODI_TXD_HW)
-			tx_own++;
-	for (i = 0; i < odi.rx[ODI_RXR_DATA].depth; i++)
-		if (!(odi.rx[ODI_RXR_DATA].desc[i].opts1 & ODI_RXD_HW))
-			rx_owned_clear++;
-
-	pr_info(DRV_NAME ": dump%d ring: tx1_ring=0x%08x tx1_index=0x%08x rx1_ring=0x%08x rx1_index=0x%08x rx1_fc=0x%08x rx_head=%u tx_tail=%u tx_reclaim=%u tx_own=%u rx_clear=%u rxd0_opts1=0x%08x rx2_index=0x%08x rx2_cpu_idx=0x%08x rx2_head=%u rx_map=0x%08x\n",
-		odi.state_dump_fire,
-		odi_r32(ODI_NIC_TX1_RING), odi_r32(ODI_NIC_TX1_INDEX),
-		odi_r32(ODI_NIC_RX1_RING), odi_r32(ODI_NIC_RX1_INDEX), odi_r32(ODI_NIC_RX1_CPU_IDX),
-		odi.rx[ODI_RXR_DATA].head, odi.tx_tail, odi.tx_reclaim, tx_own, rx_owned_clear,
-		odi.rx[ODI_RXR_DATA].desc[0].opts1,
-		odi_r32(ODI_NIC_RX2_INDEX), odi_r32(ODI_NIC_RX2_CPU_IDX), odi.rx[ODI_RXR_OMCI].head,
-		odi_r32(ODI_NIC_RX_RING_MAP));
-
-	pr_info(DRV_NAME ": dump%d counters: irq_entries=%u napi_polls=%u tok_irqs=%u tok_work=%u tok_idle=%u backstop_reclaims=%u eth0 tx=%lu rx=%lu drop=%lu eth0.2 tx=%lu rx=%lu drop=%lu\n",
-		odi.state_dump_fire, odi.irq_entries, odi.napi_polls,
-		odi.tok_irqs, odi.tok_work, odi.tok_idle, odi.backstop_reclaims,
-		eth0 ? eth0->stats.tx_packets : 0, eth0 ? eth0->stats.rx_packets : 0,
-		eth0 ? eth0->stats.tx_dropped : 0,
-		eth0_2 ? eth0_2->stats.tx_packets : 0, eth0_2 ? eth0_2->stats.rx_packets : 0,
-		eth0_2 ? eth0_2->stats.tx_dropped : 0);
-
-	if (odi.state_dump_fire == 1)
-		schedule_delayed_work(&odi.state_dump_work, msecs_to_jiffies(ODI_STATE_DUMP_RETRY_MS));
-}
-
 /* ---- net_device_ops ----------------------------------------------------
  *
  * The first open brings the shared hardware up; the others share it. The
@@ -1512,14 +1445,10 @@ static int odi_ndo_open(struct net_device *dev)
 		odi.tok_idle = 0;
 		odi.tok_seen_queued = READ_ONCE(odi.tx_queued);
 		odi.backstop_reclaims = 0;
-		odi.state_dump_fire = 0;
 		/* odi_reset_hw() left one RX ring running, whatever ran before. */
 		odi.rx2_routed = 0;
 		if (odi_nic_omci_ring)
 			odi_rx_multi_apply(true);
-		if (odi_nic_debug)
-			schedule_delayed_work(&odi.state_dump_work,
-					      msecs_to_jiffies(ODI_STATE_DUMP_DELAY_MS));
 	}
 
 	netif_carrier_on(dev);
@@ -1545,7 +1474,6 @@ static int odi_ndo_stop(struct net_device *dev)
 		odi_mib_fold_locked();
 		odi.tx_up = false;
 		spin_unlock_irqrestore(&odi.lock, flags);
-		cancel_delayed_work_sync(&odi.state_dump_work);
 		napi_disable(&odi.napi);
 		/* After napi_disable and with every queue down, nothing can
 		 * re-arm it; it must be gone before the rings are freed.
@@ -1581,15 +1509,18 @@ bool odi_nic_rx_taken(u32 *taken)
 
 /* One line, from the watchdog timer right before it resets: MMIO reads
  * and plain fields only. rx1_fc is the word at RX1_CPU_IDX (index, then
- * the two thresholds); rx1_index has the hardware index in its high half.
+ * the two thresholds); rx1_index has the hardware index in its high half;
+ * the frames from tx_reclaim up to tx_tail are not reclaimed yet.
  */
 void odi_nic_report(void)
 {
-	pr_emerg(DRV_NAME ": irq_status=0x%04x irq_mask=0x%04x rx1_index=0x%08x rx1_fc=0x%08x rx2_index=0x%08x rx2_cpu_idx=0x%08x pause=0x%02x rx_head=%u rx2_head=%u rx_taken=%u rx_missed=%u irq_entries=%u napi_polls=%u tok_irqs=%u tok_work=%u backstop_reclaims=%u storm=%d\n",
+	pr_emerg(DRV_NAME ": irq_status=0x%04x irq_mask=0x%04x run=0x%08x run1=0x%08x rx1_index=0x%08x rx1_fc=0x%08x rx2_index=0x%08x rx2_cpu_idx=0x%08x pause=0x%02x rx_head=%u rx2_head=%u tx_tail=%u tx_reclaim=%u rx_taken=%u rx_missed=%u irq_entries=%u napi_polls=%u tok_irqs=%u tok_work=%u backstop_reclaims=%u storm=%d\n",
 		 odi_r16(ODI_NIC_IRQ_STATUS), odi_r16(ODI_NIC_IRQ_MASK),
+		 odi_r32(ODI_NIC_RUN), odi_r32(ODI_NIC_RUN1),
 		 odi_r32(ODI_NIC_RX1_INDEX), odi_r32(ODI_NIC_RX1_CPU_IDX),
 		 odi_r32(ODI_NIC_RX2_INDEX), odi_r32(ODI_NIC_RX2_CPU_IDX), odi_r8(ODI_NIC_MSR),
-		 odi.rx[ODI_RXR_DATA].head, odi.rx[ODI_RXR_OMCI].head, odi.rx_taken,
+		 odi.rx[ODI_RXR_DATA].head, odi.rx[ODI_RXR_OMCI].head,
+		 odi.tx_tail, odi.tx_reclaim, odi.rx_taken,
 		 odi.mib[ODI_NIC_MIB_RX_NO_DESC],
 		 odi.irq_entries, odi.napi_polls,
 		 odi.tok_irqs, odi.tok_work, odi.backstop_reclaims, odi.irq_storm_tripped);
@@ -1820,7 +1751,6 @@ static int __init odi_nic_init(void)
 	spin_lock_init(&odi.lock);
 	INIT_DELAYED_WORK(&odi.tx_stall_work, odi_tx_stall_work);
 	INIT_DELAYED_WORK(&odi.tx_backstop_work, odi_tx_backstop_work);
-	INIT_DELAYED_WORK(&odi.state_dump_work, odi_state_dump_work);
 
 	/* Before the net devices: the first ndo_open starts the DMA engine,
 	 * and from then on a reboot, a panic or a watchdog reset must stop it.
