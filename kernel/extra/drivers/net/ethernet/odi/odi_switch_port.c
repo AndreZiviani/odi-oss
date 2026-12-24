@@ -493,7 +493,7 @@ void odi_sw_l2_flood_mask_set(uint32_t type, uint32_t mask)
 #define ODI_SW_UNI_SHAPE_BASE		0x2d804U
 #define ODI_SW_UNI_SHAPE_PORT0_2ND	0x2d8b8U
 #define ODI_SW_UNI_SHAPE_2ND_MASK	0x7ffffU	/* the rate field, bits 18..0 */
-#define ODI_SW_UNI_SHAPE_2ND_MAX	0x3ffffU	/* its reset value: no limit */
+#define ODI_SW_UNI_SHAPE_2ND_MAX	0x3ffffU	/* what the boot writes there: no limit */
 
 uint32_t odi_sw_l2_aging_ticks_get(void)
 {
@@ -553,7 +553,7 @@ void odi_sw_uni_shape_set(uint32_t port, uint32_t units)
 	odi_reg_write(ODI_SW_UNI_SHAPE_BASE + 4U * port, reg);
 	if (port == ODI_SW_HOST_PORT) {
 		/* Rounded up, so the smallest rate is not 0, and capped at the
-		 * reset value of the field so "none" stays exactly that. */
+		 * value the boot writes, so "none" stays exactly that. */
 		uint32_t half = (units + 1U) / 2U;
 		uint32_t second = odi_reg_read(ODI_SW_UNI_SHAPE_PORT0_2ND);
 

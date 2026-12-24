@@ -209,13 +209,13 @@ static void test_uni_rate(void)
 	CHECK(rate(0, OMCI_UNIRATE_DIR_OUT, 100000) == 0, "a rate over a field with bit 18 set");
 	CHECK(reg(SHAPE0B) == (0x80000U | 6250U), "nothing of the old rate is left, the override stays");
 
-	/* No limit is exactly the reset words, however it is asked for. */
+	/* No limit is exactly the boot words, however it is asked for. */
 	CHECK(rate(0, OMCI_UNIRATE_DIR_IN, OMCI_UNIRATE_NOLIMIT) == 0, "no limit, inbound");
 	CHECK(reg(POLICE0) == 0x001ffffeU, "the meter is back to its reset word");
 	set_reg(SHAPE0B, 0x0003ffffU);
 	CHECK(rate(0, OMCI_UNIRATE_DIR_OUT, OMCI_UNIRATE_NOLIMIT) == 0, "no limit, outbound");
 	CHECK(reg(SHAPE0) == 0x000ffffeU && reg(SHAPE0B) == 0x0003ffffU,
-	      "the shaper and its second register are back to their reset words");
+	      "the shaper and its second register are back to their boot words");
 
 	setup();
 	CHECK(rate(0, OMCI_UNIRATE_DIR_IN, 1023) == -22 && writes() == 0,

@@ -13,9 +13,11 @@ listed here.
   ports (`0xf`), not the `0x5` of the platform step alone.
 
 - UNI egress rate on port 0: setting it now replaces the whole rate field
-  of the second shaper register (19 bits). Bit 18 was left as it was
-  before, so an old value in it could survive into the new rate. That bit
-  is clear after reset and the driver never writes it.
+  of the second shaper register `0x02d8b8` (19 bits). Bit 18 was left as it
+  was. No rate was wrong because of it: the register reads
+  `0x0004ffff` (bit 18 set) before its first write, but the boot writes the
+  whole word with that bit clear, and nothing sets it later.
+  `docs/SWITCH.md` gave the boot value, `0x0003ffff`, as the reset value.
 
 - NIC driver: the optional second receive ring for OMCI frames
   (`odi_nic.omci_ring`, off by default) is gone, with its lines in

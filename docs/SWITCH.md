@@ -584,7 +584,7 @@ chip:
   implementation's board), so both are written, the override bit (bit 19)
   left as it is: `host-serdes.sh` owns it, and sets it while the host
   SerDes is in 2500BASE-X or HiSGMII (see "Host port SerDes mode"). "No
-  limit" is exactly the reset rate bits. A rate below 1 Mbit/s is
+  limit" is exactly the rate bits the boot leaves. A rate below 1 Mbit/s is
   refused and the port keeps its previous one: such a descriptor is not a
   service plan, and a limit that low would cut the host and the stick's own
   management off, so a refusal fails open. The rate unit of the driver
@@ -1818,8 +1818,9 @@ leaves it at its reset value), so no change out of HiSGMII leaves it set.
 Just before it, the sequence sets or clears bit 19 of `0x02d8b8`, the 2.5G
 override of the second egress shaper register of the host port ("UNI
 limits"): set in 2500BASE-X and HiSGMII, clear in Fiber 1G. The register
-resets to `0x0003ffff` (bit 19 clear). Reported on an HSGQ v08 in a MikroTik
-RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
+reads `0x0004ffff` before its first write (two stock boot captures) and the
+boot replay writes `0x0003ffff`; bit 19 is clear in both.
+Reported on an HSGQ v08 in a MikroTik RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
 1.8 to 2 Gbit/s bursts and the PON port logged about 48 000
 `dot1dTpPortInDiscards` over two speed tests, capping the download at about
 1.5 to 1.8 Gbit/s; with `0x000bffff` set at run time there were no drops and
@@ -1846,7 +1847,7 @@ the HSGQ one the table follows (read from the kernel; not tried).
 | 12 | 0x214 bits 15, 13, 8 and [4:0] := the mode (RMW, mask 0xa11f) | 0x4 | 0x16 | 0x112 (`PHY_SIDE_SEL` bit 8 and 0x12) |
 | 13 | `PHY_PATCH_STATUS` 0x110 `PATCH_DONE` bit 0 := 1 (RMW) | same | same | same |
 | -- | 0x21500 := 0x10, then 0x30, then 0: a receive pulse | -- | written | written |
-| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff out of reset) | 0, written only when it reads 1 | 1 | 1 |
+| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff from the boot replay) | 0, written only when it reads 1 | 1 | 1 |
 | -- | `HOST_LANE_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 |
 
 What the boot compares, before writing anything and after: the words of
