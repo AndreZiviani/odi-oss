@@ -94,6 +94,9 @@ static void step(const char *what)
 #define cancel_delayed_work_sync(w) step("cancel")
 #define napi_disable(n) step("napi_disable")
 #define free_irq(i, d) step("free_irq")
+/* The last stop sums the hardware counters while the hardware is still up. */
+static int folded_up;
+#define odi_mib_fold_locked() (folded_up += odi.tx_up)
 static void odi_stop_hw(void) { step("stop_hw"); }
 static void odi_rings_free(struct device *dev) { (void)dev; step("rings_free"); }
 
@@ -173,6 +176,7 @@ int main(void)
 	nsteps = 0;
 	odi_ndo_stop(&dev);
 	CHECK(nsteps >= 2 && !odi.tx_up, "the last stop clears the flag");
+	CHECK(folded_up == 1, "the last stop sums the counters before it clears the flag");
 	for (i = 0; i < nsteps; i++)
 		if (up_at[i])
 			break;
