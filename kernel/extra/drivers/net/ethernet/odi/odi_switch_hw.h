@@ -209,7 +209,7 @@ static inline uint32_t ODI_SW_MAX_FRAME_LEN_1_BYTES_SET(uint32_t reg, uint32_t v
  * replay writes 0x400 to each (forward everything).
  */
 #define ODI_SW_IGMP_PORT_ACTION_BASE	0x1105cU
-#define ODI_SW_IGMP_PORT_ACTION(p)	(ODI_SW_IGMP_PORT_ACTION_BASE + 4U * (uint32_t)(p))
+#define ODI_SW_IGMP_PORT_ACTION(n)	(ODI_SW_IGMP_PORT_ACTION_BASE + 4U * (uint32_t)(n))	/* n = the port, 0..3 */
 
 /* ---- Indirect table access, 0x012000-0x01202c */
 
