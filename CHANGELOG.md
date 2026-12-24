@@ -13,8 +13,8 @@ listed here.
   change in what it does.
 
 - `apply.sh omci` keeps closer to its 20 s wait, and so further from the 25 s
-  after which the web UI gives up: reading the state omcid reports no longer
-  runs `sed` and `head` (four processes in each second of the wait).
+  after which the web UI gives up: the wait for the outcome no longer runs
+  `sed` and `head` (four processes a second).
 
 - Diagnostics bundle: half a password, serial number or MAC address can no
   longer get through at the point where a log is cut. The bundle masks whole
@@ -33,7 +33,9 @@ listed here.
   longer wait for ever when their lock cannot be made (`/var/run` full or
   read-only) or when a dead holder's lock cannot be removed. They try for
   `LOCK_S` seconds and once more, then say `cannot make the lock` or `busy`
-  and exit 1.
+  and exit 1. The background part of an address or host port trial still
+  tries, once a second between rounds, for as long as its trial runs: giving
+  up would leave the trial in force.
 
 - Diagnostics bundle: it reads the three factory words that say whether the
   chip wants corrections at boot, which the stock firmware applies and this
