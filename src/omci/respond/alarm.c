@@ -33,9 +33,10 @@
  *   ANI-G 6      laser bias current: the module's own alarm flags for the bias
  *                current, high or low (A2h byte 112 bits 3 and 2, read with
  *                the DDM selector 7), against the limits it carries itself.
- *                G.988 gives the ANI-G no bias threshold to set, and the
- *                stock constant for this alarm is not decoded, so the module
- *                is the judge; it clears its flag with its own margin.
+ *                G.988 gives the ANI-G no bias threshold to set. The stock
+ *                firmware is believed to use a fixed one (above 50 mA, not
+ *                measured on a stick); here the module is the judge, and it
+ *                clears its flag with its own margin.
  *
  *   Multicast operations profile 0  lost multicast group: a group the
  *                subscriber joined from the dynamic list stopped arriving

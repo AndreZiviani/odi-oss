@@ -12,7 +12,11 @@
 #include "odi_switch_reg.h"
 
 /* The three UNI PHY registers cmd 30 reads and writes, named by their
- * indirect PHY address: their fields are not decoded.
+ * indirect PHY address. They are believed to be at 0xa400 + 2 * register,
+ * which makes them the IEEE 802.3 clause 22 registers 0 (control), 4
+ * (advertisement) and 9 (1000BASE-T control); not measured on a stick. Read
+ * that way, the replayed control value 0x3a00 powers the internal PHY down
+ * (bit 11), which carries no traffic here: the host link is the SerDes.
  */
 #define ODI_SW_PHY_ADDR_A400		0xa400U
 #define ODI_SW_PHY_ADDR_A408		0xa408U
@@ -338,7 +342,7 @@ void odi_sw_sa_moved_apply(void)
  * earlier run left: a register that already holds the default is not
  * written. The UNI is switch port 0 (ODI_SW_HOST_PORT).
  */
-/* SVLAN_TPID_CFG (0x0230cc, not a named register in regnames.txt). The low half is the primary S-VLAN TPID (0x88a8
+/* The low word of SVLAN_TPID_CFG (0x0230cc). The low half is the primary S-VLAN TPID (0x88a8
  * on a stick that has not been touched), the high half the second TPID
  * (reads 0x8100, disabled: 0x0230c8 reads 0). Only the primary is written.
  */

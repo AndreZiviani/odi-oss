@@ -14,12 +14,12 @@ cat=0 grp=2 REG off=0x0001600c val=0x00001c09  # CLASSIFY_SETUP
 cat=0 grp=1 REG off=0x00015040 val=0x00000001  # ACL_PORT_ENABLE
 cat=0 grp=1 REG off=0x00015040 val=0x00000003  # ACL_PORT_ENABLE
 cat=0 grp=1 REG off=0x00015040 val=0x0000000b  # ACL_PORT_ENABLE
-cat=0 grp=17 REG off=0x0001c0f4 val=0x00000003
-cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03
-cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03
-cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03
-cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03
-cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03
+cat=0 grp=17 REG off=0x0001c0f4 val=0x00000003  # PRIO_SOURCE_WEIGHT
+cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03  # PRIO_SOURCE_WEIGHT
+cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03  # PRIO_SOURCE_WEIGHT
+cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03  # PRIO_SOURCE_WEIGHT
+cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03  # PRIO_SOURCE_WEIGHT
+cat=0 grp=17 REG off=0x0001c0f4 val=0x00000e03  # PRIO_SOURCE_WEIGHT
 cat=0 grp=17 REG off=0x0001c0c0 val=0x000000d5  # PORT_QUEUE_MAP
 cat=0 grp=17 REG off=0x0001c0bc val=0x00fac688
 cat=0 grp=17 REG off=0x0001c0bc val=0x00fac688
@@ -440,19 +440,19 @@ cat=0 grp=3 REG off=0x00f0a0f4 val=0x00000002
 cat=0 grp=19 REG off=0x000001d0 val=0x0000001f  # PON_SERDES_MODE
 cat=0 grp=23 REG off=0x00022034 val=0x00000000
 cat=0 grp=11 REG off=0x00000104 val=0x00000001
-cat=0 grp=23 REG off=0x00022090 val=0x00001000
+cat=0 grp=23 REG off=0x00022090 val=0x00001000  # PON_LANE_PINS
 cat=0 grp=19 REG off=0x000225d8 val=0x00000029
 cat=0 grp=19 REG off=0x000225d8 val=0x00000029
 cat=0 grp=19 REG off=0x000225ac val=0x0000b000
-cat=0 grp=19 REG off=0x000225b0 val=0x0000c848
+cat=0 grp=19 REG off=0x000225b0 val=0x0000c848  # PON_LANE_RX_SETUP
 cat=0 grp=19 REG off=0x00022738 val=0x000080c5
 cat=0 grp=19 REG off=0x00022738 val=0x000080c5
 cat=0 grp=19 REG off=0x00022738 val=0x000080c5
 cat=0 grp=19 REG off=0x00022504 val=0x00000030
 cat=0 grp=19 REG off=0x00022504 val=0x00000030
-cat=0 grp=19 REG off=0x00022500 val=0x00000030
-cat=0 grp=19 REG off=0x00022500 val=0x00000010
-cat=0 grp=19 REG off=0x00022500 val=0x00000030
+cat=0 grp=19 REG off=0x00022500 val=0x00000030  # PON_LANE_RX_FORCE
+cat=0 grp=19 REG off=0x00022500 val=0x00000010  # PON_LANE_RX_FORCE
+cat=0 grp=19 REG off=0x00022500 val=0x00000030  # PON_LANE_RX_FORCE
 cat=0 grp=23 REG off=0x00022038 val=0x00000900
 cat=0 grp=23 REG off=0x0002203c val=0x00000000
 cat=0 grp=19 REG off=0x000001d0 val=0x00000008  # PON_SERDES_MODE
@@ -469,7 +469,7 @@ cat=0 grp=4 REG off=0x00023120 val=0x02160207
 cat=0 grp=4 REG off=0x00023120 val=0x02160207
 cat=0 grp=21 REG off=0x00020c04 val=0x03320024
 cat=0 grp=11 REG off=0x0000004c val=0x00000a00
-cat=0 grp=10 REG off=0x00f02568 val=0x00003002
+cat=0 grp=10 REG off=0x00f02568 val=0x00003002  # PONQ_DBRU_REPORT
 cat=0 grp=16 REG off=0x00000188 val=0x00000006
 cat=0 grp=16 REG off=0x00000188 val=0x00000006
 cat=0 grp=16 REG off=0x00000188 val=0x00000006

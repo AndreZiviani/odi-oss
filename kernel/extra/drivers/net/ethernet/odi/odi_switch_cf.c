@@ -232,8 +232,10 @@ void odi_sw_cf_add(const struct odi_sw_cf_entry *cf, unsigned int n_cf,
 		odi_reg_write(ODI_SW_PORT_PROTO_VLAN(i),
 			      ODI_SW_PORT_PROTO_VLAN_VLAN_INDEX_SET(0, 1));
 
-	/* VLAN_SETUP stepped through these values, as captured; not decoded
-	 * further.
+	/* VLAN_SETUP stepped through these values, as captured: each write
+	 * changes one of FILTER_ON, VID0_MODE and VID4095_MODE (believed: 0
+	 * untagged, 1 tagged). That only the last value matters is believed,
+	 * not tried, so the steps stay.
 	 */
 	odi_reg_write(ODI_SW_VLAN_SETUP_OFF,
 		      ODI_SW_VLAN_SETUP_FILTER_ON_SET(

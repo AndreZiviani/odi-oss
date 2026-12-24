@@ -2760,8 +2760,8 @@ static int mcast_vid_install(const struct omci_class *c47, const struct omci_cla
  * own management, say). No rule is built for them, and that alone keeps their
  * frames from the router while every other rule names its VID. A downstream
  * rule that names none (class 84 bridging tagged frames without looking, or
- * filtering on priority only) takes them too, since the classifier cannot tell
- * one GEM port from another (docs/SWITCH.md). So, only when such a rule is in
+ * filtering on priority only) takes them too, since no rule built here names
+ * the GEM port (docs/SWITCH.md, "Downstream queues"). So, only when such a rule is in
  * the plan, each of those VLANs gets a downstream drop row, which ranks ahead
  * of it. A VLAN some rule of the plan names is left alone, and so is one of
  * the multicast profile, and one the class 84 list of a port on a reached

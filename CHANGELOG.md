@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- Docs and register names (no change in what the firmware writes): the
+  registers of the host SerDes lane, the classifier hit and drop-reason words,
+  the upstream GPON setup words and others now have names of ours in
+  `src/diag/tools/regnames.txt`. `HOST_FIBER_TX` (0x22e4c) is renamed
+  `PON_FIBER_EXT_TX`: it is believed to be a word of the PON SerDes block, not
+  of the host lane. `docs/SWITCH.md` names the status registers worth reading on a link
+  problem, and several "not decoded" notes now say what is known and how.
+  Driver comments do the same: the NIC start words, the I2C setup word, the
+  classifier and VLAN words, the transient O6 write of a deactivate, and what
+  is believed to keep the laser off. `docs/SWITCH.md` also says now that rule
+  bits 30..23 are the downstream GEM flow from classifier row 128 up (measured;
+  this firmware does not use it yet). Two measurements are recorded too: the
+  classifier hit word 0x16000 reading `0x1ff` alone does not mean that no rule
+  matched (rows below 128 show in 0x16004), and `USF_SETUP` bit 14 turns the
+  laser off (not used by the firmware).
 - Diagnostics bundle: `SUMMARY.txt` has a `host link` line: in Fiber 1G, what
   the router advertised in auto-negotiation, or that there is no signal, no
   sync or no completed negotiation. `host-link.txt` also holds the two configuration words, the lane

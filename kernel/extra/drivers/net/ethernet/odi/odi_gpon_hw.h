@@ -144,8 +144,10 @@ static inline uint32_t ODI_GPON_DSF_ONU_STATE_ACTIVATION_STATE_SET(uint32_t reg,
 
 /* DSF_SETUP: 0x701014 -- read and re-asserted unchanged during
  * Upstream_Overhead processing in every capture this driver has seen
- * (react.txt: R/W both 0x00000620); field layout not needed by this
- * driver since it only ever replays the value it read back, the same
+ * (react.txt: R/W both 0x00000620, which by the field names of
+ * regnames.txt, believed and not measured, is BWMap entries filtered by
+ * ONU-ID, their CRC checked, and bit 5, not named); no field accessor is
+ * needed by this driver since it only ever replays the value it read back, the same
  * posture as the USF_MIN_RESP_DELAY re-assert (odi_gpon_hw.c
  * hw_set_upstream_overhead()).
  */
@@ -413,15 +415,16 @@ static inline uint32_t ODI_GPON_USF_LASER_MARGIN_OFF_MARGIN_SET(uint32_t reg, ui
 	return (reg & ~(0x3fU << 0)) | ((val & 0x3fU) << 0);
 }
 
-/* USF_BURST_HDR_SETUP: 0x705054 -- burst overhead (G.984.3 BOH) length
- * and repeat count
+/* USF_BURST_HDR_SETUP: 0x705054 -- burst overhead (G.984.3 BOH) LENGTH,
+ * and REPEAT_BYTE: which USF_BURST_HDR_BYTE is repeated to stretch the
+ * overhead to that length (believed, not measured; we write 8)
  */
 #define ODI_GPON_USF_BURST_HDR_SETUP_OFF	0x705054U
-static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_GET(uint32_t reg)
+static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_GET(uint32_t reg)
 {
 	return (reg >> 8) & 0xfU;
 }
-static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_SET(uint32_t reg, uint32_t val)
+static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_SET(uint32_t reg, uint32_t val)
 {
 	return (reg & ~(0xfU << 8)) | ((val & 0xfU) << 8);
 }
@@ -486,19 +489,16 @@ static inline uint32_t ODI_GPON_USF_PLOAM_TX_CTL_MSG_TYPE_SET(uint32_t reg, uint
 {
 	return (reg & ~(0x7U << 8)) | ((val & 0x7U) << 8);
 }
-/* MSG_TYPE values (observed on the wire, not a G.984.3 fact): NOT a
- * simple urgent/normal binary split (an earlier draft guess, flagged
- * wrong by direct capture evidence: two real activation captures show
- * values 0x01 (every software-driven reply this driver sends at run time
- * -- Acknowledge, Encryption_Key, and by extension Password, all observed
- * at USF_PLOAM_TX_CTL 0x100/0x101), 0x05, 0x06, 0x07 (the three messages
- * gpondev/gponsn pre-arm once into their own fixed FIFO slots for
- * AUTONOMOUS hardware transmission -- Dying_Gasp, Serial_Number_ONU,
- * No_Message respectively -- never re-sent by software after that one
- * init write, odi_gpon_init.c). ODI_GPON_PLOAM_TYPE_REPLY is the one
- * value this driver's own run-time send path (odi_gpon_hw.c send_us_ploam)
- * ever uses; the three pre-armed slot values are baked into the generated
- * init table's own literal writes, not named here.
+/* MSG_TYPE values: which upstream queue or buffer the message goes to.
+ * Believed, not measured: 0 normal queue, 1 urgent queue, 5 Dying_Gasp,
+ * 6 Serial_Number_ONU, 7 No_Message. That fits the captures: 1 for every
+ * reply this driver sends at run time (Acknowledge, Encryption_Key and
+ * Password, at USF_PLOAM_TX_CTL 0x100/0x101), and 5, 6 and 7 for the three
+ * messages gpondev/gponsn arm once for the hardware to send by itself,
+ * never re-sent by software (odi_gpon_init.c). ODI_GPON_PLOAM_TYPE_REPLY is
+ * the one value the run-time send path (odi_gpon_hw.c send_us_ploam) uses;
+ * the other three are literal writes in the generated init table. The queue
+ * depths are not known: there are only full and empty bits.
  */
 #define ODI_GPON_PLOAM_TYPE_REPLY	1U
 
