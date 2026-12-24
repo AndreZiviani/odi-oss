@@ -1874,9 +1874,12 @@ resets of the host port in HiSGMII at 2.5G), and in none of 13 changes made
 on the stick with the host port left alone. `host-serdes.sh reapply` did not
 clear it in 4 of 4 tries; setting the host port down and up did. The cause is
 not known, and neither the boot watch nor the keeper sees it, since both read
-bit 17. Bit 2 of 0x21c04 does not tell it from a good link either: it holds a
-past loss until it is read, so a first read can show it clear on a link that
-works, and a second read showed it set while no frames arrived.
+bit 17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
+holds a past loss until it is read, so a first read can show it clear on a
+link that works, and a second read showed it set while no frames arrived.
+In the reads of one user on that stick, it was clear again at a read 4 s
+after the last while silent, and stayed set across reads 4 s and 8 s apart
+on a good link (#680). The firmware does not read it.
 
 **The re-latch.** A 2500BASE-X lane started before the host sends 3.125
 Gbaud does not sync when the host starts later: bit 17 of 0x214 reads set
