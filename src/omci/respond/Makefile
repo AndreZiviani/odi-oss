@@ -132,6 +132,10 @@ $(BUILD)/snapshot-tmp.o: snapshot.c $(OMCID_HDRS) | $(BUILD)
 $(BUILD)/mib_sync_test: ../test/mib_sync_test.c $(filter-out $(BUILD)/main.o,$(OBJS))
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=omci_drv_call -I. -o $@ $^
 
+# The hold of the measured alarms, second by second with no clock.
+$(BUILD)/alarm_hold_test: ../test/alarm_hold_test.c $(filter-out $(BUILD)/main.o,$(OBJS))
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=omci_drv_call_quiet -Wl,--wrap=frames_note -Wl,--wrap=snapshot_save -I. -o $@ $^
+
 $(BUILD)/omci_mib.o: ../generated/omci_mib.c ../generated/omci_mib.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -179,7 +183,7 @@ size: cap
 	@$(RUN) sh -c 'ls -l $(BIN); $(CROSS)size $(BIN)'
 
 test: image
-	$(RUN) make IN_CONTAINER=1 $(BUILD)/extvlan_test $(BUILD)/mcastvlan_test $(BUILD)/downstream_ownership_test $(BUILD)/service_ownership_test $(BUILD)/mib_sync_test $(BUILD)/qos_check_test $(BUILD)/io_sink_test $(BUILD)/snapshot_check_test
+	$(RUN) make IN_CONTAINER=1 $(BUILD)/extvlan_test $(BUILD)/mcastvlan_test $(BUILD)/downstream_ownership_test $(BUILD)/service_ownership_test $(BUILD)/mib_sync_test $(BUILD)/qos_check_test $(BUILD)/io_sink_test $(BUILD)/snapshot_check_test $(BUILD)/alarm_hold_test
 	@$(RUN) qemu-mips-static $(BUILD)/extvlan_test
 	@$(RUN) qemu-mips-static $(BUILD)/mcastvlan_test
 	@$(RUN) qemu-mips-static $(BUILD)/downstream_ownership_test
@@ -188,6 +192,7 @@ test: image
 	@$(RUN) qemu-mips-static $(BUILD)/mib_sync_test
 	@$(RUN) qemu-mips-static $(BUILD)/io_sink_test
 	@$(RUN) qemu-mips-static $(BUILD)/snapshot_check_test
+	@$(RUN) qemu-mips-static $(BUILD)/alarm_hold_test
 
 clean:
 	rm -rf $(BUILD)

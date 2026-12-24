@@ -161,6 +161,7 @@ daemon that decides whether the OLT sees a working ONU.
     omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state] [-g file]
           [-o file] [-l file] [-m file] [-n file] [-p file] [-t file]
           [-u file] [-i file] [-j seconds] [-k pid]
+          [-A seconds]
 
     -a          program the switch (apply mode); without it, dry run
     -r          restart: first remove every bridge connection a previous
@@ -194,6 +195,8 @@ daemon that decides whether the OLT sees a working ONU.
     -j seconds  how long a reload waits for O5 (default 150; test only)
     -k pid      the process an accepted OLT Reboot signals instead of
                 init (test only)
+    -A seconds  how long a measured alarm must be over before it is cleared
+                (default 300; test only)
     -f          start even if a live process holds redirect type 1
     -h          this text; starts nothing
 
@@ -248,6 +251,18 @@ assignment, a deallocation, a re-ranging) the whole upstream is
 reprogrammed a quiet second later; any other change reprograms only the
 T-CONTs, queues and flows it changed (docs/SWITCH.md, upstream PON queues).
 `omcli tcont` shows each binding and where it came from.
+
+The ANI-G alarms made from a measurement (low and high received power, low
+and high transmit power, laser bias current) are told to the OLT only when
+the condition has stayed for 3 s, and cleared only when it has been gone for
+300 s. A value that sits at its limit is then one standing alarm instead of
+hundreds of messages, and the first second of O5, which can still read a
+laser that was off, raises none. G.988 clause 7.2 asks for such a hold in the
+ONU and leaves the times to it. The other alarms are told in the second they are
+seen: signal fail and degrade, the host link down, a lost multicast group and
+the threshold crossing alerts. The limits are the OLT's, or the defaults of
+the stock firmware. Get All Alarms answers what was told, so a condition
+still in its hold is not in it.
 
 It logs every OMCI frame in and out (`<-` / `->` lines) and every driver
 call to `/var/log/omcid.log`, about 1.7 MB a day on a busy OLT before the

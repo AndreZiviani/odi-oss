@@ -11,6 +11,10 @@
 # and -l, as in live-test.sh. With no line side an autonomous message is
 # printed as "=> <frame>" (a reply as "-> ").
 #
+# The ANI-G alarms made from the DDM (powers, bias current) are raised after
+# 3 s and cleared after 300 s (respond/alarm.c); -A 2 makes that 2 s to clear
+# here. test/alarm_hold_test.c has the shipped times, second by second.
+#
 # Run from src/omci, inside the toolchain image (make test-omci-alarms):
 #   docker run --rm -v "$PWD/../..":/src -w /src/src/omci "$(../../toolchain/image.sh diag)" \
 #          sh alarms-test.sh
@@ -65,7 +69,7 @@ printf '1\n' > /tmp/alarms-link
 
 log=/tmp/omcid-alarms.log
 : > "$log"
-$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -A 2 -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
 pid=$!
 omcid_up "$log"
 sleep 3
@@ -136,7 +140,7 @@ need "$log" "^$(alarm 0107 8001 80 04)" 10
 # 1.7 uW (-27.7 dBm) is inside the threshold but within its 0.5 dB band:
 # the alarm holds. 3.5 uW (-24.6 dBm) clears it.
 printf '17 5000\n' > /tmp/omcid-ddm
-sleep 3
+sleep 5
 check "a level just inside the threshold does not clear it (0.5 dB band)" \
       "$(count "$(alarm 0107 8001 00)")" "0"
 printf '35 5000\n' > /tmp/omcid-ddm
@@ -154,7 +158,7 @@ check "an OLT low Rx threshold of -20 dBm raises the alarm at -24.6 dBm" \
 # the alarm table still moves, the notification does not go.
 send 0111 48 0107 8001 "018001ff"
 printf '1000 5000\n' > /tmp/omcid-ddm
-sleep 3
+sleep 5
 check "ARC on: a cleared alarm is not notified" \
       "$(count "$(alarm 0107 8001 00 07)")" "0"
 send 0112 4b 0002 0000 ""
@@ -197,7 +201,7 @@ check "the kernel's SF and SD lines: ANI-G alarms 2 and 3" \
 # raises alarm 6, the high flag (0x08) keeps it, no flag clears it.
 n=$(count '=> ')
 printf '1000 5000 128\n' > /tmp/omcid-ddm
-sleep 3
+sleep 6
 check "a module flag that is not about the bias raises nothing" "$(count '=> ')" "$n"
 printf '1000 5000 4\n' > /tmp/omcid-ddm
 need "$log" "^$(alarm 0107 8001 32 02)" 10

@@ -56,8 +56,15 @@
  * what it was told. A change is notified unless the stock stack would
  * suppress it: the ONU-G or the entity's circuit pack is locked, the entity's
  * ARC is on, or (PPTP) the port itself is locked. The bitmap changes either
- * way. A received power sitting on a threshold would flap once a second, so
- * an optical alarm clears only 0.5 dB inside its threshold.
+ * way.
+ *
+ * A value that sits on its threshold must not flap. An optical power counts
+ * as back in range only 0.5 dB inside its threshold, and the alarms made
+ * from a measurement (ANI-G 0, 1, 4, 5 and 6) are held both ways, see
+ * RAISE_HOLD_S. The others are not held: SF and SD are what the kernel made
+ * of its own window of bit errors, LAN-LOS is a link that is down, the
+ * lost multicast group has the 10 s of igmpd, and a threshold crossing
+ * alert stays up to the end of its interval anyway.
  *
  * AVCs are change-driven: once a second, every attribute the model flags as
  * raising an AVC, of every entity the ONU creates itself, is compared with
@@ -85,6 +92,31 @@
 #define AVC_VAL_MAX      25          /* the contents after the mask, less one */
 #define ARC_MAX          8
 #define OPT_HYST         250         /* 0.5 dB in 0.002 dB steps */
+
+/* The hold of the measured alarms, in evaluations, which come once a second:
+ * how long a condition must stay before it is raised, and be gone before it
+ * is cleared. G.988 clause 7.2 has the ONU do this, names 2.5 +/- 0.5 s and
+ * 10.5 +/- 0.5 s as typical and leaves the times to the vendor.
+ *
+ * Raise: 3 s, the typical value. The first second of O5 can still read the
+ * powers and the bias current of a laser that was off, and that is not told
+ * to the OLT.
+ *
+ * Clear: 300 s, because 10 s does not stop a flap. On a line with the
+ * transmit power at its limit the alarm went up 651 times in 22 hours, for
+ * 24 s in the median, and came back within 194 s nine times out of ten. The
+ * same 22 hours with these holds are 33 messages instead of 1301; with 10 s
+ * to clear they are 1087, with 60 s 583. An alarm that is over is told up to
+ * 5 minutes late. A 60 s hold before the raise would make the 33
+ * messages 31. */
+#define RAISE_HOLD_S     3
+#define CLEAR_HOLD_S     300
+#define HELD_BITS        8           /* the held alarms are in bitmap byte 0 */
+
+/* What a measurement says of its alarm, besides 1 (over the limit) and 0
+ * (back in range). */
+#define LVL_BAND         (-1)        /* inside the limit by less than 0.5 dB */
+#define LVL_UNREAD       (-2)
 
 #define ALM_ANIG_LOW_RX   0
 #define ALM_ANIG_HIGH_RX  1
@@ -114,6 +146,7 @@ struct alm {
 	uint16_t cls, inst;
 	uint8_t bits[ALM_BYTES];
 	uint8_t pending;             /* changed, not yet notified */
+	uint16_t run[HELD_BITS];     /* bit_hold(): evaluations against the bit */
 };
 
 struct avc {
@@ -148,6 +181,7 @@ static struct { uint16_t cls, inst; uint8_t bits[ALM_BYTES]; } snap[ALM_MAX];
 static unsigned snap_n;
 
 unsigned long notify_sent;
+unsigned alarm_clear_hold_s = CLEAR_HOLD_S;
 
 static long now_s(void)
 {
@@ -251,6 +285,35 @@ static void bit_put(struct alm *a, unsigned n, int on)
 	alm_dirty = 1;
 }
 
+/* bit_put() for a measured alarm, after its hold. Any reading over the limit
+ * starts the clear hold again. In the 0.5 dB band the alarm is neither over
+ * nor back: that ends a raise hold, and a clear hold that has begun goes on.
+ * A failed read says nothing, so either hold starts again. */
+static void bit_hold(struct alm *a, unsigned n, int lvl)
+{
+	int up = bit_get(a, n);
+
+	if (lvl == LVL_BAND && up && a->run[n])
+		lvl = 0;
+	if (lvl < 0 || lvl == up) {
+		a->run[n] = 0;
+		return;
+	}
+	/* The first of them starts the hold: N seconds are N + 1 readings. */
+	if (++a->run[n] <= (up ? alarm_clear_hold_s : RAISE_HOLD_S))
+		return;
+	a->run[n] = 0;
+	bit_put(a, n, lvl);
+}
+
+/* Every hold starts again: out of O5, and when the bitmaps are made anew. */
+static void holds_restart(void)
+{
+	for (unsigned i = 0; i < alm_n; i++)
+		for (unsigned n = 0; n < HELD_BITS; n++)
+			alm[i].run[n] = 0;
+}
+
 /* ------------------------------------------------------------- the inputs */
 
 /* The SFF-8472 word of a DDM type, as omcimsg.c reads it, through the call
@@ -274,7 +337,7 @@ static int ddm_poll_dbm(unsigned type, int32_t *out)
 
 /* The module's laser bias alarm: 1 when A2h byte 112 says the bias current
  * is above its high alarm limit (bit 3) or under its low one (bit 2), 0 when
- * neither, -1 when the flags cannot be read (nothing then changes). The
+ * neither, LVL_UNREAD when the flags cannot be read (nothing then changes). The
  * answer of DDM selector 7 holds A2h 110-117 from buffer byte 4, so byte
  * 112 is byte 6. */
 #define DDM_ALARM_STATUS      7
@@ -290,7 +353,7 @@ static int ddm_poll_bias_alarm(void)
 		buf[i] = 0;
 	buf[3] = DDM_ALARM_STATUS;
 	if (omci_drv_call_quiet(10, buf, sizeof buf) != 0)
-		return -1;
+		return LVL_UNREAD;
 	return (buf[A2_ALARM_BYTE] & (A2_ALARM_BIAS_HIGH | A2_ALARM_BIAS_LOW)) != 0;
 }
 
@@ -317,10 +380,22 @@ static int signal_state(const char *buf, int n, char which)
 	return -1;
 }
 
+/* A power against its limit, in 0.002 dB: under a low one, over a high one. */
+static int lvl_low(int32_t v, int32_t limit)
+{
+	return v < limit ? 1 : v >= limit + OPT_HYST ? 0 : LVL_BAND;
+}
+
+static int lvl_high(int32_t v, int32_t limit)
+{
+	return v > limit ? 1 : v <= limit - OPT_HYST ? 0 : LVL_BAND;
+}
+
 /* ANI-G: the optical thresholds as stock evaluates them, in 0.002 dB. */
 static void eval_anig(struct alm *a, const char *proc, int pn)
 {
-	int32_t rx, tx;
+	int32_t rx = 0, tx = 0;
+	int rx_ok, tx_ok;
 	uint8_t lo = attr_u8(a->cls, a->inst, ANIG_LOW_RX_THR);
 	uint8_t hi = attr_u8(a->cls, a->inst, ANIG_UPP_RX_THR);
 	uint8_t tlo = attr_u8(a->cls, a->inst, ANIG_LOW_TX_THR);
@@ -334,23 +409,13 @@ static void eval_anig(struct alm *a, const char *proc, int pn)
 		tlo = attr_u8(a->cls, a->inst, ANIG_LOW_RX_DFL + 2);
 	if (thi == ANIG_TX_THR_DEFAULT)
 		thi = attr_u8(a->cls, a->inst, ANIG_LOW_RX_DFL + 3);
-	if (ddm_poll_dbm(6, &rx) == 0) {
-		int32_t l = -(int32_t)lo * 250, h = -(int32_t)hi * 250;
-
-		bit_put(a, ALM_ANIG_LOW_RX, rx < l ? 1 :
-			rx >= l + OPT_HYST ? 0 : -1);
-		bit_put(a, ALM_ANIG_HIGH_RX, rx > h ? 1 :
-			rx <= h - OPT_HYST ? 0 : -1);
-	}
-	if (ddm_poll_dbm(5, &tx) == 0) {
-		int32_t l = (int32_t)(int8_t)tlo * 250, h = (int32_t)(int8_t)thi * 250;
-
-		bit_put(a, ALM_ANIG_LOW_TX, tx < l ? 1 :
-			tx >= l + OPT_HYST ? 0 : -1);
-		bit_put(a, ALM_ANIG_HIGH_TX, tx > h ? 1 :
-			tx <= h - OPT_HYST ? 0 : -1);
-	}
-	bit_put(a, ALM_ANIG_BIAS, ddm_poll_bias_alarm());
+	rx_ok = ddm_poll_dbm(6, &rx) == 0;
+	tx_ok = ddm_poll_dbm(5, &tx) == 0;
+	bit_hold(a, ALM_ANIG_LOW_RX, rx_ok ? lvl_low(rx, -(int32_t)lo * 250) : LVL_UNREAD);
+	bit_hold(a, ALM_ANIG_HIGH_RX, rx_ok ? lvl_high(rx, -(int32_t)hi * 250) : LVL_UNREAD);
+	bit_hold(a, ALM_ANIG_LOW_TX, tx_ok ? lvl_low(tx, (int32_t)(int8_t)tlo * 250) : LVL_UNREAD);
+	bit_hold(a, ALM_ANIG_HIGH_TX, tx_ok ? lvl_high(tx, (int32_t)(int8_t)thi * 250) : LVL_UNREAD);
+	bit_hold(a, ALM_ANIG_BIAS, ddm_poll_bias_alarm());
 	bit_put(a, ALM_ANIG_SF, signal_state(proc, pn, 'f'));
 	bit_put(a, ALM_ANIG_SD, signal_state(proc, pn, 'd'));
 }
@@ -564,6 +629,7 @@ void alarm_init(void)
 				avc_n++;
 			}
 	}
+	holds_restart();
 	avc_baseline();
 	was_o5 = 0;
 }
@@ -622,7 +688,8 @@ void alarm_pm_forget(uint16_t cls, uint16_t inst)
 /* MIB reset: every alarm bitmap starts clear, as the stock stack recreates
  * the tables, and the sequence number starts again at 1 (G.988; the stock
  * stack resets it on Get All Alarms only). The conditions that still hold
- * are declared again at the next evaluation. The AVC values are taken as
+ * are declared again at the next evaluation, the measured ones after their
+ * hold. The AVC values are taken as
  * they now stand, without the stock flood. The kernel's SF/SD thresholds go
  * back to their defaults with the ANI-G's, as the stock ANI-G create sends
  * them (AnigDrvCfg). */
@@ -639,6 +706,7 @@ void alarm_mib_reset(void)
 			alm[i].bits[b] = 0;
 		alm[i].pending = 0;
 	}
+	holds_restart();
 	for (unsigned i = 0; i < arc_n; i++)
 		arc[i].armed = 0;
 	snap_n = 0;
@@ -671,6 +739,7 @@ void alarm_tick(void)
 	sent_this_s = 0;
 	if (st != 5) {
 		was_o5 = 0;
+		holds_restart();
 		return;
 	}
 	if (!was_o5) {
@@ -722,7 +791,8 @@ void alarm_tick(void)
 	}
 }
 
-/* The alarm state for the snapshot, and back from it. An entity the
+/* The alarm state for the snapshot, and back from it. A hold is not part of
+ * it: the bitmap is what the OLT was told, and a hold starts again. An entity the
  * snapshot names that this omcid has not created yet (the multicast profile
  * is made at the first evaluation) is added, as long as there is room. */
 void alarm_state_get(struct alarm_state *s)
@@ -764,6 +834,7 @@ void alarm_state_put(const struct alarm_state *s)
 			alm[i].bits[b] = s->alm[k].bits[b];
 		alm[i].pending = 0;
 	}
+	holds_restart();
 	snap_n = s->nsnap < ALM_MAX ? s->nsnap : ALM_MAX;
 	for (unsigned i = 0; i < snap_n; i++) {
 		snap[i].cls = s->snap[i].cls;

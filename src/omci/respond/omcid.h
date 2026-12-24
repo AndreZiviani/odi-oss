@@ -669,6 +669,8 @@ void ev_tick(void);
  * snapshot. See alarm.c. */
 void alarm_init(void);
 void alarm_tick(void);
+/* How long a measured alarm must be over before it is cleared (alarm.c). */
+extern unsigned alarm_clear_hold_s;
 /* Performance monitoring history data (pm.c): the 15-minute intervals and
  * ME 312, 341, 267, 24, 296, 321, 322 and 334 on them. pm_attr answers a PM attribute from them, 1 when it is
  * one; pm_view(1) makes the calls that follow answer the interval in
