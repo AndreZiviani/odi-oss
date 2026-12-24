@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- Register names, no change in what is written: `0x011058` to `0x011068`
+  were named as slots of a DSCP remark table and are the IGMP and MLD control
+  words (one for the switch, one a port). `0xf02144` bit 0 is the valid bit
+  of upstream flow 64, the OMCI flow, not of a second PON stream.
+  `docs/SWITCH.md` now says that a boot ends with ACL lookup on all four
+  ports (`0xf`), not the `0x5` of the platform step alone.
+
+- UNI egress rate on port 0: setting it now replaces the whole rate field
+  of the second shaper register `0x02d8b8` (19 bits). Bit 18 was left as it
+  was. No rate was wrong because of it: the register reads
+  `0x0004ffff` (bit 18 set) before its first write, but the boot writes the
+  whole word with that bit clear, and nothing sets it later.
+  `docs/SWITCH.md` gave the boot value, `0x0003ffff`, as the reset value.
+
 - NIC driver: the optional second receive ring for OMCI frames
   (`odi_nic.omci_ring`, off by default) is gone, with its lines in
   `/proc/odi_nic` (`omci_ring`, `rx1_taken`, `rx2_taken`, `rx2_other`). In a

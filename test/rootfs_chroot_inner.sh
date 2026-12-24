@@ -311,7 +311,7 @@ chmod +x "$R/stubdiag"
 cp "$R/bin/diag" "$R/bin/diag.real" 2>/dev/null
 cp "$R/stubdiag" "$R/bin/diag"
 # The Fiber 1G state as read off isp1 2026-09-15, with both diags, plus
-# 0x21808 at its reset value (bit 8 clear) and 0x2d8b8 at its reset value
+# 0x21808 at its reset value (bit 8 clear) and 0x2d8b8 at its boot value
 # (bit 19 clear), which Fiber 1G compares.
 fiber1g() {
 	cat > "$R/var/tmp/regs" <<'REGS'

@@ -133,6 +133,9 @@ reg 0x011054 PORT_OUT_DROP     0:0=DROP_ON
 # l2-table get arp-usage-as-known / cam full-act; IPMC_ON_GROUP: IPv4
 # multicast looked up on the group address rather than MAC + VID/FID
 reg 0x017000 L2_LOOKUP_SETUP   28:28=ARP_AS_KNOWN 29:29=CAM_FULL_ACTION 23:23=IPMC_ON_GROUP 22:22=AGE_ON_LINK_DOWN 21:21=CAM_OFF 20:0=AGE_TICKS
+# IGMP and MLD control frames, switch-wide: trap priority, and whether they
+# pass port isolation and VLAN membership (believed; the boot replay writes 0)
+reg 0x011058 IGMP_SETUP        7:5=TRAP_PRIORITY 4:4=ISOLATION_LEAK 3:3=VLAN_LEAK 2:2=STORM_FILTER_OFF
 # per port: what the switch does with IGMP/MLD control frames, 0 forward,
 # 1 drop, 2 trap to the CPU (the stock init writes 0x400: data on, all forward)
 reg 0x01105c IGMP_PORT_ACTION  10:10=MCAST_DATA_ON 9:8=MLD2 7:6=MLD1 5:4=IGMP3 3:2=IGMP2 1:0=IGMP1

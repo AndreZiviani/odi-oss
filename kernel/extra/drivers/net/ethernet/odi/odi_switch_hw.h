@@ -171,7 +171,7 @@ static inline uint32_t ODI_SW_HOST_FIBER_CTRL_AUTONEG_RESTART_SET(uint32_t reg, 
 	return (reg & ~(0x1U << 9)) | ((val & 0x1U) << 9);
 }
 
-/* ---- Frame length, DSCP remark */
+/* ---- Frame length, IGMP and MLD control */
 
 /* PORT_MAX_FRAME_SEL: 0x011008, one word per port -- which max-length
  * profile each link speed checks frames against
@@ -198,15 +198,18 @@ static inline uint32_t ODI_SW_MAX_FRAME_LEN_1_BYTES_SET(uint32_t reg, uint32_t v
 	return (reg & ~(0x3fffU << 0)) | ((val & 0x3fffU) << 0);
 }
 
-/* DSCP_REMARK_MAP: 0x01101c, array 0..63 -- DSCP value per internal
- * priority entry
+/* IGMP_SETUP: 0x011058, the switch-wide setup word of IGMP and MLD control
+ * frames (trap priority, VLAN and isolation exceptions; believed, not
+ * measured on a stick). Only ever written 0.
  */
-#define ODI_SW_DSCP_REMARK_MAP_BASE	0x1101cU
-#define ODI_SW_DSCP_REMARK_MAP(n)	(ODI_SW_DSCP_REMARK_MAP_BASE + 4U * (uint32_t)(n))	/* slots used: 15,16,17,18,19 of 0..63 */
-static inline uint32_t ODI_SW_DSCP_REMARK_MAP_DSCP_SET(uint32_t reg, uint32_t val)
-{
-	return (reg & ~(0x3fU << 0)) | ((val & 0x3fU) << 0);
-}
+#define ODI_SW_IGMP_SETUP_OFF		0x11058U
+
+/* IGMP_PORT_ACTION: 0x01105c, one word per port 0..3: what the port does with
+ * each IGMP and MLD version, and whether it takes multicast data. The boot
+ * replay writes 0x400 to each (forward everything).
+ */
+#define ODI_SW_IGMP_PORT_ACTION_BASE	0x1105cU
+#define ODI_SW_IGMP_PORT_ACTION(n)	(ODI_SW_IGMP_PORT_ACTION_BASE + 4U * (uint32_t)(n))	/* n = the port, 0..3 */
 
 /* ---- Indirect table access, 0x012000-0x01202c */
 
@@ -328,8 +331,8 @@ static inline uint32_t ODI_SW_SVLAN_UPLINK_PORTS_UPLINK_SET(uint32_t reg, uint32
 /* ---- ACL and classification */
 
 /* ACL_PORT_ENABLE: 0x015040, 4 ports packed 1 bit each. The odi_init
- * "switch" verb clears every port; the platform init turns the UNI and
- * the PON back on.
+ * "acl" verb clears every port; the platform init turns the UNI and
+ * the PON back on, and the module-load replay after it leaves 0xf.
  */
 #define ODI_SW_ACL_PORT_ENABLE_OFF	0x15040U
 
@@ -657,13 +660,14 @@ static inline uint32_t ODI_SW_US_GEM_PORT_MAP_GEM_PORT_SET(uint32_t reg, uint32_
 #define ODI_SW_PONQ_COUNT_MASK_BASE	0xf020a8U
 #define ODI_SW_PONQ_COUNT_MASK(n)	(ODI_SW_PONQ_COUNT_MASK_BASE + 4U * (uint32_t)(n))	/* slots: 0..259, the ones used are in odi_switch_qos.c */
 
-/* PONQ_STREAM_VALID: 0xf0213c, array 0..127, one bit per row: the stream
- * gate a GEM port and T-CONT bring-up turns on before traffic flows and
- * clears at teardown, where the stock driver writes it. This SoC has one
- * PON stream, row 2 (0xf02144 in the capture).
+/* PONQ_STREAM_VALID: 0xf0213c, the valid bits of the upstream flows 0..127,
+ * 32 a word (PON_SIDVALID in odi_switch_qos.c is the same words). Flow 64
+ * carries OMCI: bit 0 of word 2 (0xf02144). The GEM port bring-up turns it
+ * on before OMCI flows and the teardown clears it, where the stock driver
+ * writes it.
  */
 #define ODI_SW_PONQ_STREAM_VALID_BASE	0xf0213cU
-#define ODI_SW_PONQ_STREAM_VALID(n)	(ODI_SW_PONQ_STREAM_VALID_BASE + 4U * (uint32_t)(n))	/* slot used: 2 of 0..127 */
+#define ODI_SW_PONQ_STREAM_VALID(n)	(ODI_SW_PONQ_STREAM_VALID_BASE + 4U * (uint32_t)(n))	/* words 0..3; word 2 used by the GPON code */
 static inline uint32_t ODI_SW_PONQ_STREAM_VALID_STREAM_ON_SET(uint32_t reg, uint32_t val)
 {
 	return (reg & ~(0x1U << 0)) | ((val & 0x1U) << 0);

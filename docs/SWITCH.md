@@ -182,9 +182,12 @@ the fields it owns. Board ports: UNI 0, PON 2, CPU 3; port 1 is unused.
   and that a key-only delete left a row behind the CPU port in place; the
   stick's pin is such a row. Multicast deletes (igmpd) still send the key
   alone, which was checked on a stick.
-- **acl**: `ACL_PORT_ENABLE`, one bit per port. The `switch` verb clears
-  every port; the stock stick reads `0x5` (UNI and PON). Two writes, one per
-  port, as the stock module load makes them.
+- **acl**: `ACL_PORT_ENABLE`, one bit per port. The `acl` verb clears
+  every port; this step turns on the UNI and the PON (`0x5`, the value read
+  on the stock stick), two writes, one per port, as the stock module load
+  makes them. That is not the final value: the module-load replay, later in
+  the same boot step, writes the whole word again (`0x1`, `0x3`, `0xb`, then
+  `0xf`), and a boot ends with all four ports on.
 - **vlan**: `VLAN_SETUP.FILTER_ON = 0`, `PORT_VLAN_INDEX` words 0 and 1
   written 0 (a plain write of the whole word, no read-modify-write; each
   word holds two ports, 12 bits each, so this is the PVID of all four
@@ -581,7 +584,7 @@ chip:
   implementation's board), so both are written, the override bit (bit 19)
   left as it is: `host-serdes.sh` owns it, and sets it while the host
   SerDes is in 2500BASE-X or HiSGMII (see "Host port SerDes mode"). "No
-  limit" is exactly the reset rate bits. A rate below 1 Mbit/s is
+  limit" is exactly the rate bits the boot leaves. A rate below 1 Mbit/s is
   refused and the port keeps its previous one: such a descriptor is not a
   service plan, and a limit that low would cut the host and the stick's own
   management off, so a refusal fails open. The rate unit of the driver
@@ -1006,9 +1009,9 @@ fixed template: it is idempotent.
 - Around them: `VLAN_SETUP` stepped through a fixed series of values,
   four `VLAN_ACCEPT_FRAMES`/`VLAN_INGRESS_CHECK`/`PORT_VLAN_INDEX`
   triplets, the egress tag group, two passes of the reserved-multicast
-  (`LINK_MCAST`) block with the DSCP remark and IPMC leak writes between
-  them, `PROTO_VLAN_GROUP(0..3)` twice each and the 16 `PORT_PROTO_VLAN`
-  slots. The capture addresses 0x013008 through the macro for
+  (`LINK_MCAST`) block with the IGMP setup word (`0x011058`) and IPMC leak
+  writes between them, `PROTO_VLAN_GROUP(0..3)` twice each and the 16
+  `PORT_PROTO_VLAN` slots. The capture addresses 0x013008 through the macro for
   `VLAN_ACCEPT_FRAMES(2)`; the register there is `VLAN_SETUP`, whose four
   fields decode the values written.
 
@@ -1815,8 +1818,9 @@ leaves it at its reset value), so no change out of HiSGMII leaves it set.
 Just before it, the sequence sets or clears bit 19 of `0x02d8b8`, the 2.5G
 override of the second egress shaper register of the host port ("UNI
 limits"): set in 2500BASE-X and HiSGMII, clear in Fiber 1G. The register
-resets to `0x0003ffff` (bit 19 clear). Reported on an HSGQ v08 in a MikroTik
-RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
+reads `0x0004ffff` before its first write (two stock boot captures) and the
+boot replay writes `0x0003ffff`; bit 19 is clear in both.
+Reported on an HSGQ v08 in a MikroTik RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
 1.8 to 2 Gbit/s bursts and the PON port logged about 48 000
 `dot1dTpPortInDiscards` over two speed tests, capping the download at about
 1.5 to 1.8 Gbit/s; with `0x000bffff` set at run time there were no drops and
@@ -1843,7 +1847,7 @@ the HSGQ one the table follows (read from the kernel; not tried).
 | 12 | 0x214 bits 15, 13, 8 and [4:0] := the mode (RMW, mask 0xa11f) | 0x4 | 0x16 | 0x112 (`PHY_SIDE_SEL` bit 8 and 0x12) |
 | 13 | `PHY_PATCH_STATUS` 0x110 `PATCH_DONE` bit 0 := 1 (RMW) | same | same | same |
 | -- | 0x21500 := 0x10, then 0x30, then 0: a receive pulse | -- | written | written |
-| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff out of reset) | 0, written only when it reads 1 | 1 | 1 |
+| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff from the boot replay) | 0, written only when it reads 1 | 1 | 1 |
 | -- | `HOST_LANE_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 |
 
 What the boot compares, before writing anything and after: the words of

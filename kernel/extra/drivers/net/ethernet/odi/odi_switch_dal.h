@@ -352,7 +352,7 @@ void odi_sw_ponq_read(struct odi_sw_ponq_regs *r);
 /* cmd 25, downstream side (despite the name): the DS GEM port CAM row and
  * TRAFFIC_CFG of slot idx (odi_switch_gpon_ds_port_write()), the slot
  * record, and the AES bit when an Encrypted_Port-ID for the port came
- * before it. traffic_cfg: FLAGS, 3 for the OMCI/broadcast GEM port, 2 for
+ * before it. traffic_cfg: FLAGS, 3 for a multicast GEM port, 2 for
  * data. Returns 0, or -ETIMEDOUT when the CAM write did not complete; no
  * slot is recorded and no AES bit set then. A slot past
  * ODI_SWITCH_DS_SLOT_COUNT is written but not recorded, and logged as an
