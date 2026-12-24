@@ -310,7 +310,9 @@ steps, running concurrently with the respawn entries just started.
     write `laser unverified`, which lights the laser whatever the id says;
     `optics.off` skips the verb and leaves it off. `/proc/odi_gpon/status`
     shows the result as `laser on X ldd_id Y unverified Z` (`ldd_id` -1: no
-    answer). The order is fixed by the hardware.
+    answer). Once the laser is on, writing `laser` again does nothing, and
+    in Emergency Stop (O7) it does not switch the laser back on. The order
+    is fixed by the hardware.
     The switch init deactivates the ONU, so the activation steps come
     after it (with the switch init last, the ONU stayed in O1); the switch
     init is the `switch_init` write of `/proc/odi_omci`: the platform

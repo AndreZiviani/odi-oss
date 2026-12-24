@@ -44,11 +44,6 @@ enum action_kind {
 	ACT_SET_EQD,
 	ACT_SET_UPSTREAM_OVERHEAD,
 	ACT_SEND_US_PLOAM,
-	ACT_START_TO1,
-	ACT_STOP_TO1,
-	ACT_START_TO2,
-	ACT_STOP_TO2,
-	ACT_LASER_ENABLE,
 	ACT_NEW_KEY,
 	ACT_LOAD_KEY,
 	ACT_SWITCH_KEY,
@@ -131,26 +126,6 @@ static void cb_send_us_ploam(void *ctx, const struct odi_gpon_ploam *msg)
 {
 	rec_push((struct recorder *)ctx, ACT_SEND_US_PLOAM, msg->type, msg->onu_id, msg, NULL);
 }
-static void cb_start_to1(void *ctx)
-{
-	rec_push((struct recorder *)ctx, ACT_START_TO1, 0, 0, NULL, NULL);
-}
-static void cb_stop_to1(void *ctx)
-{
-	rec_push((struct recorder *)ctx, ACT_STOP_TO1, 0, 0, NULL, NULL);
-}
-static void cb_start_to2(void *ctx)
-{
-	rec_push((struct recorder *)ctx, ACT_START_TO2, 0, 0, NULL, NULL);
-}
-static void cb_stop_to2(void *ctx)
-{
-	rec_push((struct recorder *)ctx, ACT_STOP_TO2, 0, 0, NULL, NULL);
-}
-static void cb_laser_enable(void *ctx, int enable)
-{
-	rec_push((struct recorder *)ctx, ACT_LASER_ENABLE, (uint32_t)enable, 0, NULL, NULL);
-}
 /* What the next new_key() call hands the FSM, as the kernel RNG would. */
 static uint8_t next_key[16];
 
@@ -187,11 +162,6 @@ static const struct odi_gpon_fsm_ops test_ops = {
 	.set_eqd = cb_set_eqd,
 	.set_upstream_overhead = cb_set_upstream_overhead,
 	.send_us_ploam = cb_send_us_ploam,
-	.start_to1 = cb_start_to1,
-	.stop_to1 = cb_stop_to1,
-	.start_to2 = cb_start_to2,
-	.stop_to2 = cb_stop_to2,
-	.laser_enable = cb_laser_enable,
 	.new_key = cb_new_key,
 	.load_key = cb_load_key,
 	.switch_key = cb_switch_key,
@@ -460,7 +430,7 @@ static void fsm_setup(struct odi_gpon_fsm *fsm, struct recorder *rec)
 }
 
 /* Drives fsm from O1 all the way to O5, per G.984.3 Table 10-1: LOS_CLEAR
- * (O1->O2), Upstream_Overhead (O2->O3, starts TO1), the bandwidth-map
+ * (O1->O2), Upstream_Overhead (O2->O3), the bandwidth-map
  * SN-request grant abstraction (O3, produces nothing -- see
  * ds_sn_request_grant() own comment), Assign_ONU-ID (O3->O4), Ranging_Time
  * (O4->O5).
@@ -493,8 +463,8 @@ static void test_activation_scenario(void)
 {
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
-	int i_overhead, i_to1_start, i_o3, i_onu_id, i_o4;
-	int i_stop_to1, i_eqd, i_flush, i_o5, i_link_up;
+	int i_overhead, i_o3, i_onu_id, i_o4;
+	int i_eqd, i_flush, i_o5, i_link_up;
 
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
@@ -502,15 +472,12 @@ static void test_activation_scenario(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O5, "activation scenario ends in O5");
 	CHECK(fsm.onu_id == TEST_ASSIGNED_ONU_ID, "the OLT-assigned ONU-ID stuck");
 
-	/* Upstream_Overhead: set_upstream_overhead, start_to1, => O3, all
+	/* Upstream_Overhead: set_upstream_overhead, => O3, both
 	 * from the one message (G.984.3 Table 10-1 own Standby row).
 	 */
 	i_overhead = find_action(&rec, 0, ACT_SET_UPSTREAM_OVERHEAD);
 	CHECK(i_overhead >= 0, "Upstream_Overhead produced a set_upstream_overhead action");
-	i_to1_start = find_action(&rec, (unsigned int)(i_overhead + 1), ACT_START_TO1);
 	i_o3 = find_action(&rec, (unsigned int)(i_overhead + 1), ACT_SET_STATE);
-	CHECK(i_to1_start >= 0 && i_o3 >= 0 && i_to1_start < i_o3,
-	      "Upstream_Overhead starts TO1 before the O2->O3 transition");
 	CHECK(i_o3 >= 0 && rec.log[i_o3].a == ODI_GPON_STATE_O3,
 	      "Upstream_Overhead own transition sets state O3");
 
@@ -531,16 +498,15 @@ static void test_activation_scenario(void)
 	CHECK(i_o4 >= 0 && rec.log[i_o4].a == ODI_GPON_STATE_O4,
 	      "the ONU-ID write is followed by the O3->O4 transition");
 
-	/* Ranging_Time: stop_to1, set_eqd, flush, => O5, link up, in order. */
-	i_stop_to1 = find_action(&rec, (unsigned int)(i_o4 + 1), ACT_STOP_TO1);
+	/* Ranging_Time: set_eqd, flush, => O5, link up, in order. */
 	i_eqd = find_action(&rec, (unsigned int)(i_o4 + 1), ACT_SET_EQD);
 	i_flush = find_action(&rec, (unsigned int)(i_o4 + 1), ACT_FLUSH_US_PLOAM_BUF);
 	i_o5 = find_action(&rec, (unsigned int)(i_o4 + 1), ACT_SET_STATE);
 	i_link_up = find_action(&rec, (unsigned int)(i_o4 + 1), ACT_LINK_FORCE_UP);
 
-	CHECK(i_stop_to1 >= 0 && i_eqd >= 0 && i_flush >= 0 && i_o5 >= 0 && i_link_up >= 0,
-	      "Ranging_Time produces stop_to1, set_eqd, flush, set_state(O5) and link_force_up");
-	CHECK(i_stop_to1 < i_eqd && i_eqd < i_flush && i_flush < i_o5 && i_o5 < i_link_up,
+	CHECK(i_eqd >= 0 && i_flush >= 0 && i_o5 >= 0 && i_link_up >= 0,
+	      "Ranging_Time produces set_eqd, flush, set_state(O5) and link_force_up");
+	CHECK(i_eqd < i_flush && i_flush < i_o5 && i_o5 < i_link_up,
 	      "Ranging_Time own O4->O5 actions run in this driver own documented order");
 	CHECK(rec.log[i_o5].a == ODI_GPON_STATE_O5, "the O4->O5 transition sets state O5");
 	CHECK(rec.log[i_link_up].a == 1U, "the port link is forced up entering O5");
@@ -553,7 +519,7 @@ static void test_to1_timeout_reverts(void)
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
 	struct odi_gpon_ploam msg;
-	int i_stop, i_state;
+	int i_state;
 
 	fsm_setup(&fsm, &rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_ACTIVATE, NULL);
@@ -566,9 +532,7 @@ static void test_to1_timeout_reverts(void)
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_TO1_EXPIRE, NULL);
 
 	CHECK(fsm.state == ODI_GPON_STATE_O2, "TO1 expiry in O3 reverts to O2 (Table 10-1)");
-	i_stop = find_action(&rec, 0, ACT_STOP_TO1);
 	i_state = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_stop >= 0, "TO1 expiry stops the TO1 timer");
 	CHECK(i_state >= 0 && rec.log[i_state].a == ODI_GPON_STATE_O2,
 	      "TO1 expiry writes state O2");
 
@@ -588,7 +552,7 @@ static void test_deactivate(void)
 {
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
-	int i_link_down, i_laser_off, i_onu_id, i_state;
+	int i_link_down, i_onu_id, i_state;
 
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
@@ -597,18 +561,16 @@ static void test_deactivate(void)
 	rec_reset(&rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_DEACTIVATE, NULL);
 
-	/* Clause 9.2.3.5 own "Effect of receipt": laser off, ONU-ID
+	/* Clause 9.2.3.5 own "Effect of receipt": ONU-ID
 	 * discarded, moves to Standby (O2) -- not O1.
 	 */
 	CHECK(fsm.state == ODI_GPON_STATE_O2, "deactivate from O5 forces O2 (Standby), not O1");
 	CHECK(fsm.onu_id == 0U, "deactivate clears the ONU-ID");
 	i_link_down = find_action(&rec, 0, ACT_LINK_FORCE_UP);
-	i_laser_off = find_action(&rec, 0, ACT_LASER_ENABLE);
 	i_onu_id = find_action(&rec, 0, ACT_SET_ONU_ID);
 	i_state = find_action(&rec, 0, ACT_SET_STATE);
 	CHECK(i_link_down >= 0 && rec.log[i_link_down].a == 0U,
 	      "deactivate from O5 forces the port link down");
-	CHECK(i_laser_off >= 0 && rec.log[i_laser_off].a == 0U, "deactivate switches the laser off");
 	CHECK(i_onu_id >= 0 && rec.log[i_onu_id].a == ODI_GPON_ONU_ID_BROADCAST,
 	      "deactivate writes the broadcast ID to hardware, not a bare 0"
 	      " (every capture shows 0xff, never 0x00, as the unassigned ONU-ID)");
@@ -666,7 +628,7 @@ static void test_disable_serial_number_to_o7_and_reenable(void)
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
 	struct odi_gpon_ploam msg;
-	int i_laser_off, i_state_o7, i_laser_on, i_state_o2;
+	int i_state_o7, i_state_o2;
 
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
@@ -676,10 +638,7 @@ static void test_disable_serial_number_to_o7_and_reenable(void)
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &msg);
 
 	CHECK(fsm.state == ODI_GPON_STATE_O7, "Disable_Serial_Number(disable) forces O7");
-	i_laser_off = find_action(&rec, 0, ACT_LASER_ENABLE);
 	i_state_o7 = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_laser_off >= 0 && rec.log[i_laser_off].a == 0U,
-	      "entering O7 disables the laser");
 	CHECK(i_state_o7 >= 0 && rec.log[i_state_o7].a == ODI_GPON_STATE_O7,
 	      "entering O7 writes state O7");
 	CHECK(fsm.onu_id == 0U && find_action(&rec, 0, ACT_SET_ONU_ID) >= 0 &&
@@ -691,9 +650,7 @@ static void test_disable_serial_number_to_o7_and_reenable(void)
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &msg);
 
 	CHECK(fsm.state == ODI_GPON_STATE_O2, "Disable_Serial_Number(enable) from O7 re-enables to O2");
-	i_laser_on = find_action(&rec, 0, ACT_LASER_ENABLE);
 	i_state_o2 = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_laser_on >= 0 && rec.log[i_laser_on].a == 1U, "re-enable turns the laser back on");
 	CHECK(i_state_o2 >= 0 && rec.log[i_state_o2].a == ODI_GPON_STATE_O2,
 	      "re-enable writes state O2");
 }
@@ -709,7 +666,7 @@ static void test_enable_all_serial_numbers(void)
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
 	struct odi_gpon_ploam msg;
-	int i_laser_on, i_state_o2;
+	int i_state_o2;
 
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
@@ -721,9 +678,7 @@ static void test_enable_all_serial_numbers(void)
 	msg = ds_disable_serial_number(ODI_GPON_DISABLE_SN_ENABLE_ALL, other_sn);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &msg);
 	CHECK(fsm.state == ODI_GPON_STATE_O2, "enable-all (0x0F) from O7 re-enables to O2, whatever the SN bytes");
-	i_laser_on = find_action(&rec, 0, ACT_LASER_ENABLE);
 	i_state_o2 = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_laser_on >= 0 && rec.log[i_laser_on].a == 1U, "enable-all turns the laser back on");
 	CHECK(i_state_o2 >= 0 && rec.log[i_state_o2].a == ODI_GPON_STATE_O2, "enable-all writes state O2");
 
 	/* Outside O7 it is a dash in Table 10-1. */
@@ -740,7 +695,7 @@ static void test_popup_to_o6_and_back(void)
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
 	struct odi_gpon_ploam msg;
-	int i_to2_start, i_o6, i_to2_stop, i_o5;
+	int i_o6, i_pre, i_o5;
 
 	/* G.984.3 Table 10-1: LOS/LOF from Operation (O5) is what enters
 	 * POPUP (O6), not a POPUP PLOAM -- a POPUP message is what the OLT
@@ -753,9 +708,7 @@ static void test_popup_to_o6_and_back(void)
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_LOS, NULL);
 
 	CHECK(fsm.state == ODI_GPON_STATE_O6, "LOS from O5 enters O6 (POPUP state)");
-	i_to2_start = find_action(&rec, 0, ACT_START_TO2);
 	i_o6 = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_to2_start >= 0, "entering O6 starts TO2");
 	CHECK(i_o6 >= 0 && rec.log[i_o6].a == ODI_GPON_STATE_O6, "entering O6 writes state O6");
 
 	/* A directed POPUP message (this ONU own ID) returns straight to
@@ -766,14 +719,11 @@ static void test_popup_to_o6_and_back(void)
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &msg);
 
 	CHECK(fsm.state == ODI_GPON_STATE_O5, "a directed POPUP from O6 returns to O5");
-	i_to2_stop = find_action(&rec, 0, ACT_STOP_TO2);
 	i_o5 = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_to2_stop >= 0, "leaving O6 via a directed POPUP stops TO2");
 	CHECK(i_o5 >= 0 && rec.log[i_o5].a == ODI_GPON_STATE_O5, "leaving O6 writes state O5");
 	CHECK(find_action(&rec, 0, ACT_SET_PRERANGED) < 0, "a directed POPUP keeps the ranged burst and EqD");
 
-	/* A broadcast POPUP (onu_id = 0xFF) instead sends O6 to O4 (Ranging),
-	 * starting TO1.
+	/* A broadcast POPUP (onu_id = 0xFF) instead sends O6 to O4 (Ranging).
 	 */
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
@@ -783,17 +733,16 @@ static void test_popup_to_o6_and_back(void)
 	msg = ds_popup(ODI_GPON_ONU_ID_BROADCAST);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &msg);
 	CHECK(fsm.state == ODI_GPON_STATE_O4, "a broadcast POPUP from O6 moves to O4 (Ranging)");
-	CHECK(find_action(&rec, 0, ACT_START_TO1) >= 0, "the O6->O4 broadcast-POPUP path starts TO1");
 	/* Ranged again from O4: the pre-ranged burst and the pre-assigned
 	 * delay of the Upstream_Overhead (e = 1, 0x0010 in
 	 * ds_upstream_overhead()), before the O4 state write. The ONU-ID
 	 * stays.
 	 */
-	i_to2_stop = find_action(&rec, 0, ACT_SET_PRERANGED);
+	i_pre = find_action(&rec, 0, ACT_SET_PRERANGED);
 	i_o5 = find_action(&rec, 0, ACT_SET_STATE);
-	CHECK(i_to2_stop >= 0 && rec.log[i_to2_stop].a == 0x10U,
+	CHECK(i_pre >= 0 && rec.log[i_pre].a == 0x10U,
 	      "a broadcast POPUP restores the pre-ranged burst with the pre-assigned delay");
-	CHECK(i_to2_stop >= 0 && i_o5 > i_to2_stop, "the pre-ranged burst is set before the O4 state write");
+	CHECK(i_pre >= 0 && i_o5 > i_pre, "the pre-ranged burst is set before the O4 state write");
 	CHECK(fsm.onu_id == TEST_ASSIGNED_ONU_ID, "a broadcast POPUP keeps the ONU-ID");
 
 	/* TO2 expiry (failed to reacquire sync in time) falls all the way
@@ -1064,16 +1013,15 @@ static int find_state(const struct recorder *r, unsigned int from, enum odi_gpon
 	return -1;
 }
 
-/* G.984.3 Table 10-1, "ONU detects LOS or LOF": O2 => O1; O3 stops TO1 =>
- * O1; O4 stops TO1 => O1 and gives up the ONU-ID it was ranging with
- * (the next one comes from a new Assign_ONU-ID). Every fall to O1 closes
- * the laser gate, as ACTIVATE does, so the PSync row can open it again.
+/* G.984.3 Table 10-1, "ONU detects LOS or LOF": O2 and O3 => O1;
+ * O4 => O1 and gives up the ONU-ID it was ranging with (the next one comes
+ * from a new Assign_ONU-ID).
  */
 static void test_los_before_o5_falls_to_o1(void)
 {
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
-	int i_stop, i_id, i_o1;
+	int i_id, i_o1;
 
 	fsm_setup(&fsm, &rec);
 	drive_to(&fsm, &rec, ODI_GPON_STATE_O2);
@@ -1083,18 +1031,15 @@ static void test_los_before_o5_falls_to_o1(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O1, "LOS in O2 falls back to O1 (Table 10-1)");
 	CHECK(find_state(&rec, 0, ODI_GPON_STATE_O1) >= 0, "LOS in O2 writes state O1");
 	CHECK(find_action(&rec, 0, ACT_SET_ONU_ID) < 0, "LOS in O2 has no ONU-ID to give up");
-	CHECK(find_action(&rec, 0, ACT_LASER_ENABLE) >= 0 &&
-	      rec.log[find_action(&rec, 0, ACT_LASER_ENABLE)].a == 0U, "LOS in O2 closes the laser gate");
 
 	fsm_setup(&fsm, &rec);
 	drive_to(&fsm, &rec, ODI_GPON_STATE_O3);
 	CHECK(fsm.state == ODI_GPON_STATE_O3, "setup reaches O3 before the O3 LOS test");
 	rec_reset(&rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_LOS, NULL);
-	i_stop = find_action(&rec, 0, ACT_STOP_TO1);
 	i_o1 = find_state(&rec, 0, ODI_GPON_STATE_O1);
 	CHECK(fsm.state == ODI_GPON_STATE_O1, "LOS in O3 falls back to O1 (Table 10-1)");
-	CHECK(i_stop >= 0 && i_o1 > i_stop, "LOS in O3 stops TO1, then writes O1");
+	CHECK(i_o1 >= 0, "LOS in O3 writes O1");
 	CHECK(find_action(&rec, 0, ACT_SET_ONU_ID) < 0, "LOS in O3 has no ONU-ID to give up");
 
 	fsm_setup(&fsm, &rec);
@@ -1103,13 +1048,11 @@ static void test_los_before_o5_falls_to_o1(void)
 	      "setup reaches O4 with an ONU-ID before the O4 LOS test");
 	rec_reset(&rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_LOS, NULL);
-	i_stop = find_action(&rec, 0, ACT_STOP_TO1);
 	i_id = find_action(&rec, 0, ACT_SET_ONU_ID);
 	i_o1 = find_state(&rec, 0, ODI_GPON_STATE_O1);
 	CHECK(fsm.state == ODI_GPON_STATE_O1, "LOS in O4 falls back to O1 (Table 10-1)");
 	CHECK(fsm.onu_id == 0U, "LOS in O4 gives up the ONU-ID");
-	CHECK(i_stop >= 0 && i_id > i_stop && i_o1 > i_id,
-	      "LOS in O4: stop TO1, discard the ONU-ID, then write O1");
+	CHECK(i_id >= 0 && i_o1 > i_id, "LOS in O4: discard the ONU-ID, then write O1");
 	CHECK(i_id >= 0 && rec.log[i_id].a == ODI_GPON_ONU_ID_BROADCAST,
 	      "the ONU-ID is discarded as the broadcast ID");
 
@@ -1151,7 +1094,7 @@ static void test_to1_in_o4_discards_onu_id(void)
 }
 
 /* A fibre pull in O5 and the light back inside TO2: O5 => O6 on LOS (link
- * down, TO2 started); the LOS clearing leaves the ONU in O6 (Table 10-1,
+ * down); the LOS clearing leaves the ONU in O6 (Table 10-1,
  * PSync row: "remain in O6"), waiting for the OLT; a directed POPUP then
  * returns it to O5 with everything it had, the port link forced up again.
  */
@@ -1160,18 +1103,17 @@ static void test_los_in_o5_recovers_by_popup(void)
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
 	struct odi_gpon_ploam msg;
-	int i_link, i_to2, i_o6, i_o5;
+	int i_link, i_o6, i_o5;
 
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
 	rec_reset(&rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_LOS, NULL);
 	i_link = find_action(&rec, 0, ACT_LINK_FORCE_UP);
-	i_to2 = find_action(&rec, 0, ACT_START_TO2);
 	i_o6 = find_state(&rec, 0, ODI_GPON_STATE_O6);
 	CHECK(fsm.state == ODI_GPON_STATE_O6, "LOS in O5 enters O6");
 	CHECK(i_link >= 0 && rec.log[i_link].a == 0U, "LOS in O5 forces the port link down");
-	CHECK(i_link < i_to2 && i_to2 < i_o6, "O5 -> O6: link down, start TO2, write O6, in order");
+	CHECK(i_link < i_o6, "O5 -> O6: link down, then write O6");
 	CHECK(fsm.onu_id == TEST_ASSIGNED_ONU_ID, "O6 keeps the ONU-ID (POPUP may bring it back)");
 	CHECK(find_action(&rec, 0, ACT_SET_ONU_ID) < 0, "O5 -> O6 writes no ONU-ID");
 
@@ -1186,7 +1128,6 @@ static void test_los_in_o5_recovers_by_popup(void)
 	i_o5 = find_state(&rec, 0, ODI_GPON_STATE_O5);
 	i_link = find_action(&rec, 0, ACT_LINK_FORCE_UP);
 	CHECK(fsm.state == ODI_GPON_STATE_O5, "a directed POPUP after the clear returns to O5");
-	CHECK(find_action(&rec, 0, ACT_STOP_TO2) >= 0, "the directed POPUP stops TO2");
 	CHECK(i_o5 >= 0 && i_link > i_o5 && rec.log[i_link].a == 1U,
 	      "back in O5 the port link is forced up again, after the state write");
 	CHECK(fsm.onu_id == TEST_ASSIGNED_ONU_ID, "the ONU-ID survives a directed POPUP");
@@ -1201,29 +1142,25 @@ static void test_los_in_o5_recovers_by_popup(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O6 && rec.n == 0U, "a POPUP for another ONU leaves O6 alone");
 }
 
-/* No POPUP inside TO2: TO2 expiry => O1, the ONU-ID given up, the laser
- * gate closed; the light back then takes O1 to O2 and the ONU ranges again
- * from scratch.
+/* No POPUP inside TO2: TO2 expiry => O1, the ONU-ID given up; the light
+ * back then takes O1 to O2 and the ONU ranges again from scratch.
  */
 static void test_to2_expiry_falls_to_o1_and_reranges(void)
 {
 	struct odi_gpon_fsm fsm;
 	struct recorder rec;
 	struct odi_gpon_ploam msg;
-	int i_stop, i_id, i_laser, i_o1;
+	int i_id, i_o1;
 
 	fsm_setup(&fsm, &rec);
 	drive_to_o5(&fsm, &rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_LOS, NULL);
 	rec_reset(&rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_TO2_EXPIRE, NULL);
-	i_stop = find_action(&rec, 0, ACT_STOP_TO2);
 	i_id = find_action(&rec, 0, ACT_SET_ONU_ID);
-	i_laser = find_action(&rec, 0, ACT_LASER_ENABLE);
 	i_o1 = find_state(&rec, 0, ODI_GPON_STATE_O1);
 	CHECK(fsm.state == ODI_GPON_STATE_O1 && fsm.onu_id == 0U, "TO2 expiry: O1, no ONU-ID");
-	CHECK(i_stop >= 0 && i_id > i_stop && i_laser > i_id && i_o1 > i_laser,
-	      "TO2 expiry: stop TO2, discard the ONU-ID, laser gate off, write O1");
+	CHECK(i_id >= 0 && i_o1 > i_id, "TO2 expiry: discard the ONU-ID, then write O1");
 	CHECK(i_id >= 0 && rec.log[i_id].a == ODI_GPON_ONU_ID_BROADCAST,
 	      "TO2 expiry writes the broadcast ONU-ID");
 	CHECK(find_action(&rec, 0, ACT_LINK_FORCE_UP) < 0, "the link stays down from O6, no second write");
@@ -1233,12 +1170,10 @@ static void test_to2_expiry_falls_to_o1_and_reranges(void)
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_TO2_EXPIRE, NULL);
 	CHECK(fsm.state == ODI_GPON_STATE_O1 && rec.n == 0U, "TO2 expiry outside O6 does nothing");
 
-	/* The light back: O1 => O2, laser gate open, and a full ranging. */
+	/* The light back: O1 => O2, and a full ranging. */
 	rec_reset(&rec);
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_LOS_CLEAR, NULL);
 	CHECK(fsm.state == ODI_GPON_STATE_O2, "the LOS clearing in O1 moves to O2");
-	CHECK(find_action(&rec, 0, ACT_LASER_ENABLE) >= 0 &&
-	      rec.log[find_action(&rec, 0, ACT_LASER_ENABLE)].a == 1U, "O1 -> O2 opens the laser gate");
 	msg = ds_upstream_overhead();
 	odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &msg);
 	msg = ds_assign_onu_id(TEST_ASSIGNED_ONU_ID + 1U, test_sn);

@@ -36,12 +36,6 @@
 #define ODI_GPON_INIT_ERR(fmt, ...)	do { if (0) printf(fmt, ##__VA_ARGS__); } while (0)
 #endif
 
-/* DSF_GEM_CAM_CTL.OP and DSF_ALLOC_CAM_CTL.OP: 1 writes WDATA into the
- * row, 2 reads it (ROW_VALID, RDATA), 3 clears it.
- */
-#define ODI_GPON_CAM_OP_READ	2U
-#define ODI_GPON_CAM_OP_CLEAR	3U
-
 /* USF_PLOAM_TX_CTL (odi_gpon_hw.h), the register whose write opens and arms a
  * PLOAM transmit slot; the serial-number slot of the table is bracketed by it. */
 #define GPON_INIT_SLOT_CTL_OFF 0x7050c0U
@@ -100,32 +94,6 @@ static const struct odi_gpon_cam odi_gpon_cam_alloc = {
 	ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ODI_SW_DSF_ALLOC_CAM_RDATA_OFF, ODI_GPON_INIT_ALLOC_ROWS, 0,
 };
 
-/* One CAM request: the control word with REQ clear, the same with REQ
- * set, then DONE polled with the bound of every CAM poll
- * (odi_switch_tbl.h). Returns 0 with the control word the poll last read
- * in *ctl, or -ETIMEDOUT. The caller holds odi_switch_dsf_lock.
- */
-static int odi_gpon_cam_request(const struct odi_gpon_cam *cam, unsigned int row, uint32_t op,
-				uint32_t *ctl)
-{
-	uint32_t ind;
-
-	if (cam->gem) {
-		ind = ODI_SW_DSF_GEM_CAM_CTL_OP_SET(0, op);
-		ind = ODI_SW_DSF_GEM_CAM_CTL_CAM_ROW_SET(ind, row);
-		odi_reg_write(cam->ctl, ind);
-		odi_reg_write(cam->ctl, ODI_SW_DSF_GEM_CAM_CTL_REQ_SET(ind, 1));
-		return odi_poll_reg(cam->ctl, ODI_SW_DSF_GEM_CAM_CTL_DONE, ODI_SW_DSF_GEM_CAM_CTL_DONE,
-				    ODI_SW_TABLE_POLL_DELAY_US, ODI_SW_TABLE_POLL_US, ctl);
-	}
-	ind = ODI_SW_DSF_ALLOC_CAM_CTL_OP_SET(0, op);
-	ind = ODI_SW_DSF_ALLOC_CAM_CTL_CAM_ROW_SET(ind, row);
-	odi_reg_write(cam->ctl, ind);
-	odi_reg_write(cam->ctl, ODI_SW_DSF_ALLOC_CAM_CTL_REQ_SET(ind, 1));
-	return odi_poll_reg(cam->ctl, ODI_SW_DSF_ALLOC_CAM_CTL_DONE, ODI_SW_DSF_ALLOC_CAM_CTL_DONE,
-			    ODI_SW_TABLE_POLL_DELAY_US, ODI_SW_TABLE_POLL_US, ctl);
-}
-
 /* Reads every row of one CAM. Returns the rows found valid; *row and *val
  * get the first of them (row -1 when none), seen[] the values of the first
  * ODI_GPON_INIT_SEEN_MAX. A request that never finishes ends the walk: the
@@ -144,7 +112,7 @@ static unsigned int odi_gpon_cam_count(const struct odi_gpon_cam *cam, int *row,
 	*row = -1;
 	*val = 0;
 	for (r = 0; r < cam->rows; r++) {
-		if (odi_gpon_cam_request(cam, r, ODI_GPON_CAM_OP_READ, &ctl)) {
+		if (odi_switch_cam_request(cam->ctl, r, ODI_SW_CAM_OP_READ, &ctl)) {
 			*timed_out = 1;
 			break;
 		}
@@ -165,22 +133,6 @@ static unsigned int odi_gpon_cam_count(const struct odi_gpon_cam *cam, int *row,
 	return n;
 }
 
-/* One multicast filter request, the CAM handshake on DS_MC_FILTER_CTL.
- * Same returns as odi_gpon_cam_request().
- */
-static int odi_gpon_mc_request(unsigned int row, uint32_t op, uint32_t *ctl)
-{
-	uint32_t ind;
-
-	ind = ODI_GPON_DS_MC_FILTER_CTL_OP_SET(0, op);
-	ind = ODI_GPON_DS_MC_FILTER_CTL_ROW_SET(ind, row);
-	odi_reg_write(ODI_GPON_DS_MC_FILTER_CTL_OFF, ind);
-	odi_reg_write(ODI_GPON_DS_MC_FILTER_CTL_OFF, ind | ODI_GPON_DS_MC_FILTER_CTL_REQ);
-	return odi_poll_reg(ODI_GPON_DS_MC_FILTER_CTL_OFF, ODI_GPON_DS_MC_FILTER_CTL_DONE,
-			    ODI_GPON_DS_MC_FILTER_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-			    ODI_SW_TABLE_POLL_US, ctl);
-}
-
 /* Reads every multicast filter row, as odi_gpon_cam_count() does a CAM. */
 static void odi_gpon_mc_count(struct odi_gpon_table_count *c)
 {
@@ -191,7 +143,7 @@ static void odi_gpon_mc_count(struct odi_gpon_table_count *c)
 	c->mc_row = -1;
 	c->mc_data = 0;
 	for (r = 0; r < ODI_GPON_INIT_MC_ROWS; r++) {
-		if (odi_gpon_mc_request(r, ODI_GPON_CAM_OP_READ, &ctl)) {
+		if (odi_switch_cam_request(ODI_GPON_DS_MC_FILTER_CTL_OFF, r, ODI_SW_CAM_OP_READ, &ctl)) {
 			c->timed_out = 1;
 			break;
 		}
@@ -235,13 +187,13 @@ static int odi_gpon_tables_clear(void)
 	for (r = 0; r < ODI_GPON_INIT_GEM_ROWS; r++)
 		odi_reg_write(ODI_SW_DSF_GEM_FLOW_TYPE(r), 0U);
 	for (r = 0; r < ODI_GPON_INIT_GEM_ROWS; r++)
-		if (odi_gpon_cam_request(&odi_gpon_cam_gem, r, ODI_GPON_CAM_OP_CLEAR, &ctl))
+		if (odi_switch_cam_request(ODI_SW_DSF_GEM_CAM_CTL_OFF, r, ODI_SW_CAM_OP_CLEAR, &ctl))
 			return -ETIMEDOUT;
 	for (r = 0; r < ODI_GPON_INIT_ALLOC_ROWS; r++)
-		if (odi_gpon_cam_request(&odi_gpon_cam_alloc, r, ODI_GPON_CAM_OP_CLEAR, &ctl))
+		if (odi_switch_cam_request(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, r, ODI_SW_CAM_OP_CLEAR, &ctl))
 			return -ETIMEDOUT;
 	for (r = 0; r < ODI_GPON_INIT_MC_ROWS; r++)
-		if (odi_gpon_mc_request(r, ODI_GPON_CAM_OP_CLEAR, &ctl))
+		if (odi_switch_cam_request(ODI_GPON_DS_MC_FILTER_CTL_OFF, r, ODI_SW_CAM_OP_CLEAR, &ctl))
 			return -ETIMEDOUT;
 	return 0;
 }

@@ -29,6 +29,16 @@
 #define ODI_SW_TBL_POLL_TIMEOUT_LOG(op, table, index) do { } while (0)
 #endif
 
+int odi_switch_cam_request(uint32_t ctl_off, uint32_t row, uint32_t op, uint32_t *ctl)
+{
+	uint32_t ind = ODI_SW_DSF_GEM_CAM_CTL_OP_SET(row, op);
+
+	odi_reg_write(ctl_off, ind);
+	odi_reg_write(ctl_off, ODI_SW_DSF_GEM_CAM_CTL_REQ_SET(ind, 1));
+	return odi_poll_reg(ctl_off, ODI_SW_DSF_GEM_CAM_CTL_DONE, ODI_SW_DSF_GEM_CAM_CTL_DONE,
+			    ODI_SW_TABLE_POLL_DELAY_US, ODI_SW_TABLE_POLL_US, ctl);
+}
+
 int __odi_switch_gpon_ds_port_write(uint32_t idx, uint32_t gem_port_id, uint32_t traffic_cfg)
 {
 	uint32_t ind = 0;
@@ -56,22 +66,6 @@ int __odi_switch_gpon_ds_port_write(uint32_t idx, uint32_t gem_port_id, uint32_t
 	return rc;
 }
 
-/* One request on the GEM port CAM: the control word, the same with REQ
- * set, then DONE polled; *ctl gets the control word the poll last read.
- */
-static int ds_port_request(uint32_t idx, uint32_t op, uint32_t *ctl)
-{
-	uint32_t ind;
-
-	ind = ODI_SW_DSF_GEM_CAM_CTL_OP_SET(0, op);
-	ind = ODI_SW_DSF_GEM_CAM_CTL_CAM_ROW_SET(ind, idx);
-	odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ind);
-	odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_SW_DSF_GEM_CAM_CTL_REQ_SET(ind, 1));
-	return odi_poll_reg(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_SW_DSF_GEM_CAM_CTL_DONE,
-			    ODI_SW_DSF_GEM_CAM_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-			    ODI_SW_TABLE_POLL_US, ctl);
-}
-
 int __odi_switch_gpon_ds_port_clear(uint32_t idx)
 {
 	uint32_t ctl = 0;
@@ -84,10 +78,10 @@ int __odi_switch_gpon_ds_port_clear(uint32_t idx)
 	 * typed Ethernet, nor decrypting.
 	 */
 	odi_reg_write(ODI_SW_DSF_GEM_FLOW_TYPE(idx), ODI_SW_DSF_GEM_FLOW_TYPE_FLAGS_SET(0, 0));
-	rc = ds_port_request(idx, 3, NULL);	/* clear */
+	rc = odi_switch_cam_request(ODI_SW_DSF_GEM_CAM_CTL_OFF, idx, ODI_SW_CAM_OP_CLEAR, NULL);
 	if (rc)
 		return rc;
-	rc = ds_port_request(idx, 2, &ctl);	/* read back */
+	rc = odi_switch_cam_request(ODI_SW_DSF_GEM_CAM_CTL_OFF, idx, ODI_SW_CAM_OP_READ, &ctl);
 	if (rc)
 		return rc;
 	return (ctl & ODI_SW_DSF_GEM_CAM_CTL_ROW_VALID) ? -EIO : 0;

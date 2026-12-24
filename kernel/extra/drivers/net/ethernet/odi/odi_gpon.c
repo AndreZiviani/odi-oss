@@ -22,11 +22,8 @@
  *    alarm poll) armed and disarmed reactively: after every call that can
  *    move the FSM (the ISR, gponact/gpondeact, and the timers' own expiry
  *    handlers), this file re-evaluates the current state and arms exactly
- *    the timer(s) that state implies, rather than threading an arm/disarm
- *    call through struct odi_gpon_fsm_ops (whose own start_to1/stop_to1/
- *    etc leaves are deliberate no-ops, odi_gpon_hw.c's own comment --
- *    arming/disarming a real kernel timer is this file's own concern, not
- *    a register leaf).
+ *    the timer(s) that state implies; the FSM itself knows only the
+ *    expiries, as events.
  *    The BER-interval period itself
  *    (frames, from the OLT's own BER_Interval PLOAM) and the REI send
  *    (odi_gpon_hw_send_us_ploam(), the BIP-error-count register read) are

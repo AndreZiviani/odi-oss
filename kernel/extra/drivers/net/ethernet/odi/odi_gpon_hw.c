@@ -127,11 +127,8 @@ struct odi_gpon_hw_state {
 	 */
 	odi_gpon_ploam_log_fn ploam_log;
 
-	/* The TX-disable hook (odi_gpon_hw_set_tx_disable()) and whether the
-	 * line is held asserted by it, for O7.
-	 */
+	/* The TX-disable hook (odi_gpon_hw_set_tx_disable()), for O7. */
 	odi_gpon_tx_disable_fn tx_disable;
-	int tx_disabled;
 
 	/* GPON_KEEP_DISABLE: Emergency Stop (O7) is held. While set, our own
 	 * deactivation and activation end in O7 with the line asserted
@@ -229,9 +226,8 @@ void odi_gpon_hw_test_set_key_source(void (*fn)(uint8_t key[16]))
  * not show that it stops bursting in O7. So the line
  * follows the state written: asserted when it is O7, released when any
  * other state is written after it, whichever path leaves O7 (the enable,
- * the activate verb, gpondeact). Not tied to the FSM's laser_enable(),
- * which also fires on Deactivate_ONU-ID and LOS, where stock leaves the
- * laser alone and nothing would turn it back on before O3.
+ * the activate verb, gpondeact). Deactivate_ONU-ID and LOS do not touch
+ * it: stock leaves the line alone there too.
  *
  * Why not O1, O2 and O6 as well (another open implementation asserts the
  * line there too). G.984.3 10.2.2 asks for no light in two places only: O7
@@ -253,11 +249,7 @@ static void hw_tx_gate(enum odi_gpon_state state)
 {
 	int want = state == ODI_GPON_STATE_O7;
 
-	if (want == odi_gpon_hw.tx_disabled || !odi_gpon_hw.tx_disable)
-		return;
-	if (odi_gpon_hw.tx_disable(want) == 0)
-		odi_gpon_hw.tx_disabled = want;
-	else
+	if (odi_gpon_hw.tx_disable && odi_gpon_hw.tx_disable(want))
 		ODI_GPON_HW_WARN("TX-disable %s failed\n", want ? "assert (O7)" : "release");
 }
 
@@ -601,23 +593,6 @@ static void hw_send_us_ploam(void *ctx, const struct odi_gpon_ploam *msg)
 	(void)hw_push_us_ploam(msg);
 }
 
-/* TO1/TO2 are software timers, not GPON MAC block registers -- arming/
- * disarming a real kernel timer for them is odi_gpon.c's own concern, not
- * a register leaf; these are deliberate no-ops here.
- */
-static void hw_start_to1(void *ctx) { (void)ctx; }
-static void hw_stop_to1(void *ctx) { (void)ctx; }
-static void hw_start_to2(void *ctx) { (void)ctx; }
-static void hw_stop_to2(void *ctx) { (void)ctx; }
-
-/* Laser on/off gating is outside the 0x700000-0x706fff GPON MAC block --
- * USF_LASER_MARGIN (odi_gpon_hw.h) has timing fields, but not evidence for
- * exactly when/what this driver itself writes to them versus a fixed
- * hardware default; not reproduced, a deliberate no-op, not a
- * silently-forgotten leaf.
- */
-static void hw_laser_enable(void *ctx, int enable) { (void)ctx; (void)enable; }	/* O7: hw_tx_gate() */
-
 /* link_force_up: named for odi_gpon_fsm.c's own design (its header comment:
  * "forcing the PON port MAC link up entering O5, down leaving it"), but the
  * two switch-core registers this capture actually shows written at the
@@ -849,11 +824,6 @@ static const struct odi_gpon_fsm_ops odi_gpon_hw_ops_table = {
 	.set_eqd = hw_set_eqd,
 	.set_upstream_overhead = hw_set_upstream_overhead,
 	.send_us_ploam = hw_send_us_ploam,
-	.start_to1 = hw_start_to1,
-	.stop_to1 = hw_stop_to1,
-	.start_to2 = hw_start_to2,
-	.stop_to2 = hw_stop_to2,
-	.laser_enable = hw_laser_enable,
 	.new_key = hw_new_key,
 	.load_key = hw_load_key,
 	.switch_key = hw_switch_key,
@@ -980,7 +950,6 @@ void odi_gpon_hw_gem_port_configure(uint16_t gem_port_id, int activate)
 int odi_gpon_hw_gem_port_encrypted(uint16_t gem_port_id, int encrypted)
 {
 	unsigned long flags;
-	uint32_t ind = 0;
 	int rc;
 
 	if (!odi_gpon_hw.gem_port_active || gem_port_id != odi_gpon_hw.gem_port_id)
@@ -997,19 +966,8 @@ int odi_gpon_hw_gem_port_encrypted(uint16_t gem_port_id, int encrypted)
 	 * GEM CAM, so odi_switch_dsf_lock (odi_switch.c) covers both.
 	 */
 	spin_lock_irqsave(&odi_switch_dsf_lock, flags);
-	ind = ODI_SW_DSF_GEM_CAM_CTL_OP_SET(ind, 2);
-	ind = ODI_SW_DSF_GEM_CAM_CTL_CAM_ROW_SET(ind, ODI_GPON_HW_GEM_ROW_PRIMARY);
-	odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ind);
-	ind = ODI_SW_DSF_GEM_CAM_CTL_REQ_SET(ind, 1);
-	odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ind);
-
-	/* The search is a CAM request like the write after it, on the same
-	 * control word: the write waits for its DONE, with the bound of every
-	 * CAM poll, and is not issued over a search still running.
-	 */
-	rc = odi_poll_reg(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_SW_DSF_GEM_CAM_CTL_DONE,
-			  ODI_SW_DSF_GEM_CAM_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-			  ODI_SW_TABLE_POLL_US, NULL);
+	rc = odi_switch_cam_request(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_GPON_HW_GEM_ROW_PRIMARY,
+				    ODI_SW_CAM_OP_READ, NULL);
 	/* An OLT may encrypt the OMCC as any other port (G.984.3 9.2.3.8,
 	 * clause 12): the row then has to decrypt, or every downstream OMCI
 	 * frame reaches omcid ciphered. The stock module's Encrypted_Port-ID
@@ -1173,34 +1131,6 @@ void odi_gpon_verb_activate(struct odi_gpon_fsm *fsm)
  * protocol-driven one, so it manipulates
  * fsm->state/onu_id directly rather than through an FSM event.
  */
-/* Alloc-ID/T-CONT CAM row delete -- MODE=3 (react.txt L10-27: IND values
- * 0x300+idx / 0x8300+idx, never MODE=1 as odi_switch_gpon_alloc_write()
- * uses for an add/write -- a genuinely different op code, not that
- * primitive reused backwards) and, unlike an add, no ALLOC_WR data write
- * at all. odi_switch_tbl.c has no primitive for this mode (it was only
- * ever exercised for the write side up to now), so this is its own
- * small leaf rather than a misuse of odi_switch_gpon_alloc_write().
- */
-static int hw_alloc_id_delete(unsigned int row)
-{
-	uint32_t ind = 0;
-
-	ind = ODI_SW_DSF_ALLOC_CAM_CTL_OP_SET(ind, 3);
-	ind = ODI_SW_DSF_ALLOC_CAM_CTL_CAM_ROW_SET(ind, row);
-	odi_reg_write(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ind);
-	ind = ODI_SW_DSF_ALLOC_CAM_CTL_REQ_SET(ind, 1);
-	odi_reg_write(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ind);
-
-	/* DONE, as for every CAM request: a delete still running when the
-	 * next request is written can be lost, and a row left valid keeps
-	 * this ONU answering grants for an Alloc-ID the OLT may give another
-	 * ONU. 0, or -ETIMEDOUT.
-	 */
-	return odi_poll_reg(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ODI_SW_DSF_ALLOC_CAM_CTL_DONE,
-			    ODI_SW_DSF_ALLOC_CAM_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-			    ODI_SW_TABLE_POLL_US, NULL);
-}
-
 /* /proc/odi_gpon/cam: every row of the Alloc-ID CAM as the hardware holds
  * it (a MODE 2 read: ROW_VALID, then RDATA), next to what this layer
  * recorded writing there, so a readback can show a row the bookkeeping
@@ -1213,7 +1143,7 @@ void odi_gpon_hw_alloc_cam_read(int hw[32], int recorded[32])
 {
 	unsigned long flags;
 	unsigned int row;
-	uint32_t ind, ctl = 0;
+	uint32_t ctl = 0;
 	int stuck = 0;
 
 	spin_lock_irqsave(&odi_switch_dsf_lock, flags);
@@ -1224,13 +1154,7 @@ void odi_gpon_hw_alloc_cam_read(int hw[32], int recorded[32])
 			hw[row] = -2;
 			continue;
 		}
-		ind = ODI_SW_DSF_ALLOC_CAM_CTL_OP_SET(0, 2);
-		ind = ODI_SW_DSF_ALLOC_CAM_CTL_CAM_ROW_SET(ind, row);
-		odi_reg_write(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ind);
-		odi_reg_write(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ODI_SW_DSF_ALLOC_CAM_CTL_REQ_SET(ind, 1));
-		if (odi_poll_reg(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, ODI_SW_DSF_ALLOC_CAM_CTL_DONE,
-				 ODI_SW_DSF_ALLOC_CAM_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-				 ODI_SW_TABLE_POLL_US, &ctl)) {
+		if (odi_switch_cam_request(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, row, ODI_SW_CAM_OP_READ, &ctl)) {
 			stuck = 1;
 			hw[row] = -2;
 			continue;
@@ -1254,7 +1178,7 @@ void odi_gpon_hw_gem_cam_read(int hw[ODI_GPON_HW_GEM_CAM_ROWS],
 {
 	unsigned long flags;
 	unsigned int row;
-	uint32_t ind, ctl = 0;
+	uint32_t ctl = 0;
 	int stuck = 0;
 
 	spin_lock_irqsave(&odi_switch_dsf_lock, flags);
@@ -1265,13 +1189,7 @@ void odi_gpon_hw_gem_cam_read(int hw[ODI_GPON_HW_GEM_CAM_ROWS],
 			hw[row] = -2;
 			continue;
 		}
-		ind = ODI_SW_DSF_GEM_CAM_CTL_OP_SET(0, 2);
-		ind = ODI_SW_DSF_GEM_CAM_CTL_CAM_ROW_SET(ind, row);
-		odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ind);
-		odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_SW_DSF_GEM_CAM_CTL_REQ_SET(ind, 1));
-		if (odi_poll_reg(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_SW_DSF_GEM_CAM_CTL_DONE,
-				 ODI_SW_DSF_GEM_CAM_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-				 ODI_SW_TABLE_POLL_US, &ctl)) {
+		if (odi_switch_cam_request(ODI_SW_DSF_GEM_CAM_CTL_OFF, row, ODI_SW_CAM_OP_READ, &ctl)) {
 			stuck = 1;
 			hw[row] = -2;
 			continue;
@@ -1284,8 +1202,8 @@ void odi_gpon_hw_gem_cam_read(int hw[ODI_GPON_HW_GEM_CAM_ROWS],
 }
 
 /* Assign_Alloc-ID with type 255 (G.984.3 9.2.3.9, "deallocate"): the OLT
- * takes that Alloc-ID back. Its CAM row is deleted with the same MODE=3
- * leaf gpondeact uses, under the same lock, and the row is free for the
+ * takes that Alloc-ID back. Its CAM row is cleared with the same request
+ * gpondeact uses, under the same lock, and the row is free for the
  * next assignment. The default (ONU-ID) row is never released here: it
  * belongs to the ONU-ID, not to an Assign_Alloc-ID. An Alloc-ID this
  * driver does not hold is not an error, the OLT repeats every message.
@@ -1308,7 +1226,7 @@ int odi_gpon_hw_alloc_id_release(uint16_t alloc_id)
 		return -1;
 
 	spin_lock_irqsave(&odi_switch_dsf_lock, flags);
-	rc = hw_alloc_id_delete(row);
+	rc = odi_switch_cam_request(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, row, ODI_SW_CAM_OP_CLEAR, NULL);
 	spin_unlock_irqrestore(&odi_switch_dsf_lock, flags);
 	if (rc) {
 		/* Still held: the OLT repeats the deallocation, and the
@@ -1321,25 +1239,6 @@ int odi_gpon_hw_alloc_id_release(uint16_t alloc_id)
 	odi_gpon_hw.alloc_used &= ~(1UL << row);
 	odi_gpon_hw.alloc_id_values[row] = 0;
 	return (int)row;
-}
-
-/* GEM downstream port-ID CAM row delete -- same MODE=3 story as the
- * Alloc-ID delete above (react.txt L28-29: IND 0x340/0x8340, no PORT_WR
- * write), against DSF_GEM_CAM_CTL instead.
- */
-static int hw_gem_port_delete(unsigned int row)
-{
-	uint32_t ind = 0;
-
-	ind = ODI_SW_DSF_GEM_CAM_CTL_OP_SET(ind, 3);
-	ind = ODI_SW_DSF_GEM_CAM_CTL_CAM_ROW_SET(ind, row);
-	odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ind);
-	ind = ODI_SW_DSF_GEM_CAM_CTL_REQ_SET(ind, 1);
-	odi_reg_write(ODI_SW_DSF_GEM_CAM_CTL_OFF, ind);
-
-	return odi_poll_reg(ODI_SW_DSF_GEM_CAM_CTL_OFF, ODI_SW_DSF_GEM_CAM_CTL_DONE,
-			    ODI_SW_DSF_GEM_CAM_CTL_DONE, ODI_SW_TABLE_POLL_DELAY_US,
-			    ODI_SW_TABLE_POLL_US, NULL);
 }
 
 /* Every Alloc-ID CAM row this layer wrote (the default/OMCC row included)
@@ -1367,7 +1266,7 @@ static void hw_release_rows(void)
 	for (row = 0; row < ODI_GPON_HW_ALLOC_ROWS; row++) {
 		if (!(odi_gpon_hw.alloc_used & (1UL << row)))
 			continue;
-		rc = hw_alloc_id_delete(row);
+		rc = odi_switch_cam_request(ODI_SW_DSF_ALLOC_CAM_CTL_OFF, row, ODI_SW_CAM_OP_CLEAR, NULL);
 		if (rc) {
 			failed_row = (int)row;
 			break;
@@ -1378,7 +1277,9 @@ static void hw_release_rows(void)
 
 	if (odi_gpon_hw.gem_port_active) {
 		if (!rc)
-			rc = hw_gem_port_delete(ODI_GPON_HW_GEM_ROW_PRIMARY);
+			rc = odi_switch_cam_request(ODI_SW_DSF_GEM_CAM_CTL_OFF,
+						    ODI_GPON_HW_GEM_ROW_PRIMARY,
+						    ODI_SW_CAM_OP_CLEAR, NULL);
 		if (rc && failed_row < 0)
 			failed_row = (int)ODI_GPON_HW_GEM_ROW_PRIMARY;
 		odi_reg_write(ODI_SW_DSF_GEM_FLOW_TYPE(ODI_GPON_HW_GEM_ROW_PRIMARY),
@@ -1522,11 +1423,6 @@ int odi_gpon_hw_us_ploam_drain_wait(unsigned int wait_us)
 void odi_gpon_hw_set_tx_disable(odi_gpon_tx_disable_fn fn)
 {
 	odi_gpon_hw.tx_disable = fn;
-}
-
-int odi_gpon_hw_tx_disabled(void)
-{
-	return odi_gpon_hw.tx_disabled;
 }
 
 int odi_gpon_hw_hold_get(void)
