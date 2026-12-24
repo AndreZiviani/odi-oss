@@ -2161,8 +2161,8 @@ The four lines, each `not read` when its words are not in the bundle:
   delivered, missed nor counted as CRC errors read `LOST IN THE STICK`. The chip
   is read first, so during a MIB upload omcid can be ahead: `not compared`. An OLT that went silent later
   does not show here: compare two bundles.
-- `downstream`: `PACKETS LOST` when the downstream buffer counted a drop or an
-  error, and the peaks of that buffer and of the switch buffer, in total and by
+- `downstream`: `PACKETS LOST` when the downstream buffer counted a drop
+  (`PACKET ERRORS` when only errors), and the peaks of that buffer and of the switch buffer, in total and by
   output port (0 the host, 2 the PON, 3 the CPU).
 - `upstream`: `RATE LIMIT SET` with each queue, T-CONT or port whose rate word
   is not 0x3ffff (the word as read; omcid limits a queue only with

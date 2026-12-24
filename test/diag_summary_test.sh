@@ -349,7 +349,7 @@ has "$T/s2" "omci frames    : received 4294967295, omcid got 4294967295, sent 53
 counters dsdrop=12
 has "$T/s2" "downstream     : PACKETS LOST in the buffer: 12 dropped, 0 errors, $dspeak  $p" "downstream: drops speak up"
 counters dserr=3
-has "$T/s2" "downstream     : PACKETS LOST in the buffer: 0 dropped, 3 errors, $dspeak  $p" "downstream: errors speak up"
+has "$T/s2" "downstream     : PACKET ERRORS in the buffer: 0 dropped, 3 errors, $dspeak  $p" "downstream: errors speak up"
 counters q3=0x27ffe t0=0x30d3 port=0
 has "$T/s2" "upstream       : RATE LIMIT SET: queue 3 0x00027ffe, T-CONT 0 0x000030d3, port 0x00000000, buffer peak 6247 pages, no flow went over its threshold  $p" \
 	"upstream: the limits of a queue, a T-CONT and the port are named"

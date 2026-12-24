@@ -330,7 +330,7 @@ END {
 	} else {
 		s = "no drops or errors in the buffer"
 		if (reg(a) + reg(a + 4) > 0)
-			s = sprintf("PACKETS LOST in the buffer: %.0f dropped, %.0f errors", reg(a), reg(a + 4))
+			s = sprintf("%s in the buffer: %.0f dropped, %.0f errors", reg(a) ? "PACKETS LOST" : "PACKET ERRORS", reg(a), reg(a + 4))
 		if (has(p = hex("0xf0a100"), 1))
 			s = s ", peak " bits(reg(p), 25, 13) " pages"
 		if (has(p = hex("0x23100"), 1))
