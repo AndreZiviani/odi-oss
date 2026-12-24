@@ -131,7 +131,13 @@ UI never uses `--full`.
    says whether the stick gets a signal from the router and, in Fiber 1G,
    which duplex and pause the router offered. If it says negotiation is not
    complete, check the auto-negotiation setting of the router port. It does
-   not say whether traffic passes. A fact missing from the bundle reads
+   not say whether traffic passes. `omci frames` says whether management frames of the OLT
+   reach the stick (`NONE RECEIVED` when not) and whether the stick loses what it receives
+   (`LOST IN THE STICK`). `downstream` says `PACKETS LOST` when the stick
+   dropped packets from the fibre, and `upstream` says whether a rate limit is
+   set on the upload. `chip fixes` reads `WANTED` when the chip asks for
+   corrections this firmware does not apply: say so in the report. A line that
+   reads `not read` tells nothing. A fact missing from the bundle reads
    `not in bundle`, and a step that failed reads `unread`. Neither means
    "all clear".
 2. Use the table in `README.md` to find the file for your question.

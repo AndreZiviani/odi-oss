@@ -2136,7 +2136,8 @@ count, the optics (from `pon get transceiver` in `pon/diag.txt`, the reads
 the exporter makes on every scrape), one line for the host link (in
 Fiber 1G, what the router advertised in the configuration word at 0x21c14,
 read; not decoded in any other mode, when the lane at 0x21a74 has no link
-and sync, or when bit 5 of 0x21c04 says negotiation is not complete), why
+and sync, or when bit 5 of 0x21c04 says negotiation is not complete),
+four lines from the chip registers in `pon/diag.txt` (below), why
 the previous boot ended
 (`reason=` of the ramlog), the safe-mode boot count, and every step that
 failed. It reads only the files of the bundle, so a fact missing there
@@ -2149,11 +2150,34 @@ from dmesg are those of the kernel ring as collected: early lines can be
 gone, and odi_gpon rate-limits its event lines. A kernel that prints no
 timestamps leaves the last change without its time.
 
+The four lines, each `not read` when its words are not in the bundle:
+
+- `omci frames`: what the chip received against what omcid got
+  (`frames_delivered` of `/proc/odi_omci`), with frames sent, dropped and CRC
+  errors. In O5 with nothing received since boot (no drop and no CRC error
+  either) it says `NONE RECEIVED`, after the first minute in O5: the OLT sends
+  none, or they do not reach the stick. Frames that came while omcid was
+  stopped or busy read `missed`. More than 5 frames received that are neither
+  delivered, missed nor counted as CRC errors read `LOST IN THE STICK`. The chip
+  is read first, so during a MIB upload omcid can be ahead: `not compared`. An OLT that went silent later
+  does not show here: compare two bundles.
+- `downstream`: `PACKETS LOST` when the downstream buffer counted a drop
+  (`PACKET ERRORS` when only errors), and the peaks of that buffer and of the switch buffer, in total and by
+  output port (0 the host, 2 the PON, 3 the CPU).
+- `upstream`: `RATE LIMIT SET` with each queue, T-CONT or port whose rate word
+  is not 0x3ffff (the word as read; omcid limits a queue only with
+  `OMCI_GEM_US_RATE=1`), the buffer peak, and the flows that latched as over
+  their threshold. It is no verdict on what limits an upload: a flow
+  also fills its buffer when the grants are the limit.
+- `chip fixes`: `none asked for`, or `WANTED` when the chip asks for
+  corrections this image does not apply. A word still busy when read is `not
+  read`.
+
 Under `pon/`, the GPON and OMCI state a PON problem needs:
 
 | file | from |
 |---|---|
-| `diag.txt` | one `diag` run: `gpon get onu-state`, `gpon get alarm-status`, `gpon get flows`, `mib dump counter port all`, `register get 0xf020a8 240`, the PON queue window that cmd 23 and 25 write (`docs/SWITCH.md`), `register get 0x701040 1` (DSF_LOS_SETUP: which LOS sources count, their polarity, and the live LOS state in bit 8 for the optics and bit 10 for the clock), `register get 0x16000 2` four times (the classifier row the last packet hit; measured on one line: row 128 showed as 0x180 in the first word, bits 7:0, row 65 as 0x1ff with 0x41 in the low byte of the second, and only 0x1ff with a second word of 0 went with a dropped frame), and `pon get transceiver` rx-power, tx-power, temperature, bias-current and voltage |
+| `diag.txt` | one `diag` run: `gpon get onu-state`, `gpon get alarm-status`, `gpon get flows`, `mib dump counter port all`, `register get 0xf020a8 329`, the PON queue window that cmd 23 and 25 write and, from 0xf02560 on, the upstream buffer peak, the latched flows and the rate limits (`docs/SWITCH.md`), `register get 0x701040 1` (DSF_LOS_SETUP: which LOS sources count, their polarity, and the live LOS state in bit 8 for the optics and bit 10 for the clock), `register get 0x16000 2` four times (the classifier row the last packet hit; measured on one line: row 128 showed as 0x180 in the first word, bits 7:0, row 65 as 0x1ff with 0x41 in the low byte of the second, and only 0x1ff with a second word of 0 went with a dropped frame), `pon get transceiver` rx-power, tx-power, temperature, bias-current and voltage, and the counters no driver collects: 0xf0a060, 0xf0a100, 0x23100, 0x2d028, 0x1c098, 0x706000, 0x703000 and 0x329b8 (`docs/SWITCH.md`, "Counters read by the bundle"). `register set 0x1c` with 0x10000, 0x10001 and 0x10002, each followed by `register get 0x20 1`, asks for the three words that say whether the chip wants corrections (`docs/SWITCH.md`, "Chip corrections"). `register get 0x706c00 34`, the idle bytes in the grants of T-CONT 0 to 16, is read in two short `diag` runs of its own, before the others and after the `module/` steps. A read clears the counters and a boot does not, so the first read can be garbage and is dropped; the file has the second, under a line with the uptime of both |
 | `odi_gpon-status.txt`, `odi_gpon-counters.txt`, `odi_gpon-flows.txt`, `odi_gpon-ploam.txt`, `odi_gpon-drops.txt`, `odi_gpon-cam.txt`, `odi_gpon-ponq.txt` | `/proc/odi_gpon/status`: ONU state, Alloc-IDs, alarm and state times; `counters`: the link counters; `flows`: the per-flow GEM counters; `ploam`: PLOAM totals and the ring (bodies withheld, below); `drops`: the records frozen around each drop out of O5 (types only, no bodies); `cam`: the Alloc-ID and downstream GEM CAMs read from the chip; `ponq`: the upstream T-CONTs, queues and flows read from the chip, there even when omcid does not answer |
 | `odi_omci.txt` | `/proc/odi_omci`: the OMCI channel counters |
 | `omcli_{state,provision,flows,tcont,check,conn,vlan}.txt` | `omcli`: what omcid holds and programmed; `check` compares the MIB with the chip for every T-CONT, upstream queue and GEM flow omcid set up; `vlan` is the VLAN handling (stick tags or transparent) and any `FwdOp` override of class 84 from `RTK_DEVINFO_SPECVER`, numbers only, so the bundle alone shows whether the override is in force |
@@ -2175,8 +2199,8 @@ driver the stick has and what state its calibration is in:
 | `chip.txt` | A2h byte 127 (the page select) as found; for each page selected, what byte 127 read back; page 2 bytes 0xa0 (0x6a: Semtech GN25L95), 0x80 and 0xdc (the UX3320 variant markers); page 3 byte 0xf0 (UX3320 INIT_STATE); and the page select written back and read back |
 | `a2-p<N>.txt` | `i2cdump -y -r 0x80-0xff 0 0x51` with page N selected, for N in 2, 3, 0, 4, 5, 6, only when byte 127 read back N |
 
-Selecting a page is the one write the bundle makes anywhere, and the only
-one the kernel accepts on this bus. A chip may refuse a page and keep the
+Selecting a page is the only write the kernel accepts on this bus, and with
+the requests for the three chip words above the only write the bundle makes. A chip may refuse a page and keep the
 one it had (a GN25L95 refuses page 3), which is why each select is read
 back and a page is dumped only when it took. The page work is one short
 block under a lock (`flock` on `/tmp/odi-diag-i2c.lock`, so two bundles

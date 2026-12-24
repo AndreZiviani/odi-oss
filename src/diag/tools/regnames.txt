@@ -35,6 +35,11 @@ block 0xf00000 0xffffff PONQ
 
 # ---- chip identity and packaging (read on a stick)
 
+# The one-time-programmed words, one at a time: WORD and READ in, then DATA
+# once BUSY is clear. WRITE is believed to program the chip for good: never set it.
+reg 0x00001c FUSE_READ_CMD     17:17=WRITE 16:16=READ 15:0=WORD
+reg 0x000020 FUSE_READ_DATA    16:16=BUSY 15:0=DATA
+
 # 0x96021800 on our sticks: 0x9602, then the suffix letters as 1 = A.
 reg 0x010000 CHIP_ID_WORD      31:16=PART_NUMBER 15:11=SUFFIX_1 10:6=SUFFIX_2 5:1=SUFFIX_3
 reg 0x010004 CHIP_REV_WORD
@@ -397,7 +402,41 @@ reg 0x01d010 CHIP_IRQ_PENDING  10:10=GPON 7:7=ACL 0:0=LINK_CHANGE
 reg 0x032000 PORT_TX_COUNTERS
 reg 0x032200 PORT_RX_COUNTERS
 reg 0x032400 PORT_OAM_COUNTERS
+# The OMCI frames as the chip counts them; a read does not clear them.
+reg 0x0329b8 OMCI_FRAMES_DROPPED 31:0=COUNT
+reg 0x0329bc OMCI_FRAMES_SENT  31:0=COUNT
+reg 0x0329c0 OMCI_FRAMES_RECEIVED 31:0=COUNT
+reg 0x0329c4 OMCI_BYTES_SENT   31:0=COUNT
+reg 0x0329c8 OMCI_BYTES_RECEIVED 31:0=COUNT
+reg 0x0329cc OMCI_CRC_ERRORS   31:0=COUNT
+
+# Buffer pages of the switch, in use now and the most since the peak was
+# last cleared: the total, and one word per output port.
+reg 0x023100 SWITCH_PAGES      25:16=PEAK 9:0=NOW
+reg 0x02d028 PORT_TX_PAGES     25:16=PEAK 9:0=NOW
+
+# Fault events of the upstream framer and of the downstream decryption. Not
+# a fault by themselves: 0x706000 reads 0x100 on a healthy line.
+reg 0x706000 US_GEM_EVENTS
+reg 0x703000 DSK_EVENTS
+# Idle bytes in the grants of each T-CONT, one 64-bit entry each, low word
+# first; a read clears them, a boot does not (the first read can be garbage).
+reg 0x706c00 US_GRANT_IDLE_BYTES
 
 # PON queue block
 reg 0xf020a8 PONQ_COUNT_MASK
+# The valid bits of the upstream flows 0 to 127, one bit a flow, 32 a word.
 reg 0xf0213c PONQ_STREAM_VALID 0:0=STREAM_ON
+# Upstream buffer pages, the flows over their threshold (now, and latched, one
+# bit a flow, 32 a word),
+# and the rate limits of each T-CONT and of the whole port (0x3ffff none).
+reg 0xf02560 PONQ_US_PAGES     31:31=PEAK_CLEAR 28:16=PEAK 12:0=NOW
+reg 0xf0256c PONQ_FLOW_OVER    0:0=OVER
+reg 0xf02578 PONQ_FLOW_OVER_LATCHED 0:0=OVER
+reg 0xf02584 PONQ_TCONT_RATE   17:0=RATE
+reg 0xf025c8 PONQ_PORT_RATE    17:0=RATE
+# The downstream buffer, before the switch: packets dropped, packets with an
+# error, and the pages of its first queue.
+reg 0xf0a060 PONQ_DS_DROPPED   31:0=COUNT
+reg 0xf0a064 PONQ_DS_ERRORS    31:0=COUNT
+reg 0xf0a100 PONQ_DS_PAGES     28:26=PEAK_CLEAR 25:13=PEAK 12:0=NOW

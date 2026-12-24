@@ -887,6 +887,11 @@ The window `PONQ_COUNT_MASK` (0xf020a8 + 4 n) holds these registers:
 | 212.. | `PON_WFQ_WEIGHT` | 10 bits per queue, 3 a word |
 | 235 | `PON_SID_GLB_TH` | global PBO thresholds, ON 28:16, OFF 12:0 |
 | 236.. | `PON_SID_RPV_TH` | per-flow PBO thresholds, same fields |
+| 302 | `PONQ_US_PAGES` | upstream buffer pages: peak 28:16, now 12:0 |
+| 305.. | `PONQ_FLOW_OVER` | one bit per flow: over its threshold now |
+| 308.. | `PONQ_FLOW_OVER_LATCHED` | the same, latched |
+| 311+t | `PONQ_TCONT_RATE` | rate limit of T-CONT t, 18 bits, 0x3ffff no limit |
+| 328 | `PONQ_PORT_RATE` | rate limit of the whole PON port, same |
 
 There are 65 queues. T-CONTs 0-7 share queues 0-31 and T-CONTs 8-15
 share 32-63; the queue mask holds the queue's number within its group of
@@ -2006,6 +2011,47 @@ every ONU on it.
 logic in reset while set; setting and clearing it on a Fiber 1G stick
 brought the link down and back. It has not been tried on a silent link, and
 it is not something to run from a diagnosis.
+
+### Counters read by the bundle
+
+No driver collects these. `diag-bundle.sh` reads them through `diag`, and
+`diag-summary.sh` turns the first four rows into the `omci frames`,
+`downstream` and `upstream` lines. "Read" is one stick on a healthy line,
+idle, after a 50 MB download and after a 25 MB upload.
+
+| register | what | read |
+|---|---|---|
+| `OMCI_FRAMES_DROPPED` 0x329b8, then sent, received, bytes sent, bytes received, `OMCI_CRC_ERRORS` 0x329cc | OMCI frames as the chip counts them | received grew by 2 while `frames_delivered` of `/proc/odi_omci` grew by 2, both from 531; dropped and CRC errors 0. A read does not clear them |
+| `PONQ_DS_DROPPED` 0xf0a060, `PONQ_DS_ERRORS` 0xf0a064 | packets the downstream buffer, before the switch, dropped or found in error | 0 and 0 |
+| `PONQ_DS_PAGES` 0xf0a100, `SWITCH_PAGES` 0x23100, `PORT_TX_PAGES` 0x2d028 + 4p | peak pages of the downstream buffer (25:13), of the switch buffer (25:16) and of its output port p (25:16) | idle 1, 22 and 12 0 1 12; after the download 501, 615 and 591 on port 0. The peaks hold, a read does not clear them |
+| the queue window from `PONQ_US_PAGES` 0xf02560 on ([Upstream PON queues](#upstream-pon-queues)) | upstream buffer peak, latched flows, rate limits | peak 2 idle, 259 after the download, 6247 after the upload; no flow latched; every rate 0x3ffff |
+| `US_GRANT_IDLE_BYTES` 0x706c00 + 8t | bytes granted to T-CONT t and sent idle, low word first | a read clears them, a boot does not: the first read of a T-CONT can be garbage, only what follows it counts. About 925,000 in 2 s on an idle line |
+| `PORT_DROP_REASON` 0x1c098 | newest drop or trap reason of each port, 10 bits a port, three ports a word | 0x0f7 for the CPU port (the low bits of 0x1c09c) on a healthy line |
+| `US_GEM_EVENTS` 0x706000, `DSK_EVENTS` 0x703000 | event bits of the upstream framer and of the downstream decryption | 0x706000 steady at 0x100 on a healthy line |
+
+The chip count of received OMCI frames and `frames_delivered` can be compared
+because nothing here restarts one without the other. `frames_delivered` starts
+at 0 with the kernel and counts on across an omcid respawn, where the frames
+nobody takes go to `dropped_unregistered`. The writes that reset the chip
+counters and the GPON MAC are in the boot steps, before the ONU is activated; a
+later `gpondeact` and `gponact` do not repeat them. That a re-activation leaves
+the chip count alone is read from the code, not measured, so a chip count well
+below `frames_delivered` reads `not compared`, never as a loss.
+
+### Chip corrections
+
+The chip holds words programmed once, at the factory. Stock code reads the
+first three at boot, and when bit 0 of the three XORs to 1 it applies a list of
+corrections to PHY and other registers that follows in the same memory. This
+firmware does not: its boot steps replay the three requests of a stock boot and
+do not look at the answers. On the stick read the words are 0x30, 0 and 0, so no
+corrections. Other production batches are not known, so the bundle reads the
+words and `SUMMARY.txt` says so when a chip wants corrections.
+
+A word is asked for by writing its number with bit 16 to `FUSE_READ_CMD` (0x1c)
+and read in bits 15:0 of `FUSE_READ_DATA` (0x20), bit 16 there meaning busy. Bit
+17 of the request is the write enable (stock register table; believed to program
+the word for good): never set it. Only the boot steps and the bundle write 0x1c.
 
 ## Multicast
 

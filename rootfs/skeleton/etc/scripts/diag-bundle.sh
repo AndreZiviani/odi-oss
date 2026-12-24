@@ -24,7 +24,8 @@
 # (lastgood.xml, lastgood_hs.xml, odi.conf) with every secret value
 # replaced by REDACTED, and under pon/ the GPON and OMCI state: diag (ONU
 # state, alarms, GEM flows, port counters, the PON queue registers that
-# cmd 23 and 25 write, DSF_LOS_SETUP), /proc/odi_gpon/ (status, counters, flows, ploam,
+# cmd 23 and 25 write with the buffer peak and the rate limits behind them,
+# DSF_LOS_SETUP, the COUNTER_REGS), /proc/odi_gpon/ (status, counters, flows, ploam,
 # cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
 # FwdOp override; numbers only), voip (masked), and the MIB
@@ -34,9 +35,9 @@
 # the laser driver identity (A2h page 2 byte 0xa0, 0x6a for a GN25L95;
 # bytes 0x80 and 0xdc, the UX3320 variant markers) and the UX3320
 # INIT_STATE (page 3 byte 0xf0), with the upper half of every page in
-# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page is the
-# one write the bundle makes anywhere; the page found is put back and read
-# back, and chip.txt records both. MANIFEST.txt lists each step, its exit
+# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page and
+# asking for the FUSE_WORDS are the only writes the bundle makes; the page
+# found is put back and read back, and chip.txt records both. MANIFEST.txt lists each step, its exit
 # status and its size. README.md, at the top, says what the bundle is, what
 # was hidden and which file answers which question; SUMMARY.txt is one
 # screen of facts that diag-summary.sh takes from the files above.
@@ -188,11 +189,32 @@ OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310
 GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
 # Where rss.txt reads /proc/PID/status from; the test points it at a fixture.
 PROC_DIR=${PROC_DIR:-/proc}
-PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +239 (docs/SWITCH.md)
-PONQ_WORDS=240
+PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +328 (docs/SWITCH.md)
+PONQ_WORDS=329
 # DSF_LOS_SETUP: which loss-of-signal sources count, their polarity, and the live
 # state (bit 8 the optics LOS, bit 10 the clock LOS), read in the same diag run.
 DSF_LOS_SETUP=0x701040
+# Counters and peaks no driver collects, address and words, read last in the
+# diag run of pon/diag.txt (docs/SWITCH.md, "Counters read by the bundle").
+# diag-summary.sh takes its omci frames, downstream and upstream lines from
+# them. The OMCI words stay last: /proc/odi_omci is read right after.
+COUNTER_REGS="0xf0a060 2
+0xf0a100 1
+0x23100 1
+0x2d028 4
+0x1c098 2
+0x706000 1
+0x703000 1
+0x329b8 6"
+# The one-time-programmed words that say whether this chip wants corrections
+# at boot (docs/SWITCH.md, "Chip corrections"). Each is asked for by a write
+# of its number with bit 16 (read) to FUSE_READ_CMD 0x1c, never bit 17 (write),
+# and answered in 0x20. Only the boot steps write 0x1c besides this.
+FUSE_WORDS="0 1 2"
+# The idle bytes in the grants of T-CONT 0 to 16, two words each, low first.
+# A read clears them and nothing else does, not even a boot: the first read
+# can be garbage, so it is dropped, and only the second goes into the bundle.
+IDLE_REGS="0x706c00 34"
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
 I2C_PAGES="2 3 0 4 5 6"
@@ -348,13 +370,21 @@ mkdir "$b/pon"
 # 0x16000 and 0x16004 describe the last packet the classifier saw, so they
 # are sampled a few times, spread between the other reads.
 last_cf="register get 0x16000 2"
+idle_read() { echo "register get $IDLE_REGS" | timeout "$STEP_TIMEOUT_S" diag 2>&1; }
+uptime_s() { cut -d' ' -f1 /proc/uptime 2>/dev/null; }
+idle_read > /dev/null
+idle_rc=$?
+idle_from=$(uptime_s)
 printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" "$last_cf" \
 	"mib dump counter port all" "$last_cf" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
 	"pon get transceiver rx-power" "$last_cf" "pon get transceiver tx-power" \
 	"pon get transceiver temperature" "$last_cf" "pon get transceiver bias-current" \
-	"pon get transceiver voltage" |
+	"pon get transceiver voltage" "$(for i in $FUSE_WORDS; do
+		echo "register set 0x1c 0x1000$i"
+		echo "register get 0x20 1"
+	done)" "$(echo "$COUNTER_REGS" | sed 's/^/register get /')" |
 	timeout "$STEP_TIMEOUT_S" diag > "$b/pon/diag.txt" 2>&1
-manifest "$?" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
+diag_rc=$?
 grab pon/odi_omci.txt /proc/odi_omci
 
 # The PLOAM ring prints ten bytes of each message body. Withheld always:
@@ -689,6 +719,17 @@ module_pages() {
 }
 module_pages > "$b/module/chip.txt" 2>&1 9> /tmp/odi-diag-i2c.lock
 manifest "$?" "$(size_of "$b/module/chip.txt")" module/chip.txt
+
+# The second read of the idle bytes, now that the omcli and module steps have
+# taken some seconds. pon/diag.txt is listed here, whole.
+if [ "$idle_rc" = 0 ]; then
+	echo "# 0x706c00: idle bytes in the grants from uptime $idle_from s to $(uptime_s) s"
+	idle_read
+else
+	echo "# 0x706c00: not read, the read that clears it failed"
+	(exit "$idle_rc")
+fi >> "$b/pon/diag.txt" || diag_rc=$?
+manifest "$diag_rc" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
 
 # /var/log: the tail of each file, newest lines being the ones that matter,
 # within a total budget.
@@ -1214,6 +1255,9 @@ readme() {
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| the host link to the router | host-link.txt |
 	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
+	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |
+	| packets lost downstream | SUMMARY.txt, downstream; pon/diag.txt, the 0x00f0a060 line: dropped, errors |
+	| upload slower than the plan | SUMMARY.txt, upstream; pon/diag.txt, the 0x00706c00 lines: the bytes granted by the OLT and not used, T-CONT 0 to 16, two words each, low word first, counted between the two uptimes on the line above them |
 	| settings | config/ (redacted) |
 	| services and their logs | log/, ps.txt |
 	| memory: which process grew, a full /var | meminfo.txt, rss.txt, df.txt |

@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: it reads the three factory words that say whether the
+  chip wants corrections at boot, which the stock firmware applies and this
+  image does not. `SUMMARY.txt` says `none asked for`, or `WANTED` when it
+  does. The one stick read wants none (`docs/SWITCH.md`, "Chip corrections").
+
+- Diagnostics bundle: three new lines in `SUMMARY.txt`, from chip counters
+  the bundle did not read before. `omci frames` tells an OLT that sends none
+  (`NONE RECEIVED`) from frames lost inside the stick (`LOST IN THE STICK`),
+  for "fibre up but no service". `downstream` says `PACKETS LOST` when the
+  downstream buffer dropped packets, with the buffer peaks. `upstream` says
+  whether a rate limit is set on a queue, a T-CONT or the port, with the buffer
+  peak and the flows that went over their threshold. `pon/diag.txt` also has
+  the bytes the OLT granted and the stick did not use, counted over the seconds
+  the bundle takes, and the last drop reason of each port. A bundle taken before this reads `not read` on
+  those lines (`docs/SWITCH.md`, "Counters read by the bundle").
+
 - Register names, no change in what is written: `0x011058` to `0x011068`
   were named as slots of a DSCP remark table and are the IGMP and MLD control
   words (one for the switch, one a port). `0xf02144` bit 0 is the valid bit
