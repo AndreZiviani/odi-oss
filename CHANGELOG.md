@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- GPON: a vendor-specific form of Disable_Serial_Number (PLOAM type `0x81`)
+  is now obeyed with its own codes, as the stock kernel does: `0x11`
+  disables this ONU, `0x10` and `0x0f` enable it again, only in a broadcast
+  message with its serial number. It was read with the codes of the standard
+  message, so a disable was ignored and the ONU kept transmitting, and
+  `0x10` did not bring it back. With `GPON_KEEP_DISABLE=1` it is kept like
+  the standard one, and either form undoes the other. The standard message
+  (type `0x06`) is unchanged. Never seen on our two lines; host tests only.
+
 - Diagnostics bundle: it reads the three factory words that say whether the
   chip wants corrections at boot, which the stock firmware applies and this
   image does not. `SUMMARY.txt` says `none asked for`, or `WANTED` when it

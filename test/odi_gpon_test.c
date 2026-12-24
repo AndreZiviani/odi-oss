@@ -690,6 +690,128 @@ static void test_enable_all_serial_numbers(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O5 && rec.n == 0U, "enable-all in O5 does nothing");
 }
 
+/* Puts the FSM in a state with the ONU-ID that state holds. */
+static void fsm_in(struct odi_gpon_fsm *fsm, struct recorder *rec, enum odi_gpon_state st)
+{
+	fsm_setup(fsm, rec);
+	fsm->state = st;
+	fsm->onu_id = st >= ODI_GPON_STATE_O4 && st <= ODI_GPON_STATE_O6 ? TEST_ASSIGNED_ONU_ID : 0U;
+	rec_reset(rec);
+}
+
+static int same_actions(const struct recorder *x, const struct recorder *y)
+{
+	unsigned int i;
+
+	if (x->n != y->n)
+		return 0;
+	for (i = 0; i < x->n; i++)
+		if (x->log[i].kind != y->log[i].kind || x->log[i].a != y->log[i].a ||
+		    x->log[i].b != y->log[i].b)
+			return 0;
+	return 1;
+}
+
+/* Both forms of Disable_Serial_Number, every code in every state, with our
+ * serial number and another, broadcast and directed. What each form does is
+ * written out here, not taken from the driver.
+ *
+ * Type 0x06 (G.984.3): 0xff disables and 0x00 enables on our serial number,
+ * 0x0f enables whatever the serial number; the ONU-ID byte is not looked at.
+ * Type 0x81 (vendor-specific form, stock kernel): 0x11 disables, 0x0f and
+ * 0x10 enable, always broadcast and with our serial number.
+ * A disable acts in O2 to O6, an enable in O7 only.
+ */
+static void test_disable_forms_every_code_and_state(void)
+{
+	static const uint8_t ids[] = { ODI_GPON_ONU_ID_BROADCAST, TEST_ASSIGNED_ONU_ID, 0U, 0xfeU };
+	static const uint8_t types[] = { 0x06U, 0x81U };
+	struct odi_gpon_fsm fsm;
+	struct recorder rec, ref[8];
+	unsigned int t, code, st, own, k, bad = 0;
+	uint8_t other_sn[8];
+
+	/* Last byte only: every byte of the serial number counts. */
+	memcpy(other_sn, test_sn, sizeof other_sn);
+	other_sn[7] ^= 1U;
+
+	/* The writes of a standard disable from each state, to compare. */
+	memset(ref, 0, sizeof ref);
+	for (st = ODI_GPON_STATE_O2; st <= ODI_GPON_STATE_O6; st++) {
+		struct odi_gpon_ploam m = ds_disable_serial_number(0xffU, test_sn);
+
+		fsm_in(&fsm, &ref[st], (enum odi_gpon_state)st);
+		odi_gpon_fsm_handle_event(&fsm, &test_ops, &ref[st], ODI_GPON_EVENT_PLOAM_RX, &m);
+		CHECK(ref[st].n > 0U, "the reference disable writes something");
+	}
+
+	for (t = 0; t < 2U; t++)
+	for (code = 0; code < 256U; code++)
+	for (st = ODI_GPON_STATE_O1; st <= ODI_GPON_STATE_O7; st++)
+	for (own = 0; own < 2U; own++)
+	for (k = 0; k < sizeof ids; k++) {
+		struct odi_gpon_ploam m = ds_disable_serial_number((uint8_t)code, own ? test_sn : other_sn);
+		int vs = types[t] == 0x81U, dis, en, want;
+
+		m.type = types[t];
+		m.onu_id = ids[k];
+		if (vs) {
+			int ours = own && ids[k] == 0xffU;
+
+			dis = ours && code == 0x11U;
+			en = ours && (code == 0x0fU || code == 0x10U);
+		} else {
+			dis = own && code == 0xffU;
+			en = (own && code == 0x00U) || code == 0x0fU;
+		}
+		want = (int)st;
+		if (dis && st >= ODI_GPON_STATE_O2 && st <= ODI_GPON_STATE_O6)
+			want = ODI_GPON_STATE_O7;
+		if (en && st == ODI_GPON_STATE_O7)
+			want = ODI_GPON_STATE_O2;
+
+		fsm_in(&fsm, &rec, (enum odi_gpon_state)st);
+		odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &m);
+		if ((int)fsm.state != want || (want == (int)st && rec.n != 0U) ||
+		    (want == ODI_GPON_STATE_O7 && want != (int)st &&
+		     (fsm.onu_id != 0U || !same_actions(&rec, &ref[st]))) ||
+		    (want == ODI_GPON_STATE_O2 && want != (int)st &&
+		     (rec.n != 1U || rec.log[0].kind != ACT_SET_STATE || rec.log[0].a != ODI_GPON_STATE_O2))) {
+			if (bad++ < 10U)
+				printf("      type 0x%02x code 0x%02x O%u own %u id 0x%02x: O%d, want O%d, %u writes\n",
+				       types[t], code, st, own, ids[k], (int)fsm.state, want, rec.n);
+		}
+	}
+	CHECK(bad == 0U, "both disable forms: every code, state, serial number and ONU-ID");
+}
+
+/* Either form undoes the other. */
+static void test_disable_forms_mixed(void)
+{
+	static const struct { uint8_t dis_type, dis, en_type, en; } rows[] = {
+		{ 0x06U, 0xffU, 0x81U, 0x10U }, { 0x06U, 0xffU, 0x81U, 0x0fU },
+		{ 0x81U, 0x11U, 0x06U, 0x00U }, { 0x81U, 0x11U, 0x06U, 0x0fU },
+		{ 0x81U, 0x11U, 0x81U, 0x10U },
+	};
+	unsigned int i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		struct odi_gpon_fsm fsm;
+		struct recorder rec;
+		struct odi_gpon_ploam m = ds_disable_serial_number(rows[i].dis, test_sn);
+
+		fsm_setup(&fsm, &rec);
+		drive_to_o5(&fsm, &rec);
+		m.type = rows[i].dis_type;
+		odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &m);
+		CHECK(fsm.state == ODI_GPON_STATE_O7, "mixed forms: disabled from O5");
+		m = ds_disable_serial_number(rows[i].en, test_sn);
+		m.type = rows[i].en_type;
+		odi_gpon_fsm_handle_event(&fsm, &test_ops, &rec, ODI_GPON_EVENT_PLOAM_RX, &m);
+		CHECK(fsm.state == ODI_GPON_STATE_O2, "mixed forms: enabled again");
+	}
+}
+
 static void test_popup_to_o6_and_back(void)
 {
 	struct odi_gpon_fsm fsm;
@@ -1268,6 +1390,18 @@ static void test_transition_causes(void)
 	msg = ds_disable_serial_number(ODI_GPON_DISABLE_SN_ENABLE_ALL, test_sn);
 	check_cause(ODI_GPON_EVENT_PLOAM_RX, &msg, "enable_all_serial_numbers", "olt",
 		    "Disable_Serial_Number, enable all");
+	msg.type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS;	/* code 0x0f still */
+	check_cause(ODI_GPON_EVENT_PLOAM_RX, &msg, "enable_serial_number", "olt",
+		    "vendor-specific form, 0x0f is an enable for one ONU");
+	msg.content[0] = 0x10U;
+	check_cause(ODI_GPON_EVENT_PLOAM_RX, &msg, "enable_serial_number", "olt",
+		    "vendor-specific form, enable");
+	msg.content[0] = 0x11U;
+	check_cause(ODI_GPON_EVENT_PLOAM_RX, &msg, "disable_serial_number", "olt",
+		    "vendor-specific form, disable");
+	msg.content[0] = 0xffU;
+	check_cause(ODI_GPON_EVENT_PLOAM_RX, &msg, "ploam_other", "olt",
+		    "vendor-specific form, a code that does nothing");
 	msg = ds_request_key(TEST_ASSIGNED_ONU_ID);
 	check_cause(ODI_GPON_EVENT_PLOAM_RX, &msg, "ploam_other", "olt",
 		    "a message that never moves the FSM");
@@ -1345,6 +1479,8 @@ int main(void)
 	test_preassigned_delay_flag();
 	test_deactivate();
 	test_disable_serial_number_to_o7_and_reenable();
+	test_disable_forms_every_code_and_state();
+	test_disable_forms_mixed();
 	test_enable_all_serial_numbers();
 	test_popup_to_o6_and_back();
 	test_los_before_o5_falls_to_o1();

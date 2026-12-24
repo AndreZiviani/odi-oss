@@ -317,6 +317,37 @@ static void odi_gpon_fsm_do_los_clear(struct odi_gpon_fsm *fsm, const struct odi
 	ops->set_state(ctx, ODI_GPON_STATE_O2);
 }
 
+/* What a disable does, whichever message asked for it: O2 to O6 => O7;
+ * O1 and O7 are dashes in Table 10-1.
+ */
+static void odi_gpon_fsm_apply_disable(struct odi_gpon_fsm *fsm,
+					const struct odi_gpon_fsm_ops *ops, void *ctx)
+{
+	if (fsm->state == ODI_GPON_STATE_O1 || fsm->state == ODI_GPON_STATE_O7)
+		return;
+
+	if (fsm->state == ODI_GPON_STATE_O5)
+		ops->link_force_up(ctx, 0);
+	/* Re-enable "re-examines" every parameter, the ONU-ID included
+	 * (clause 10.2.2 g)): the one held from O4 on goes.
+	 */
+	if (odi_gpon_fsm_holds_onu_id(fsm))
+		odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
+	fsm->state = ODI_GPON_STATE_O7;
+	ops->set_state(ctx, ODI_GPON_STATE_O7);
+}
+
+/* What an enable does: O7 => O2, and nothing in any other state. */
+static void odi_gpon_fsm_apply_enable(struct odi_gpon_fsm *fsm,
+				       const struct odi_gpon_fsm_ops *ops, void *ctx)
+{
+	if (fsm->state != ODI_GPON_STATE_O7)
+		return;
+
+	fsm->state = ODI_GPON_STATE_O2;
+	ops->set_state(ctx, ODI_GPON_STATE_O2);
+}
+
 /* Table 10-1, Disable_Serial_Number rows (clause 9.2.3.6's own content
  * codes: 0xFF disable, 0x00 enable, 0x0F enable-all). "disable" applies
  * from Standby/Serial_Number/Ranging/Operation/POPUP (O2-O6), matching
@@ -337,39 +368,50 @@ static int odi_gpon_fsm_handle_disable_sn(struct odi_gpon_fsm *fsm,
 {
 	struct odi_gpon_ds_disable_serial_number dsn;
 
-	if (msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER &&
-	    msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS)
+	if (msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER)
 		return 0;
 
 	odi_gpon_decode_disable_serial_number(msg, &dsn);
 
 	if (dsn.code == ODI_GPON_DISABLE_SN_DISABLE) {
-		if (fsm->state == ODI_GPON_STATE_O1 || fsm->state == ODI_GPON_STATE_O7)
-			return 1;	/* dashes in Table 10-1 */
-		if (!odi_gpon_serial_number_eq(fsm, dsn.serial_number))
-			return 1;	/* addressed to a different ONU */
-
-		if (fsm->state == ODI_GPON_STATE_O5)
-			ops->link_force_up(ctx, 0);
-		/* Re-enable "re-examines" every parameter, the ONU-ID
-		 * included (clause 10.2.2 g)): the one held from O4 on goes.
-		 */
-		if (fsm->state == ODI_GPON_STATE_O4 || fsm->state == ODI_GPON_STATE_O5 ||
-		    fsm->state == ODI_GPON_STATE_O6)
-			odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
-		fsm->state = ODI_GPON_STATE_O7;
-		ops->set_state(ctx, ODI_GPON_STATE_O7);
-	} else if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE ||
-		   dsn.code == ODI_GPON_DISABLE_SN_ENABLE_ALL) {
-		if (fsm->state != ODI_GPON_STATE_O7)
-			return 1;	/* "enable" is only defined from Emergency Stop */
-		if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE &&
-		    !odi_gpon_serial_number_eq(fsm, dsn.serial_number))
-			return 1;
-
-		fsm->state = ODI_GPON_STATE_O2;
-		ops->set_state(ctx, ODI_GPON_STATE_O2);
+		if (odi_gpon_serial_number_eq(fsm, dsn.serial_number))
+			odi_gpon_fsm_apply_disable(fsm, ops, ctx);
+	} else if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE) {
+		if (odi_gpon_serial_number_eq(fsm, dsn.serial_number))
+			odi_gpon_fsm_apply_enable(fsm, ops, ctx);
+	} else if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE_ALL) {
+		odi_gpon_fsm_apply_enable(fsm, ops, ctx);
 	}
+	return 1;
+}
+
+/* The vendor-specific form of Disable_Serial_Number (type 0x81), as the
+ * stock kernel takes it: only a broadcast message with this serial number,
+ * code 0x11 disables, 0x10 and 0x0f enable, any other code does nothing.
+ * There is no enable-all here: 0x0f needs the serial number too, and the
+ * codes 0xff and 0x00 of the standard message mean nothing. The disable and
+ * the enable are those of the standard message, so either form undoes the
+ * other. Returns as the handler above.
+ */
+static int odi_gpon_fsm_handle_disable_sn_vs(struct odi_gpon_fsm *fsm,
+					      const struct odi_gpon_fsm_ops *ops, void *ctx,
+					      const struct odi_gpon_ploam *msg)
+{
+	struct odi_gpon_ds_disable_serial_number dsn;
+
+	if (msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS)
+		return 0;
+
+	odi_gpon_decode_disable_serial_number(msg, &dsn);
+	if (msg->onu_id != ODI_GPON_ONU_ID_BROADCAST ||
+	    !odi_gpon_serial_number_eq(fsm, dsn.serial_number))
+		return 1;	/* addressed to a different ONU */
+
+	if (dsn.code == ODI_GPON_DISABLE_SN_VS_DISABLE)
+		odi_gpon_fsm_apply_disable(fsm, ops, ctx);
+	else if (dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE ||
+		 dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE_ALT)
+		odi_gpon_fsm_apply_enable(fsm, ops, ctx);
 	return 1;
 }
 
@@ -383,7 +425,8 @@ static void odi_gpon_fsm_do_ploam_rx(struct odi_gpon_fsm *fsm, const struct odi_
 	struct odi_gpon_ploam reply;
 	unsigned int i, rep;
 
-	if (odi_gpon_fsm_handle_disable_sn(fsm, ops, ctx, msg))
+	if (odi_gpon_fsm_handle_disable_sn(fsm, ops, ctx, msg) ||
+	    odi_gpon_fsm_handle_disable_sn_vs(fsm, ops, ctx, msg))
 		return;
 
 	if (msg->type == ODI_GPON_DS_DEACTIVATE_ONU_ID) {
@@ -552,13 +595,21 @@ static const char *odi_gpon_fsm_ploam_cause(const struct odi_gpon_ploam *msg)
 	case ODI_GPON_DS_POPUP:
 		return "popup";
 	case ODI_GPON_DS_DISABLE_SERIAL_NUMBER:
-	case ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS:
 		odi_gpon_decode_disable_serial_number(msg, &dsn);
 		if (dsn.code == ODI_GPON_DISABLE_SN_DISABLE)
 			return "disable_serial_number";
 		if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE)
 			return "enable_serial_number";
 		return "enable_all_serial_numbers";
+	case ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS:
+		/* The names of the standard message: the effect is the same. */
+		odi_gpon_decode_disable_serial_number(msg, &dsn);
+		if (dsn.code == ODI_GPON_DISABLE_SN_VS_DISABLE)
+			return "disable_serial_number";
+		if (dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE ||
+		    dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE_ALT)
+			return "enable_serial_number";
+		return "ploam_other";
 	default:
 		return "ploam_other";
 	}

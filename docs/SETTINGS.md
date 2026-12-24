@@ -790,7 +790,8 @@ a rogue ONU, or one an operator has barred. The ONU goes to Emergency Stop
 (O7), shuts its laser off and ignores everything but the OLT's enable.
 G.984.3 (Table 10-1 and the DIS alarm) says it stays there even after
 power-off, until the OLT enables it with Disable_Serial_Number and the enable
-code, or with the broadcast enable. Without this key the stick keeps O7 only
+code, or with the broadcast enable. A vendor-specific form of the message
+(PLOAM type `0x81`) counts the same, for the disable and the enable. Without this key the stick keeps O7 only
 until its own next PON restart or reboot, and then ranges again.
 
 With `GPON_KEEP_DISABLE=1`:
