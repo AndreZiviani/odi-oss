@@ -318,19 +318,27 @@ done
 counters recv=536
 has "$T/s2" "omci frames    : received 536, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "OMCI: five frames apart is no loss"
 counters recv=537
-has "$T/s2" "omci frames    : LOST IN THE STICK: received 537, omcid got 531 (0 more reached the kernel but not omcid), sent 533, dropped 0, CRC errors 0  $p" \
+has "$T/s2" "omci frames    : LOST IN THE STICK: received 537, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" \
 	"OMCI: six frames apart is a loss"
 counters recv=631 unreg=90 refused=10
-has "$T/s2" "omci frames    : LOST IN THE STICK: received 631, omcid got 531 (100 more reached the kernel but not omcid), sent 533, dropped 0, CRC errors 0  $p" \
-	"OMCI: frames the kernel could not hand to omcid are named"
+has "$T/s2" "omci frames    : received 631, omcid got 531 and missed 100 (stopped or busy), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: frames that came while omcid was down are named, not called lost before the kernel"
+counters recv=637 unreg=90 refused=10
+has "$T/s2" "omci frames    : LOST IN THE STICK: received 637, omcid got 531 and missed 100 (stopped or busy), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: a loss on top of those is one"
+counters recv=540 crc=9
+has "$T/s2" "omci frames    : received 540, omcid got 531, sent 533, dropped 0, CRC errors 9  $p" "OMCI: frames damaged on the fibre are not lost in the stick"
 counters recv=4 got=531
-has "$T/s2" "omci frames    : received 4, below the 531 omcid got: the chip count did not start at boot, not compared, sent 533, dropped 0, CRC errors 0  $p" \
+has "$T/s2" "omci frames    : received 4, omcid got 531: not compared (more came between the two reads, or the chip count was cleared), sent 533, dropped 0, CRC errors 0  $p" \
 	"OMCI: a chip count below ours is not compared"
 counters recv=0 got=0 sent=0
-has "$T/s2" "omci frames    : NONE RECEIVED since boot, the OLT is silent, sent 0, dropped 0, CRC errors 0  $p" "OMCI: O5 and nothing received is a silent OLT"
+has "$T/s2" "omci frames    : NONE RECEIVED since boot: the OLT sends none, or they do not reach the stick, sent 0, dropped 0, CRC errors 0  $p" "OMCI: O5 and nothing received"
 counters recv=0 got=0 sent=0 crc=3
 has "$T/s2" "omci frames    : received 0, omcid got 0, sent 0, dropped 0, CRC errors 3  $p" "OMCI: frames with a CRC error are not silence"
 cp "$D/pon/odi_gpon-status.txt" "$T/status.keep"
+printf 'state 5 (O5)\nin_state_s 12\n' > "$D/pon/odi_gpon-status.txt"
+counters recv=0 got=0 sent=0
+has "$T/s2" "omci frames    : none received yet, only 12 s in O5, sent 0, dropped 0, CRC errors 0  $p" "OMCI: nothing received right after O5 is no verdict"
 echo 'state 2 (O2)' > "$D/pon/odi_gpon-status.txt"
 counters recv=0 got=0 sent=0
 has "$T/s2" "omci frames    : none received since boot (ONU state O2, the OLT talks in O5), sent 0, dropped 0, CRC errors 0  $p" \

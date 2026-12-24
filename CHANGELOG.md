@@ -11,7 +11,7 @@ listed here.
   does. The one stick read wants none (`docs/SWITCH.md`, "Chip corrections").
 
 - Diagnostics bundle: three new lines in `SUMMARY.txt`, from chip counters
-  the bundle did not read before. `omci frames` tells an OLT that is silent
+  the bundle did not read before. `omci frames` tells an OLT that sends none
   (`NONE RECEIVED`) from frames lost inside the stick (`LOST IN THE STICK`),
   for "fibre up but no service". `downstream` says `PACKETS LOST` when the
   downstream buffer dropped packets, with the buffer peaks. `upstream` says

@@ -2155,9 +2155,11 @@ The four lines, each `not read` when its words are not in the bundle:
 - `omci frames`: what the chip received against what omcid got
   (`frames_delivered` of `/proc/odi_omci`), with frames sent, dropped and CRC
   errors. In O5 with nothing received since boot (no drop and no CRC error
-  either) it says `NONE RECEIVED`: the OLT is silent. More than 5 frames
-  received above those delivered reads `LOST IN THE STICK`; up to 5 can be
-  frames that arrived between the two reads. An OLT that went silent later
+  either) it says `NONE RECEIVED`, after the first minute in O5: the OLT sends
+  none, or they do not reach the stick. Frames that came while omcid was
+  stopped or busy read `missed`. More than 5 frames received that are neither
+  delivered, missed nor counted as CRC errors read `LOST IN THE STICK`. The chip
+  is read first, so during a MIB upload omcid can be ahead: `not compared`. An OLT that went silent later
   does not show here: compare two bundles.
 - `downstream`: `PACKETS LOST` when the downstream buffer counted a drop or an
   error, and the peaks of that buffer and of the switch buffer, in total and by

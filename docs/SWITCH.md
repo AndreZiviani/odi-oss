@@ -2020,7 +2020,7 @@ nobody takes go to `dropped_unregistered`. The writes that reset the chip
 counters and the GPON MAC are in the boot steps, before the ONU is activated; a
 later `gpondeact` and `gponact` do not repeat them. That a re-activation leaves
 the chip count alone is read from the code, not measured, so a chip count well
-below `frames_delivered` is reported as not comparable, never as a loss.
+below `frames_delivered` reads `not compared`, never as a loss.
 
 ### Chip corrections
 

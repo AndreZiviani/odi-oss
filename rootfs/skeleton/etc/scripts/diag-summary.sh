@@ -256,7 +256,8 @@ echo "host link      : $(host_link)"
 # of the first; a word that is not there was not read, never 0.
 [ -f "$d/pon/odi_omci.txt" ] && omci=$d/pon/odi_omci.txt || omci=/dev/null
 [ -f "$d/pon/diag.txt" ] && regs=$d/pon/diag.txt || regs=/dev/null
-awk -v state="$state" '
+o5_s=$(val pon/odi_gpon-status.txt | sed -n 's/^in_state_s \([0-9]*\)$/\1/p' | head -n 1)
+awk -v state="$state" -v in_state="$o5_s" '
 function hex(s,   i, v) {
 	v = 0
 	for (i = 3; i <= length(s); i++)
@@ -296,8 +297,10 @@ $1 == "dropped_unregistered" || $1 == "unicast_fail" { refused += $2 }
 END {
 	# The chip count and frames_delivered both start at 0 at boot, before
 	# the ONU is activated. Neither an omcid respawn nor a re-activation
-	# writes either. The chip is read first, so frames in between only make
-	# frames_delivered the larger one; a few are allowed for either way.
+	# writes either. The chip is read first, so frames in between (a MIB
+	# upload) only make frames_delivered the larger one. Frames the kernel
+	# had but omcid did not take (a respawn) are named, and are no loss
+	# before the kernel; nor is a frame with a CRC error.
 	margin = 5
 	a = hex("0x329b8")
 	if (!has(a, 6)) {
@@ -305,17 +308,19 @@ END {
 	} else {
 		rx = reg(a + 8)
 		s = sprintf("sent %.0f, dropped %.0f, CRC errors %.0f", reg(a + 4), reg(a), reg(a + 20))
+		took = sprintf("omcid got %.0f", got) (refused ? sprintf(" and missed %.0f (stopped or busy)", refused) : "")
 		if (got == "")
 			s = sprintf("received %.0f, /proc/odi_omci not in bundle, %s", rx, s)
 		else if (rx + got + refused + reg(a) + reg(a + 20) == 0)
-			s = (state == "O5" ? "NONE RECEIVED since boot, the OLT is silent" : \
-				"none received since boot (ONU state " (state == "" ? "unknown" : state) ", the OLT talks in O5)") ", " s
-		else if (rx > got + margin)
-			s = sprintf("LOST IN THE STICK: received %.0f, omcid got %.0f (%.0f more reached the kernel but not omcid), %s", rx, got, refused, s)
+			s = (state != "O5" ? "none received since boot (ONU state " (state == "" ? "unknown" : state) ", the OLT talks in O5)" : \
+				in_state != "" && in_state < 60 ? "none received yet, only " in_state " s in O5" : \
+				"NONE RECEIVED since boot: the OLT sends none, or they do not reach the stick") ", " s
+		else if (rx > got + refused + reg(a + 20) + margin)
+			s = sprintf("LOST IN THE STICK: received %.0f, %s, %s", rx, took, s)
 		else if (rx + margin < got)
-			s = sprintf("received %.0f, below the %.0f omcid got: the chip count did not start at boot, not compared, %s", rx, got, s)
+			s = sprintf("received %.0f, %s: not compared (more came between the two reads, or the chip count was cleared), %s", rx, took, s)
 		else
-			s = sprintf("received %.0f, omcid got %.0f, %s", rx, got, s)
+			s = sprintf("received %.0f, %s, %s", rx, took, s)
 		line("omci frames", s)
 	}
 
