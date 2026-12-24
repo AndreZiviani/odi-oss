@@ -251,6 +251,103 @@ host_link() {
 }
 echo "host link      : $(host_link)"
 
+# The counters and peaks of pon/diag.txt (COUNTER_REGS and the PON queue
+# window of diag-bundle.sh). diag prints four words a line after the address
+# of the first; a word that is not there was not read, never 0.
+[ -f "$d/pon/odi_omci.txt" ] && omci=$d/pon/odi_omci.txt || omci=/dev/null
+[ -f "$d/pon/diag.txt" ] && regs=$d/pon/diag.txt || regs=/dev/null
+awk -v state="$state" '
+function hex(s,   i, v) {
+	v = 0
+	for (i = 3; i <= length(s); i++)
+		v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+	return v
+}
+# bits(WORD, HIGH, LOW)
+function bits(v, h, l) { return int(v / 2 ^ l) % 2 ^ (h - l + 1) }
+# has(ADDR, N): the N words from ADDR on were all read.
+function has(a, n,   i) {
+	for (i = 0; i < n; i++)
+		if (!((a + 4 * i) in w))
+			return 0
+	return 1
+}
+function reg(a) { return hex(w[a]) }
+# limits(ADDR, N, NAME): the rate words that are not 0x3ffff, no limit.
+function limits(a, n, name,   i, s) {
+	for (i = 0; i < n; i++)
+		if (bits(reg(a + 4 * i), 17, 0) != 262143)
+			s = s ", " name (n > 1 ? " " i : "") " " w[a + 4 * i]
+	return s
+}
+function line(k, t) { printf "%-15s: %s  (pon/diag.txt)\n", k, t }
+/^0x[0-9a-f]+ / {
+	a = hex($1)
+	for (i = 2; i <= NF && $i ~ /^0x[0-9a-f]+$/; i++)
+		w[a + 4 * (i - 2)] = $i
+}
+$1 == "frames_delivered" { got = $2 }
+$1 == "dropped_unregistered" || $1 == "unicast_fail" { refused += $2 }
+END {
+	# The chip count and frames_delivered both start at 0 at boot, before
+	# the ONU is activated. Neither an omcid respawn nor a re-activation
+	# writes either. The chip is read first, so frames in between only make
+	# frames_delivered the larger one; a few are allowed for either way.
+	margin = 5
+	a = hex("0x329b8")
+	if (!has(a, 6)) {
+		line("omci frames", "not read")
+	} else {
+		rx = reg(a + 8)
+		s = sprintf("sent %.0f, dropped %.0f, CRC errors %.0f", reg(a + 4), reg(a), reg(a + 20))
+		if (got == "")
+			s = sprintf("received %.0f, /proc/odi_omci not in bundle, %s", rx, s)
+		else if (rx + got + refused + reg(a) + reg(a + 20) == 0)
+			s = (state == "O5" ? "NONE RECEIVED since boot, the OLT is silent" : \
+				"none received since boot (ONU state " (state == "" ? "unknown" : state) ", the OLT talks in O5)") ", " s
+		else if (rx > got + margin)
+			s = sprintf("LOST IN THE STICK: received %.0f, omcid got %.0f (%.0f more reached the kernel but not omcid), %s", rx, got, refused, s)
+		else if (rx + margin < got)
+			s = sprintf("received %.0f, below the %.0f omcid got: the chip count did not start at boot, not compared, %s", rx, got, s)
+		else
+			s = sprintf("received %.0f, omcid got %.0f, %s", rx, got, s)
+		line("omci frames", s)
+	}
+
+	a = hex("0xf0a060")
+	if (!has(a, 2)) {
+		line("downstream", "not read")
+	} else {
+		s = "no drops or errors in the buffer"
+		if (reg(a) + reg(a + 4) > 0)
+			s = sprintf("PACKETS LOST in the buffer: %.0f dropped, %.0f errors", reg(a), reg(a + 4))
+		if (has(p = hex("0xf0a100"), 1))
+			s = s ", peak " bits(reg(p), 25, 13) " pages"
+		if (has(p = hex("0x23100"), 1))
+			s = s ", switch buffer peak " bits(reg(p), 25, 16)
+		if (has(p = hex("0x2d028"), 4)) {
+			s = s ", by output port"
+			for (i = 0; i < 4; i++)
+				s = s " " bits(reg(p + 4 * i), 25, 16)
+		}
+		line("downstream", s)
+	}
+
+	# Queue rates (0xf0229c, 65), T-CONT rates and the rate of the PON port.
+	if (!has(hex("0xf0229c"), 65) || !has(hex("0xf02560"), 27)) {
+		line("upstream", "not read")
+	} else {
+		s = limits(hex("0xf0229c"), 65, "queue") limits(hex("0xf02584"), 17, "T-CONT") limits(hex("0xf025c8"), 1, "port")
+		s = (s == "" ? "no rate limit set" : "RATE LIMIT SET:" substr(s, 2)) ", buffer peak " bits(reg(hex("0xf02560")), 28, 16) " pages"
+		# One bit a flow, 65 of them, latched.
+		f = ""
+		for (i = 0; i < 65; i++)
+			if (bits(reg(hex("0xf02578") + 4 * int(i / 32)), i % 32, i % 32))
+				f = f " " i
+		line("upstream", s (f == "" ? ", no flow went over its threshold" : ", went over the threshold: flow" f))
+	}
+}' "$omci" "$regs"
+
 # The previous boot, from the ramlog: "previous boot: ... reason=wdt_userland".
 pb=$(val ramlog_prev.txt | sed -n 's/^previous boot: .*reason=\([^ ]*\).*/\1/p' | head -n 1)
 if [ -n "$pb" ]; then

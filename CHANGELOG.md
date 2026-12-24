@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: three new lines in `SUMMARY.txt`, from chip counters
+  the bundle did not read before. `omci frames` tells an OLT that is silent
+  (`NONE RECEIVED`) from frames lost inside the stick (`LOST IN THE STICK`),
+  for "fibre up but no service". `downstream` says `PACKETS LOST` when the
+  downstream buffer dropped packets, with the buffer peaks. `upstream` says
+  whether a rate limit is set on a queue, a T-CONT or the port, with the buffer
+  peak and the flows that went over their threshold. `pon/diag.txt` also has
+  the bytes the OLT granted and the stick did not use, read twice, and the last
+  drop reason of each port. A bundle taken before this reads `not read` on
+  those lines (`docs/SWITCH.md`, "Counters read by the bundle").
+
 - NIC driver: the optional second receive ring for OMCI frames
   (`odi_nic.omci_ring`, off by default) is gone, with its lines in
   `/proc/odi_nic` (`omci_ring`, `rx1_taken`, `rx2_taken`, `rx2_other`). In a

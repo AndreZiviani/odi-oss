@@ -13,7 +13,9 @@
 # drops by cause, LOS and LOF, the alarms set now (a failed or empty
 # alarm read is unread, never none; SF or SD alone is named), a failed
 # dmesg or logread step reads unread, never 0, the omcli state lines,
-# the optics, the previous boot, a safe-mode boot, the failed steps); a
+# the optics, the OMCI frames and the downstream and upstream buffers from
+# the chip counters (healthy, OLT silent, frames lost in the stick, packets
+# lost, a rate limit, never read), the previous boot, a safe-mode boot, the failed steps); a
 # bundle with none of those files gives "not in bundle" on every line and
 # exits 0; no directory is refused. End to end: the bundle carries both
 # files, listed in MANIFEST.txt, the README says whether the identity is
@@ -252,8 +254,98 @@ hl unknown on 0x00260004 0x00000111 0x000041a0 0x00000129
 has "$T/s2" "host link      : host SerDes mode not known, router words not decoded  (host-link.txt)" "host link: mode unknown"
 rm -f "$D/host-link.txt"
 
+# The counter lines. hexreg ADDR WORD...: the words as diag prints them.
+hexreg() {
+	a=$(($1)) i=0
+	shift
+	for v; do
+		[ $((i % 4)) = 0 ] && printf '\n0x%08x ' $((a + 4 * i))
+		printf '0x%08x ' "$v"
+		i=$((i + 1))
+	done
+	echo
+}
+# rep N WORD: WORD N times.
+rep() { for _ in $(seq "$1"); do echo "$2"; done; }
+# counters NAME=VALUE...: diag.txt with the words of a healthy stick, but for
+# the values given, and /proc/odi_omci; then the summary into $T/s2.
+counters() {
+	# The values read on a stick after a download and an upload.
+	drop=0 sent=533 recv=531 crc=0 got=531 unreg=0 refused=0 dsdrop=0 dserr=0
+	q3=0x3ffff t0=0x3ffff port=0x3ffff over0=0 over2=0
+	local "$@"
+	{
+		cat "$T/diag.keep"
+		# shellcheck disable=SC2046 # one word each
+		{
+			hexreg 0xf020a8 $(rep 125 0) $(rep 3 0x3ffff) "$q3" $(rep 61 0x3ffff) $(rep 112 0) \
+				0x18670081 0 0x1066 0 0 0 "$over0" 0 "$over2" "$t0" $(rep 16 0x3ffff) "$port"
+			hexreg 0xf0a060 "$dsdrop" "$dserr"
+			hexreg 0xf0a100 0x003ea000
+			hexreg 0x23100 0x0267000a
+			hexreg 0x2d028 0x024f0000 0 0x00010000 0x000c0000
+			hexreg 0x329b8 "$drop" "$sent" "$recv" 25584 25488 "$crc"
+		}
+	} > "$D/pon/diag.txt"
+	printf 'registered: type=1 pid=1\nframes_delivered %s\ndropped_unregistered %s\nunicast_fail %s\n' \
+		"$got" "$unreg" "$refused" > "$D/pon/odi_omci.txt"
+	sh "$S" "$D" > "$T/s2" 2>&1
+}
+p="(pon/diag.txt)"
+dspeak="peak 501 pages, switch buffer peak 615, by output port 591 0 1 12"
+counters
+has "$T/s2" "omci frames    : received 531, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "counters, healthy: OMCI"
+has "$T/s2" "downstream     : no drops or errors in the buffer, $dspeak  $p" "counters, healthy: downstream"
+has "$T/s2" "upstream       : no rate limit set, buffer peak 6247 pages, no flow went over its threshold  $p" "counters, healthy: upstream"
+counters recv=536
+has "$T/s2" "omci frames    : received 536, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "OMCI: five frames apart is no loss"
+counters recv=537
+has "$T/s2" "omci frames    : LOST IN THE STICK: received 537, omcid got 531 (0 more reached the kernel but not omcid), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: six frames apart is a loss"
+counters recv=631 unreg=90 refused=10
+has "$T/s2" "omci frames    : LOST IN THE STICK: received 631, omcid got 531 (100 more reached the kernel but not omcid), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: frames the kernel could not hand to omcid are named"
+counters recv=4 got=531
+has "$T/s2" "omci frames    : received 4, below the 531 omcid got: the chip count did not start at boot, not compared, sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: a chip count below ours is not compared"
+counters recv=0 got=0 sent=0
+has "$T/s2" "omci frames    : NONE RECEIVED since boot, the OLT is silent, sent 0, dropped 0, CRC errors 0  $p" "OMCI: O5 and nothing received is a silent OLT"
+counters recv=0 got=0 sent=0 crc=3
+has "$T/s2" "omci frames    : received 0, omcid got 0, sent 0, dropped 0, CRC errors 3  $p" "OMCI: frames with a CRC error are not silence"
+cp "$D/pon/odi_gpon-status.txt" "$T/status.keep"
+echo 'state 2 (O2)' > "$D/pon/odi_gpon-status.txt"
+counters recv=0 got=0 sent=0
+has "$T/s2" "omci frames    : none received since boot (ONU state O2, the OLT talks in O5), sent 0, dropped 0, CRC errors 0  $p" \
+	"OMCI: nothing received before O5 is not blamed on the OLT"
+mv "$T/status.keep" "$D/pon/odi_gpon-status.txt"
+counters recv=0xffffffff got=4294967295
+has "$T/s2" "omci frames    : received 4294967295, omcid got 4294967295, sent 533, dropped 0, CRC errors 0  $p" "OMCI: a full 32-bit count"
+counters dsdrop=12
+has "$T/s2" "downstream     : PACKETS LOST in the buffer: 12 dropped, 0 errors, $dspeak  $p" "downstream: drops speak up"
+counters dserr=3
+has "$T/s2" "downstream     : PACKETS LOST in the buffer: 0 dropped, 3 errors, $dspeak  $p" "downstream: errors speak up"
+counters q3=0x27ffe t0=0x30d3 port=0
+has "$T/s2" "upstream       : RATE LIMIT SET: queue 3 0x00027ffe, T-CONT 0 0x000030d3, port 0x00000000, buffer peak 6247 pages, no flow went over its threshold  $p" \
+	"upstream: the limits of a queue, a T-CONT and the port are named"
+counters over0=0x80000001 over2=1
+has "$T/s2" "upstream       : no rate limit set, buffer peak 6247 pages, went over the threshold: flow 0 31 64  $p" "upstream: the latched flows are named"
+counters
+rm -f "$D/pon/odi_omci.txt"
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "omci frames    : received 531, /proc/odi_omci not in bundle, sent 533, dropped 0, CRC errors 0  $p" "OMCI: nothing to compare with"
+# A bundle from before these reads (240 words of the queue window), and a
+# read that stopped short.
+{ cat "$T/diag.keep"; # shellcheck disable=SC2046
+	hexreg 0xf020a8 $(rep 125 0) $(rep 65 0x3ffff) $(rep 50 0); } > "$D/pon/diag.txt"
+printf '\n0x000329b8 0x00000000 0x00000001 \n%% register read failed\n' >> "$D/pon/diag.txt"
+sh "$S" "$D" > "$T/s2" 2>&1
+for k in "omci frames" downstream upstream; do
+	has "$T/s2" "$(printf '%-15s: not read  %s' "$k" "$p")" "an older bundle or a failed read: $k not read"
+done
+cp "$T/diag.keep" "$D/pon/diag.txt"
+
 n=$(wc -l < "$out")
-[ "$n" -le 25 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
+[ "$n" -le 28 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
 
 echo '[ 5.2] safe-mode: event=safe_mode cause=watchdog short_boots=0' >> "$D/dmesg.txt"
 sh "$S" "$D" > "$out" 2>&1
@@ -290,6 +382,9 @@ mkdir "$E"
 sh "$S" "$E" > "$out" 2>&1
 rc=$?
 [ "$rc" = 0 ] && ok "an empty bundle: exit 0" || no "an empty bundle: exit 0" "rc $rc"
+for k in "omci frames" downstream upstream; do
+	has "$out" "$(printf '%-15s: not read  (pon/diag.txt)' "$k")" "empty: $k not read"
+done
 for k in image uptime "onu state" "mib resets" optics "host link" "previous boot" "boot count"; do
 	grep -q "^$k *: .*not in bundle" "$out" && ok "empty: $k says not in bundle" ||
 		no "empty: $k says not in bundle" "$(grep "^$k" "$out")"
@@ -464,10 +559,26 @@ grep -q '^| the classifier row the last packet hit |.*0x1ff alone does not mean 
 	no "README: how to read the classifier samples, 0x1ff alone is not a miss" "$(grep 'classifier row' "$X/README.md")"
 grep -qx 'register get 0x701040 1' "$T/diag.stdin" && ok "the diag batch reads DSF_LOS_SETUP (0x701040)" ||
 	no "the diag batch reads DSF_LOS_SETUP (0x701040)" "$(cat "$T/diag.stdin")"
+for c in "0xf020a8 329" "0xf0a060 2" "0xf0a100 1" "0x23100 1" "0x2d028 4" "0x1c098 2" "0x706000 1" "0x703000 1" "0x329b8 6"; do
+	[ "$(grep -cx "register get $c" "$T/diag.stdin")" = 1 ] && ok "the diag batch reads $c" || no "the diag batch reads $c"
+done
+[ "$(grep -cx 'register get 0x706c00 34' "$T/diag.stdin")" = 2 ] && ok "the idle bytes are read twice" || no "the idle bytes are read twice"
+[ "$(grep -c '^# uptime at the read of 0x706c00: ' "$X/pon/diag.txt")" = 2 ] && ok "with the uptime above each" || no "with the uptime above each"
+awk -v n="$(wc -c < "$X/pon/diag.txt")" '$3 == "pon/diag.txt" { k++; if ($1 == 0 && $2 == n) g++ } END { exit !(k == 1 && g == 1) }' "$X/MANIFEST.txt" &&
+	ok "MANIFEST lists pon/diag.txt once, whole" || no "MANIFEST lists pon/diag.txt once, whole" "$(grep diag.txt "$X/MANIFEST.txt")"
 for c in rx-power tx-power temperature bias-current voltage; do
 	grep -qx "pon get transceiver $c" "$T/diag.stdin" && ok "the diag batch reads $c" || no "the diag batch reads $c" "$(cat "$T/diag.stdin")"
 done
 grep -q 'pon get transceiver' "$T/run.out" && no "no error about the diag batch" "$(cat "$T/run.out")" || ok "no error about the diag batch"
+
+# diag missing its answer: the bundle is written, the step listed as failed.
+cp "$T/bin/diag" "$T/diagbin.keep"
+printf '#!/bin/sh\ncat > /dev/null\nexit 1\n' > "$T/bin/diag"
+rm -rf "$T/x" && mkdir "$T/x"
+run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
+grep -q '^1 .* pon/diag.txt$' "$X/MANIFEST.txt" && ok "a failing diag is listed as failed" || no "a failing diag is listed as failed" "$(cat "$T/run.out")"
+has "$X/SUMMARY.txt" "omci frames    : not read  (pon/diag.txt)" "and its counters read not read"
+mv "$T/diagbin.keep" "$T/bin/diag"
 
 rm -rf "$T/x"
 mkdir "$T/x"
