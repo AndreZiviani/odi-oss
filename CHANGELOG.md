@@ -19,6 +19,14 @@ listed here.
   UI does not offer it yet. The default and the
   other modes are unchanged.
 
+## v1.22.0 (2026-12-23)
+
+- Releases: confd v1.26.1. A command the web UI runs is stopped at its time
+  limit even while it keeps printing, so it can no longer hold the whole web
+  UI; on a wide screen a Config field stays near its label. The asset hashes
+  in src/release-sha256.txt are the release SHA256SUMS; source.tar.gz is the
+  GitHub tag archive.
+
 - Diagnostics bundle: the module date code (A0h bytes 84-91) and the check byte
   at 95 are blanked in `module/a0.txt` with the module serial. The docs and the
   bundle README now say that the ONU-ID, the Alloc-IDs, the ranging delay and
