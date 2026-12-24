@@ -2235,8 +2235,10 @@ with a `diag acl-probe` that later images no longer have, the second is
 `count-proof.sh`, [below](#multicast-group-counters)):
 
 - **A counting rule counts, on the UNI and on the PON, and leaves
-  forwarding alone.** Its action is the log class alone (class word 0x08).
-- **A log counter is free-running**, not cleared by a read. `LOG_TYPE`
+  forwarding alone.** Its action is the log class alone (class word 0x08):
+  type 1 at bits 36:35 of the action entry, the counter at bits 34:30.
+- **A log counter is free-running**, not cleared by a read. There are 32,
+  `LOG_CNT` at 0x032600 + 4i. `LOG_TYPE`
   (0x034008) switches a pair of counters to bytes, and a byte count includes
   the FCS: 64 bytes a frame counted, 60 received by the CPU (untagged).
 - **A copy (`mirror`, 2 at bits 42:41 of the action) of the UNI IGMP
