@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- The ACL rules of the extended VLAN discards, IGMP/MLD snooping, the group
+  counters and the management VLAN are written by one shared function instead
+  of a copy in each. A working line gets the same register writes in the same
+  order. When a write fails, every owner now clears the entry it was writing,
+  and a clear that fails is logged for all of them, not only for snooping.
+
 - Removed `diag acl-probe`, its `/dev/odi_sw` request and
   `tools/mcast-probe/mcast-probe.sh`. They installed test rules by hand to
   measure what an ACL rule does; those questions are answered

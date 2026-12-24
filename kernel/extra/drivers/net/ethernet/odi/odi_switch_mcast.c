@@ -6,24 +6,6 @@
  * and IPv6 multicast from the PON port, the bookkeeping that lets them be
  * taken back, and the narrow way a taken report goes back up.
  * odi_switch_mcast.h says what each does and why.
- *
- * The rule's words follow the ACL layout decoded from another open
- * implementation's measurements (a rule is two entries of one table, the
- * bits that must be 0 and the bits that must be 1; the valid bit is in the
- * second; the action is a third entry with its own enable word). The one
- * rule the stock replay writes splits its template number the same way
- * (template 3 as ones 0b011, zeros 0b100) and keeps the ports it does not
- * name in the zeros plane. A rule acts on frames of its own port and no
- * other, measured by that implementation on both the UNI and the PON port.
- *
- * Entry layout, 160 bits in five words, word 0 first (bits 159:128):
- *
- *   bits 2:0    template number
- *   bits 15:10  ingress ports 0..5
- *   bits 16k+31 .. 16k+16   compare slot k, k = 0..7
- *   bit  144    valid (ones plane only)
- *
- * so slot 0 is the high half of word 4 and slot 1 the low half of word 3.
  */
 #ifdef __KERNEL__
 #include <linux/printk.h>
@@ -38,17 +20,6 @@
 #include "odi_switch_reg.h"
 #include "odi_switch_tbl.h"
 #include "odi_igmp_tx.h"
-
-/* A teardown write that fails leaves a rule the switch may still match on;
- * nothing retries it, so the failure is at least said. The host test counts
- * these by defining the macro first. */
-#ifndef MC_WARN
-#ifdef __KERNEL__
-#define MC_WARN(fmt, ...) pr_warn_ratelimited("odi_switch_mcast: " fmt, ##__VA_ARGS__)
-#else
-#define MC_WARN(fmt, ...) ((void)0)
-#endif
-#endif
 
 #define ODI_SW_MC_EPERM		(-1)
 #define ODI_SW_MC_EINVAL	(-22)
@@ -104,103 +75,44 @@ static void mc_template_restore(uint32_t t, const uint32_t saved[2])
 	odi_reg_write(MC_TMPL_WORD(t, 1U), saved[1]);
 }
 
-/* The two planes of the rule. Ingress port: the UNI (0) alone, so the
- * zeros plane holds ports 1..5. EtherType 0x0800, all 16 bits; IPv4
- * protocol 2 in the low octet of slot 1 (the high octet, the TOS, is not
- * compared). Care and value give the planes: ones = care & value, zeros =
- * care & ~value.
- */
-#define MC_PORT_SHIFT		10U
-#define MC_PORTS_ALL		0x3fU
-#define MC_TMPL_BITS		7U
+/* EtherType 0x0800, all 16 bits; IPv4 protocol 2 in the low octet of slot 1
+ * (the high octet, the TOS, is not compared). */
 #define MC_ETHERTYPE_IPV4	0x0800U
 #define MC_PROTO_IGMP		2U
 #define MC_PROTO_CARE		0x00ffU
 
-static void mc_rule_planes(uint32_t ones[ODI_SW_MC_RULE_WORDS],
-			   uint32_t zeros[ODI_SW_MC_RULE_WORDS])
-{
-	memset(ones, 0, ODI_SW_MC_RULE_WORDS * sizeof(uint32_t));
-	memset(zeros, 0, ODI_SW_MC_RULE_WORDS * sizeof(uint32_t));
-	ones[0] = ODI_SW_MC_RULE_VALID;
-	ones[4] = (MC_ETHERTYPE_IPV4 << 16) | (1U << MC_PORT_SHIFT) |
-		  ODI_SW_MC_ACL_TEMPLATE;
-	zeros[4] = ((~MC_ETHERTYPE_IPV4 & 0xffffU) << 16) |
-		   ((MC_PORTS_ALL & ~1U) << MC_PORT_SHIFT) |
-		   (MC_TMPL_BITS & ~ODI_SW_MC_ACL_TEMPLATE);
-	ones[3] = MC_PROTO_IGMP;
-	zeros[3] = MC_PROTO_CARE & ~MC_PROTO_IGMP;
-}
-
-/* The forwarding decision is bits 42:41 of the 96-bit action entry
- * (word 1 bits 10:9), 2 meaning "mirror", and its port mask bits 40:37
- * (word 1 bits 8:5): the CPU port, 3, alone. 3 is "trap", with no port:
- * the frame goes to the CPU and nowhere else. Both were measured on a stick
+/* The copy sends a mirror to the CPU port; the take is a trap: the frame
+ * goes to the CPU and nowhere else. Both were measured on a stick
  * with the IGMP of the host (docs/SWITCH.md, "Measured ACL rules"): a mirror
  * reached the CPU and still left by the PON, a trap reached the CPU by the
  * reason of the rule and nothing left by the PON.
  */
-#define MC_ACT_FWD_MIRROR	2U
-#define MC_ACT_FWD_TRAP		3U
 #define MC_ACT_CPU_PORT		3U
 
 static void mc_action(int trap, uint32_t act[ODI_SW_MC_ACTION_WORDS])
 {
 	act[0] = 0;
-	act[1] = trap ? MC_ACT_FWD_TRAP << 9 :
-		 (MC_ACT_FWD_MIRROR << 9) | ((1U << MC_ACT_CPU_PORT) << 5);
+	act[1] = trap ? ODI_SW_ACL_FWD_TRAP :
+		 ODI_SW_ACL_FWD_MIRROR | ((1U << MC_ACT_CPU_PORT) << 5);
 	act[2] = 0;
 }
 
 static int mc_acl_install(int trap)
 {
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	uint32_t ones[ODI_SW_MC_RULE_WORDS], zeros[ODI_SW_MC_RULE_WORDS];
-	uint32_t act[ODI_SW_MC_ACTION_WORDS];
-	uint32_t permit, en;
+	struct odi_sw_acl_rule r;
 	int rc;
 
-	mc_rule_planes(ones, zeros);
-	mc_action(trap, act);
-
-	/* A permit for a frame no rule matches must be in place before the
-	 * lookup is on for the port: without it a port with lookup on drops
-	 * everything. It is on already (the stock init writes 0xf); this
-	 * only makes sure of it and never takes a bit away. */
-	permit = odi_reg_read(ODI_SW_ACL_DEFAULT_PERMIT_OFF);
-	if (!(permit & 1U))
-		odi_reg_write(ODI_SW_ACL_DEFAULT_PERMIT_OFF, permit | 1U);
-	en = odi_reg_read(ODI_SW_MC_ACL_PORT_EN_OFF);
-	if (!(en & 1U))
-		odi_reg_write(ODI_SW_MC_ACL_PORT_EN_OFF, en | 1U);
-
+	odi_sw_acl_rule_init(&r, ODI_SW_MC_ACL_TEMPLATE, 1U);
+	odi_sw_acl_rule_slot(&r, 0U, MC_ETHERTYPE_IPV4, 0xffffU);
+	odi_sw_acl_rule_slot(&r, 1U, MC_PROTO_IGMP, MC_PROTO_CARE);
+	mc_action(trap, r.act);
+	odi_sw_acl_port_on(1U);
 	mc_template_save_and_set(ODI_SW_MC_ACL_TEMPLATE, saved_tmpl,
 				 ODI_SW_ACL_FIELD_ETHERTYPE, ODI_SW_ACL_FIELD_IPV4_PROTO, 0U);
-	/* The rule cannot match until its valid bit, in the ones plane, is
-	 * written last. */
-	rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, ODI_SW_MC_ACL_ENTRY,
-				    zero, ODI_SW_MC_RULE_WORDS);
-	if (!rc)
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN_MASK, ODI_SW_MC_ACL_ENTRY,
-					    zeros, ODI_SW_MC_RULE_WORDS);
-	if (!rc)
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_ACTIONS, ODI_SW_MC_ACL_ENTRY,
-					    act, ODI_SW_MC_ACTION_WORDS);
-	if (rc) {
+	rc = odi_sw_acl_rule_put(ODI_SW_MC_ACL_ENTRY, &r);
+	if (rc)
 		mc_template_restore(ODI_SW_MC_ACL_TEMPLATE, saved_tmpl);
-		return rc;
-	}
-	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * ODI_SW_MC_ACL_ENTRY,
-		      ODI_SW_ACL_ACT_EN_FWD);
-	rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, ODI_SW_MC_ACL_ENTRY,
-				    ones, ODI_SW_MC_RULE_WORDS);
-	if (rc) {
-		odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * ODI_SW_MC_ACL_ENTRY,
-			      ODI_SW_ACL_ACT_EN_RESET);
-		mc_template_restore(ODI_SW_MC_ACL_TEMPLATE, saved_tmpl);
-		return rc;
-	}
-	return 0;
+	return rc;
 }
 
 /* The rule in place, mirror to take or back: only the action entry is
@@ -214,31 +126,9 @@ static int mc_acl_mode(int trap)
 				      act, ODI_SW_MC_ACTION_WORDS);
 }
 
-/* One write of a teardown: the failure is reported, the sequence goes on. */
-static void mc_table_clear(uint32_t table, uint32_t entry, const uint32_t *data, uint32_t n)
-{
-	int rc = odi_switch_table_write(table, entry, data, n);
-
-	if (rc)
-		MC_WARN("clearing table %u entry %u failed (%d), the rule may still match\n",
-			table, entry, rc);
-}
-
 static void mc_acl_remove(void)
 {
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	static const uint32_t zact[ODI_SW_MC_ACTION_WORDS] = { 0, 0, 0 };
-
-	/* Valid bit first, so the rule stops matching before anything under
-	 * it changes. */
-	mc_table_clear(ODI_SW_TBL_ACL_PATTERN, ODI_SW_MC_ACL_ENTRY, zero, ODI_SW_MC_RULE_WORDS);
-	mc_table_clear(ODI_SW_TBL_ACL_PATTERN_MASK, ODI_SW_MC_ACL_ENTRY, zero,
-		       ODI_SW_MC_RULE_WORDS);
-	mc_table_clear(ODI_SW_TBL_ACL_ACTIONS, ODI_SW_MC_ACL_ENTRY, zact, ODI_SW_MC_ACTION_WORDS);
-	/* A released entry gets the reset value back, never zero: zero chains
-	 * an entry to the one before it. */
-	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * ODI_SW_MC_ACL_ENTRY,
-		      ODI_SW_ACL_ACT_EN_RESET);
+	odi_sw_acl_rule_clear(ODI_SW_MC_ACL_ENTRY);
 	mc_template_restore(ODI_SW_MC_ACL_TEMPLATE, saved_tmpl);
 }
 
@@ -265,44 +155,10 @@ static const struct {
 #define MC_NH_ICMPV6		58U
 #define MC_NH_CARE		0x00ffU
 
-/* Slot 0 the high half of word 4, slot 1 the low half of word 3, slot 2 its
- * high half (the layout at the top of this file). */
-static void mc_mld_planes(uint32_t k, uint32_t ones[ODI_SW_MC_RULE_WORDS],
-			  uint32_t zeros[ODI_SW_MC_RULE_WORDS])
-{
-	uint32_t type = (uint32_t)mc_mld_types[k].type << 8;
-	uint32_t care = (uint32_t)mc_mld_types[k].mask << 8;
-
-	memset(ones, 0, ODI_SW_MC_RULE_WORDS * sizeof(uint32_t));
-	memset(zeros, 0, ODI_SW_MC_RULE_WORDS * sizeof(uint32_t));
-	ones[0] = ODI_SW_MC_RULE_VALID;
-	ones[4] = (MC_ETHERTYPE_IPV6 << 16) | (1U << MC_PORT_SHIFT) |
-		  ODI_SW_MC_MLD_TEMPLATE;
-	zeros[4] = ((~MC_ETHERTYPE_IPV6 & 0xffffU) << 16) |
-		   ((MC_PORTS_ALL & ~1U) << MC_PORT_SHIFT) |
-		   (MC_TMPL_BITS & ~ODI_SW_MC_MLD_TEMPLATE);
-	ones[3] = ((type & care) << 16) | MC_NH_ICMPV6;
-	zeros[3] = ((care & ~type) << 16) | (MC_NH_CARE & ~MC_NH_ICMPV6);
-}
-
-static void mc_entry_clear(uint32_t entry)
-{
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	static const uint32_t zact[ODI_SW_MC_ACTION_WORDS] = { 0, 0, 0 };
-
-	/* Valid bit first, so the rule stops matching before anything under
-	 * it changes; the reset enable word back, never zero (zero chains an
-	 * entry to the one before it). */
-	mc_table_clear(ODI_SW_TBL_ACL_PATTERN, entry, zero, ODI_SW_MC_RULE_WORDS);
-	mc_table_clear(ODI_SW_TBL_ACL_PATTERN_MASK, entry, zero, ODI_SW_MC_RULE_WORDS);
-	mc_table_clear(ODI_SW_TBL_ACL_ACTIONS, entry, zact, ODI_SW_MC_ACTION_WORDS);
-	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_RESET);
-}
-
 static void mc_mld_unwind(uint32_t written)
 {
 	while (written)
-		mc_entry_clear(ODI_SW_MC_MLD_ENTRY + --written);
+		odi_sw_acl_rule_clear(ODI_SW_MC_MLD_ENTRY + --written);
 	odi_reg_write(ODI_SW_FIELDSEL_CFG_OFF + 4U * ODI_SW_MC_MLD_FIELDSEL, saved_fieldsel);
 	mc_template_restore(ODI_SW_MC_MLD_TEMPLATE, saved_mld_tmpl);
 }
@@ -312,10 +168,8 @@ static void mc_mld_unwind(uint32_t written)
  * the template first, then each rule with its valid bit last. */
 static int mc_mld_install(int trap)
 {
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	uint32_t ones[ODI_SW_MC_RULE_WORDS], zeros[ODI_SW_MC_RULE_WORDS];
-	uint32_t act[ODI_SW_MC_ACTION_WORDS];
-	uint32_t k, entry;
+	struct odi_sw_acl_rule r;
+	uint32_t k;
 	int rc = 0;
 
 	saved_fieldsel = odi_reg_read(ODI_SW_FIELDSEL_CFG_OFF + 4U * ODI_SW_MC_MLD_FIELDSEL);
@@ -324,26 +178,16 @@ static int mc_mld_install(int trap)
 	mc_template_save_and_set(ODI_SW_MC_MLD_TEMPLATE, saved_mld_tmpl,
 				 ODI_SW_ACL_FIELD_ETHERTYPE, ODI_SW_ACL_FIELD_IPV6_NH,
 				 ODI_SW_ACL_FIELD_USER0 + ODI_SW_MC_MLD_FIELDSEL);
-	mc_action(trap, act);
 	for (k = 0; k < ODI_SW_MC_MLD_RULES; k++) {
-		entry = ODI_SW_MC_MLD_ENTRY + k;
-		mc_mld_planes(k, ones, zeros);
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, zero,
-					    ODI_SW_MC_RULE_WORDS);
-		if (!rc)
-			rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN_MASK, entry, zeros,
-						    ODI_SW_MC_RULE_WORDS);
-		if (!rc)
-			rc = odi_switch_table_write(ODI_SW_TBL_ACL_ACTIONS, entry, act,
-						    ODI_SW_MC_ACTION_WORDS);
-		if (!rc) {
-			odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_FWD);
-			rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, ones,
-						    ODI_SW_MC_RULE_WORDS);
-		}
+		odi_sw_acl_rule_init(&r, ODI_SW_MC_MLD_TEMPLATE, 1U);
+		odi_sw_acl_rule_slot(&r, 0U, MC_ETHERTYPE_IPV6, 0xffffU);
+		odi_sw_acl_rule_slot(&r, 1U, MC_NH_ICMPV6, MC_NH_CARE);
+		odi_sw_acl_rule_slot(&r, 2U, (uint32_t)mc_mld_types[k].type << 8,
+				     (uint32_t)mc_mld_types[k].mask << 8);
+		mc_action(trap, r.act);
+		rc = odi_sw_acl_rule_put(ODI_SW_MC_MLD_ENTRY + k, &r);
 		if (rc) {
-			/* This entry may be half written too. */
-			mc_mld_unwind(k + 1U);
+			mc_mld_unwind(k);
 			return rc;
 		}
 	}

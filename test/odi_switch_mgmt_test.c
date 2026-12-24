@@ -100,6 +100,7 @@ uint32_t odi_sw_vlan_mgmt_vid(void)
 	return row_vid;
 }
 
+#include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_acl.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_mgmt.c"
 
 static int failures;

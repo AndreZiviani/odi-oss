@@ -36,7 +36,7 @@ static int tw_fail;
 static unsigned int tw_fail_nth, tw_calls;
 /* What the driver says about a teardown write that failed. */
 static unsigned int n_warn;
-#define MC_WARN(fmt, ...) (n_warn++)
+#define ACL_WARN(fmt, ...) (n_warn++)
 
 int odi_switch_table_write(uint32_t table, uint32_t index, const uint32_t *data, uint32_t n)
 {
@@ -155,6 +155,7 @@ static int tx_record(const uint8_t *frame, uint32_t len, uint32_t flow)
 	return tx_rc;
 }
 
+#include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_acl.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_mcast.c"
 
 static int failures;

@@ -53,6 +53,7 @@ int odi_switch_table_write(uint32_t table, uint32_t index, const uint32_t *data,
 	return 0;
 }
 
+#include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_acl.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_mc_count.c"
 
 static int failures;

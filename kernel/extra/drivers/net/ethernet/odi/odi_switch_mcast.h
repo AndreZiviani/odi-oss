@@ -104,6 +104,33 @@
 #define ODI_SW_MC_RULE_VALID		(1U << 16)
 #define ODI_SW_MC_ACL_PORT_EN_OFF	0x15040U
 
+/* One rule as the switch takes it. A slot compares `care` bits of a value:
+ * ones = care & value, zeros = care & ~value. The action classes default to
+ * the forwarding decision: bits 10:9 of act[1], with its ports in bits 8:5. */
+struct odi_sw_acl_rule {
+	uint32_t ones[ODI_SW_MC_RULE_WORDS];
+	uint32_t zeros[ODI_SW_MC_RULE_WORDS];
+	uint32_t act[ODI_SW_MC_ACTION_WORDS];
+	uint32_t classes;
+};
+
+#define ODI_SW_ACL_FWD_REDIRECT	(1U << 9)	/* with no port: a drop */
+#define ODI_SW_ACL_FWD_MIRROR	(2U << 9)
+#define ODI_SW_ACL_FWD_TRAP	(3U << 9)	/* to the CPU, nowhere else */
+
+/* odi_switch_acl.c. A rule on template `tmpl` for the frames entering by
+ * `ports` (a bit a port), comparing nothing else yet. */
+void odi_sw_acl_rule_init(struct odi_sw_acl_rule *r, uint32_t tmpl, uint32_t ports);
+void odi_sw_acl_rule_slot(struct odi_sw_acl_rule *r, uint32_t k, uint32_t value, uint32_t care);
+/* The permit for frames no rule matches, then the ACL lookup, on for
+ * `ports`: with the lookup on and the permit off a port drops everything.
+ * Never turned off (the stock init has both on for every port). */
+void odi_sw_acl_port_on(uint32_t ports);
+/* The rule into `entry`, its valid bit last. Returns 0 or the error of the
+ * table engine, with the entry cleared. */
+int odi_sw_acl_rule_put(uint32_t entry, const struct odi_sw_acl_rule *r);
+void odi_sw_acl_rule_clear(uint32_t entry);
+
 /* ACL_TMPL_FIELD: 0x015008, 7 templates of 8 slots, one 7-bit field code a
  * slot, four slots a word. ACL_ACT_EN(i): 0x015048 + 4i, the action classes
  * entry i applies (bit 4 the forwarding decision, 0x7f at reset).
