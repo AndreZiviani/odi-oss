@@ -72,11 +72,11 @@ static struct {
 	/* What odi_poll() and odi_ndo_open() touch besides. */
 	unsigned long mib_jiffy;
 	unsigned int napi_polls, irq_entries, tok_irqs, tok_work, tok_idle, backstop_reclaims;
-	unsigned int tok_seen_queued, tx_queued;
-	int irq_requested, irq_storm_tripped, state_dump_fire, rx2_routed;
+	unsigned int tok_seen_queued, tx_queued, tx_tail, tx_reclaim;
+	int irq_requested, irq_storm_tripped, rx2_routed;
 	struct { int count; } irq_storm;
 	struct net_device *napi_dev;
-	int napi, state_dump_work;
+	int napi;
 } odi;
 
 static u16 regs[0x40];
@@ -125,6 +125,12 @@ struct napi_struct { int x; };
 #define napi_complete(n) ((void)(n))
 #define odi_w16(a, v) ((void)0)
 
+/* odi_nic_report() reads registers of every width and logs one line. */
+static u32 odi_r32(u32 off) { return off == ODI_NIC_RUN ? ODI_NIC_RUN_VAL : 0; }
+static uint8_t odi_r8(u32 off) { (void)off; return 0; }
+static char report[1024];
+#define pr_emerg(...) snprintf(report, sizeof(report), __VA_ARGS__)
+
 static int open_count, odi_irq_log_count;
 #define odi_open_count open_count
 #define atomic_read(v) (*(v))
@@ -132,7 +138,6 @@ static int open_count, odi_irq_log_count;
 #define atomic_dec(v) (--*(v))
 #define ODI_NIC_IRQ_NUM 7
 #define IRQF_SHARED 0
-#define ODI_STATE_DUMP_DELAY_MS 0
 static _Bool odi_nic_omci_ring;
 #define pr_err(...) ((void)0)
 #define odi_rings_alloc(d) ((void)(d), 0)
@@ -154,6 +159,7 @@ static _Bool odi_nic_omci_ring;
 #include "odi_ndo_get_stats64.inc"
 #include "odi_poll.inc"
 #include "odi_ndo_open.inc"
+#include "odi_nic_report.inc"
 
 /* Every counter at its own offset, the values apart so a swap shows. */
 static void set_regs(u16 base)
@@ -236,6 +242,16 @@ static void test_open_baseline(void)
 		CHECK(odi.mib[i] == was[i], "the registers as they stand at open are not counted");
 }
 
+/* The line before a watchdog reset says whether the transmitter is stuck. */
+static void test_report(void)
+{
+	odi.tx_tail = 9;
+	odi.tx_reclaim = 4;
+	odi_nic_report();
+	CHECK(strstr(report, " run=0xc059f130 "), "the report has the start word");
+	CHECK(strstr(report, " tx_tail=9 tx_reclaim=4 "), "and the transmit ring positions");
+}
+
 static struct odi_rx_desc desc[DEPTH];
 static struct sk_buff *skbs[DEPTH];
 
@@ -286,6 +302,7 @@ int main(void)
 	test_counters();
 	test_poll_fold();
 	test_open_baseline();
+	test_report();
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

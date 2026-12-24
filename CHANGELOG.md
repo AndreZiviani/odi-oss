@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- NIC driver: `odi_nic.debug` no longer dumps the NIC state 15 s and 45 s
+  after boot, nor the ring registers at the first open. That part only ran
+  with the parameter on the kernel command line; the traces of the first
+  interrupts and received descriptors stay. `/proc/odi_nic` has the counters,
+  and the line the watchdog rule for a NIC that takes no frames logs before
+  its reset now also has the two start words and the transmit ring
+  positions.
 - Kernel: reading and clearing a row of the GEM port CAM, the Alloc-ID CAM
   and the multicast filter is one function instead of nine copies of the
   same request. The registers written are the same, in the same order.
