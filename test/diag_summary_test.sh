@@ -157,13 +157,13 @@ ns() {
 }
 ll="LOS / LOF      : 1 / 1 in retained log  (dmesg.txt)"
 ns 0 1 0 312900
-has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for at least 312 s since boot, and now  (pon/odi_gpon-status.txt)" "no sync: light now, LOF for long"
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 312 s in all since boot, and now  (pon/odi_gpon-status.txt)" "no sync: light now, LOF for long"
 ns 0 0 50000 110000
-has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for at least 60 s since boot, not now  (pon/odi_gpon-status.txt)" "no sync: over, the dark time left out"
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 60 s in all since boot, not now  (pon/odi_gpon-status.txt)" "no sync: over, the dark time left out"
 ns 1 1 50000 110000
-has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for at least 60 s since boot, not now  (pon/odi_gpon-status.txt)" "no sync: dark now is not no sync now"
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 60 s in all since boot, not now  (pon/odi_gpon-status.txt)" "no sync: dark now is not no sync now"
 ns 0 1 0 10000
-has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for at least 10 s since boot, and now  (pon/odi_gpon-status.txt)" "no sync: 10 s is said"
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 10 s in all since boot, and now  (pon/odi_gpon-status.txt)" "no sync: 10 s is said"
 ns 0 1 0 9999
 has "$T/s2" "$ll" "no sync: under 10 s, a boot or an activation under way, is not"
 ns 0 0 0 0
@@ -181,7 +181,7 @@ has "$T/s2" "$ll" "no sync: a failed status step says nothing"
 sedi '/odi_gpon-status.txt$/d' "$D/MANIFEST.txt"
 mv "$D/dmesg.txt" "$T/dmesg.away"
 sh "$S" "$D" > "$T/s2" 2>&1
-has "$T/s2" "LOS / LOF      : unread; LIGHT BUT NO FRAME SYNC for at least 312 s since boot, and now  (pon/odi_gpon-status.txt)" \
+has "$T/s2" "LOS / LOF      : unread; LIGHT BUT NO FRAME SYNC for about 312 s in all since boot, and now  (pon/odi_gpon-status.txt)" \
 	"no sync: said without a dmesg too"
 mv "$T/dmesg.away" "$D/dmesg.txt"
 cp "$T/status.keep" "$D/pon/odi_gpon-status.txt"

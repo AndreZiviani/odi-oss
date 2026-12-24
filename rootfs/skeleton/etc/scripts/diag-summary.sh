@@ -90,12 +90,11 @@ kept) echo "identity       : KEPT, taken with --full: share this bundle privatel
 esac
 echo
 
-# The ONU state, and the changes still present in the collected dmesg:
-# "[  123.456] odi_gpon: event=onu_state from=O5 to=O2 ... cause=X side=Y".
-# Light but no frame sync: LOF set while LOS is clear. alarm_ms counts how
+# Light but no frame sync: LOF set while LOS is clear. alarm_ms adds up how
 # long each was set since boot, and a dark fibre sets both, so LOF minus LOS
-# is time with light and no sync, never too long. Under 10 s is not said: the
-# short LOF of a boot or of the light coming back is normal.
+# is the time with light and no sync, all episodes together. It is about
+# right, not exact: the driver reads the alarms every 100 ms. Under 10 s is
+# not said: the short LOF of a boot or of the light coming back is normal.
 nosync=
 if readok pon/odi_gpon-status.txt; then
 	nosync=$(awk '
@@ -104,10 +103,12 @@ if readok pon/odi_gpon-status.txt; then
 	END {
 		if (!("los" in ms) || !("lof" in ms) || ms["lof"] - ms["los"] < 10000)
 			exit
-		printf "; LIGHT BUT NO FRAME SYNC for at least %d s since boot, ", (ms["lof"] - ms["los"]) / 1000
+		printf "; LIGHT BUT NO FRAME SYNC for about %d s in all since boot, ", (ms["lof"] - ms["los"]) / 1000
 		print (now["lof"] == 1 && now["los"] == 0 ? "and now" : "not now") "  (pon/odi_gpon-status.txt)"
 	}' "$d/pon/odi_gpon-status.txt")
 fi
+# The ONU state, and the changes still present in the collected dmesg:
+# "[  123.456] odi_gpon: event=onu_state from=O5 to=O2 ... cause=X side=Y".
 echo "onu state      : ${state:-$na}${state:+  (pon/odi_gpon-status.txt)}"
 if readok dmesg.txt; then
 	awk -v up="$up" -v nosync="$nosync" '
