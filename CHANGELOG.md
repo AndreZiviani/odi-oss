@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `gponkeep 0` written by hand while an OLT disable is held no longer leaves
+  the hold in place after the OLT enables the stick again. The hold stays
+  until that enable, as before, and ends with it. `GPON_KEEP_DISABLE` is
+  still off by default.
+
 - The scripts that change the address, the host port or the PON identity no
   longer wait for ever when their lock cannot be made (`/var/run` full or
   read-only) or when a dead holder's lock cannot be removed. They try for
