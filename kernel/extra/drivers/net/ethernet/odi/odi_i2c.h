@@ -68,22 +68,21 @@
  *   21     bus enable: another open implementation measured that without
  *          it a transfer never drives the bus, and returns the same byte
  *          with no NOT_ACKED
- *   25     set in both captured words; believed to be one of two bits
- *          (25:24) that make the master wait for the clock line, from a
- *          related chip, not measured here
+ *   25     set in both captured words; believed to add a delay of about
+ *          5 ms, not measured here
  */
 #define ODI_I2C_SETUP_CLK_DIV(v)	(((uint32_t)(v) & 0x3ffu) << 0)
 #define ODI_I2C_SETUP_DATA_WIDTH(v)	(((uint32_t)(v) & 0x3u) << 10)
 #define ODI_I2C_SETUP_MEM_ADDR_WIDTH(v)	(((uint32_t)(v) & 0x3u) << 12)
 #define ODI_I2C_SETUP_DEV_ADDR(v)	(((uint32_t)(v) & 0x7fu) << 14)
 #define ODI_I2C_SETUP_BUS_ENABLE	(1u << 21)
-#define ODI_I2C_SETUP_CLOCK_WAIT	(1u << 25)	/* believed, see above */
+#define ODI_I2C_SETUP_EXTRA_DELAY	(1u << 25)	/* believed, see above */
 
 #define ODI_I2C_SETUP_CLK_DIV_CAPTURED	0x13au
 #define ODI_I2C_SETUP(dev_addr) \
 	(ODI_I2C_SETUP_CLK_DIV(ODI_I2C_SETUP_CLK_DIV_CAPTURED) | \
 	 ODI_I2C_SETUP_DATA_WIDTH(0) | ODI_I2C_SETUP_MEM_ADDR_WIDTH(0) | \
-	 ODI_I2C_SETUP_DEV_ADDR(dev_addr) | ODI_I2C_SETUP_BUS_ENABLE | ODI_I2C_SETUP_CLOCK_WAIT)
+	 ODI_I2C_SETUP_DEV_ADDR(dev_addr) | ODI_I2C_SETUP_BUS_ENABLE | ODI_I2C_SETUP_EXTRA_DELAY)
 
 /* The two I2C_MASTER_SETUP words the capture writes: SFF-8472 device address
  * A0h (identification: vendor name, part number) and A2h (DDMI:
