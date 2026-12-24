@@ -56,7 +56,7 @@ reg 0x0001d0 PON_SERDES_MODE   4:0=LINK_MODE
 # The 1000BASE-X PCS control word of the host port, laid out like a clause-22
 # control register (0x1140 on a running stick: AUTONEG, FULL_DUPLEX, SPEED_MSB).
 reg 0x021c00 HOST_FIBER_CTRL   15:15=RESET 14:14=LOOPBACK 13:13=SPEED_LSB 12:12=AUTONEG 11:11=POWER_DOWN 10:10=ISOLATE 9:9=AUTONEG_RESTART 8:8=FULL_DUPLEX 6:6=SPEED_MSB
-# A word of the PON SerDes block (0x022000 up), not of the host lane, though
+# Believed: a word of the PON SerDes block (0x022000 up), not of the host lane, though
 # the host mode sequence writes it; the host lane has the same layout at
 # 0x021e4c, which nothing here writes.
 reg 0x022e4c PON_FIBER_EXT_TX  15:14=TX_MODE
