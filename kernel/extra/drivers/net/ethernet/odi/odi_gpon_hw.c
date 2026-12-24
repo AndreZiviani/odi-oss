@@ -127,11 +127,8 @@ struct odi_gpon_hw_state {
 	 */
 	odi_gpon_ploam_log_fn ploam_log;
 
-	/* The TX-disable hook (odi_gpon_hw_set_tx_disable()) and whether the
-	 * line is held asserted by it, for O7.
-	 */
+	/* The TX-disable hook (odi_gpon_hw_set_tx_disable()), for O7. */
 	odi_gpon_tx_disable_fn tx_disable;
-	int tx_disabled;
 
 	/* GPON_KEEP_DISABLE: Emergency Stop (O7) is held. While set, our own
 	 * deactivation and activation end in O7 with the line asserted
@@ -253,11 +250,7 @@ static void hw_tx_gate(enum odi_gpon_state state)
 {
 	int want = state == ODI_GPON_STATE_O7;
 
-	if (want == odi_gpon_hw.tx_disabled || !odi_gpon_hw.tx_disable)
-		return;
-	if (odi_gpon_hw.tx_disable(want) == 0)
-		odi_gpon_hw.tx_disabled = want;
-	else
+	if (odi_gpon_hw.tx_disable && odi_gpon_hw.tx_disable(want))
 		ODI_GPON_HW_WARN("TX-disable %s failed\n", want ? "assert (O7)" : "release");
 }
 
@@ -1522,11 +1515,6 @@ int odi_gpon_hw_us_ploam_drain_wait(unsigned int wait_us)
 void odi_gpon_hw_set_tx_disable(odi_gpon_tx_disable_fn fn)
 {
 	odi_gpon_hw.tx_disable = fn;
-}
-
-int odi_gpon_hw_tx_disabled(void)
-{
-	return odi_gpon_hw.tx_disabled;
 }
 
 int odi_gpon_hw_hold_get(void)

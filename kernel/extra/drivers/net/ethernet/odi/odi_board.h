@@ -71,7 +71,9 @@ void odi_board_sfp_slave_pin(int held);
  * does not do, or be wired differently, and a laser that lights outside
  * its timeslots takes down every other ONU on the OLT port. arg
  * "unverified" switches it on anyway, for a user testing on an OLT port
- * of their own. The caller holds odi_switch_lock. 0, -ENODEV, or the
+ * of their own. Once the line is driven the verb does nothing more, so a
+ * second run can neither light a laser in Emergency Stop nor lose track of
+ * one that is on. The caller holds odi_switch_lock. 0, -ENODEV, or the
  * error of the SoC write that failed.
  */
 #define ODI_BOARD_LDD_ID_PAGE		2U	/* A2h page that holds the id byte */
@@ -80,24 +82,26 @@ void odi_board_sfp_slave_pin(int held);
 int odi_board_laser(const char *arg);
 
 /* What the last laser verb found and did, for /proc/odi_gpon/status and the
- * GPON activation gate: laser_on is 1 only after the verb drove the
- * TX-disable line low; ldd_id is the id byte read, or -1 when the probe
+ * GPON activation gate: laser_on is 1 only after the verb took the
+ * TX-disable line over; ldd_id is the id byte read, or -1 when the probe
  * failed or never ran.
  */
 struct odi_board_laser {
 	int laser_on;
 	int ldd_id;
 	int unverified;
-	int emergency_stop;	/* 1 while odi_board_tx_disable(1) holds the line high */
+	int emergency_stop;	/* the last odi_board_tx_disable(): 1 keeps the laser off */
 };
 void odi_board_laser_get(struct odi_board_laser *out);
 
 /* Emergency Stop (O7): disable 1 drives GPIO 13, the module's TX-disable
  * input, high (laser off); 0 drives it low again. Only once the laser verb
  * turned the laser on: otherwise the line is left alone, an input, the
- * laser off, and 0 is returned, so leaving O7 can never light a laser the
- * verb refused. The GPON leaf calls it, with odi_gpon_lock held, from the
- * state it writes (odi_gpon_hw_set_tx_disable()). 0 or the SoC write error.
+ * laser off, so leaving O7 can never light a laser the verb refused, and
+ * the verb, run later, keeps the line high while 1 stands. The GPON leaf
+ * calls it, with odi_gpon_lock held, on every state it writes
+ * (odi_gpon_hw_set_tx_disable()); a repeat writes nothing, and one that
+ * failed is tried again at the next state. 0 or the SoC write error.
  */
 int odi_board_tx_disable(int disable);
 

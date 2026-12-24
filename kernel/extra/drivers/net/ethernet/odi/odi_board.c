@@ -181,18 +181,30 @@ int odi_board_optics(void)
 	return 0;
 }
 
-int odi_board_laser(const char *arg)
+/* The level of the TX-disable line, the one place it is written: high (off)
+ * while Emergency Stop holds it. With the GPIO lock held.
+ */
+static int odi_board_tx_level(int disable)
 {
 	const uint32_t bit = 1U << ODI_BOARD_GPIO_TX_DISABLE;
+	uint32_t data = odi_soc_read(SOC_GPIO_DATA) & ~bit;
+
+	return odi_soc_write(SOC_GPIO_DATA, disable ? data | bit : data);
+}
+
+int odi_board_laser(const char *arg)
+{
 	int unverified = arg && !strcmp(arg, "unverified");
 	unsigned long flags = 0;
 	int rc, id;
+
+	if (odi_board_laser_state.laser_on)
+		return 0;	/* driven already: odi_board_tx_disable() owns the level now */
 
 	id = odi_board_ldd_id();
 	odi_board_laser_state.ldd_id = id;
 	odi_board_laser_state.unverified = unverified;
 	if (id != (int)ODI_BOARD_LDD_ID_GN25L95 && !unverified) {
-		odi_board_laser_state.laser_on = 0;
 		if (id < 0)
 			ODI_BOARD_LOG("laser: no answer from the laser driver id byte; laser left OFF, GPON activation refused\n");
 		else
@@ -201,18 +213,21 @@ int odi_board_laser(const char *arg)
 		return -ENODEV;
 	}
 
-	/* The level first, then the direction, so the pin never drives high. */
+	/* The level first, then the direction, so the pin never drives the
+	 * wrong one.
+	 */
 	ODI_BOARD_GPIO_LOCK(flags);
-	rc = odi_soc_write(SOC_GPIO_DATA, odi_soc_read(SOC_GPIO_DATA) & ~bit);
+	rc = odi_board_tx_level(odi_board_laser_state.emergency_stop);
 	if (!rc)
-		rc = odi_soc_write(SOC_GPIO_DIR, odi_soc_read(SOC_GPIO_DIR) | bit);
+		rc = odi_soc_write(SOC_GPIO_DIR,
+				   odi_soc_read(SOC_GPIO_DIR) | (1U << ODI_BOARD_GPIO_TX_DISABLE));
 	odi_board_laser_state.laser_on = !rc;
-	odi_board_laser_state.emergency_stop = 0;
 	ODI_BOARD_GPIO_UNLOCK(flags);
-	ODI_BOARD_LOG("laser: laser driver id 0x%02x%s, GPIO %u low: dir 0x%08x dat 0x%08x, rc %d\n",
+	ODI_BOARD_LOG("laser: laser driver id 0x%02x%s, GPIO %u %s: dir 0x%08x dat 0x%08x, rc %d\n",
 		      (unsigned int)(id < 0 ? 0xff : id),
 		      id == (int)ODI_BOARD_LDD_ID_GN25L95 ? " (GN25L95)" : " (UNVERIFIED, forced on)",
 		      ODI_BOARD_GPIO_TX_DISABLE,
+		      odi_board_laser_state.emergency_stop ? "high (emergency stop)" : "low",
 		      (unsigned int)odi_soc_read(SOC_GPIO_DIR),
 		      (unsigned int)odi_soc_read(SOC_GPIO_DATA), rc);
 	return rc;
@@ -220,26 +235,23 @@ int odi_board_laser(const char *arg)
 
 int odi_board_tx_disable(int disable)
 {
-	const uint32_t bit = 1U << ODI_BOARD_GPIO_TX_DISABLE;
 	unsigned long flags = 0;
-	int rc = 0;
+	int driven, rc = 0;
 
 	ODI_BOARD_GPIO_LOCK(flags);
-	if (!odi_board_laser_state.laser_on) {
-		/* The laser verb never drove the line (an unknown laser driver,
-		 * or the verb not run): it stays an input, the laser off. Not
-		 * an error: there is nothing to assert, and nothing to release.
-		 */
-		ODI_BOARD_GPIO_UNLOCK(flags);
-		return 0;
-	}
-	rc = odi_soc_write(SOC_GPIO_DATA, disable ? (odi_soc_read(SOC_GPIO_DATA) | bit)
-						  : (odi_soc_read(SOC_GPIO_DATA) & ~bit));
+	driven = odi_board_laser_state.laser_on &&
+		 odi_board_laser_state.emergency_stop != disable;
+	if (driven)
+		rc = odi_board_tx_level(disable);
+	/* Before the laser verb drove the line it stays an input, the laser
+	 * off, and only the wish is kept: the verb starts from it.
+	 */
 	if (!rc)
-		odi_board_laser_state.emergency_stop = disable ? 1 : 0;
+		odi_board_laser_state.emergency_stop = disable;
 	ODI_BOARD_GPIO_UNLOCK(flags);
-	ODI_BOARD_LOG("laser: %s (GPIO %u %s), rc %d\n",
-		      disable ? "OFF, emergency stop (O7)" : "on again, emergency stop left",
-		      ODI_BOARD_GPIO_TX_DISABLE, disable ? "high" : "low", rc);
+	if (driven)
+		ODI_BOARD_LOG("laser: %s (GPIO %u %s), rc %d\n",
+			      disable ? "OFF, emergency stop (O7)" : "on again, emergency stop left",
+			      ODI_BOARD_GPIO_TX_DISABLE, disable ? "high" : "low", rc);
 	return rc;
 }

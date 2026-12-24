@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- The laser: writing `laser` to `/proc/odi_init` a second time does nothing
+  once the laser is on. Before, a second run while the OLT held the ONU in
+  Emergency Stop (O7) drove the TX-disable line low again, and one whose read
+  of the laser driver id failed left the laser on but recorded it as off, so
+  a later Emergency Stop no longer switched it off. A `laser` run after
+  `gponhold 1` now keeps the line high too. Nothing in the boot or in the
+  scripts writes `laser` twice, so a normal boot makes the same writes. The
+  state of the line is now kept in one place (`odi_board.c`).
 - Docs and register names (no change in what the firmware writes): the
   registers of the host SerDes lane, the classifier hit and drop-reason words,
   the upstream GPON setup words and others now have names of ours in
