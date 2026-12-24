@@ -662,8 +662,8 @@ Limits, and what is not known:
   EtherType, and `eapol-down` sends the router **every untagged frame** the
   OLT sends, of any EtherType and on any GEM port, none of which a rule omcid
   builds passes with the key off.
-- A downstream row cannot name the GEM port a frame came on (`docs/SWITCH.md`,
-  "a row cannot be told apart by GEM port"). So `eapol-down` takes untagged
+- The downstream rows of these rules do not name the GEM port a frame came on
+  (`docs/SWITCH.md`, "Downstream queues"). So `eapol-down` takes untagged
   EAPOL from every GEM port of the line, and `eapol-down-vid0` every VID 0
   frame from every GEM port, the multicast one included, apart from what a
   row ahead of it takes.

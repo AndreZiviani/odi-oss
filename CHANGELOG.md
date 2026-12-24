@@ -14,7 +14,9 @@ listed here.
   problem, and several "not decoded" notes now say what is known and how.
   Driver comments do the same: the NIC start words, the I2C setup word, the
   classifier and VLAN words, the transient O6 write of a deactivate, and what
-  is believed to keep the laser off.
+  is believed to keep the laser off. `docs/SWITCH.md` also says now that rule
+  bits 30..23 are the downstream GEM flow from classifier row 128 up (measured;
+  this firmware does not use it yet).
 
 ## v1.22.0 (2026-12-23)
 
