@@ -1833,7 +1833,7 @@ steps 2 to 13 under their masks (0x214 under 0xa11f, 0x21c00 under 0x800,
 0x22e4c under 0xc000, 0x21808 under 0x100, 0x02d8b8 under 0x80000, the
 rest whole), plus the
 3.125G page in 2500BASE-X and HiSGMII. A Fiber 1G stick that never ran
-HiSGMII reads bit 8 clear, and with bit 19 of 0x02d8b8 clear, so its
+HiSGMII or SGMII reads bit 8 clear, and with bit 19 of 0x02d8b8 clear, so its
 sequence is the stock thirteen writes. The bits 18..0 of 0x02d8b8 are not
 compared: a rate the OLT set is not drift, while a mode whose bit 19 is
 wrong is, and runs the sequence.

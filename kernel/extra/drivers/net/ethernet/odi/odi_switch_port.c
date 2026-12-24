@@ -120,8 +120,8 @@ void odi_sw_port_admin_set(uint32_t port, int enable)
  * - off (host_pause N): TX_PAUSE forced to 0.
  * - negotiated (host_pause Y, Fiber 1G or 2500BASE-X): the select bit
  *   clear, the value 0; the port runs on what its PCS reports.
- * - forced on (host_pause Y in HiSGMII, that is the port forced with the
- *   PCS auto-negotiation on): TX_PAUSE forced to 1. In HiSGMII the port
+ * - forced on (host_pause Y in HiSGMII or SGMII, that is the port forced with
+ *   the PCS auto-negotiation on): TX_PAUSE forced to 1. In HiSGMII the port
  *   read TX_PAUSE 0 with the select bit clear (PORT_ABILITY(0) 0x16 on a
  *   2IY3 behind a 2.5G media converter), and sent PAUSE only once forced;
  *   2500BASE-X read 1 with the select bit clear on the same stick, so it
@@ -161,9 +161,9 @@ bool odi_sw_host_forced;
 
 /* The host port forced the way a stock HSGQ stick runs it, read off one:
  * PORT_FORCE_ABILITY(0) 0x16 (link up, full duplex, 1000 Mbit/s) and
- * PORT_FORCE_SELECT(0) 0xfff (every field forced). In 2500BASE-X and
- * HiSGMII the 1000BASE-X PCS reports no link to the port, so without the
- * force the port never has one. The value first, then the select, as the
+ * PORT_FORCE_SELECT(0) 0xfff (every field forced). In 2500BASE-X,
+ * HiSGMII and SGMII the 1000BASE-X PCS reports no link to the port, so without
+ * the force the port never has one. The value first, then the select, as the
  * admin lock writes them.
  *
  * Forcing saves the two words as they were; leaving the force puts them
