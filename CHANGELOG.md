@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Register names, no change in what is written: `0x011058` to `0x011068`
+  were named as slots of a DSCP remark table and are the IGMP and MLD control
+  words (one for the switch, one a port). `0xf02144` bit 0 is the valid bit
+  of upstream flow 64, the OMCI flow, not of a second PON stream.
+  `docs/SWITCH.md` now says that a boot ends with ACL lookup on all four
+  ports (`0xf`), not the `0x5` of the platform step alone.
+
 - UNI egress rate on port 0: setting it now replaces the whole rate field
   of the second shaper register (19 bits). Bit 18 was left as it was
   before, so an old value in it could survive into the new rate. That bit

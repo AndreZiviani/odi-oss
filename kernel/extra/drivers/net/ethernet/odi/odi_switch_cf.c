@@ -207,11 +207,11 @@ void odi_sw_cf_add(const struct odi_sw_cf_entry *cf, unsigned int n_cf,
 		      ODI_SW_VLAN_SETUP_VID0_MODE_SET(
 		      ODI_SW_VLAN_SETUP_VID4095_MODE_SET(0, 1), 1), 1));
 
-	/* Two passes of the reserved-multicast block, the IPMC leak slot only
-	 * between them.
+	/* Two passes of the reserved-multicast block, the IGMP setup word and
+	 * the IPMC leak slot only between them.
 	 */
 	classify_rma_ctrl_pass();
-	odi_reg_write(ODI_SW_DSCP_REMARK_MAP(15), ODI_SW_DSCP_REMARK_MAP_DSCP_SET(0, 0));
+	odi_reg_write(ODI_SW_IGMP_SETUP_OFF, 0);
 	odi_reg_write(ODI_SW_LINK_MCAST_CDP_OFF, 0);
 	odi_reg_write(ODI_SW_LINK_MCAST_SSTP_OFF, 0);
 	odi_reg_write(ODI_SW_IPMC_VLAN_LEAK(0), 0);

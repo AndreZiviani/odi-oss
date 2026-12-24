@@ -183,8 +183,11 @@ the fields it owns. Board ports: UNI 0, PON 2, CPU 3; port 1 is unused.
   stick's pin is such a row. Multicast deletes (igmpd) still send the key
   alone, which was checked on a stick.
 - **acl**: `ACL_PORT_ENABLE`, one bit per port. The `switch` verb clears
-  every port; the stock stick reads `0x5` (UNI and PON). Two writes, one per
-  port, as the stock module load makes them.
+  every port; this step turns on the UNI and the PON (`0x5`, the value read
+  on the stock stick), two writes, one per port, as the stock module load
+  makes them. That is not the final value: the module-load replay, later in
+  the same boot step, writes the whole word again (`0x1`, `0x3`, `0xb`, then
+  `0xf`), and a boot ends with all four ports on.
 - **vlan**: `VLAN_SETUP.FILTER_ON = 0`, `PORT_VLAN_INDEX` words 0 and 1
   written 0 (a plain write of the whole word, no read-modify-write; each
   word holds two ports, 12 bits each, so this is the PVID of all four
@@ -1006,9 +1009,9 @@ fixed template: it is idempotent.
 - Around them: `VLAN_SETUP` stepped through a fixed series of values,
   four `VLAN_ACCEPT_FRAMES`/`VLAN_INGRESS_CHECK`/`PORT_VLAN_INDEX`
   triplets, the egress tag group, two passes of the reserved-multicast
-  (`LINK_MCAST`) block with the DSCP remark and IPMC leak writes between
-  them, `PROTO_VLAN_GROUP(0..3)` twice each and the 16 `PORT_PROTO_VLAN`
-  slots. The capture addresses 0x013008 through the macro for
+  (`LINK_MCAST`) block with the IGMP setup word (`0x011058`) and IPMC leak
+  writes between them, `PROTO_VLAN_GROUP(0..3)` twice each and the 16
+  `PORT_PROTO_VLAN` slots. The capture addresses 0x013008 through the macro for
   `VLAN_ACCEPT_FRAMES(2)`; the register there is `VLAN_SETUP`, whose four
   fields decode the values written.
 

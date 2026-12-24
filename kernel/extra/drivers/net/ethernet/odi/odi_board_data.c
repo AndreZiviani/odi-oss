@@ -7,8 +7,9 @@
  * built in because it runs at board init, before any filesystem, and too
  * small and fixed to need a generator.
  *
- * Keep the order: the three SoC writes near the end set up the I2C master
- * between the switch-core writes around them (odi_board.h).
+ * Keep the order: the three SoC writes near the end are a clock and reset
+ * enable and the direction and level of GPIO 41 and 43 (odi_soc.h), between
+ * the switch-core writes around them.
  */
 #include "odi_board.h"
 
