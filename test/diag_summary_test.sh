@@ -219,17 +219,16 @@ good="fiber1g on 0x00260004 0x00000111"
 hl $good 0x000041a0 0x00000129
 has "$T/s2" "host link      : router advertises 1G full duplex, pause and asymmetric pause  (host-link.txt, 0x21c14 = 0x000041a0)" \
 	"host link: the word of a good link"
-hl $good 0x00000020 0x00000109
-has "$T/s2" "host link      : router advertises 1G full duplex, no pause, no acknowledge (negotiation not complete, the word may be old)  (host-link.txt, 0x21c14 = 0x00000020)" \
-	"host link: no pause, no acknowledge, negotiation not complete"
+hl $good 0x000041a0 0x00000109
+has "$T/s2" "host link      : lane in sync, auto-negotiation with the router not complete (0x21c04 = 0x00000109), router word not decoded  (host-link.txt)" \
+	"host link: negotiation not complete, the old word is not decoded"
 hl $good 0x000061a0 0x00000129
 has "$T/s2" "host link      : router advertises 1G full duplex, pause and asymmetric pause, REMOTE FAULT 2  (host-link.txt, 0x21c14 = 0x000061a0)" \
 	"host link: a remote fault"
-hl $good 0x00000000 0x00000109
-has "$T/s2" "host link      : lane in sync, nothing received from the router (its auto-negotiation is probably off)  (host-link.txt)" \
-	"host link: nothing received"
 hl $good "" 0x00000129
-has "$T/s2" "host link      : unread (no 0x21c14 word in host-link.txt)" "host link: a failed word read is unread"
+has "$T/s2" "host link      : unread (no 0x21c04 or 0x21c14 word in host-link.txt)" "host link: a failed word read is unread"
+hl $good 0x000041a0 ""
+has "$T/s2" "host link      : unread (no 0x21c04 or 0x21c14 word in host-link.txt)" "host link: a failed status read is unread"
 }
 hl fiber1g on 0x00260004 "" 0x000041a0 0x00000129
 has "$T/s2" "host link      : unread (no 0x214 or 0x21a74 word in host-link.txt)" "host link: a failed lane read is unread"
@@ -239,7 +238,7 @@ has "$T/s2" "host link      : signal from the router, but no link and sync (0x21
 hl fiber1g on 0x00200004 0x00000000 0x000041a0 0x00000129
 has "$T/s2" "host link      : no signal from the router (0x21a74 = 0x00000000)  (host-link.txt)" "host link: no signal"
 hl fiber1g off 0x00260004 0x00000111 0x00000000 0x00000129
-has "$T/s2" "host link      : lane in sync, auto-negotiation is off on the stick, router word not read  (host-link.txt)" \
+has "$T/s2" "host link      : lane in sync, auto-negotiation is off on the stick, router word not decoded  (host-link.txt)" \
 	"host link: our auto-negotiation off"
 for m in 2500basex hisgmii sgmii; do
 	hl "$m" on 0x00260016 0x00000111 0x000041a0 0x00000129
@@ -250,7 +249,7 @@ hl fiber1g on 0x00260016 0x00000111 0x000041a0 0x00000129
 has "$T/s2" "host link      : the lane is not in Fiber 1G mode (0x214 = 0x00260016), router words not decoded  (host-link.txt)" \
 	"host link: the chip is not in the mode the script names"
 hl unknown on 0x00260004 0x00000111 0x000041a0 0x00000129
-has "$T/s2" "host link      : host SerDes mode not known, router words not read  (host-link.txt)" "host link: mode unknown"
+has "$T/s2" "host link      : host SerDes mode not known, router words not decoded  (host-link.txt)" "host link: mode unknown"
 rm -f "$D/host-link.txt"
 
 n=$(wc -l < "$out")

@@ -6,8 +6,8 @@ listed here.
 ## Unreleased
 
 - Diagnostics bundle: `SUMMARY.txt` has a `host link` line: in Fiber 1G, what
-  the router advertised in auto-negotiation, or that nothing was received
-  from it. `host-link.txt` also holds the two configuration words, the lane
+  the router advertised in auto-negotiation, or that there is no signal, no
+  sync or no completed negotiation. `host-link.txt` also holds the two configuration words, the lane
   state and the symbol error count, and `pon/diag.txt` four samples of the
   classifier row the last packet hit (two words: the row is in one or the
   other, `README.md` in the bundle says how to read them).

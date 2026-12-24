@@ -127,7 +127,11 @@ UI never uses `--full`.
 
 1. Open `SUMMARY.txt` first. It gives the image, the uptime, the ONU state
    and when it last changed, how often it left O5 and why, the alarms, the
-   optics, what the router says on the host link, and every step that failed. A fact missing from the bundle reads
+   optics, the host link, and every step that failed. The `host link` line
+   says whether the stick gets a signal from the router and, in Fiber 1G,
+   which duplex and pause the router offered. If it says negotiation is not
+   complete, check the auto-negotiation setting of the router port. It does
+   not say whether traffic passes. A fact missing from the bundle reads
    `not in bundle`, and a step that failed reads `unread`. Neither means
    "all clear".
 2. Use the table in `README.md` to find the file for your question.

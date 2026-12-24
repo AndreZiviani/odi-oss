@@ -211,7 +211,7 @@ host_link() {
 	run=$(echo "$sds" | sed -n 's/^running=//p' | head -n 1)
 	case $run in
 	fiber1g) ;;
-	'' | unknown | unmanaged) echo "host SerDes mode not known, router words not read  (host-link.txt)"; return ;;
+	'' | unknown | unmanaged) echo "host SerDes mode not known, router words not decoded  (host-link.txt)"; return ;;
 	*) echo "router words not decoded: the port runs $run, they are only known for fiber1g  (host-link.txt)"; return ;;
 	esac
 	mode=$(reg 0x214)
@@ -226,11 +226,12 @@ host_link() {
 	elif [ $((lane & 0x11)) != 17 ]; then
 		echo "signal from the router, but no link and sync (0x21a74 = $lane)  (host-link.txt)"
 	elif echo "$sds" | grep -qx 'autoneg=off'; then
-		echo "lane in sync, auto-negotiation is off on the stick, router word not read  (host-link.txt)"
-	elif [ -z "$word" ]; then
-		echo "unread (no 0x21c14 word in host-link.txt)"
-	elif [ $((word & 0xffff)) = 0 ]; then
-		echo "lane in sync, nothing received from the router (its auto-negotiation is probably off)  (host-link.txt)"
+		echo "lane in sync, auto-negotiation is off on the stick, router word not decoded  (host-link.txt)"
+	elif [ -z "$word" ] || [ -z "$an" ]; then
+		echo "unread (no 0x21c04 or 0x21c14 word in host-link.txt)"
+	elif [ $((an & 0x20)) = 0 ]; then
+		# Clause 22 status bit 5 clear: 0x21c14 may hold an old word.
+		echo "lane in sync, auto-negotiation with the router not complete (0x21c04 = $an), router word not decoded  (host-link.txt)"
 	else
 		# The base page of IEEE 802.3 clause 37.
 		case $((word >> 5 & 3)) in
@@ -245,13 +246,6 @@ host_link() {
 		3) t="$t, pause and asymmetric pause" ;;
 		esac
 		[ $((word & 0x3000)) = 0 ] || t="$t, REMOTE FAULT $((word >> 12 & 3))"
-		[ $((word & 0x4000)) != 0 ] || t="$t, no acknowledge"
-		# Clause 22 status bit 5: without it the word may be an old one.
-		if [ -z "$an" ]; then
-			t="$t (negotiation state unread)"
-		elif [ $((an & 0x20)) = 0 ]; then
-			t="$t (negotiation not complete, the word may be old)"
-		fi
 		echo "router advertises $t  (host-link.txt, 0x21c14 = $word)"
 	fi
 }

@@ -2155,8 +2155,9 @@ dropped` and `mib sync` lines of `omcli state`, the `event=unknown_me`
 count, the optics (from `pon get transceiver` in `pon/diag.txt`, the reads
 the exporter makes on every scrape), one line for the host link (in
 Fiber 1G, what the router advertised in the configuration word at 0x21c14,
-read; not decoded in any other mode, or when the lane at 0x21a74 has no
-link and sync), why the previous boot ended
+read; not decoded in any other mode, when the lane at 0x21a74 has no link
+and sync, or when bit 5 of 0x21c04 says negotiation is not complete), why
+the previous boot ended
 (`reason=` of the ramlog), the safe-mode boot count, and every step that
 failed. It reads only the files of the bundle, so a fact missing there
 reads `not in bundle`, and one whose step failed in `MANIFEST.txt` (or an
