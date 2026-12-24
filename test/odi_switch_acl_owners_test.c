@@ -78,11 +78,16 @@ static void engine(uint32_t off, uint32_t val)
 	stuck(0);
 	if (kind != KIND_PATTERN && kind != KIND_ACTION)
 		return;
+	i = kind == KIND_PATTERN && row >= ONES_ROW ? row - ONES_ROW : row;
+	if (i >= sizeof(acl) / sizeof(acl[0])) {
+		fprintf(stderr, "table command for row %u, past the ACL tables\n", row);
+		abort();
+	}
 	if (kind == KIND_ACTION) {
-		to = acl[row].act;
+		to = acl[i].act;
 		n = 3;
 	} else {
-		to = row >= ONES_ROW ? acl[row - ONES_ROW].ones : acl[row].zeros;
+		to = row >= ONES_ROW ? acl[i].ones : acl[i].zeros;
 		n = 5;
 	}
 	if (!(val & (1U << 3))) {
