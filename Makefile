@@ -232,6 +232,7 @@ test-host:
 	bash test/vlan_probe_test.sh
 	bash test/egress_probe_test.sh
 	bash test/dscp_probe_test.sh
+	bash test/storm_probe_test.sh
 	bash test/odi_igmp_rx_test.sh
 	bash test/odi_switch_mmio_bounds_test.sh
 	bash test/odi_switch_tbl_desc_test.sh

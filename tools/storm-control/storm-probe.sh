@@ -177,6 +177,12 @@ restored=0
 do_restore() {
 	[ "$restored" = 0 ] || return 0
 	[ -f "$STATE" ] || return 0
+	# Ctrl-C also goes to diag, so it is ignored there too. SIGTERM is caught
+	# and not ignored: a child inherits an ignored signal, and timeout ends a
+	# diag that hangs with that one. Before restored is set, so that a signal
+	# in between still finds the restore to do.
+	trap '' INT
+	trap : TERM
 	restored=1
 	# shellcheck disable=SC1090
 	. "$STATE"
@@ -228,7 +234,21 @@ fi
 
 rm -f "$RES"
 save_state
-trap 'do_restore' EXIT INT TERM
+# A signal ends the run, and the EXIT trap puts the switch back: a handler
+# that only restored would let the run set the limit after that with no state file
+# left to undo it. The senders of a window are ended with it, as they would go
+# on for the rest of the window.
+# $! is the one a signal caught between its start and the line that notes it.
+pids='' busy=''
+on_signal() {
+	trap '' INT
+	trap : TERM
+	# shellcheck disable=SC2086
+	[ -z "$busy" ] || kill $pids ${!:-} 2> /dev/null
+	exit 130
+}
+trap 'do_restore' EXIT
+trap on_signal INT TERM
 say "run: port $PORT meter $METER limit $RATE_PPS packets/s window ${WIN_S}s"
 print_regs
 
@@ -238,14 +258,17 @@ window() {
 	snap "$1.a"
 	if [ "$PORT" = 3 ]; then
 		i=0
+		busy=1
 		while [ "$i" -lt "$WORKERS" ]; do
 			timeout "$TMO" arping -b -c "$WIN_S" -w "$WIN_S" -I "$DEV" -s "$SRC" 192.0.2.77 > /dev/null 2>&1 4>&- &
+			pids="$pids $!"
 			i=$((i + 1))
 		done
 	fi
 	nap "$WIN_S"
 	snap "$1.b"
 	wait
+	pids='' busy=''
 }
 
 setr $LATCH $((1 << METER))

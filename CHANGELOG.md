@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `tools/storm-control/storm-probe.sh`: Ctrl-C or a SIGTERM now ends the run
+  after putting the switch back. It put the switch back and went on. In the
+  first window it then set the limit, left it on at the end, and had already
+  deleted the state `restore` needs.
+
 - VLAN filters from the OLT (class 84): the forward operations that mean "all
   but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
   built as "only the listed ones", so the VLANs the OLT meant to pass were
