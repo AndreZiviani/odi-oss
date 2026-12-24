@@ -66,13 +66,15 @@ static void setup(enum odi_gpon_state state, int keep, struct odi_gpon_fsm *fsm)
 	fsm->onu_id = state >= ODI_GPON_STATE_O4 && state <= ODI_GPON_STATE_O6 ? ONU_ID : 0U;
 }
 
+static uint8_t msg_type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER;
+
 static void disable_sn(struct odi_gpon_fsm *fsm, uint8_t code, const uint8_t *serial)
 {
 	struct odi_gpon_ploam msg;
 
 	memset(&msg, 0, sizeof msg);
 	msg.onu_id = 0xff;
-	msg.type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER;
+	msg.type = msg_type;
 	msg.content[0] = code;
 	if (serial)
 		memcpy(&msg.content[1], serial, 8U);
@@ -185,6 +187,32 @@ static void test_olt_enable_releases(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O1, "and gpondeact goes to O1 again");
 	CHECK(olt_sends(&fsm, 0xff, sn) == ODI_GPON_HOLD_UNCHANGED && !odi_gpon_hw_hold_get(),
 	      "and a later disable starts no hold");
+}
+
+/* The vendor-specific form (type 0x81) starts and ends the hold as the
+ * standard message does, and each ends the hold the other started.
+ */
+static void test_vendor_form(void)
+{
+	static const uint8_t rows[][4] = {	/* disable type, code, enable type, code */
+		{ 0x81, 0x11, 0x81, 0x10 }, { 0x81, 0x11, 0x06, 0x00 }, { 0x06, 0xff, 0x81, 0x0f },
+	};
+	struct odi_gpon_fsm fsm;
+	unsigned int i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		setup(ODI_GPON_STATE_O5, 1, &fsm);
+		msg_type = rows[i][0];
+		CHECK(olt_sends(&fsm, rows[i][1], sn) == ODI_GPON_HOLD_RECORDED && line == 1,
+		      "vendor form: the disable is recorded, laser line high");
+		odi_gpon_verb_deactivate(&fsm);
+		odi_gpon_verb_activate(&fsm);
+		CHECK(fsm.state == ODI_GPON_STATE_O7 && line == 1, "vendor form: a restart keeps O7");
+		msg_type = rows[i][2];
+		CHECK(olt_sends(&fsm, rows[i][3], sn) == ODI_GPON_HOLD_RELEASED &&
+		      fsm.state == ODI_GPON_STATE_O2 && line == 0, "vendor form: the enable ends the hold");
+	}
+	msg_type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER;
 }
 
 /* The boot with the marker: the line goes up when the hold is set, before
@@ -316,6 +344,7 @@ int main(void)
 	test_off_is_unchanged();
 	test_restarts_keep_o7();
 	test_olt_enable_releases();
+	test_vendor_form();
 	test_boot_restore();
 	test_local_release();
 	test_simulated_disable();

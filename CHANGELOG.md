@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: the `LOS / LOF` line of `SUMMARY.txt` says `LIGHT BUT
+  NO FRAME SYNC`, for about how long in all since boot and whether it is so
+  now, when the stick had light but could not lock to the signal of the OLT
+  for 10 s or more, all such times added up. The short loss of sync at boot
+  or when the light comes back, and a dark fibre, are not reported.
+
+- GPON: a vendor-specific form of Disable_Serial_Number (PLOAM type `0x81`)
+  is now obeyed with its own codes, as the stock kernel does: `0x11`
+  disables this ONU, `0x10` and `0x0f` enable it again, only in a broadcast
+  message with its serial number. It was read with the codes of the standard
+  message, so a disable was ignored and the ONU kept transmitting, and
+  `0x10` did not bring it back. With `GPON_KEEP_DISABLE=1` it is kept like
+  the standard one, and either form undoes the other. The standard message
+  (type `0x06`) is unchanged. Never seen on our two lines; host tests only.
+
 - Tests: every switch port counter is now checked against its name, so a
   wrong row in the driver's table or in the list of names fails
   `test/odi_reg_test.sh`. The table was right.

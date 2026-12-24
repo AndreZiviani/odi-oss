@@ -10,7 +10,7 @@
 # What is checked: each summary line from its file (image, uptime, slot,
 # with sw_tryactive 2 as no trial, 0 or 1 pending, anything else unknown,
 # identity, ONU state, the last state change and how long ago, the O5
-# drops by cause, LOS and LOF, the alarms set now (a failed or empty
+# drops by cause, LOS and LOF, light without frame sync, the alarms set now (a failed or empty
 # alarm read is unread, never none; SF or SD alone is named), a failed
 # dmesg or logread step reads unread, never 0, the omcli state lines,
 # the optics, the OMCI frames and the downstream and upstream buffers from
@@ -143,6 +143,48 @@ sh "$S" "$D" > "$T/s2" 2>&1
 has "$T/s2" "left O5        : 0 in retained log  (dmesg.txt)" "wrapped log: zero only describes retained lines"
 has "$T/s2" "LOS / LOF      : 0 / 0 in retained log  (dmesg.txt)" "wrapped log: alarm counts are limited too"
 cp "$T/dmesg.keep" "$D/dmesg.txt"
+
+# Light but no frame sync, from the alarm times in the status file.
+# ns LOS_NOW LOF_NOW LOS_MS LOF_MS: the summary with those lines.
+cp "$D/pon/odi_gpon-status.txt" "$T/status.keep"
+ns() {
+	{
+		cat "$T/status.keep"
+		printf 'alarm_now los %s\nalarm_now lof %s\nalarm_now lom 0\n' "$1" "$2"
+		printf 'alarm_events los 1\nalarm_events lof 1\nalarm_ms los %s\nalarm_ms lof %s\nalarm_ms lom 0\n' "$3" "$4"
+	} > "$D/pon/odi_gpon-status.txt"
+	sh "$S" "$D" > "$T/s2" 2>&1
+}
+ll="LOS / LOF      : 1 / 1 in retained log  (dmesg.txt)"
+ns 0 1 0 312900
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 312 s in all since boot, and now  (pon/odi_gpon-status.txt)" "no sync: light now, LOF for long"
+ns 0 0 50000 110000
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 60 s in all since boot, not now  (pon/odi_gpon-status.txt)" "no sync: over, the dark time left out"
+ns 1 1 50000 110000
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 60 s in all since boot, not now  (pon/odi_gpon-status.txt)" "no sync: dark now is not no sync now"
+ns 0 1 0 10000
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 10 s in all since boot, and now  (pon/odi_gpon-status.txt)" "no sync: 10 s is said"
+ns 0 1 0 9999
+has "$T/s2" "$ll" "no sync: under 10 s, a boot or an activation under way, is not"
+ns 0 0 0 0
+has "$T/s2" "$ll" "no sync: a healthy line"
+ns 1 1 600000 600100
+has "$T/s2" "$ll" "no sync: a dark fibre"
+ns 0 1 600000 600900
+has "$T/s2" "$ll" "no sync: the light just back after a pull"
+ns 0 0 600000 100
+has "$T/s2" "$ll" "no sync: LOS longer than LOF"
+ns 0 1 0 312900
+printf '1         30  pon/odi_gpon-status.txt\n' >> "$D/MANIFEST.txt"
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "$ll" "no sync: a failed status step says nothing"
+sedi '/odi_gpon-status.txt$/d' "$D/MANIFEST.txt"
+mv "$D/dmesg.txt" "$T/dmesg.away"
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "LOS / LOF      : unread; LIGHT BUT NO FRAME SYNC for about 312 s in all since boot, and now  (pon/odi_gpon-status.txt)" \
+	"no sync: said without a dmesg too"
+mv "$T/dmesg.away" "$D/dmesg.txt"
+cp "$T/status.keep" "$D/pon/odi_gpon-status.txt"
 
 # The trial slot: 0 or 1 pending, a failed or empty read unknown, not none.
 cp "$D/nv.txt" "$T/nv.keep"
