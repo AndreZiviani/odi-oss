@@ -68,7 +68,7 @@ and the `README.md` inside the bundle lists the same things:
 | `ramlog_prev.txt` | The kernel log of the previous boot, and why that boot ended. |
 | `uptime.txt`, `meminfo.txt`, `rss.txt`, `df.txt`, `ps.txt`, `mounts.txt`, `cmdline.txt` | System state: uptime, memory, memory per process, disk, processes, mounts, kernel command line. |
 | `odi-build.txt`, `version.txt`, `nv.txt`, `odi_wdt_*.txt` | The image version, the boot slots and the environment variables of both copies, the watchdog state. |
-| `host-link.txt` | The link to your router (host port mode). |
+| `host-link.txt` | The link to your router: host port mode, lane state, and in Fiber 1G what the router advertised. |
 | `metrics.txt` | One scrape of the exporter. |
 | `config/` | Copies of the config store: `lastgood.xml`, `lastgood_hs.xml`, `odi.conf`. Secrets are removed (see below). |
 | `pon/` | The GPON and OMCI state: ONU state, alarms, PLOAM, counters, flows, what omcid holds and programmed (`omcli_*.txt`), the MIB classes, and the last OMCI frames (`omci.pcap`). |
@@ -127,7 +127,7 @@ UI never uses `--full`.
 
 1. Open `SUMMARY.txt` first. It gives the image, the uptime, the ONU state
    and when it last changed, how often it left O5 and why, the alarms, the
-   optics, and every step that failed. A fact missing from the bundle reads
+   optics, what the router says on the host link, and every step that failed. A fact missing from the bundle reads
    `not in bundle`, and a step that failed reads `unread`. Neither means
    "all clear".
 2. Use the table in `README.md` to find the file for your question.

@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: `SUMMARY.txt` has a `host link` line: in Fiber 1G, what
+  the router advertised in auto-negotiation, or that nothing was received
+  from it. `host-link.txt` also holds the two configuration words, the lane
+  state and the symbol error count, and `pon/diag.txt` a few samples of the
+  classifier row the last packet hit.
+
 ## v1.22.0 (2026-12-23)
 
 - Releases: confd v1.26.1. A command the web UI runs is stopped at its time

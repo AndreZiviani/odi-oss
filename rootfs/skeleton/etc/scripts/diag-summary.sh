@@ -201,6 +201,62 @@ else
 	echo "optics         : $na"
 fi
 
+# What the router says on the host link, from host-link.txt. The words are
+# only known in Fiber 1G, so any other mode is said, not decoded. reg ADDR:
+# the word diag printed for ADDR, nothing when the read failed.
+reg() { sed -n "s/^$(printf '0x%08x' "$1") \(0x[0-9a-f]\{8\}\).*/\1/p" "$d/host-link.txt" | head -n 1; }
+host_link() {
+	[ -f "$d/host-link.txt" ] || { echo "$na"; return; }
+	sds=$(sed -n '/^# host-serdes.sh status/,/^# host-autoneg.sh status/p' "$d/host-link.txt")
+	run=$(echo "$sds" | sed -n 's/^running=//p' | head -n 1)
+	case $run in
+	fiber1g) ;;
+	'' | unknown | unmanaged) echo "host SerDes mode not known, router words not read  (host-link.txt)"; return ;;
+	*) echo "router words not decoded: the port runs $run, they are only known for fiber1g  (host-link.txt)"; return ;;
+	esac
+	mode=$(reg 0x214)
+	lane=$(reg 0x21a74)
+	word=$(reg 0x21c14)
+	an=$(reg 0x21c04)
+	[ -n "$mode" ] && [ -n "$lane" ] || { echo "unread (no 0x214 or 0x21a74 word in host-link.txt)"; return; }
+	if [ $((mode & 0x1f)) != 4 ]; then
+		echo "the lane is not in Fiber 1G mode (0x214 = $mode), router words not decoded  (host-link.txt)"
+	elif [ $((lane & 0x100)) = 0 ]; then
+		echo "no signal from the router (0x21a74 = $lane)  (host-link.txt)"
+	elif [ $((lane & 0x11)) != 17 ]; then
+		echo "signal from the router, but no link and sync (0x21a74 = $lane)  (host-link.txt)"
+	elif echo "$sds" | grep -qx 'autoneg=off'; then
+		echo "lane in sync, auto-negotiation is off on the stick, router word not read  (host-link.txt)"
+	elif [ -z "$word" ]; then
+		echo "unread (no 0x21c14 word in host-link.txt)"
+	elif [ $((word & 0xffff)) = 0 ]; then
+		echo "lane in sync, nothing received from the router (its auto-negotiation is probably off)  (host-link.txt)"
+	else
+		# The base page of IEEE 802.3 clause 37.
+		case $((word >> 5 & 3)) in
+		1 | 3) t="1G full duplex" ;;
+		2) t="1G half duplex only" ;;
+		*) t="no duplex mode" ;;
+		esac
+		case $((word >> 7 & 3)) in
+		0) t="$t, no pause" ;;
+		1) t="$t, pause" ;;
+		2) t="$t, asymmetric pause" ;;
+		3) t="$t, pause and asymmetric pause" ;;
+		esac
+		[ $((word & 0x3000)) = 0 ] || t="$t, REMOTE FAULT $((word >> 12 & 3))"
+		[ $((word & 0x4000)) != 0 ] || t="$t, no acknowledge"
+		# Clause 22 status bit 5: without it the word may be an old one.
+		if [ -z "$an" ]; then
+			t="$t (negotiation state unread)"
+		elif [ $((an & 0x20)) = 0 ]; then
+			t="$t (negotiation not complete, the word may be old)"
+		fi
+		echo "router advertises $t  (host-link.txt, 0x21c14 = $word)"
+	fi
+}
+echo "host link      : $(host_link)"
+
 # The previous boot, from the ramlog: "previous boot: ... reason=wdt_userland".
 pb=$(val ramlog_prev.txt | sed -n 's/^previous boot: .*reason=\([^ ]*\).*/\1/p' | head -n 1)
 if [ -n "$pb" ]; then
