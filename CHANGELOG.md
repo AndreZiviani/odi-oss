@@ -11,6 +11,12 @@ listed here.
   order. When a write fails, every owner now clears the entry it was writing,
   and a clear that fails is logged for all of them, not only for snooping.
 
+- Taking an ACL rule off (management VLAN, snooping, group counter, extended
+  VLAN discard) tries the write that invalidates it a second time. If the
+  switch table still does not answer, the part of the rule that limits it to
+  its own VLAN or protocol is left in place. Before, one timed-out write left
+  the rule valid without that part, so it could match other frames too.
+
 - Removed `diag acl-probe`, its `/dev/odi_sw` request and
   `tools/mcast-probe/mcast-probe.sh`. They installed test rules by hand to
   measure what an ACL rule does; those questions are answered

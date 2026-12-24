@@ -226,6 +226,7 @@ test-host:
 	bash test/odi_switch_mgmt_test.sh
 	bash test/odi_switch_mgmt_row_test.sh
 	bash test/odi_switch_mc_count_test.sh
+	bash test/odi_switch_acl_owners_test.sh
 	bash test/count_proof_test.sh
 	bash test/vlan_probe_test.sh
 	bash test/egress_probe_test.sh

@@ -86,24 +86,30 @@ void odi_sw_acl_port_on(uint32_t ports)
 		odi_reg_write(ODI_SW_MC_ACL_PORT_EN_OFF, v | ports);
 }
 
-static void acl_table_clear(uint32_t table, uint32_t entry, uint32_t n)
+static int acl_table_clear(uint32_t table, uint32_t entry, uint32_t n, int tries)
 {
 	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	int rc = odi_switch_table_write(table, entry, zero, n);
+	int rc;
 
+	do
+		rc = odi_switch_table_write(table, entry, zero, n);
+	while (rc && --tries);
 	if (rc)
 		ACL_WARN("clearing table %u entry %u failed (%d), the rule may still match\n",
 			 (unsigned int)table, (unsigned int)entry, rc);
+	return rc;
 }
 
 void odi_sw_acl_rule_clear(uint32_t entry)
 {
 	/* The valid bit first, so the rule stops matching before anything
 	 * under it changes; the class word back to its reset value, never
-	 * zero, which would chain the entry to the one before it. */
-	acl_table_clear(ODI_SW_TBL_ACL_PATTERN, entry, ODI_SW_MC_RULE_WORDS);
-	acl_table_clear(ODI_SW_TBL_ACL_PATTERN_MASK, entry, ODI_SW_MC_RULE_WORDS);
-	acl_table_clear(ODI_SW_TBL_ACL_ACTIONS, entry, ODI_SW_MC_ACTION_WORDS);
+	 * zero, which would chain the entry to the one before it. The valid
+	 * bit gets a second try. If it stays, so does the zeros plane: without
+	 * it the rule would match other VIDs and protocols too. */
+	if (!acl_table_clear(ODI_SW_TBL_ACL_PATTERN, entry, ODI_SW_MC_RULE_WORDS, 2))
+		(void)acl_table_clear(ODI_SW_TBL_ACL_PATTERN_MASK, entry, ODI_SW_MC_RULE_WORDS, 1);
+	(void)acl_table_clear(ODI_SW_TBL_ACL_ACTIONS, entry, ODI_SW_MC_ACTION_WORDS, 1);
 	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_RESET);
 }
 

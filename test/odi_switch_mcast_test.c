@@ -909,7 +909,7 @@ static void test_teardown_failure_warns(void)
 	tw_fail = 1;
 	CHECK(odi_switch_mcast_snoop_set(0) == 0, "the lease is let go");
 	tw_fail = 0;
-	CHECK(n_warn == 3U * 4U, "three warnings for each of the four rules");
+	CHECK(n_warn == 2U * 4U, "two warnings for each of the four rules: the valid bit and the action");
 }
 
 static void test_mld_trap(void)
