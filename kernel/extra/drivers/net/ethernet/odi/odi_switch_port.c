@@ -342,7 +342,7 @@ void odi_sw_sa_moved_apply(void)
  * earlier run left: a register that already holds the default is not
  * written. The UNI is switch port 0 (ODI_SW_HOST_PORT).
  */
-/* SVLAN_TPID_CFG (0x0230cc, not a named register in regnames.txt). The low half is the primary S-VLAN TPID (0x88a8
+/* The low word of SVLAN_TPID_CFG (0x0230cc). The low half is the primary S-VLAN TPID (0x88a8
  * on a stick that has not been touched), the high half the second TPID
  * (reads 0x8100, disabled: 0x0230c8 reads 0). Only the primary is written.
  */

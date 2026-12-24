@@ -1987,7 +1987,7 @@ latched bit can be cleared by the read, so read twice.
 | `HOST_LANE_IDLE` 0x21a7c | bit 0 latches a past loss of signal | read 1, then 0 |
 | `HOST_FIBER_STATUS` 0x21c04 | bit 5 negotiation complete, 2 link, latched low until read | link bit clear on the first read and set on the next, also while the link was silent (reported): it does not tell whether frames pass |
 | `HOST_FIBER_PARTNER` 0x21c14 | the clause-37 word received from the host: what the router advertises | `0x41a0`: full duplex, both pause bits, acknowledge |
-| `CLASSIFY_LAST_HIT` 0x16000 | the classifier hit among rows 128 and up, row in bits 7:0 | measured: `0x180` with row 128 passing traffic; `0x1ff` also while a rule below 128 passed traffic, so `0x1ff` alone does not mean that no rule matched |
+| `CLASSIFY_LAST_HIT` 0x16000 | the classifier hit among rows 128 and up, row in bits 7:0 | measured: `0x180` with row 128 passing traffic; `0x1ff` (row 255, the default entry) also while a rule below 128 passed traffic, so `0x1ff` alone does not mean that no rule matched |
 | `CLASSIFY_LAST_HIT_LAYOUT1` 0x16004 | the same for the rows below 128, row in the low bits | measured with one row only: `0x05068341` for row 65; 0 for a hit in row 128. Only `0x1ff` in 0x16000 together with 0 here went with dropped frames |
 | `PORT_DROP_REASON` 0x1c098 | why the switch last dropped or trapped a frame of a port | the codes are not listed here |
 

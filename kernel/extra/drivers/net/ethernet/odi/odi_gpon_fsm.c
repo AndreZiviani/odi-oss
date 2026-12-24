@@ -291,11 +291,10 @@ static void odi_gpon_fsm_do_to2_expire(struct odi_gpon_fsm *fsm, const struct od
  * laser off by itself outside O3, O4 and O5, from the state in
  * DSF_ONU_STATE, while USF_PROC_MODE LASER_SUPPRESS_OFF is 0 (the GPON init
  * writes 1 to that word, which leaves it 0). Not measured on a stick.
- * There is also a forced laser off bit (USF_SETUP FORCE_LASER_OFF, bit 14,
- * written under USF_SETUP_KEY), measured on a stick: no transmit power and no
- * bias current, receive unchanged, and the link back about 6 s after it was
- * cleared. This driver does not use it. Its neighbour FORCE_LASER_ON must
- * never be set: it blinds every ONU on the fibre.
+ * There is also a forced laser off bit (USF_SETUP LASER_FORCED_OFF, measured
+ * on a stick, docs/SWITCH.md, "Status registers for a link problem"); this
+ * driver does not use it. LASER_FORCED_ON must never be set: it blinds every
+ * ONU on the fibre.
  * laser_enable() is a no-op leaf (odi_gpon_hw.c). The port link goes down
  * too, so the switch stops queueing frames for the PON while nothing can
  * carry them.
