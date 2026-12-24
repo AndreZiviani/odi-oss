@@ -100,11 +100,12 @@ Error paths:
   counts `rx_pon` (every frame from the PON port) and `rx_pon_dropped`
   (`docs/SWITCH.md`, "PON port isolation").
 - One RX ring takes every frame, OMCI and management alike: RUN1 is
-  0x30010001 (bit 25, multi-ring RX, clear). Under a flood from the host the
-  ring fills, the NIC asserts PAUSE toward the switch CPU port
-  (`ODI_NIC_FC_ON`) and the switch holds the frames back, so OMCI is kept
-  (`docs/COMPARISON.md`, "OMCI under a flood from the host side" has the
-  measurement). The writes that start the NIC are pinned by
+  0x30010001 (bit 25, multi-ring RX, clear). When no more than
+  `ODI_NIC_FC_ON` descriptors are left the NIC asserts PAUSE toward the
+  switch CPU port. That is the likely reason a flood from the host cost no
+  OMCI frame on a stick; it was not tried with the flow control off
+  (`docs/COMPARISON.md`, "OMCI under a flood from the host side"). The
+  writes to the NIC registers that start it are pinned by
   `test/odi_nic_init_test.sh`.
   `/proc/odi_nic` shows `rx_taken`, and `rx_missed` for the frames the
   engine dropped for want of a descriptor (`RX_NO_DESC_CNT` at 0x2A).
