@@ -511,9 +511,9 @@ rm -rf "$T/clog"
 mkdir "$T/clog"
 printf 'pad pad\nlogin with %s\nhw ether 0a:1b:2c:3d:4e:ff\nlast line\n' "$PW" > "$T/clog/a.log"
 printf 'whole hw ether 0a:1b:2c:3d:4e:ff\n' > "$T/clog/b.log"
-# ramlog A-TAIL "X of Y" B-HEAD
+# ramlog A-TAIL "X of Y" B-HEAD [A-BYTES]
 ramlog() {
-	printf 'this boot: boot=2 slot=0\nprevious boot: boot=1 slot=0 reason=reboot\n---- page A: first 60 bytes ----\nearly line\n%s\n---- page B: last %s bytes ----\n%s\nlate line\n' "$1" "$2" "$3" > "$T/ramlog"
+	printf 'this boot: boot=2 slot=0\nprevious boot: boot=1 slot=0 reason=reboot\n---- page A: first %s bytes ----\nearly line\n%s\n---- page B: last %s bytes ----\n%s\nlate line\n' "${4:-3984}" "$1" "$2" "$3" > "$T/ramlog"
 }
 cutrun() { # LOG_FILE_MAX
 	rm -f "$T/cut.tar.gz"
@@ -543,6 +543,13 @@ cutrun 262144
 	"$real_grep" -qx 'whole hw ether MASKED-4eff' "$C/log/b.log" &&
 	ok "a page B that did not wrap and logs under the limit are whole" ||
 	no "a page B that did not wrap and logs under the limit are whole" "$(cat "$C/ramlog_prev.txt" "$C/log/a.log" "$C/log/b.log")"
+# An early crash with page B unreadable: page A is not full, and its last line
+# is what the boot ended with.
+ramlog "panic line" "0 of 0" none 60
+sed '/^---- page B/,$d' "$T/ramlog" > "$T/ramlog.a" && mv "$T/ramlog.a" "$T/ramlog"
+cutrun 262144
+[ "$(tail -n 1 "$C/ramlog_prev.txt")" = "panic line" ] && ok "a page A that is not full keeps its last line" ||
+	no "a page A that is not full keeps its last line" "$(cat "$C/ramlog_prev.txt")"
 
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"

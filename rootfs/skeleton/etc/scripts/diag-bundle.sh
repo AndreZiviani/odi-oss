@@ -297,9 +297,10 @@ grab() {
 
 # The scrub finds whole values, so a line cut in the middle of one would go out
 # with the rest of it. The previous boot ramlog has two: page A ends where it
-# is full (when page B did not wrap, it has that line whole), and page B begins
-# anywhere once it wrapped. Both are left out.
-RAMLOG_AWK='/^---- page A: / { a = 1 }
+# is full, from 3984 bytes on (when page B did not wrap, it has that line
+# whole), and page B begins anywhere once it wrapped. Both are left out. The
+# last line of a page A that is not full is whole, and stays.
+RAMLOG_AWK='/^---- page A: / { a = ($5 >= 3984) }
 	/^---- page B: last / { if (have && !a) print l; print; have = a = 0; skip = ($5 != $7); next }
 	skip { skip = 0; next }
 	have { print l }

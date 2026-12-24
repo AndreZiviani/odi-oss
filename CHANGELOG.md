@@ -21,7 +21,8 @@ listed here.
   values, and a log cut by size began in the middle of a line. That line is
   now left out: in the logs the bundle shortens, in the once-a-minute trim of
   `/var/log`, and at the two cuts of the previous boot log
-  (`ramlog_prev.txt`).
+  (`ramlog_prev.txt`; a first page that is not full has no cut and stays
+  whole).
 
 - `gponkeep 0` written by hand while an OLT disable is held no longer leaves
   the hold in place after the OLT enables the stick again. The hold stays
