@@ -460,8 +460,9 @@ has "$X/SUMMARY.txt" "boot count     : boot=1 sn=MASKED-5678 pw=REDACTED  (dmesg
 for a in 0x21c10 0x21c14 0x21a74 0x21a00; do
 	grep -qx "register get $a 1" "$T/diag.stdin" && ok "the diag batch reads $a" || no "the diag batch reads $a"
 done
-grep -q '^| the classifier row the last packet hit |' "$X/README.md" && ok "README: how to read the classifier samples" ||
-	no "README: how to read the classifier samples"
+grep -q '^| the classifier row the last packet hit |.*0x1ff alone does not mean that no rule matched' "$X/README.md" &&
+	ok "README: how to read the classifier samples, 0x1ff alone is not a miss" ||
+	no "README: how to read the classifier samples, 0x1ff alone is not a miss" "$(grep 'classifier row' "$X/README.md")"
 grep -qx 'register get 0x701040 1' "$T/diag.stdin" && ok "the diag batch reads DSF_LOS_SETUP (0x701040)" ||
 	no "the diag batch reads DSF_LOS_SETUP (0x701040)" "$(cat "$T/diag.stdin")"
 for c in rx-power tx-power temperature bias-current voltage; do

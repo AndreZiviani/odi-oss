@@ -1213,7 +1213,7 @@ readme() {
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| the host link to the router | host-link.txt |
-	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each: in the first word, bits 8:0 were 0x100 plus the row where measured (0x1ff = no rule matched, a downstream frame is dropped) |
+	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
 	| settings | config/ (redacted) |
 	| services and their logs | log/, ps.txt |
 	| memory: which process grew, a full /var | meminfo.txt, rss.txt, df.txt |
