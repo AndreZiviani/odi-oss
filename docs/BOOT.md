@@ -180,7 +180,7 @@ reset: a trial that never answered still says how far it got
    panic from outside. Its first step is the host SerDes mode
    (`host-serdes.sh boot`, `HOST_SERDES`, `docs/SETTINGS.md`): Fiber 1G
    unless the key says otherwise, nothing written when the registers
-   already hold the mode, and in 2500BASE-X and HiSGMII a boot watch left
+   already hold the mode, and in every other mode a boot watch left
    running in the background. Then the host-port auto-negotiation
    (`/etc/scripts/host-autoneg.sh boot`), after `network.sh` has set the
    SerDes mode it changes one bit of: with `HOST_AUTONEG` unset it reads

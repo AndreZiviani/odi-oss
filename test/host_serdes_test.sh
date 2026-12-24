@@ -13,7 +13,8 @@
 # link model run after every second and before every command: "x2500" is a
 # 2.5G host that syncs only while the stick runs 2500BASE-X with
 # auto-negotiation off (it sets bit 17 of 0x214, as a stick in sync reads),
-# "xhs" one that syncs only while the stick runs HiSGMII,
+# "xhs" one that syncs only while the stick runs HiSGMII, "xsg" the same
+# for SGMII,
 # "f1g" one that links only in Fiber 1G (host_link 1), "none" neither, and
 # "late:<uptime>:<model>" behaves as "none" until that uptime, and
 # "latch:<uptime>" is a 2.5G host that starts to send at that uptime and
@@ -105,6 +106,7 @@ sync=0 l=0
 case \$m in
 x2500) [ "\$mode" = 22 ] && { [ "\$an" = 0 ] || [ "\$an" = N ]; } && sync=1 ;;
 xhs)   [ "\$mode" = 18 ] && sync=1 ;;
+xsg)   [ "\$mode" = 2 ] && sync=1 ;;
 latch:*)
 	at=\${m#latch:}; ls=\$(cat "$T/lanestart" 2>/dev/null || echo 0)
 	[ "\$up" -ge "\$at" ] && [ "\$ls" -ge "\$at" ] &&
@@ -274,6 +276,22 @@ set 0x21500 0x0
 set 0x2d8b8 0xbffff
 set 0x21808 0x71e0
 WANT
+cat > "$T/want-sgmii" <<'WANT'
+set 0x214 0x262004
+set 0x214 0x26201f
+set 0x21c00 0x1140
+set 0x22e4c 0x31b
+set 0x21680 0x0
+set 0x2168c 0x3001
+set 0x21698 0x68
+set 0x215b8 0x98c5
+set 0x215b4 0x1264
+set 0x215bc 0x400f
+set 0x215e4 0xfc00
+set 0x214 0x260002
+set 0x110 0x1
+set 0x21808 0x71e0
+WANT
 # Fiber 1G again from the 2500BASE-X state with no sync (bit 17 clear): the
 # same thirteen writes, from those starting values.
 cat > "$T/want-fiber1g-from-2500" <<'WANT'
@@ -294,9 +312,9 @@ set 0x2d8b8 0x3ffff
 WANT
 
 # ---- the key
-for v in fiber1g "" 2500basex hisgmii 2500BASEX 1g sideways; do
+for v in fiber1g "" 2500basex hisgmii sgmii 2500BASEX 1g sideways; do
 	got=$(sh "$S" parse "$v")
-	case $v in 2500basex|hisgmii) want=$v ;; *) want=fiber1g ;; esac
+	case $v in 2500basex|hisgmii|sgmii) want=$v ;; *) want=fiber1g ;; esac
 	[ "$got" = "$want" ] && ok "parse '$v' -> $want" || no "parse '$v' -> $want" "got $got"
 done
 
@@ -439,6 +457,19 @@ t "host-autoneg status in Fiber 1G: running on, owner host-autoneg, no owner_mes
 n "  ... no owner_message" "owner_message" "$out"
 setkey ""
 
+# The same in sgmii.
+setkey sgmii
+newboot
+echo xsg > "$T/model"
+sh "$S" boot > /dev/null 2>&1
+sh "$S" watch > /dev/null 2>&1
+"$F" set HOST_AUTONEG off > /dev/null
+anrun boot > /dev/null 2>&1
+t "host-autoneg boot with sgmii: event=serdes_mode, the bit left on" "^serdes_mode 1$" "$(sed -n 's/^event=//p' "$AN_STATE") $(p host_autoneg)"
+t "host-autoneg try with sgmii running is refused" "HOST_SERDES sgmii" "$(anrun try on 2>&1)"
+"$F" set HOST_AUTONEG "" > /dev/null
+setkey ""
+
 # ---- hisgmii
 setkey hisgmii
 newboot
@@ -506,7 +537,47 @@ newboot; sed 's/^0x21808=.*/0x21808=0x70e0/' "$T/regs.hisgmii" > "$T/regs"
 out=$(sh "$S" boot 2>&1)
 t "hisgmii boot, 0x21808 at 0x70e0: the twenty-one writes, 0x21808 last" "^21 set 0x21808 0x71e0$" "$(wc -l < "$T/sdsset" | tr -d ' ') $(tail -n 1 "$T/sdsset")"
 t "hisgmii boot, 0x21808 at 0x70e0: reads back" "SerDes now HiSGMII \(3\.125 Gbaud\)" "$out"
-rm -f "$T/regs.hisgmii"
+
+# ---- sgmii: 0x214 0x260002, 0x21808 0x71e0 and 0x2d8b8 0x3ffff are what a
+# DFP-34X-2C3 reads in LAN SerDes mode 7 of its stock firmware; 0x21c00
+# 0x1140 is what a DFP-34X-2IY2 reads there.
+setkey sgmii
+newboot
+out=$(sh "$S" boot 2>&1)
+same "sgmii boot: its fourteen writes (PCS up, 0x214 mode 0x2, no 3.125G page, RX pulse or 0x2d8b8 override, 0x21808 last)" "$T/want-sgmii"
+t "sgmii boot: reads back, the label" "SerDes now SGMII \(1G, no negotiation\)" "$out"
+t "sgmii boot: port forced, auto-negotiation bit on" "^1 1$" "$(p host_forced) $(p host_autoneg)"
+t "sgmii boot: running sgmii, the watch spawned" "^sgmii watch applied watch$" "$(st running) $(st phase) $(st event) $(spawned_with watch)"
+cp "$T/regs" "$T/regs.sgmii"
+echo xsg > "$T/model"
+: > "$T/spawned"
+sh "$S" watch > /dev/null 2>&1
+t "watch, SGMII host: in sync, no fallback, the keeper spawned" "^serdes_link 0 sgmii steady keep$" "$(st event) $(st fallback) $(st running) $(st phase) $(spawned_with keep)"
+t "sgmii status: link 1 from the SerDes sync" "running=sgmii.*link=1.*link_source=serdes_sync" "$(sh "$S" status | tr '\n' ' ')"
+# The host leaves and comes back: the lane is re-latched into SGMII.
+up=$(cut -d. -f1 "$T/uptime")
+echo "late:$((up + 12)):xsg" > "$T/model"
+: > "$T/sdsset"
+KEEP_TICKS=6 sh "$S" keep > /dev/null 2>&1
+t "keeper, sgmii, host back later: in sync again, the key kept" "^serdes_back sgmii steady sgmii$" "$(st event) $(st running) $(st phase) $(key)"
+t "keeper, sgmii: re-latched into SGMII, 0x21808 bit 8 kept" "^0x2 0x71e0 set 0x214 0x2[0-9a-f]*02$" \
+	"$(printf '0x%x' $(( $(reg 0x214) & 0xa11f ))) $(reg 0x21808) $(tail -n 1 "$T/sdsset")"
+newboot
+echo f1g > "$T/model"
+sh "$S" boot > /dev/null 2>&1
+sh "$S" watch > /dev/null 2>&1
+t "watch, sgmii key, Fiber 1G host: fallback, the key kept" "^fallback 1 fiber1g sgmii$" "$(st event) $(st fallback) $(st running) $(key)"
+t "  ... Fiber 1G whole: PCS up, 0x21808 bit 8 clear, port not forced" "^0x1140 0x31b 0x70e0 0$" "$(reg 0x21c00) $(reg 0x22e4c) $(reg 0x21808) $(p host_forced)"
+newboot; cp "$T/regs.sgmii" "$T/regs"
+out=$(sh "$S" boot 2>&1)
+t "sgmii boot over SGMII: recognised" "SerDes already SGMII" "$out"
+[ ! -f "$T/sdsset" ] && ok "sgmii boot over SGMII: nothing written" || no "sgmii boot over SGMII: nothing written" "$(cat "$T/sdsset")"
+# From HiSGMII: the 2.5G override and the HiSGMII words go.
+newboot; cp "$T/regs.hisgmii" "$T/regs"
+out=$(sh "$S" boot 2>&1)
+t "sgmii boot over HiSGMII: reads back, 0x2d8b8 bit 19 clear" "SerDes now SGMII.* 0x260002 0x1264 0x3ffff 0x71e0 0x1140 0x31b$" \
+	"$(printf '%s' "$out" | tr '\n' ' ') $(reg 0x214) $(reg 0x215b4) $(reg 0x2d8b8) $(reg 0x21808) $(reg 0x21c00) $(reg 0x22e4c)"
+rm -f "$T/regs.hisgmii" "$T/regs.sgmii"
 
 # ---- a value that is none of them: Fiber 1G, logged
 setkey sideways
@@ -1011,12 +1082,12 @@ rm -f "$T/everyhook"
 t "  ... the trial ends, two ticks down after it: nothing yet" "^fallback fiber1g $" \
 	"$(st event) $(st running) $(cat "$T/sdsset")$(spawned_none)"
 rm -f "$AN_STATE"
-# A confirmed 2500basex or hisgmii trial spawns it.
-for m in 2500basex hisgmii; do
+# A confirmed trial of a SerDes mode stores the key and spawns it.
+for m in 2500basex hisgmii sgmii; do
 	setkey ""
 	newboot
 	sh "$S" boot > /dev/null
-	if [ "$m" = 2500basex ]; then echo x2500 > "$T/model"; else echo xhs > "$T/model"; fi
+	case $m in 2500basex) echo x2500 ;; hisgmii) echo xhs ;; *) echo xsg ;; esac > "$T/model"
 	sh "$S" try "$m" > /dev/null
 	spawned_with trial-run > /dev/null
 	id=$(st trial_id)
@@ -1024,7 +1095,7 @@ for m in 2500basex hisgmii; do
 	chmod +x "$T/hook"
 	: > "$T/spawned"
 	sh "$S" trial-run "$id" 20 > /dev/null 2>&1
-	t "keeper: spawned by the confirm of $m" "^trial_confirmed keep$" "$(st event) $(spawned_with keep)"
+	t "keeper: spawned by the confirm of $m" "^trial_confirmed keep $m$" "$(st event) $(spawned_with keep) $(key)"
 done
 # A trial window whose lane syncs between its read and the re-latch's own
 # read: nothing written, and neither a re-latch nor a failure said. The

@@ -1565,7 +1565,8 @@ and `host_autoneg` both `Y`) nothing gives the field a value: a 2IY3 behind a
 and sent no PAUSE, and `0x56` once the value was forced to 1. So there `Y`
 forces `TX_PAUSE` to 1 instead, with its select bit set; 2500BASE-X read
 `0x56` with the select bit clear on the same stick and keeps the negotiated
-way. A write of `host_autoneg` applies the policy again, so a mode change
+way. SGMII sets the port up as HiSGMII does (forced, `host_autoneg` `Y`), so
+`Y` forces `TX_PAUSE` there too; not measured on a stick. A write of `host_autoneg` applies the policy again, so a mode change
 lands on the right one, and so does the keeper's re-force
 (`odi_sw_host_forced_apply()` applies it after). On the command line it takes
 effect with the platform settings, and written to
@@ -1731,7 +1732,7 @@ same table has a second candidate, a two-bit "force auto-negotiation" field
 (bits 9:8, one bit per lane, bit 8 the host lane) of another host SerDes
 word, `SDS_AN_CTRL` 0x021808. `HOST_AUTONEG` uses bit 12 of the PCS
 control word, whose meaning is the standard clause-22 one, and does not
-touch 0x021808. Only the host SerDes mode does: bit 8 set in HiSGMII,
+touch 0x021808. Only the host SerDes mode does: bit 8 set in HiSGMII and SGMII,
 clear in Fiber 1G and 2500BASE-X ("Host port SerDes mode" below). On a stick it
 gives a working forced link: with the bit cleared (0x1140 becomes 0x0140)
 the port keeps reporting the link of a forced PCS, and against a host whose
@@ -1781,12 +1782,13 @@ To see it on a stick: `register get 0x21c00 1` in `diag` (bit 12), `cat
 ## Host port SerDes mode
 
 `HOST_SERDES` (`docs/SETTINGS.md`, "Host port SerDes mode") picks the mode
-of the host SerDes: Fiber 1G (1000BASE-X, the default), 2500BASE-X or
-HiSGMII (3.125 Gbaud). `host-serdes.sh` runs the mode's register sequence
+of the host SerDes: Fiber 1G (1000BASE-X, the default), 2500BASE-X,
+HiSGMII (3.125 Gbaud) or SGMII (1 Gb/s, no negotiation). `host-serdes.sh` runs the mode's register sequence
 through `diag`, then sets the port side and the PCS auto-negotiation bit
 through two kernel parameters. The sequences and the forced port values are the reporter's,
 read off a stick running its stock HSGQ firmware in each mode; the Fiber 1G
-one is the sequence this image always ran.
+one is the sequence this image always ran; the SGMII ones are what the
+stock firmware of a DFP-34X-2C3 writes in LAN SerDes mode 7 (below).
 
 The sequence: the same thirteen steps in every mode, in this order (the
 mode parked, the analog block, the mode selected). The two 3.125 Gbaud
@@ -1794,11 +1796,12 @@ modes, 2500BASE-X and HiSGMII, add the 3.125G analog page before the mode
 is selected and a receive pulse after it. Every mode ends with `SDS_AN_CTRL`
 0x21808 bit 8, in-band negotiation forced off on the host lane: set in
 HiSGMII, as the stock HSGQ kernel does in its LAN SerDes mode 4 (HiSGMII
-PHY; 0x70e0 becomes 0x71e0), clear in the other two (mode 6, 2500BaseX,
-leaves it at its reset value), so no change out of HiSGMII leaves it set.
+PHY; 0x70e0 becomes 0x71e0), and in SGMII, clear in the other two (mode 6,
+2500BaseX, leaves it at its reset value), so no change out of HiSGMII or
+SGMII leaves it set.
 Just before it, the sequence sets or clears bit 19 of `0x02d8b8`, the 2.5G
 override of the second egress shaper register of the host port ("UNI
-limits"): set in 2500BASE-X and HiSGMII, clear in Fiber 1G. The register
+limits"): set in 2500BASE-X and HiSGMII, clear in Fiber 1G and SGMII. The register
 resets to `0x0003ffff` (bit 19 clear). Reported on an HSGQ v08 in a MikroTik
 RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
 1.8 to 2 Gbit/s bursts and the PON port logged about 48 000
@@ -1809,28 +1812,28 @@ RB5009 in 2500BASE-X, bit 19 clear: the host port queue 0 filled under
 bit 19.
 RMW is a read-modify-write of the bits named; the rest are plain writes.
 
-| step | register | Fiber 1G | 2500BASE-X | HiSGMII |
-|---|---|---|---|---|
-| 1 | `HOST_SERDES_MODE` 0x214 `HOLD_CLK_GLITCH` bit 13 := 1 (RMW) | same | same | same |
-| 2 | 0x214 `PCIE_SELECT` bit 15 := 0, `LINK_MODE` [4:0] := 0x1f, parked (RMW) | same | same | same |
-| 3 | `HOST_FIBER_CTRL` 0x21c00 `POWER_DOWN` bit 11 (RMW) | 0 | 0 | 1 |
-| 4 | `HOST_FIBER_TX` 0x22e4c `TX_MODE` [15:14] (RMW) | 0 | 1 | 1 |
-| 5-8 | 0x21680 := 0, 0x2168c := 0x3001, 0x21698 := 0x68, 0x215b8 := 0x98c5 | same | same | same |
-| 9 | 0x215b4, the TX amplitude word | 0x1264 | 0x1764 | 0x1564 |
-| 10-11 | 0x215bc := 0x400f, 0x215e4 := 0xfc00 | same | same | same |
-| -- | the 3.125G analog page: 0x21700 := 0x1800, 0x2170c := 0x7b01, 0x21718 := 0x168 | -- | written | written |
-| 12 | 0x214 bits 15, 13, 8 and [4:0] := the mode (RMW, mask 0xa11f) | 0x4 | 0x16 | 0x112 (`PHY_SIDE_SEL` bit 8 and 0x12) |
-| 13 | `PHY_PATCH_STATUS` 0x110 `PATCH_DONE` bit 0 := 1 (RMW) | same | same | same |
-| -- | 0x21500 := 0x10, then 0x30, then 0: a receive pulse | -- | written | written |
-| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff out of reset) | 0, written only when it reads 1 | 1 | 1 |
-| -- | `SDS_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 |
+| step | register | Fiber 1G | 2500BASE-X | HiSGMII | SGMII |
+|---|---|---|---|---|---|
+| 1 | `HOST_SERDES_MODE` 0x214 `HOLD_CLK_GLITCH` bit 13 := 1 (RMW) | same | same | same | same |
+| 2 | 0x214 `PCIE_SELECT` bit 15 := 0, `LINK_MODE` [4:0] := 0x1f, parked (RMW) | same | same | same | same |
+| 3 | `HOST_FIBER_CTRL` 0x21c00 `POWER_DOWN` bit 11 (RMW) | 0 | 0 | 1 | 0 |
+| 4 | `HOST_FIBER_TX` 0x22e4c `TX_MODE` [15:14] (RMW) | 0 | 1 | 1 | 0 |
+| 5-8 | 0x21680 := 0, 0x2168c := 0x3001, 0x21698 := 0x68, 0x215b8 := 0x98c5 | same | same | same | same |
+| 9 | 0x215b4, the TX amplitude word | 0x1264 | 0x1764 | 0x1564 | 0x1264 |
+| 10-11 | 0x215bc := 0x400f, 0x215e4 := 0xfc00 | same | same | same | same |
+| -- | the 3.125G analog page: 0x21700 := 0x1800, 0x2170c := 0x7b01, 0x21718 := 0x168 | -- | written | written | -- |
+| 12 | 0x214 bits 15, 13, 8 and [4:0] := the mode (RMW, mask 0xa11f) | 0x4 | 0x16 | 0x112 (`PHY_SIDE_SEL` bit 8 and 0x12) | 0x2 |
+| 13 | `PHY_PATCH_STATUS` 0x110 `PATCH_DONE` bit 0 := 1 (RMW) | same | same | same | same |
+| -- | 0x21500 := 0x10, then 0x30, then 0: a receive pulse | -- | written | written | -- |
+| -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff out of reset) | 0, written only when it reads 1 | 1 | 1 | 0, written only when it reads 1 |
+| -- | `SDS_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 | 1 |
 
 What the boot compares, before writing anything and after: the words of
 steps 2 to 13 under their masks (0x214 under 0xa11f, 0x21c00 under 0x800,
 0x22e4c under 0xc000, 0x21808 under 0x100, 0x02d8b8 under 0x80000, the
 rest whole), plus the
 3.125G page in 2500BASE-X and HiSGMII. A Fiber 1G stick that never ran
-HiSGMII reads bit 8 clear, and with bit 19 of 0x02d8b8 clear, so its
+HiSGMII or SGMII reads bit 8 clear, and with bit 19 of 0x02d8b8 clear, so its
 sequence is the stock thirteen writes. The bits 18..0 of 0x02d8b8 are not
 compared: a rate the OLT set is not drift, while a mode whose bit 19 is
 wrong is, and runs the sequence.
@@ -1846,16 +1849,48 @@ Read back from the HSGQ stick in 2500BASE-X: 0x214 = 0x00260016, 0x21c00 =
 and no frame is received from the host; which of the three the newer
 hosts need is not isolated (docs/QUALIFICATION.md).
 
+**SGMII** is LAN SerDes mode 7 of the stock firmware ("SGMII Force"). Its
+values are the register writes the stock firmware of a DFP-34X-2C3 makes for
+that mode; the same method gives the thirteen writes above for mode 1, Fiber
+1G. A DFP-34X-2C3 running its stock firmware in mode 7, linked to a 1G host
+port with auto-negotiation off, read 0x214 = 0x00260002, 0x21c00 = 0x1940,
+0x21808 = 0x71e0 and 0x02d8b8 = 0x0003ffff. Steps 3 and 4 are the exception:
+the stock firmware writes neither word in mode 7, nor in mode 4, and the
+Fiber 1G values are used, so that every change of mode ends the same. A
+DFP-34X-2IY2 on its stock firmware reads 0x21c00 = 0x1140, those values, in
+SGMII (0x22e4c was not read in mode 7 on either stick). The value of the two
+words made no difference in trials on the DFP-34X-2C3 against the same host
+(#680): with the host port left alone, frames passed in 6 of 6 starts with
+the Fiber 1G values (0x1140, 0x031b) and in 2 of 2 with the HiSGMII ones
+(0x1940, 0x431b). With the host port off, bit 17 of 0x214 read clear in 21
+of 21 samples, taken with the HiSGMII values. Not run on a stick: SGMII as a
+boot setting, and its fallback.
+
+**A link with no frames.** On that stick and host the lane can come up with
+bit 17 of 0x214 set, the host receiving from the stick, and no frame
+received from the host (the RX counters of the port stand still). It was seen
+in SGMII and in HiSGMII, after the host reset its port or a reboot (1 of 7
+resets of the host port in HiSGMII at 2.5G), and in none of 13 changes made
+on the stick with the host port left alone. `host-serdes.sh reapply` did not
+clear it in 4 of 4 tries; setting the host port down and up did. The cause is
+not known, and neither the boot watch nor the keeper sees it, since both read
+bit 17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
+holds a past loss until it is read, so a first read can show it clear on a
+link that works, and a second read showed it set while no frames arrived.
+In the reads of one user on that stick, it was clear again at a read 4 s
+after the last while silent, and stayed set across reads 4 s and 8 s apart
+on a good link (#680). The firmware does not read it.
+
 **The re-latch.** A 2500BASE-X lane started before the host sends 3.125
 Gbaud does not sync when the host starts later: bit 17 of 0x214 reads set
 for one read in fifteen to fifty, never for long. Started again while the
 host sends, it syncs within seconds. The re-latch starts it again in its
 mode: 0x214 `HOLD_CLK_GLITCH` bit 13 := 1, `LINK_MODE` [4:0] := 0x1f
 (parked), 20 ms, then the word read before with the mode word under 0xa11f
-(0x16 in 2500BASE-X, 0x112 in HiSGMII, bit 13 clear), the word a lane in
+(0x16 in 2500BASE-X, 0x112 in HiSGMII, 0x2 in SGMII, bit 13 clear), the word a lane in
 that mode held. A re-latch cut before that last write leaves the lane
-parked; the next one starts it again. A `2500basex` or `hisgmii` trial and
-each 2500BASE-X phase of the boot watch run it every 5 s (`RESYNC_S`) while
+parked; the next one starts it again. A trial of `2500basex`, `hisgmii` or
+`sgmii`, and each boot-watch phase in one of those modes, run it every 5 s (`RESYNC_S`) while
 bit 17 reads clear, and never on a lane in sync: the re-latch reads bit 17
 again under the lock and leaves a lane that synced since alone. The keeper
 of a 2500BASE-X link seen in sync runs it too, once bit 17 reads clear
@@ -1871,13 +1906,14 @@ RB5009): with the host port moved to 2.5G after a live switch to
 arrived until `reapply`. In HiSGMII bit 17 reads set in sync whether or not
 frames pass; with 0x21808 bit 8 set, as the sequence does, frames passed
 whenever it read set (#478, below), so the keeper re-latches a HiSGMII
-lane too.
+lane too. An SGMII lane is treated the same way; whether it has the race is
+not known.
 
 HiSGMII is not an IEEE 802.3 mode: SGMII signalling at 3.125 Gbaud, no
 standard to define the line or its negotiation. The host port is set to
 it; nothing on the line selects it.
 
-After the sequence, in 2500BASE-X and HiSGMII, the port side and the PCS:
+After the sequence, in 2500BASE-X, HiSGMII and SGMII, the port side and the PCS:
 
 - `odi_switch.host_forced` = `Y`: `PORT_FORCE_ABILITY(0)` = 0x16 (link up,
   full duplex, 1000 Mb/s) and `PORT_FORCE_SELECT(0)` = 0xfff, the values of
@@ -1889,14 +1925,14 @@ After the sequence, in 2500BASE-X and HiSGMII, the port side and the PCS:
   measured on, while another open implementation's measurements linked
   2500BASE-X with it on and off against a matching host, see
   `docs/SETTINGS.md`), `Y` in HiSGMII (0x1940, the stock value; the PCS is
-  powered down).
+  powered down) and SGMII (0x1140).
 
 Back in Fiber 1G during a boot, `host_forced` goes back to `N` (only when
 it was `Y`) and `host_autoneg` to what `host-autoneg.sh` last ran. A boot
 in Fiber 1G writes neither: the kernel defaults stand.
 
 **The link a mode can see.** `host_link` is `PORT_ABILITY(0).LINK_UP`, which
-a forced port reports as forced, `1`. So in the two forced modes it is
+a forced port reports as forced, `1`. So in the forced modes it is
 blind. In 2500BASE-X bit 17 of 0x214 is set while the SerDes is in sync
 with the host: 0x00260016 on a stick that linked, 0x00240016 on one that
 did not (auto-negotiation on, against the same port). `host-serdes.sh`
@@ -1910,8 +1946,10 @@ cleared within about a second of each drop and was set again at each
 restore, the port RX counter moved in 601 of 655 reads with it set and 3 of
 257 with it clear, and a copper cable pulled behind the converter left it
 set). Without 0x21808 bit 8 it read set with no frames passing (#321), so
-it is the link of HiSGMII with this sequence only. The boot watch and the
-keeper read it in both modes, twice a second apart.
+it is the link of HiSGMII with this sequence only. In SGMII it read
+0x00260002 on a linked stick, and the bit was clear with the host port off
+("SGMII", above). The boot
+watch and the keeper read it in all three modes, twice a second apart.
 
 `odi_switch.host_forced` (bool, default `N`, 0644), `odi_sw_host_forced_apply()`
 in `odi_switch_port.c`: written `Y`, it writes the forced value, then the

@@ -222,7 +222,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `OMCI_TCONT_ALLOC_UNSET` | Alloc-ID of a T-CONT the OLT never set | `ploam` (the default, also for an absent or unknown value) reports, for a T-CONT the OLT has not Set, the next Alloc-ID the OLT assigned by PLOAM, in assignment order, as the stock firmware does. `unassigned` reports `0x00FF`, the "not assigned" value of the standard (G.988 9.2.2), in a Get, in the MIB upload and in `omcicli`. For an OLT that provisions a T-CONT by Setting its Alloc-ID and picks the first T-CONT that reports empty: with `ploam` it sees the first one as taken and puts the service on the second (`0x8001` instead of `0x8000`). A T-CONT the OLT did Set reports the OLT's value in both modes, and the key changes nothing else: the T-CONT still takes the PLOAM Alloc-ID in the switch, the GEM port network CTP pointers (ME 268) are the same, and a line whose OLT never Sets the Alloc-ID keeps its upstream. Use it only with an OLT that Sets the Alloc-ID of ME 262: one that does not Set it and reads the Alloc-ID back would see `0x00FF` and may treat the T-CONT as unusable. omcid logs a warning (`OMCI_TCONT_ALLOC_UNSET=unassigned`) for each T-CONT that carries GEM traffic without an Alloc-ID the OLT Set. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below); read at every Get and rebuild, so a change needs neither a reload nor a re-registration | omcid, at every Get and MIB upload | LIVE (the next Get) |
 | `OMCI_UNI_LOCK` | Honour an OLT lock of the Ethernet port | `1` honours it as the stock firmware does: when the OLT sets the PPTP Ethernet UNI administrative state to locked (ME 11 attribute 5), the host port's link is forced down until the OLT unlocks it. **On this SFP the UNI is the host port, the stick's only management path, so a lock cuts the web UI, ssh, syslog and metrics too** (OMCI still arrives over the fibre). Anything else, or absent, ignores it: the Set is answered and stored as always, and the port stays up. Default off, because an OLT that locks the port would otherwise take the stick away from the host that manages it, and the lock is the OLT's way to suspend a service (G.988 9.5.1), not something this stick needs to obey to work. Every lock and unlock is logged, once per change (`event=uni_lock`, docs/TOOLS.md): `action=ignored` by default, and with `1` an `action=applied` warning sent before the port goes down, so a host that collects the syslog sees why the stick went silent. Whatever the setting, omcid unlocks every Ethernet UNI when a MIB reset arrives (the reset puts the attribute back to unlocked, and the OLT then sends no unlock of its own) and when it starts with an empty MIB; it does not on a resume from a snapshot, whose MIB and switch state are still the old ones. To get back in after a lock with `1`: unplug the fibre and power-cycle the stick. Without the OLT it never reaches O5, so omcid starts with an empty MIB and unlocks the port; turn the setting off, then plug the fibre back in. Five short boots work too: the safe-mode boot keeps the PON off and removes `OMCI_UNI_LOCK=1` ("Recovery: the safe mode" below). Odi-only key, kept in `/etc/config/odi.conf`; read at every Set of the attribute, so a change needs neither a reload nor a re-registration | omcid, at every ME 11 Set, MIB reset and start; safe-mode.sh | LIVE (the next Set) |
 | `HOST_AUTONEG` | Host port auto-negotiation | `off` runs the host port (the SFP edge, toward the router) as forced 1000BASE-X full duplex with no auto-negotiation, for a host whose SFP port has auto-negotiation off; `on`, empty or absent negotiates (clause 37), as the stock image and every host seen so far do; any other value runs `on` and logs `event=bad_value`. Never stored directly: a change is a trial, applied in RAM and reverted after 120 s unless confirmed over the link it changed; a boot with `off` falls back to auto-negotiation while the host link stays down; three short boots in a row make the next a safe-mode boot, which clears it ("Host port auto-negotiation" and "Recovery: the safe mode" below). Odi-only key, kept in `/etc/config/odi.conf` | `host-autoneg.sh`, at boot and for a trial | LIVE (a trial: kept only when confirmed) |
-| `HOST_SERDES` | Host port link mode | `2500basex` runs the host port as 2500BASE-X, for a host whose SFP port runs at 2.5 Gb/s, with the PCS auto-negotiation off and the port forced up; `hisgmii` runs HiSGMII, the MAC forced to 1000 Mb/s; `fiber1g`, empty or absent runs 1000BASE-X (Fiber 1G), the mode of the stock DFP-34X-2C2 image; any other value runs `fiber1g` and logs `event=bad_value`. Fiber 1G is the fallback everywhere, as the most compatible host mode. The stock firmware of the HSGQ XPON stick runs `2500basex` or `hisgmii`, and nothing on the board tells it apart; whether it links in Fiber 1G is untested. Never stored directly: a change is a trial, applied in RAM and reverted after 120 s unless confirmed over the link it changed; a boot in `2500basex` or `hisgmii` falls back to Fiber 1G while the SerDes does not sync, starts that watch again when the Fiber 1G link of the fallback stays down, and stays on Fiber 1G if neither links; three short boots in a row make the next a safe-mode boot, which runs Fiber 1G and clears it ("Host port SerDes mode" and "Recovery: the safe mode" below). Odi-only key, kept in `/etc/config/odi.conf` | `host-serdes.sh` (from `network.sh` at boot, and for a trial) | LIVE (a trial: kept only when confirmed) |
+| `HOST_SERDES` | Host port link mode | `2500basex` runs the host port as 2500BASE-X, for a host whose SFP port runs at 2.5 Gb/s, with the PCS auto-negotiation off and the port forced up; `hisgmii` runs HiSGMII, the MAC forced to 1000 Mb/s; `sgmii` runs SGMII at 1 Gb/s with no negotiation, run on a stick in trials only; `fiber1g`, empty or absent runs 1000BASE-X (Fiber 1G), the mode of the stock DFP-34X-2C2 image; any other value runs `fiber1g` and logs `event=bad_value`. Fiber 1G is the fallback everywhere, as the most compatible host mode. The stock firmware of the HSGQ XPON stick runs `2500basex` or `hisgmii`, and nothing on the board tells it apart; whether it links in Fiber 1G is untested. Never stored directly: a change is a trial, applied in RAM and reverted after 120 s unless confirmed over the link it changed; a boot in `2500basex`, `hisgmii` or `sgmii` falls back to Fiber 1G while the SerDes does not sync, starts that watch again when the Fiber 1G link of the fallback stays down, and stays on Fiber 1G if neither links; three short boots in a row make the next a safe-mode boot, which runs Fiber 1G and clears it, except `sgmii` ("Host port SerDes mode" and "Recovery: the safe mode" below). Odi-only key, kept in `/etc/config/odi.conf` | `host-serdes.sh` (from `network.sh` at boot, and for a trial) | LIVE (a trial: kept only when confirmed) |
 | `IGMP_SNOOPING` | IGMP snooping (experimental) | `1` runs `igmpd`, which then snoops the host's IGMP while the OLT provisions a multicast profile that asks for it (ME 281 with an address row, ME 309 IGMP function 0): one static row a group, the host and the PON as members, and the group limit and access control lists of the profile enforced (the rows' VLAN and source address, previews and the allowed preview groups too, and messages above the profile's IGMP version are counted: `docs/TOOLS.md`, `igmpd`). When the profile asks for an upstream IGMP tag, a rate, or the discard of joins outside its lists, `igmpd` takes the host's IGMP from the switch and sends it up itself, tagged as asked (`docs/TOOLS.md`, `igmpd`). Multicast the PON sends is still flooded unless `IGMP_PON_DROP` asks for the drop. Empty, absent or anything else: no daemon, and multicast is flooded as it always was. No daemon either, whatever this says, while `SVLAN_TPID_8100` is `1` or the switch driver still reports that setting on (see there). While it is `1`, omcid also refuses an attribute with an undefined value in a Create or Set of a multicast operations profile (ME 309); otherwise it stores the profile as sent. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh igmp`, no reboot | `svc-igmpd.sh`; omcid (`mcast.c`, at each ME 309 Create or Set); `docs/TOOLS.md`, `igmpd` | SERVICE RESTART |
 | `IGMP_PON_DROP` | Drop unjoined multicast from the fibre (experimental) | `1` makes `igmpd` also drop IPv4 multicast from the PON that no group row names, one membership interval after snooping starts, so a group nobody on the host joined stays off the UNI link; `0` snoops without dropping anything. It is the one part of snooping that can cut a stream, hence its own key. Default off: unset or anything but `1` snoops without dropping. A config with `IGMP_SNOOPING=1` that wants the drop as before must now set `IGMP_PON_DROP=1`. With `MLD_SNOOPING=1` it drops unjoined IPv6 multicast as well, never the link-scope or solicited-node groups. Has no effect while `IGMP_SNOOPING` is not `1`. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh igmp`, no reboot | `svc-igmpd.sh` (`igmpd -d`); `docs/TOOLS.md`, `igmpd` | SERVICE RESTART |
 | `MLD_SNOOPING` | MLD (IPv6) snooping (experimental) | `1` makes `igmpd` snoop the host's MLD as it snoops its IGMP, on the same multicast profile: the switch copies (or takes) the host's MLD queries, reports and dones to the CPU and nothing else of ICMPv6, IPv6 groups get a row each (keyed on their 33:33 MAC, the host and the PON as members), the profile's IPv6 access control list rows and its group limit are enforced, and the reports go up tagged as the profile says. With `IGMP_PON_DROP=1` as well, IPv6 multicast from the PON that no group row names is dropped too, one membership interval after snooping starts; the link-scope groups ff02::/16 and the solicited-node groups always flood, both ways, so router advertisements, neighbour discovery and DHCPv6 are never pruned, and they are never snooped or refused. Empty, absent or anything else: MLD is not snooped and IPv6 multicast is flooded as it always was; `igmpd` runs exactly as without the key. Has no effect while `IGMP_SNOOPING` is not `1`. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh igmp`, no reboot | `svc-igmpd.sh` (`igmpd -6`); `docs/TOOLS.md`, `igmpd` | SERVICE RESTART |
@@ -231,7 +231,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `GPON_MCAST_DROP` | Drop all downstream multicast (experimental) | `1` drops every downstream multicast frame the GPON MAC would pass on a multicast GEM flow, joined groups included, so it suits only a line with no IPTV, for example one whose OLT sends an IPTV stream on a multicast GEM port nothing on the host joined (about 45 Mbps measured by a user, all of it flooding out of the host port, with `IGMP_SNOOPING` unable to help because omcid did not start snooping). It clears bit 0 of the GPON multicast filter word `GPON_GEM_DS_MC_CFG` (`0x704080`), which turns the filter table (empty, the boot replay cleans it) from a list of groups to drop into a list of groups to pass. Unicast is untouched; the user's measurement with the same bit cleared by hand showed no unicast change and the host port receiving no multicast. Other bits of the word are kept. `1` drops; empty, absent, `0` or anything else passes everything, the default and the boot value `0x59`. It is independent of `IGMP_SNOOPING` and `IGMP_PON_DROP`: `igmpd` programs the switch core (L2 rows and ACLs) and never writes this word or the filter table. Do not set it on a line that carries IPTV or any multicast you use: nothing will arrive. The only writer of the word is the boot replay inside the first `gponact`; the boot step runs after it, and a boot whose replay did not finish, and a safe-mode boot, leave the word alone (`apply.sh mcast` sets it once the PON is up). A later re-registration, MIB reset or `gpondeact`/`gponact` does not rewrite it. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh mcast`, no reboot | `mcast-drop.sh`: a PON step at boot after `gponact`, and `apply.sh mcast` | LIVE |
 | `SFP_HOST_DDM` | Diagnostics for the router (host-side SFP EEPROM) | the router reads the module's identity (A0h) and its live diagnostics (A2h: temperature, supply voltage, bias current, tx and rx power, the alarm and warning flags, and the TX_DISABLE, TX_FAULT and RX_LOS bits) from the stick, as from any SFP with digital diagnostics, on the board revisions that wire the SoC's own SFP EEPROM emulation to the SFP edge (HSGQ v08 / DFP-34X-2C2 v08, where the stock firmware does the same). `0` turns it off; `1`, empty or absent serve it (the default); any other value serves it and logs `event=bad_value`. On v06 boards the router reads a separate fixed EEPROM with no diagnostics whatever this says: the emulation is not wired there. Left off in a safe-mode boot. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh sfp`, no reboot ("Host-side diagnostics" below) | `sfp-host-ddm.sh`: a PON step at boot, and `apply.sh sfp`; the kernel does the rest (`odi_switch.sfp_mirror`) | LIVE |
 | `OMCI_MCAST_VID` | Multicast VID of a GEM the OLT never bridges (experimental) | A VLAN ID, 2 to 4094 (decimal digits only, no sign, no spaces; leading zeros are allowed, `0210` is 210, up to 7 characters in all), for an OLT that sends IPTV multicast on a GEM port it creates (class 281, a multicast GEM interworking TP) and never attaches to the bridge (no MAC bridge port of TP type 6 points to it). Without a bridge port omcid builds no rule for that GEM, the switch has no row for its frames and drops them. With the key set, and only for a class 281 that no TP type 6 port points to, omcid adds one **downstream-only** rule from that GEM to the UNI: it matches frames tagged with this VID and nothing else, forwards them with the tag unchanged, and adds the VLAN table row of the VID with the UNI and PON ports as members. Nothing is added upstream, the CPU port (the stick itself) is in neither the rule nor the row, and no other VID is affected. VID 1 is refused as well: the switch derives a VLAN row only for VIDs 2 to 4094, so a rule on VID 1 would get no UNI and PON row. Empty or absent (the default) is off and the switch is programmed exactly as before. A value that is not a VID (0, 1, 4095, text, a number past 4094, more than 7 characters) is ignored whole and omcid logs that once. A class 281 the OLT does bridge is left to the rules of its bridge port, and so is a VID that a unicast rule of the line already names (said once). The router must take the stream tagged with this VID, as the stock firmware did with a bridged WAN on it. Odi-only key, kept in `/etc/config/odi.conf` ("`OMCI_MCAST_VID`: a multicast GEM nothing bridges" below). Added for an OLT make seen on one line (#593) | omcid, on SIGHUP (`apply.sh omci`) | LIVE |
-| `HOST_PAUSE` | PAUSE toward the router (experimental) | `1` lets the host port send 802.3x PAUSE frames to the router again, as the stock image does (the port goes back to the negotiated PAUSE; in `HOST_SERDES=hisgmii`, where nothing negotiates it, it is forced on instead, #557): when the stick cannot drain the upstream as fast as the router sends, the router is told to wait instead of the stick dropping the excess. Measured by a user on an HSGQ v08 in a MikroTik RB5009 at `2500basex` over GPON: with the default, 2,027 port 0 discards in one upload test and about 800 Mbps; with `1`, no discards and about 1,055 Mbps (#546). `0`, empty, absent or any other value (the default) keep PAUSE toward the host off, which is how this image has always run: a host that honours PAUSE can be paused for as long as the stick upstream stops draining (no grants from the OLT, or a stalled PON), and a NIC that stalls its transmit queue may reset (seen on an Intel 10G NIC, [SWITCH.md](SWITCH.md#host-port-pause)). Receiving PAUSE is unchanged either way. Opt-in: set it only when the router honours flow control and upload is short of the line rate with port 0 discards. A safe-mode boot leaves it off. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh pause`, no reboot, and is written again at every boot after the host SerDes mode, so a mode change (`HOST_SERDES`, `HOST_AUTONEG`) keeps it | `host-pause.sh`: `network.sh` at boot, and `apply.sh pause`; the kernel does the rest (`odi_switch.host_pause`) | LIVE |
+| `HOST_PAUSE` | PAUSE toward the router (experimental) | `1` lets the host port send 802.3x PAUSE frames to the router again, as the stock image does (the port goes back to the negotiated PAUSE; in `HOST_SERDES=hisgmii`, where nothing negotiates it, it is forced on instead, #557, and in `sgmii`, set up the same way, too; not measured there): when the stick cannot drain the upstream as fast as the router sends, the router is told to wait instead of the stick dropping the excess. Measured by a user on an HSGQ v08 in a MikroTik RB5009 at `2500basex` over GPON: with the default, 2,027 port 0 discards in one upload test and about 800 Mbps; with `1`, no discards and about 1,055 Mbps (#546). `0`, empty, absent or any other value (the default) keep PAUSE toward the host off, which is how this image has always run: a host that honours PAUSE can be paused for as long as the stick upstream stops draining (no grants from the OLT, or a stalled PON), and a NIC that stalls its transmit queue may reset (seen on an Intel 10G NIC, [SWITCH.md](SWITCH.md#host-port-pause)). Receiving PAUSE is unchanged either way. Opt-in: set it only when the router honours flow control and upload is short of the line rate with port 0 discards. A safe-mode boot leaves it off. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh pause`, no reboot, and is written again at every boot after the host SerDes mode, so a mode change (`HOST_SERDES`, `HOST_AUTONEG`) keeps it | `host-pause.sh`: `network.sh` at boot, and `apply.sh pause`; the kernel does the rest (`odi_switch.host_pause`) | LIVE |
 | `SVLAN_TPID_8100` | S-VLAN TPID 0x8100 (experimental) | `1` is for a line whose OLT stacks two tags that **both** use TPID 0x8100 (an outer S-VLAN of the network operator, an inner C-VLAN of the ISP, no 0x88a8), with the router sending only the inner tag. It sets the switch S-VLAN TPID to 0x8100 and takes the host port (the UNI) out of S-VLAN uplink mode, so the switch reads the router's tag as a C-tag and can put an S-tag with TPID 0x8100 in front of it (and take it off downstream), and omcid plans the OLT's extended VLAN rules (class 171) for it. The driver writes the two registers after the `switch_init` replay (which sets every port an uplink again), so a later `switch_init` keeps them, reads both back, and puts them back as they were if they do not read back as written. `/proc/odi_omci` then carries a line `stag8100 1` only when the setting is on and verified (`stag8100 0` otherwise, and no line on a driver without it). omcid reads that line at every rebuild of the bridge rules (the OLT's provisioning, a rebuild a resumed omcid had pending, `apply.sh omci`; a resumed omcid keeps the rules it took over until then) and plans with it only on `1`: of two 0x8100 tags a rule names, the outer one is the S-tag; a tag a rule adds that ends up outermost is pushed as the S-tag, in front of the router's tag or alone on an untagged frame (the downstream rule then takes an S-tag off); a rule that would leave three tags on the frame is left out, said once in the omcid log, and the rest of the table applied (the switch acts on two tag positions); a rule that names a 0x88a8 tag, or that leaves the frame only a tag of its own (a pass-through of the router's tag, which would come back as the single-tagged downstream frames the limits below describe), refuses the table, as any rule omcid cannot carry out does. With the setting on, an OLT table of only an untagged add is planned the same way, as an S-tag, not as the manual add-tag rule. A default row of the table (G.988 9.3.13) that passes its frames builds no rule, with the setting as without it, so it is not refused as the explicit pass-through above is: it names no frame, and the tagged frames no other row names get the pass rule of the class 84 plan (forward-all, or `tagged` when an entry that names no EtherType handles the untagged frames), which does not suit such a line (below); a default row that discards is applied as before. `omcli vlan` prints an `svlan tpid` line while the driver reports it on. Replaying the `svlan` verb of `/proc/odi_init` by hand writes `SVLAN_UPLINK_PORTS` as 0 again and puts the line back to `stag8100 0` until the next `switch_init` (reboot) applies the setting again; writing the kernel parameter again in between does not bring it back, because the PON port is then no longer an uplink and the driver leaves the registers alone and says so in the log. omcid plans by the line at its next rebuild. `0`, empty, absent or any other value (the default) leaves both registers exactly as the boot sets them, nothing is written, and omcid plans as it always did. **Limits:** use it only on such a line. On a line with a single 0x8100 tag every downstream frame was dropped at the PON port with the TPID at 0x8100 (measured on a single-tagged line), whatever the uplink bit. The planning is checked in the host test suite against the rows the reporter of odi-oss #586 described; it has not been run on such a line yet. IGMP snooping does not run with it: `svc-igmpd.sh` does not start igmpd while this key is 1, or while the driver still reports the setting on (`stag8100 1`, until the reboot after the key is cleared), whatever `IGMP_SNOOPING` says (igmpd takes the outer tag to be 0x88a8). The rules that do not come from class 171 are built as C-tag rules, as without it, so they do not suit such a line: the stick tags (`VLAN_MANU_MODE` 1), the pass-through rules of the class 84 VLAN filters, the class 78 tag and the multicast tag of class 309 attribute 16; the host lane of the phone ports (`OMCI_POTS_PORTS`) refuses an added S-tag. A safe-mode boot leaves it off. Odi-only key, kept in `/etc/config/odi.conf`. Read at boot only (igmpd reads it when it starts). See [SWITCH.md](SWITCH.md#s-vlan-tpid-0x8100) | `svlan-tpid.sh`: `network.sh` at boot; the kernel does the switch side (`odi_switch.stag8100`); omcid at every rebuild of the rules, through `/proc/odi_omci`; `svc-igmpd.sh` | REBOOT |
 | `ODI_DEVICE_NAME` | Device name | A name for this stick that the web UI shows in its header and in the browser tab title instead of the fixed `ODI DFP-34X-2C2`, for someone with a 2C3, a 2IY3 or several sticks. Up to 32 printable ASCII characters; a quote, `<` or `&` is refused (as for every odi value). Empty, absent or only spaces: the fixed text, exactly as before. The sign-in page shows it too, from confd v1.23.0 on: confd serves the name, and only the name, to anyone on the LAN before sign-in (`GET /api/device-name`; an older confd leaves the fixed text there). Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below); not the stock `DEVICE_NAME` key, which is in `lastgood.xml` and which the stock firmware keeps for itself. Needs the odi-ui release that has the field (System, Access); the image alone shows nothing | confd (odi-ui), when the page (the sign-in page too) loads and after a save; nothing else on the stick reads it | LIVE (the page, no apply) |
 
@@ -1041,6 +1041,30 @@ speaks. `HOST_SERDES` picks another:
   runs at 2.5G) it synced but passed no frames, where `2500basex` linked,
   and an RB5009 had the link up and received nothing; the LL-XS2510 has
   not been run since.
+- `sgmii`: SGMII at 1 Gb/s (1.25 Gbaud) with no negotiation, for a host
+  whose SFP port runs at 1G with its auto-negotiation off, or that has no
+  link in Fiber 1G; the port forced, as in `hisgmii`, and the 2.5G override
+  of the shaper clear. This is the mode the stock firmware calls
+  `LAN_SDS_MODE` 7 ("SGMII Force"). A DFP-34X-2C3 on its stock firmware
+  linked in it to a MediaTek MT7988A host (Banana Pi BPI-R4, OpenWrt) with
+  the port at 1G and auto-negotiation off. The sequence is the one the stock
+  firmware writes for that mode, plus 0x21c00 and 0x22e4c set as in
+  `fiber1g` (`docs/SWITCH.md`, "Host port SerDes mode"). On this image,
+  trials passed frames on that stick and host. **As a boot setting it has
+  not been run on a stick yet**, so start with a trial. The web UI does not offer it: `host-serdes.sh try sgmii` over ssh,
+  then `host-serdes.sh confirm`. The way back is Fiber 1G here too, so a
+  host that links in SGMII only does not reach the stick after a fallback
+  or in the safe mode; the safe mode keeps the key, so the next boot runs
+  `sgmii` again. The boot watch takes bit 17 of 0x214 as the link,
+  which read clear with the host port off. The bit says that the host sends
+  a signal the lane can lock to, not that the host accepts the mode: SGMII
+  and Fiber 1G run at the same line rate, and the bit stayed set in a trial
+  against a host port left in Fiber 1G, and against a port set down that
+  keeps its signal on. The boot watch falls back only when the bit is clear,
+  so with a host that sends a signal but gets no link it does not, and the
+  way in is the safe mode ("Recovery: the safe mode" below). If the link is
+  up and the stick receives nothing from the host, set the host port down and up
+  (`docs/SWITCH.md`, "A link with no frames").
 
 **What the host reads from the module.** Which EEPROM the host reads
 depends on the board. On the boards that wire the SoC's SFP EEPROM
@@ -1092,8 +1116,8 @@ stock slot by itself.
 
 **Fiber 1G is the fallback everywhere.** 1000BASE-X is the most compatible
 host mode, so every way back below ends in it: the trial revert from a
-Fiber 1G boot, the boot watch of 2500basex and hisgmii when nothing links, and the
-safe mode, which also clears the key.
+Fiber 1G boot, the boot watch of the other modes when nothing links, and the
+safe mode, which also clears the key (except `sgmii`).
 
 The register sequence of each mode and the port force are in
 `docs/SWITCH.md`, "Host port SerDes mode". `network.sh` runs
@@ -1106,7 +1130,7 @@ for value, and a stick already in it is not written at all.
 later, in RAM only, and reverts by itself after 120 s unless `host-serdes.sh
 confirm` arrives first, which can only happen over the link in the new
 mode. Only the confirm stores `HOST_SERDES` (confirming `fiber1g` removes
-it). In `2500basex` and `hisgmii` the window re-latches the lane every 5 s
+it). In every mode but `fiber1g` the window re-latches the lane every 5 s
 while bit 17 of 0x214 reads clear (`docs/SWITCH.md`, "The re-latch"): the
 host port is usually switched to 2.5G by hand only after the trial applied,
 and a lane started before the host sends does not sync until it is started
@@ -1121,10 +1145,14 @@ sequence itself brings a link back.
 
 **What protects each mode.** The kernel's `host_link` is the switch port's
 link, and a forced port reads it as up whatever the host does, so in
-`2500basex` and `hisgmii` it says nothing about the host. Both have
+`2500basex`, `hisgmii` and `sgmii` it says nothing about the host. They have
 another signal: bit 17 of `HOST_SERDES_MODE` (0x214) is set while the SerDes
 is in sync with the host (0x00260016 on a stick that links, 0x00240016 on
-one that does not; 0x00260112 and 0x00240112 in HiSGMII). In HiSGMII it
+one that does not; 0x00260112 and 0x00240112 in HiSGMII; 0x00260002 on a
+linked stick in SGMII, where the bit was clear in 21 of 21 reads with the
+host port off; a reporter with two DFP-34X-2IY2, on a host that shows
+auto-negotiation on, reads the same linked word). In
+HiSGMII it
 follows the link of the converter side: in #478 (an LL-XS2510 behind an
 LL-25SFMC converter on v1.20.0-beta.1), switching the converter to 1G and
 back cleared and set it within about a second each time, the stick RX
@@ -1133,7 +1161,7 @@ about 900; unplugging the copper side of the converter left it set, as
 the lane to the converter stayed up. Before the sequence set 0x21808 bit 8
 it read set with no frames passing (#321), so it is a link signal only
 with the sequence of this image. omcid reads `host_link` too,
-for the Ethernet UNI the OLT sees (ME 11), so in the two forced modes the
+for the Ethernet UNI the OLT sees (ME 11), so in the forced modes the
 OLT sees the UNI up at 1000 Mb/s full duplex whatever the host does; an OLT
 lock of the UNI still takes the link down (`docs/SWITCH.md`). So the
 protections are not the same in every mode, and not the same as
@@ -1144,9 +1172,10 @@ protections are not the same in every mode, and not the same as
 | `fiber1g` | yes | `HOST_AUTONEG`'s, when that is off (above) | the mode of every safe-mode boot |
 | `2500basex` | yes | yes: the SerDes sync, falling back to Fiber 1G and ending there (below) | counts after three short boots; that boot runs Fiber 1G and clears the key |
 | `hisgmii` | yes | as `2500basex` | as `2500basex` |
+| `sgmii` | yes | as `2500basex` | counts after three short boots; that boot runs Fiber 1G and keeps the key |
 
-**The boot watch of 2500basex and hisgmii.** A boot with `HOST_SERDES=2500basex`
-(or `hisgmii`, the same way in HiSGMII throughout) applies it and watches the SerDes sync for 30 s, re-latching the lane
+**The boot watch of 2500basex, hisgmii and sgmii.** A boot with `HOST_SERDES=2500basex`
+(or `hisgmii` or `sgmii`, the same way in that mode throughout) applies it and watches the SerDes sync for 30 s, re-latching the lane
 every 5 s while there is none, so a host port switched to 2.5G during the
 phase links in it. With no sync it switches
 to Fiber 1G for 30 s, watching `host_link` there (the port is no longer
@@ -1179,8 +1208,8 @@ before the stick settles on Fiber 1G again. A sync ends the
 boot watch only when bit 17 reads set twice, a second apart: a lane out
 of sync can read it set once (docs/SWITCH.md, "The re-latch").
 
-**After the sync.** Once 2500BASE-X or HiSGMII is in sync, by the boot watch or a
-confirmed `2500basex` or `hisgmii` trial, a keeper follows it while the stick keeps
+**After the sync.** Once 2500BASE-X, HiSGMII or SGMII is in sync, by the boot watch or a
+confirmed trial of that mode, a keeper follows it while the stick keeps
 power. A lane that loses the sync (the host port set to 1G and back to
 2.5G, or disabled and enabled) is re-latched every 5 s until it
 syncs again: `event=serdes_lost` when the sync goes (bit 17 of 0x214
@@ -1193,7 +1222,7 @@ not change, so a host port left at 1G has no link until the next boot
 the port back at 2.5G.
 
 **The auto-negotiation.** `host-serdes.sh` sets the PCS auto-negotiation
-bit itself in the two other modes (off in `2500basex`, on in `hisgmii`,
+bit itself in the other modes (off in `2500basex`, on in `hisgmii` and `sgmii`,
 where the PCS is powered down anyway), through `odi_switch.host_autoneg`,
 in RAM. `HOST_AUTONEG` keeps its stored value and applies again once the
 port runs Fiber 1G at a boot; while another mode runs, `host-autoneg.sh`
@@ -1216,7 +1245,7 @@ keys -- with nothing but its power:
 
 **Plug the stick in, wait about 80 seconds, pull it, wait a few seconds.
 Do that five times in a row (three times when `HOST_AUTONEG` is off or
-`HOST_SERDES` is `2500basex` or `hisgmii`). Then
+`HOST_SERDES` is `2500basex`, `hisgmii` or `sgmii`). Then
 plug it in and leave it in: that boot is the safe-mode boot. Do not pull it
 again.**
 
@@ -1274,9 +1303,10 @@ someone acknowledges it ("The timed exit" below). It:
   `/etc/config/safe-mode`, and, after short boots only
   (`cause=short_boots`), the removal of three keys when they hold the
   value that can lock a person out: `HOST_AUTONEG` when it is `off`,
-  `HOST_SERDES` when it names a mode other than `fiber1g`, and
+  `HOST_SERDES` when it is `2500basex` or `hisgmii`, and
   `OMCI_UNI_LOCK` when it is `1`. So the boots after it stay in Fiber 1G
-  with auto-negotiation too, and an OLT lock of the host port is answered
+  with auto-negotiation too (except with `HOST_SERDES=sgmii`, which is
+  kept, "The SerDes mode" below), and an OLT lock of the host port is answered
   without being obeyed ("An OLT lock of the host port" below). `cleared=`
   in the record names what was removed. A safe mode after watchdog resets,
   or for a config partition that is not there, removes none of them. The
@@ -1487,12 +1517,17 @@ out by itself:
 The exit writes nothing to the flash.
 
 **The SerDes mode.** Fiber 1G is the fallback here as everywhere: a
-safe-mode boot runs it, and after short boots it removes a `HOST_SERDES`
-mode other than `fiber1g`, as it removes `HOST_AUTONEG=off` (`cleared=`
+safe-mode boot runs it, and after short boots it removes
+`HOST_SERDES=2500basex` or `hisgmii`, as it removes `HOST_AUTONEG=off` (`cleared=`
 names what it removed: `HOST_AUTONEG`, `HOST_SERDES`, `OMCI_UNI_LOCK`, a
 comma-separated list of those, `none`, or `failed`). A safe mode after
-watchdog resets removes none of them. Such a mode
+watchdog resets removes none of them. A mode other than `fiber1g`
 also lowers the count to three short boots, as `HOST_AUTONEG=off` does.
+`HOST_SERDES=sgmii` is not removed: a host that needs it may not link in
+Fiber 1G at all, and would then never reach the stick again. The safe-mode
+boot still runs Fiber 1G, and the next boot runs `sgmii` again. To leave
+`sgmii` from a safe-mode boot, run `flash set HOST_SERDES fiber1g` over ssh
+and reboot.
 Whether the HSGQ board links in Fiber 1G is untested; if it does not, a
 safe-mode boot there is unreachable, and the key has to be set again from
 outside (the stock slot), as on its first boot.
@@ -1542,7 +1577,7 @@ and one of them ends in the safe mode:
    is nowhere to write it. The flag in `/var/run` still says it, and the
    web UI reads the flag.
 2. `boot-count` reached 5 short boots before this one (3 with
-   `HOST_AUTONEG=off` or `HOST_SERDES` `2500basex` or `hisgmii`):
+   `HOST_AUTONEG=off` or `HOST_SERDES` `2500basex`, `hisgmii` or `sgmii`):
    `cause=short_boots`.
 3. `boot-wdt` reached 3 boots before this one: `cause=watchdog`. The
    safe-mode record says `wdt_resets=3`.
@@ -2157,7 +2192,10 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   `hisgmii` has not been run on a stick of ours, only by community reporters
   (2.5G media converters and a UniFi gateway: `docs/QUALIFICATION.md`), who ran
   its trials and, in #478, the sync bit across link drops (bit 17 of 0x214
-  followed the lane). Not run on hardware: the safe
+  followed the lane). `sgmii` was run by a community reporter, in trials only,
+  on a DFP-34X-2C3, and in one 25 s trial on a DFP-34X-2C2 of ours: its values are what the stock firmware of that stick
+  writes, but for 0x21c00 and 0x22e4c, which take the `fiber1g` values. Not run on
+  hardware: the safe
   mode with the key set, whether the HSGQ board links in Fiber 1G, and bit 17
   of 0x214 as the sync signal beyond those runs (`test/host_serdes_test.sh`
   and `test/odi_host_forced_test.c` cover them as write sequences).

@@ -14,6 +14,9 @@
 #     hisgmii                   HiSGMII (3.125 Gbaud), the MAC forced to
 #                               1000 Mbit/s; the 1000BASE-X PCS powered
 #                               down, the port forced
+#     sgmii                     SGMII at 1 Gbit/s with no negotiation, for a
+#                               1G host port with auto-negotiation off; the
+#                               port side as in hisgmii
 #
 # Any other value runs fiber1g, and says so. There is no board signal that
 # tells one stick from another (the stock firmware of the HSGQ XPON stick
@@ -33,8 +36,7 @@
 #
 #     host-serdes.sh boot          network.sh, once, before the MAC and the
 #                                  bridge: the mode of HOST_SERDES, and the
-#                                  boot watch for 2500basex and hisgmii
-#                                  (below)
+#                                  boot watch for the other modes (below)
 #     host-serdes.sh try MODE [SECONDS]
 #                                  a trial: one second later the mode is
 #                                  applied (so this answer leaves first), in
@@ -47,19 +49,18 @@
 #     host-serdes.sh reapply       run the sequence of the running mode
 #                                  again, one second later; no trial, nothing
 #                                  stored
-#     host-serdes.sh keep          the keeper of a 2500basex or hisgmii
-#                                  link (below);
+#     host-serdes.sh keep          the keeper of a 2500basex, hisgmii or
+#                                  sgmii link (below);
 #                                  spawned by the boot watch and by a
 #                                  confirm, not run by hand
 #     host-serdes.sh status        the state as key=value lines
 #
 # The link each mode can see. host_link (odi_switch) is the port link, and
 # a forced port reads it as up whatever the host does, so it means something
-# in fiber1g only. In 2500basex and hisgmii bit 17 of HOST_SERDES_MODE
+# in fiber1g only. In the other three bit 17 of HOST_SERDES_MODE
 # (0x214) is set while the SerDes is in sync with the host and clear
 # without it (in HiSGMII with 0x21808 bit 8 set, as the sequence below
-# does; docs/SWITCH.md). So, for the two 3.125 Gbaud modes, the SerDes
-# modes below:
+# does; docs/SWITCH.md). So, for those three, the SerDes modes below:
 #     trial revert     every mode: the confirm has to arrive over the link
 #     boot watch       a SerDes mode only. A boot in it watches the sync
 #                      for WATCH_S seconds; none: Fiber 1G for WATCH_S,
@@ -79,12 +80,13 @@
 #                      and once it stays down starts the boot watch again.
 #     safe mode        safe-mode.sh: three short boots in a row with a mode
 #                      other than fiber1g make the next boot a recovery
-#                      boot, which runs fiber1g and removes the key, as it
-#                      removes HOST_AUTONEG=off; there this script refuses a
+#                      boot, which runs fiber1g and removes the key (not
+#                      for sgmii, whose host may have no Fiber 1G link), as
+#                      it removes HOST_AUTONEG=off; there this script refuses a
 #                      trial.
 #
 # The PCS auto-negotiation. In 2500basex it is off (the only state seen to
-# link to the 2.5G router port it was measured on), in hisgmii on (the stock HSGQ value, on a PCS that is
+# link to the 2.5G router port it was measured on), in hisgmii and sgmii on (the stock value, on a PCS that is
 # powered down), whatever HOST_AUTONEG says: host-autoneg.sh applies nothing
 # and refuses a trial while the port runs one of them, or while a trial or
 # the boot watch here runs. Back in fiber1g the bit goes back to what
@@ -120,7 +122,7 @@ TRIAL_S=${TRIAL_S:-120}         # a trial reverts after this long unconfirmed
 TRIAL_MAX_S=${TRIAL_MAX_S:-600} # the longest trial a caller may ask for
 WATCH_S=${WATCH_S:-30}          # each phase of the boot watch
 WATCH_MAX_S=${WATCH_MAX_S:-600} # the whole boot watch
-RESYNC_S=${RESYNC_S:-5}         # re-latch a lane out of sync this often (2500BASE-X and HiSGMII)
+RESYNC_S=${RESYNC_S:-5}         # re-latch a lane out of sync this often (the SerDes modes)
 KEEP_PID=${KEEP_PID:-/var/run/host-serdes.keep}
 KEEP_TICKS=${KEEP_TICKS:-0}     # keep: RESYNC_S ticks before it ends (0: no bound)
 FB_DOWN_TICKS=${FB_DOWN_TICKS:-3} # keep: ticks in a row the Fiber 1G link of a fallback reads down before the watch again
@@ -154,13 +156,14 @@ parse() {
 	case $1 in
 	2500basex) echo 2500basex ;;
 	hisgmii)   echo hisgmii ;;
+	sgmii)     echo sgmii ;;
 	*)         echo fiber1g ;;
 	esac
 }
 
 valid() {
 	case $1 in
-	''|fiber1g|2500basex|hisgmii) return 0 ;;
+	''|fiber1g|2500basex|hisgmii|sgmii) return 0 ;;
 	esac
 	return 1
 }
@@ -170,6 +173,7 @@ label() {
 	fiber1g)   echo "Fiber 1G" ;;
 	2500basex) echo "2500BASE-X" ;;
 	hisgmii)   echo "HiSGMII (3.125 Gbaud)" ;;
+	sgmii)     echo "SGMII (1G, no negotiation)" ;;
 	*)         echo "$1" ;;
 	esac
 }
@@ -205,33 +209,43 @@ sds_rmw() {
 }
 
 # mode_vars MODE: the words that differ between the modes. Every other
-# word of the sequence is the same in all three.
+# word of the sequence is the same in all four.
 #
 #   SDS_MODE  HOST_SERDES_MODE 0x214, under 0xa11f: PCIE_SELECT bit15,
 #             HOLD_CLK_GLITCH bit13, PHY_SIDE_SEL bit8, LINK_MODE [4:0].
 #             Fiber 1G 0x4; 2500BASE-X 0x16; HiSGMII 0x12 with
-#             PHY_SIDE_SEL, 0x112
-#   SDS_FIB   HOST_FIBER_CTRL 0x21c00 POWER_DOWN bit11: 0, or 1 in HiSGMII
-#             (AUTONEG, bit12, is set after the sequence, below)
-#   SDS_TX    HOST_FIBER_TX 0x22e4c TX_MODE [15:14]: 0 in Fiber 1G, 1 else
-#   SDS_ANA   0x215b4, the TX amplitude word: 0x1264, 0x1764, 0x1564
+#             PHY_SIDE_SEL, 0x112; SGMII 0x2
+#   SDS_FIB   HOST_FIBER_CTRL 0x21c00 POWER_DOWN bit11: 1 in HiSGMII, 0
+#             else (AUTONEG, bit12, is set after the sequence, below)
+#   SDS_TX    HOST_FIBER_TX 0x22e4c TX_MODE [15:14]: 1 in 2500BASE-X
+#             and HiSGMII, 0 at 1G
+#   SDS_ANA   0x215b4, the TX amplitude word: 0x1264 (Fiber 1G and SGMII),
+#             0x1764, 0x1564
 #   SDS_ANF   SDS_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on
-#             the host lane: 0x100 in HiSGMII, 0 else (sds_anf, below)
+#             the host lane: 0x100 in HiSGMII and SGMII, 0 else (sds_anf,
+#             below)
 #   SDS_SHP   0x02d8b8 bit 19, the 2.5G override of the second egress
 #             shaper register of the host port: 0x80000 in 2500basex and
-#             hisgmii, 0 in Fiber 1G (sds_shp, below)
+#             hisgmii, 0 at 1G (sds_shp, below)
+#
+# SGMII is LAN SerDes mode 7 of the stock firmware of a DFP-34X-2C3. That
+# mode leaves 0x21c00 and 0x22e4c alone, as mode 4 does; the words here are
+# the Fiber 1G ones, so every change of mode ends the same. Frames passed
+# with them and with the HiSGMII ones (docs/SWITCH.md, "SGMII").
 mode_vars() {
 	case $1 in
 	2500basex) SDS_MODE=0x16  SDS_FIB=0x0   SDS_TX=0x4000 SDS_ANA=0x1764 SDS_ANF=0x0   SDS_SHP=0x80000 ;;
 	hisgmii)   SDS_MODE=0x112 SDS_FIB=0x800 SDS_TX=0x4000 SDS_ANA=0x1564 SDS_ANF=0x100 SDS_SHP=0x80000 ;;
+	sgmii)     SDS_MODE=0x2   SDS_FIB=0x0   SDS_TX=0x0    SDS_ANA=0x1264 SDS_ANF=0x100 SDS_SHP=0x0 ;;
 	*)         SDS_MODE=0x4   SDS_FIB=0x0   SDS_TX=0x0    SDS_ANA=0x1264 SDS_ANF=0x0   SDS_SHP=0x0 ;;
 	esac
 }
 
 # sds_target MODE: addr mask want, one per line: the registers hold want
 # under mask once the mode is set. Every target was read back from a stick
-# running that mode. The two 3.125 Gbaud modes, 2500BASE-X and HiSGMII,
-# also program the 3.125G analog page (0x21700, 0x2170c, 0x21718) before
+# running that mode, but for the analog words of SGMII, which are the ones
+# the stock firmware writes. The two 3.125 Gbaud modes, 2500BASE-X and
+# HiSGMII, also program the 3.125G analog page (0x21700, 0x2170c, 0x21718) before
 # the mode is selected, and end with a receive pulse (0x21500 0x10, 0x30,
 # 0). The pulse is a sequence, not a state: the word reads 0 after it, and
 # is not compared.
@@ -241,12 +255,13 @@ mode_vars() {
 # HSGQ kernel does in its LAN SerDes mode 4 (0x70e0 -> 0x71e0). Newer hosts
 # passed frames only with it, the 3.125G page and the receive pulse
 # together; which of the three they need is not isolated
-# (docs/QUALIFICATION.md). Clear in Fiber 1G and 2500BASE-X,
-# so a change out of HiSGMII (a trial, its revert, the boot watch,
-# reapply) does not leave it set. Compared under 0x100 in all three modes.
+# (docs/QUALIFICATION.md). Set in SGMII too, as the stock firmware does in
+# its mode 7. Clear in Fiber 1G and 2500BASE-X, so a change out of HiSGMII
+# or SGMII (a trial, its revert, the boot watch, reapply) does not leave it
+# set. Compared under 0x100 in all four modes.
 #
 # 0x02d8b8 bit 19, the 2.5G override of the host port shaper (docs/SWITCH.md,
-# "UNI limits"): set in 2500BASE-X and HiSGMII, clear in Fiber 1G, compared
+# "UNI limits"): set in 2500BASE-X and HiSGMII, clear at 1G, compared
 # under 0x80000 alone. Bits 18..0 are the OMCI rate of the host port
 # (odi_sw_uni_shape_set), which is why the mask leaves them out: a rate the
 # OLT set is not drift. It is in the table so that status and the boot check
@@ -340,8 +355,8 @@ sds_anf() { sds_bit 0x21808 0x100 "$1"; }
 # sequence, so that 0x21808 stays the last write.
 sds_shp() { sds_bit 0x2d8b8 0x80000 "$1"; }
 
-# sds_relatch MODE: the lane parked and started again in MODE, 2500basex
-# or hisgmii: HOLD_CLK_GLITCH set, LINK_MODE parked (0x1f), 20 ms, then the
+# sds_relatch MODE: the lane parked and started again in MODE, one of the
+# SerDes modes (sds_mode, below): HOLD_CLK_GLITCH set, LINK_MODE parked (0x1f), 20 ms, then the
 # mode word (SDS_MODE under 0xa11f, the other bits as read) with the clock
 # running. On a lane in MODE that is the word it held. It is not the word
 # read back: a re-latch cut before its restore (a diag timeout, a failed
@@ -430,15 +445,15 @@ an_field() {
 }
 
 # port_for MODE: the port side and the PCS auto-negotiation for MODE, after
-# its sequence: the force (on in 2500basex and hisgmii, off in fiber1g),
-# then the auto-negotiation bit (off in 2500basex, on in hisgmii, and in
+# its sequence: the force (off in fiber1g, on in the others), then the
+# auto-negotiation bit (off in 2500basex, on in hisgmii and sgmii, and in
 # fiber1g what host-autoneg.sh last ran). Each write is one sysfs write the
 # kernel applies at once, and writes nothing when the bit already holds
 # the value; host_forced N while already N is not written at all.
 port_for() {
 	case $1 in
 	2500basex) param_write host_forced 1 && param_write host_autoneg 0 ;;
-	hisgmii)   param_write host_forced 1 && param_write host_autoneg 1 ;;
+	hisgmii|sgmii) param_write host_forced 1 && param_write host_autoneg 1 ;;
 	*)
 		# Cleared unless it reads as clear: a value that cannot be
 		# read is as likely the force a trial left. A kernel without
@@ -475,26 +490,29 @@ sds_sync() {
 	if [ $(( 0x$v & 0x20000 )) -ne 0 ]; then echo 1; else echo 0; fi
 }
 
-# sds_mode MODE: true for the two modes whose link is bit 17, 2500basex
-# and hisgmii. In HiSGMII bit 17 reads set with the lane in sync whether or
+# sds_mode MODE: true for the modes whose link is bit 17, 2500basex,
+# hisgmii and sgmii. In HiSGMII bit 17 reads set with the lane in sync whether or
 # not frames pass, and without 0x21808 bit 8 they did not pass; the
 # sequence sets that bit, and with it the stick RX counter moved in 601 of
 # 655 reads with bit 17 set (the rest: the copper side of the converter
 # unplugged, and the second after a sync) and in 3 of 257 with it clear,
-# the read at a drop (#478, an LL-XS2510 behind an LL-25SFMC).
-sds_mode() { case $1 in 2500basex|hisgmii) return 0 ;; esac; return 1; }
+# the read at a drop (#478, an LL-XS2510 behind an LL-25SFMC). In SGMII
+# the bit read set on a linked stick (0x214 0x00260002) and clear with the
+# host port off (#680); in both modes it can read set with no frame received
+# after the host reset its port (docs/SWITCH.md, "A link with no frames").
+sds_mode() { case $1 in 2500basex|hisgmii|sgmii) return 0 ;; esac; return 1; }
 
 # link MODE: 1, 0, or nothing when the read failed.
 link() {
 	case $1 in
-	2500basex|hisgmii) sds_sync ;;
+	2500basex|hisgmii|sgmii) sds_sync ;;
 	*) "$TIMEOUT" "$IO_S" cat "$PARAM_DIR/host_link" 2>/dev/null | sed -n '1s/^\([01]\)$/\1/p' ;;
 	esac
 }
 
 link_source() {
 	case $1 in
-	2500basex|hisgmii) echo serdes_sync ;;
+	2500basex|hisgmii|sgmii) echo serdes_sync ;;
 	*)         echo host_link ;;
 	esac
 }
@@ -524,7 +542,7 @@ boot() {
 	watch_until=''
 	ev=boot ev_up=$(uptime_s) ev_msg=""
 	if ! valid "$raw"; then
-		event bad_value "HOST_SERDES=$raw is not fiber1g, 2500basex or hisgmii; running Fiber 1G"
+		event bad_value "HOST_SERDES=$raw is not fiber1g, 2500basex, hisgmii or sgmii; running Fiber 1G"
 	fi
 	if [ -f "$SDS_OFF" ]; then
 		running=unmanaged
@@ -569,7 +587,7 @@ boot() {
 	if [ "$mode" = 2500basex ]; then
 		event applied "2500BASE-X, port forced, auto-negotiation off; watching the SerDes sync for ${WATCH_S} s"
 	else
-		event applied "HiSGMII (3.125 Gbaud), port forced; watching the SerDes sync for ${WATCH_S} s"
+		event applied "$(label "$mode"), port forced; watching the SerDes sync for ${WATCH_S} s"
 	fi
 	boot_end
 	spawn watch
@@ -620,7 +638,7 @@ watch() {
 			[ "$i" -lt "$WATCH_S" ] || break
 			"$SLEEP" 1
 			i=$((i + 1))
-			# A 3.125 Gbaud host that started to send after this phase
+			# A host that started to send after this phase
 			# started the lane: start it again, every RESYNC_S s, while out
 			# of sync.
 			# lock_try counts with i as well, so i is kept aside around it:
@@ -696,7 +714,7 @@ precheck() {
 
 try() {
 	mode=${1:-} secs=${2:-$TRIAL_S}
-	case $mode in fiber1g|2500basex|hisgmii) ;; *) die "usage: host-serdes.sh try fiber1g|2500basex|hisgmii [SECONDS]" ;; esac
+	case $mode in fiber1g|2500basex|hisgmii|sgmii) ;; *) die "usage: host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii [SECONDS]" ;; esac
 	case $secs in ''|*[!0-9]*) die "SECONDS must be a number" ;; esac
 	[ "$secs" -ge 10 ] && [ "$secs" -le "$TRIAL_MAX_S" ] || die "SECONDS must be 10 to $TRIAL_MAX_S"
 	precheck "$mode"
@@ -721,16 +739,13 @@ try() {
 
 # The trial run (trial_run, trial-lib.sh): the switch, then the window.
 trial_apply() { switch_to "$trial_mode"; }
-# trial_window ID SECONDS: in 2500BASE-X and HiSGMII the window re-latches
+# trial_window ID SECONDS: in a SerDes mode the window re-latches
 # the lane every RESYNC_S s while bit 17 reads clear (sds_relatch, above):
 # the host port is often switched to 2.5G by hand after the trial applied,
 # over the link the trial just dropped. Fiber 1G sleeps the window as
 # before. The window keeps its length; the expiry follows it as before.
 trial_window() {
-	case $trial_mode in
-	2500basex|hisgmii) ;;
-	*) "$SLEEP" "$2"; return 0 ;;
-	esac
+	sds_mode "$trial_mode" || { "$SLEEP" "$2"; return 0; }
 	w_id=$1 w_end=$(( $(uptime_s) + $2 )) w_n=0
 	while :; do
 		w_left=$(( w_end - $(uptime_s) ))
@@ -831,8 +846,8 @@ confirm() {
 	return 0
 }
 
-# keep: the keeper of a link the boot watch found. A 2500basex or hisgmii
-# lane that loses the sync while the stick keeps power (the host port set
+# keep: the keeper of a link the boot watch found. A 2500basex, hisgmii or
+# sgmii lane that loses the sync while the stick keeps power (the host port set
 # to 1G and back to 2.5G, or disabled and enabled) did not sync again, in
 # the runs, until it was re-latched, as in a trial (docs/SWITCH.md, "The
 # re-latch"). Every RESYNC_S s, in phase steady, it reads bit 17; clear,
@@ -1040,7 +1055,7 @@ status() {
 	case $(param_read host_autoneg) in Y|1) echo "autoneg=on" ;; N|0) echo "autoneg=off" ;; *) echo "autoneg=unknown" ;; esac
 	case $(param_read host_forced) in Y|1) echo "forced=1" ;; N|0) echo "forced=0" ;; *) echo "forced=unknown" ;; esac
 	m=$running
-	case $m in fiber1g|2500basex|hisgmii) ;; *) m=fiber1g ;; esac
+	sds_mode "$m" || m=fiber1g
 	l=$(link "$m")
 	echo "link=${l:-unknown}"
 	echo "link_source=$(link_source "$m")"
@@ -1071,5 +1086,5 @@ reapply)     reapply ;;
 reapply-run) reapply_run ;;
 status)      status ;;
 parse)       parse "${2:-}" ;;
-*)           echo "usage: $0 boot|try fiber1g|2500basex|hisgmii [SECONDS]|confirm|revert|reapply|status" >&2; exit 1 ;;
+*)           echo "usage: $0 boot|try fiber1g|2500basex|hisgmii|sgmii [SECONDS]|confirm|revert|reapply|status" >&2; exit 1 ;;
 esac
