@@ -1056,7 +1056,11 @@ speaks. `HOST_SERDES` picks another:
   host that links in SGMII only does not reach the stick after a fallback
   or in the safe mode; the safe mode keeps the key, so the next boot runs
   `sgmii` again. The boot watch takes bit 17 of 0x214 as the link,
-  which read clear with the host port off. If the link is up and the stick
+  which read clear with the host port off. SGMII and Fiber 1G run at the
+  same line rate, and it is not known how the bit reads against a host
+  that negotiates in Fiber 1G and gets no link from this mode: if it reads
+  set, the boot watch does not fall back, and the way in is the safe mode
+  ("Recovery: the safe mode" below). If the link is up and the stick
   receives nothing from the host, set the host port down and up
   (`docs/SWITCH.md`, "A link with no frames").
 
@@ -1144,7 +1148,8 @@ another signal: bit 17 of `HOST_SERDES_MODE` (0x214) is set while the SerDes
 is in sync with the host (0x00260016 on a stick that links, 0x00240016 on
 one that does not; 0x00260112 and 0x00240112 in HiSGMII; 0x00260002 on a
 linked stick in SGMII, where the bit was clear in 21 of 21 reads with the
-host port off; not read with a host that negotiates). In
+host port off; a reporter with two DFP-34X-2IY2, on a host that shows
+auto-negotiation on, reads the same linked word). In
 HiSGMII it
 follows the link of the converter side: in #478 (an LL-XS2510 behind an
 LL-25SFMC converter on v1.20.0-beta.1), switching the converter to 1G and
