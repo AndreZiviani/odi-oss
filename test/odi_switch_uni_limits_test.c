@@ -204,6 +204,11 @@ static void test_uni_rate(void)
 	CHECK(rate(0, OMCI_UNIRATE_DIR_OUT, 1032) == 0, "1032 kbit/s: 129 units");
 	CHECK(reg(SHAPE0B) == (0x80000U | 65U), "the override bit stays, the half rounds up");
 
+	/* Bit 18 is part of the rate field: a new rate replaces it too. */
+	set_reg(SHAPE0B, 0x000fffffU);
+	CHECK(rate(0, OMCI_UNIRATE_DIR_OUT, 100000) == 0, "a rate over a field with bit 18 set");
+	CHECK(reg(SHAPE0B) == (0x80000U | 6250U), "nothing of the old rate is left, the override stays");
+
 	/* No limit is exactly the reset words, however it is asked for. */
 	CHECK(rate(0, OMCI_UNIRATE_DIR_IN, OMCI_UNIRATE_NOLIMIT) == 0, "no limit, inbound");
 	CHECK(reg(POLICE0) == 0x001ffffeU, "the meter is back to its reset word");

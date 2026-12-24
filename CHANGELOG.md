@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- UNI egress rate on port 0: setting it now replaces the whole rate field
+  of the second shaper register (19 bits). Bit 18 was left as it was
+  before, so an old value in it could survive into the new rate. That bit
+  is clear after reset and the driver never writes it.
+
 - NIC driver: the optional second receive ring for OMCI frames
   (`odi_nic.omci_ring`, off by default) is gone, with its lines in
   `/proc/odi_nic` (`omci_ring`, `rx1_taken`, `rx2_taken`, `rx2_other`). In a
