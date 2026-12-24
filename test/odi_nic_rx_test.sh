@@ -16,7 +16,7 @@ trap 'rm -rf "$DIR"' EXIT
 # column 0. A prototype is skipped.
 extract() {
 	awk -v name="$1" '
-		!on && $0 ~ ("^static [a-z0-9_ ]*[ *]" name "\\(") { on = 1; buf = ""; brace = 0 }
+		!on && $0 ~ ("^(static )?[a-z0-9_ ]*[ *]" name "\\(") { on = 1; buf = ""; brace = 0 }
 		on {
 			buf = buf $0 "\n"
 			if ($0 ~ /\{$/) brace = 1
@@ -26,7 +26,7 @@ extract() {
 }
 
 for f in odi_rx_ring odi_mib_fold_locked odi_mib_fold odi_ndo_get_stats64 \
-		odi_poll odi_ndo_open; do
+		odi_poll odi_ndo_open odi_nic_report; do
 	extract "$f" > "$DIR/$f.inc"
 	[ -s "$DIR/$f.inc" ] || { echo "odi_nic_rx_test: $f not found in odi_nic.c" >&2; exit 1; }
 done

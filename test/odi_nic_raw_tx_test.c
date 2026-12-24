@@ -51,7 +51,7 @@ static struct {
 	dma_addr_t *tx_dma;
 	unsigned int *tx_len;
 	_Bool tx_up;
-	int tx_backstop_work, tx_stall_work, state_dump_work, napi;
+	int tx_backstop_work, tx_stall_work, napi;
 	int irq_requested;
 } odi;
 

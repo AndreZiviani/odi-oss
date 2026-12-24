@@ -56,10 +56,10 @@ around them is restated on each side (`odi_omci_wire.h`, `src/omci/nl.h`).
 
 ## Internal shape
 
-Rings, NAPI (`odi_poll`, standard budgeted polling), and, with
-`odi_nic.debug=1`, a state dump (`odi_state_dump_work`, counters 15 s and
-45 s after the first open) that gets a boot failure into the RAM log
-without needing a live shell on the stick. Hardware is enabled last: IRQ unmask
+Rings and NAPI (`odi_poll`, standard budgeted polling). `/proc/odi_nic` has
+the counters, and when the watchdog resets a NIC that takes no frames
+`odi_nic_report()` puts the registers and ring state in the RAM log first.
+Hardware is enabled last: IRQ unmask
 and the RUN go bit are written only after `request_irq()` and
 `napi_enable()` have both succeeded, so no interrupt can land with no
 handler installed or a disabled NAPI context.
