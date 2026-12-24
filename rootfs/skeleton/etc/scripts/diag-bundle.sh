@@ -35,9 +35,9 @@
 # the laser driver identity (A2h page 2 byte 0xa0, 0x6a for a GN25L95;
 # bytes 0x80 and 0xdc, the UX3320 variant markers) and the UX3320
 # INIT_STATE (page 3 byte 0xf0), with the upper half of every page in
-# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page is the
-# one write the bundle makes anywhere; the page found is put back and read
-# back, and chip.txt records both. MANIFEST.txt lists each step, its exit
+# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page and
+# asking for the FUSE_WORDS are the only writes the bundle makes; the page
+# found is put back and read back, and chip.txt records both. MANIFEST.txt lists each step, its exit
 # status and its size. README.md, at the top, says what the bundle is, what
 # was hidden and which file answers which question; SUMMARY.txt is one
 # screen of facts that diag-summary.sh takes from the files above.
@@ -206,6 +206,11 @@ COUNTER_REGS="0xf0a060 2
 0x706000 1
 0x703000 1
 0x329b8 6"
+# The one-time-programmed words that say whether this chip wants corrections
+# at boot (docs/SWITCH.md, "Chip corrections"). Each is asked for by a write
+# of its number with bit 16 (read) to FUSE_READ_CMD 0x1c, never bit 17 (write),
+# and answered in 0x20. Only the boot steps write 0x1c besides this.
+FUSE_WORDS="0 1 2"
 # The idle bytes in the grants of T-CONT 0 to 16, two words each, low first.
 # A read clears them, so they are read twice, the uptime noted each time.
 IDLE_REGS="0x706c00 34"
@@ -371,7 +376,10 @@ printf '%s\n' "register get $IDLE_REGS" "gpon get onu-state" "gpon get alarm-sta
 	"mib dump counter port all" "$last_cf" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
 	"pon get transceiver rx-power" "$last_cf" "pon get transceiver tx-power" \
 	"pon get transceiver temperature" "$last_cf" "pon get transceiver bias-current" \
-	"pon get transceiver voltage" "$(echo "$COUNTER_REGS" | sed 's/^/register get /')" |
+	"pon get transceiver voltage" "$(for i in $FUSE_WORDS; do
+		echo "register set 0x1c 0x1000$i"
+		echo "register get 0x20 1"
+	done)" "$(echo "$COUNTER_REGS" | sed 's/^/register get /')" |
 	timeout "$STEP_TIMEOUT_S" diag >> "$b/pon/diag.txt" 2>&1
 diag_rc=$?
 grab pon/odi_omci.txt /proc/odi_omci

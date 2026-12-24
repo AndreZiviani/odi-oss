@@ -9,9 +9,9 @@
 # when it has one (test/replay_tables_test.sh holds the two together).
 #
 switch SOC off=0xb800063c val=0x00000030
-switch REG off=0x0000001c val=0x00010000
-switch REG off=0x0000001c val=0x00010001
-switch REG off=0x0000001c val=0x00010002
+switch REG off=0x0000001c val=0x00010000  # FUSE_READ_CMD
+switch REG off=0x0000001c val=0x00010001  # FUSE_READ_CMD
+switch REG off=0x0000001c val=0x00010002  # FUSE_READ_CMD
 switch REG off=0x00f02190 val=0x0000956e
 switch REG off=0x00f02190 val=0x0000956e
 switch REG off=0x00025000 val=0x00012bbd
@@ -128,9 +128,9 @@ switch REG off=0x00000000 val=0x0000804d  # PHY_ACCESS_DATA
 switch REG off=0x00000004 val=0x0061a436  # PHY_ACCESS_CMD
 switch REG off=0x00000000 val=0x00002444  # PHY_ACCESS_DATA
 switch REG off=0x00000004 val=0x0061a438  # PHY_ACCESS_CMD
-switch REG off=0x0000001c val=0x00010000
-switch REG off=0x0000001c val=0x00010001
-switch REG off=0x0000001c val=0x00010002
+switch REG off=0x0000001c val=0x00010000  # FUSE_READ_CMD
+switch REG off=0x0000001c val=0x00010001  # FUSE_READ_CMD
+switch REG off=0x0000001c val=0x00010002  # FUSE_READ_CMD
 switch REG off=0x00000004 val=0x0020a400  # PHY_ACCESS_CMD
 switch REG off=0x00000000 val=0x00003800  # PHY_ACCESS_DATA
 switch REG off=0x00000004 val=0x0060a400  # PHY_ACCESS_CMD

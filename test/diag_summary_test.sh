@@ -272,14 +272,20 @@ rep() { for _ in $(seq "$1"); do echo "$2"; done; }
 counters() {
 	# The values read on a stick after a download and an upload.
 	drop=0 sent=533 recv=531 crc=0 got=531 unreg=0 refused=0 dsdrop=0 dserr=0
-	q3=0x3ffff t0=0x3ffff port=0x3ffff over0=0 over2=0
-	local "$@"
+	f0=0x30 f1=0 f2=0 q3=0x3ffff t0=0x3ffff port=0x3ffff over0=0 over2=0
+	local v "$@"
 	{
 		cat "$T/diag.keep"
 		# shellcheck disable=SC2046 # one word each
 		{
 			hexreg 0xf020a8 $(rep 125 0) $(rep 3 0x3ffff) "$q3" $(rep 61 0x3ffff) $(rep 112 0) \
 				0x18670081 0 0x1066 0 0 0 "$over0" 0 "$over2" "$t0" $(rep 16 0x3ffff) "$port"
+			for v in "0 $f0" "1 $f1" "2 $f2"; do
+				echo "RTK.0> register set 0x1c 0x1000${v% *}"
+				[ "${v#* }" = fail ] && { echo "% register write failed"; v="0 0"; }
+				echo "RTK.0> register get 0x20 1"
+				hexreg 0x20 "${v#* }"
+			done
 			hexreg 0xf0a060 "$dsdrop" "$dserr"
 			hexreg 0xf0a100 0x003ea000
 			hexreg 0x23100 0x0267000a
@@ -297,6 +303,18 @@ counters
 has "$T/s2" "omci frames    : received 531, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "counters, healthy: OMCI"
 has "$T/s2" "downstream     : no drops or errors in the buffer, $dspeak  $p" "counters, healthy: downstream"
 has "$T/s2" "upstream       : no rate limit set, buffer peak 6247 pages, no flow went over its threshold  $p" "counters, healthy: upstream"
+has "$T/s2" "chip fixes     : none asked for  $p" "chip fixes: the words read on a stick want none"
+counters f0=0x31 f1=1
+has "$T/s2" "chip fixes     : none asked for  $p" "chip fixes: two words with bit 0 want none"
+for v in "f0=0x31" "f2=1" "f0=1 f1=1 f2=0xffff"; do
+	# shellcheck disable=SC2086 # one assignment each
+	counters $v
+	has "$T/s2" "chip fixes     : WANTED: this chip asks for corrections this image does not apply  $p" "chip fixes: wanted ($v)"
+done
+for v in "f0=0x10031" "f2=0x10000" "f1=fail"; do
+	counters "$v"
+	has "$T/s2" "chip fixes     : not read  $p" "chip fixes: a busy word or a failed request is not read ($v)"
+done
 counters recv=536
 has "$T/s2" "omci frames    : received 536, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "OMCI: five frames apart is no loss"
 counters recv=537
@@ -339,13 +357,13 @@ has "$T/s2" "omci frames    : received 531, /proc/odi_omci not in bundle, sent 5
 	hexreg 0xf020a8 $(rep 125 0) $(rep 65 0x3ffff) $(rep 50 0); } > "$D/pon/diag.txt"
 printf '\n0x000329b8 0x00000000 0x00000001 \n%% register read failed\n' >> "$D/pon/diag.txt"
 sh "$S" "$D" > "$T/s2" 2>&1
-for k in "omci frames" downstream upstream; do
+for k in "omci frames" downstream upstream "chip fixes"; do
 	has "$T/s2" "$(printf '%-15s: not read  %s' "$k" "$p")" "an older bundle or a failed read: $k not read"
 done
 cp "$T/diag.keep" "$D/pon/diag.txt"
 
 n=$(wc -l < "$out")
-[ "$n" -le 28 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
+[ "$n" -le 29 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
 
 echo '[ 5.2] safe-mode: event=safe_mode cause=watchdog short_boots=0' >> "$D/dmesg.txt"
 sh "$S" "$D" > "$out" 2>&1
@@ -382,7 +400,7 @@ mkdir "$E"
 sh "$S" "$E" > "$out" 2>&1
 rc=$?
 [ "$rc" = 0 ] && ok "an empty bundle: exit 0" || no "an empty bundle: exit 0" "rc $rc"
-for k in "omci frames" downstream upstream; do
+for k in "omci frames" downstream upstream "chip fixes"; do
 	has "$out" "$(printf '%-15s: not read  (pon/diag.txt)' "$k")" "empty: $k not read"
 done
 for k in image uptime "onu state" "mib resets" optics "host link" "previous boot" "boot count"; do
@@ -562,6 +580,10 @@ grep -qx 'register get 0x701040 1' "$T/diag.stdin" && ok "the diag batch reads D
 for c in "0xf020a8 329" "0xf0a060 2" "0xf0a100 1" "0x23100 1" "0x2d028 4" "0x1c098 2" "0x706000 1" "0x703000 1" "0x329b8 6"; do
 	[ "$(grep -cx "register get $c" "$T/diag.stdin")" = 1 ] && ok "the diag batch reads $c" || no "the diag batch reads $c"
 done
+printf 'register set 0x1c 0x1000%s\nregister get 0x20 1\n' 0 1 2 > "$T/fuse.want"
+grep -x -A1 'register set .*' "$T/diag.stdin" | grep -v '^--' | cmp -s - "$T/fuse.want" &&
+	ok "the diag batch asks for the three chip words, each read right after, and writes nothing else" ||
+	no "the diag batch asks for the three chip words, each read right after, and writes nothing else" "$(cat "$T/diag.stdin")"
 [ "$(grep -cx 'register get 0x706c00 34' "$T/diag.stdin")" = 2 ] && ok "the idle bytes are read twice" || no "the idle bytes are read twice"
 [ "$(grep -c '^# uptime at the read of 0x706c00: ' "$X/pon/diag.txt")" = 2 ] && ok "with the uptime above each" || no "with the uptime above each"
 awk -v n="$(wc -c < "$X/pon/diag.txt")" '$3 == "pon/diag.txt" { k++; if ($1 == 0 && $2 == n) g++ } END { exit !(k == 1 && g == 1) }' "$X/MANIFEST.txt" &&

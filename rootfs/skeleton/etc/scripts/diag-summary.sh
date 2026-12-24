@@ -281,6 +281,11 @@ function limits(a, n, name,   i, s) {
 	return s
 }
 function line(k, t) { printf "%-15s: %s  (pon/diag.txt)\n", k, t }
+# The answer in 0x20 belongs to the word the last write to 0x1c asked for,
+# when that write did not fail.
+/register set 0x1c 0x1000[0-2]$/ { ask = substr($NF, 7); next }
+/^% register write failed/ { ask = "" }
+$1 == "0x00000020" && ask != "" { fuse[ask] = $2; ask = "" }
 /^0x[0-9a-f]+ / {
 	a = hex($1)
 	for (i = 2; i <= NF && $i ~ /^0x[0-9a-f]+$/; i++)
@@ -346,6 +351,17 @@ END {
 				f = f " " i
 		line("upstream", s (f == "" ? ", no flow went over its threshold" : ", went over the threshold: flow" f))
 	}
+
+	# Corrections are wanted when bit 0 of the three words XORs to 1; a word
+	# with bit 16 set was still being read.
+	n = odd = 0
+	for (i = 0; i < 3; i++)
+		if (i in fuse && fuse[i] ~ /^0x[0-9a-f]+$/ && !bits(hex(fuse[i]), 16, 16)) {
+			n++
+			odd += bits(hex(fuse[i]), 0, 0)
+		}
+	line("chip fixes", n < 3 ? "not read" : odd % 2 ? \
+		"WANTED: this chip asks for corrections this image does not apply" : "none asked for")
 }' "$omci" "$regs"
 
 # The previous boot, from the ramlog: "previous boot: ... reason=wdt_userland".

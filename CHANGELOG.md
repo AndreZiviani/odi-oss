@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: it reads the three factory words that say whether the
+  chip wants corrections at boot, which the stock firmware applies and this
+  image does not. `SUMMARY.txt` says `none asked for`, or `WANTED` when it
+  does. The one stick read wants none (`docs/SWITCH.md`, "Chip corrections").
+
 - Diagnostics bundle: three new lines in `SUMMARY.txt`, from chip counters
   the bundle did not read before. `omci frames` tells an OLT that is silent
   (`NONE RECEIVED`) from frames lost inside the stick (`LOST IN THE STICK`),

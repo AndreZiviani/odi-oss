@@ -2022,6 +2022,22 @@ later `gpondeact` and `gponact` do not repeat them. That a re-activation leaves
 the chip count alone is read from the code, not measured, so a chip count well
 below `frames_delivered` is reported as not comparable, never as a loss.
 
+### Chip corrections
+
+The chip holds words programmed once, at the factory. Stock code reads the
+first three at boot, and when bit 0 of the three XORs to 1 it applies a list of
+corrections to PHY and other registers that follows in the same memory. This
+firmware does not: its boot steps replay the three requests of a stock boot and
+do not look at the answers. On the stick read the words are 0x30, 0 and 0, so no
+corrections. Other production batches are not known, so the bundle reads the
+words and `SUMMARY.txt` says so when a chip wants corrections.
+
+A word is asked for by writing its number with bit 16 to `FUSE_READ_CMD` (0x1c)
+and read in bits 15:0 of `FUSE_READ_DATA` (0x20), bit 16 there meaning busy. Bit
+17 of the request is the write enable (stock register table; believed to program
+the word for good): never set it. Only the boot
+steps and the bundle write 0x1c.
+
 `USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
 forced laser bits. Bit 14 (`LASER_FORCED_OFF`) turned the laser off on a
 stick: no transmit power, bias current 0 mA, receive unchanged, and the link
