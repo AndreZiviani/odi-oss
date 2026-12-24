@@ -187,6 +187,7 @@ SHORT_LEN=8
 # (multicast tag strip).
 OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310 329 171 245 248 249 65282"
 GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
+RAMLOG_PREV=${RAMLOG_PREV:-/proc/odi_ramlog_prev}
 # Where rss.txt reads /proc/PID/status from; the test points it at a fixture.
 PROC_DIR=${PROC_DIR:-/proc}
 PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +328 (docs/SWITCH.md)
@@ -267,12 +268,16 @@ step() {
 	return "$rc"
 }
 
-# grab NAME FILE: copy one file, or /proc entry, bounded like a command.
+# grab NAME FILE [CMD ARGS...]: copy one file, or /proc entry, through CMD
+# (cat), bounded like a command.
 grab() {
-	if [ -e "$2" ]; then
-		step "$1" cat "$2"
+	gn=$1 gf=$2
+	shift 2
+	[ $# -gt 0 ] || set -- cat
+	if [ -e "$gf" ]; then
+		step "$gn" "$@" "$gf"
 	else
-		manifest - - "$1 (absent: $2)"
+		manifest - - "$gn (absent: $gf)"
 	fi
 }
 
@@ -290,7 +295,17 @@ grab() {
 	echo "rc      bytes  file"
 } > "$b/MANIFEST.txt"
 
-grab ramlog_prev.txt /proc/odi_ramlog_prev
+# The scrub finds whole values, so a line cut in the middle of one would go out
+# with the rest of it. The previous boot ramlog has two: page A ends where it
+# is full (when page B did not wrap, it has that line whole), and page B begins
+# anywhere once it wrapped. Both are left out.
+RAMLOG_AWK='/^---- page A: / { a = 1 }
+	/^---- page B: last / { if (have && !a) print l; print; have = a = 0; skip = ($5 != $7); next }
+	skip { skip = 0; next }
+	have { print l }
+	{ l = $0; have = 1 }
+	END { if (have && !a) print l }'
+grab ramlog_prev.txt "$RAMLOG_PREV" awk "$RAMLOG_AWK"
 step dmesg.txt dmesg
 step syslog.txt logread
 grab odi-build.txt /etc/odi-build
@@ -744,7 +759,12 @@ for f in "$LOG_DIR"/*; do
 	fi
 	n=$LOG_FILE_MAX
 	[ "$n" -gt "$left" ] && n=$left
-	step "$name" tail -c "$n" "$f"
+	if [ "$(size_of "$f")" -gt "$n" ]; then
+		# Without the first line, which the cut left in pieces.
+		step "$name" sh -c 'tail -c "$1" "$2" | sed 1d' sh "$n" "$f"
+	else
+		step "$name" cat "$f"
+	fi
 	left=$((left - $(size_of "$b/$name")))
 done
 

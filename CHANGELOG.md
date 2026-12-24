@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: half a password, serial number or MAC address can no
+  longer get through at the point where a log is cut. The bundle masks whole
+  values, and a log cut by size began in the middle of a line. That line is
+  now left out: in the logs the bundle shortens, in the once-a-minute trim of
+  `/var/log`, and at the two cuts of the previous boot log
+  (`ramlog_prev.txt`).
+
 - `gponkeep 0` written by hand while an OLT disable is held no longer leaves
   the hold in place after the OLT enables the stick again. The hold stays
   until that enable, as before, and ends with it. `GPON_KEEP_DISABLE` is
