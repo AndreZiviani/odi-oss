@@ -5,6 +5,26 @@ listed here.
 
 ## Unreleased
 
+- The ACL rules of the extended VLAN discards, IGMP/MLD snooping, the group
+  counters and the management VLAN are written by one shared function instead
+  of a copy in each. A working line gets the same register writes in the same
+  order. When a write fails, every owner now clears the entry it was writing,
+  and a clear that fails is logged for all of them, not only for snooping.
+
+- Taking an ACL rule off (management VLAN, snooping, group counter, extended
+  VLAN discard) tries the write that invalidates it a second time. If the
+  switch table still does not answer, the part of the rule that limits it to
+  its own VLAN or protocol is left in place. Before, one timed-out write left
+  the rule valid without that part, so it could match other frames too.
+
+- Removed `diag acl-probe`, its `/dev/odi_sw` request and
+  `tools/mcast-probe/mcast-probe.sh`. They installed test rules by hand to
+  measure what an ACL rule does; those questions are answered
+  (`docs/SWITCH.md`, "Measured ACL rules"), and nothing in the image or the web
+  UI used them. `diag mc-count` still counts frames or bytes to a MAC or an IPv4
+  prefix; counting by IPv4 protocol, and copying or taking the host IGMP by
+  hand, are gone. An older `diag` on this kernel gets an error for it. The docs now
+  also say that a counting rule on the PON port was measured to count.
 - NIC driver: `odi_nic.debug` no longer dumps the NIC state 15 s and 45 s
   after boot, nor the ring registers at the first open. That part only ran
   with the parameter already on when the first interface opened, in practice

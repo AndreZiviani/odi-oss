@@ -70,7 +70,7 @@ void odi_switch_bdgconn_reset(void)
 		odi_sw_cf[i].used = 0;
 	for (i = 0; i < ODI_SW_ACL_DROP_MAX; i++) {
 		if (odi_sw_acl[i].used)
-			odi_sw_acl_drop_del(ODI_SW_ACL_DROP_BASE + i);
+			odi_sw_acl_rule_clear(ODI_SW_ACL_DROP_BASE + i);
 		odi_sw_acl[i].used = 0;
 	}
 	odi_sw_cf_reset();
@@ -931,7 +931,7 @@ static void bdgconn_release(struct odi_sw_bdgconn_slot *sl)
 	cf_remove(sl->ds_row);
 	if (sl->acl_row >= 0 && (unsigned int)sl->acl_row < ODI_SW_ACL_DROP_MAX &&
 	    odi_sw_acl[sl->acl_row].used) {
-		odi_sw_acl_drop_del(ODI_SW_ACL_DROP_BASE + (unsigned int)sl->acl_row);
+		odi_sw_acl_rule_clear(ODI_SW_ACL_DROP_BASE + (unsigned int)sl->acl_row);
 		odi_sw_acl[sl->acl_row].used = 0;
 	}
 	sl->acl_row = -1;

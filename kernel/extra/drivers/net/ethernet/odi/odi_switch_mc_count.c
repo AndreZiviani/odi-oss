@@ -5,10 +5,9 @@
  * the UNI port (odi_switch_mc_count.h says what they are for and why they
  * may do no more than count).
  *
- * The rule layout is odi_switch_mcast.c's and the action the probes' log
- * class (odi_switch_acl_probe.c has the bit positions, and the probe run of
- * docs/SWITCH.md measured a rule like this counting while the frames went
- * on as before). Template 1 is laid out for both kinds of match:
+ * The rule layout is odi_switch_mcast.c's. The action is the log class alone,
+ * measured counting while the frames went on as before (docs/SWITCH.md,
+ * "Measured ACL rules"). Template 1 is laid out for both kinds of match:
  *
  *   slot 0  destination MAC bits 15:0   (field code 0x01)
  *   slot 1  destination MAC bits 31:16  (0x02)
@@ -20,10 +19,9 @@
  *
  * The three MAC codes are another open implementation's reading ("a MAC
  * address takes three consecutive codes"); that the first holds the low
- * bits follows the IPv4 pair, whose first code is the low half. Neither
- * order has been measured on a stick: count-proof.sh's UNI window, an exact
- * MAC rule on frames the host sends, is the check. A MAC rule compares the
- * three MAC slots alone, so a tagged frame, an IPv6 one and an IPv4 one to
+ * bits follows the IPv4 pair, whose first code is the low half. Both were
+ * measured on a stick by the UNI windows of count-proof.sh. A MAC rule
+ * compares the three MAC slots alone, so a tagged frame, an IPv6 one and an IPv4 one to
  * the same MAC are all counted; an IPv4 rule compares the EtherType and
  * the address.
  */
@@ -34,8 +32,6 @@
 #endif
 
 #include "odi_switch_mc_count.h"
-#include "odi_switch_acl_probe.h"
-#include "odi_switch_log.h"
 #include "odi_switch_mcast.h"
 #include "odi_switch_dal.h"
 #include "odi_switch_hw.h"
@@ -57,6 +53,27 @@ struct mcc_slot {
 static struct mcc_slot slots[ODI_SW_MCC_SLOTS];
 static uint32_t nused;
 static uint32_t saved_tmpl[2];
+
+/* ---- the log counters ----------------------------------------------------- */
+
+/* 32 counters of 32 bits, free-running: a read does not clear them. LOG_TYPE
+ * has a bit a pair of counters (2k, 2k + 1): 1 counts bytes, FCS included, 0
+ * frames. The register is never read, since no read of it has been made on a
+ * stick: a shadow is written whole, and its reset value is taken as 0, frames
+ * everywhere, which is also what is left when the last rule has gone. */
+#define MCC_LOG_CNT(n)		(0x32600U + 4U * (n))
+#define MCC_LOG_TYPE_OFF	0x34008U
+
+static uint32_t log_type;
+
+/* What the pair of `counter` counts from now on: bytes (1) or frames (0). */
+static void mcc_log_unit(uint32_t counter, uint32_t bytes)
+{
+	uint32_t bit = 1U << (counter / 2U);
+
+	log_type = bytes ? log_type | bit : log_type & ~bit;
+	odi_reg_write(MCC_LOG_TYPE_OFF, log_type);
+}
 
 /* ---- template 1 ----------------------------------------------------------- */
 
@@ -97,77 +114,37 @@ static void mcc_template_restore(void)
 
 /* ---- the rule --------------------------------------------------------------- */
 
-#define MCC_PORT_SHIFT		10U
-#define MCC_PORTS_ALL		0x3fU
-#define MCC_TMPL_BITS		7U
 #define MCC_ETHERTYPE_IPV4	0x0800U
 #define MCC_ACT_LOG_COUNTER	1U
 #define MCC_ACT_EN_LOG		0x08U
-
-/* Compare slot k into both planes: ones = care & value, zeros = care &
- * ~value, slot k at bits 16k + 31 .. 16k + 16 of the entry. */
-static void mcc_slot_put(uint32_t ones[ODI_SW_MC_RULE_WORDS], uint32_t zeros[ODI_SW_MC_RULE_WORDS],
-			 unsigned int k, uint32_t value, uint32_t care)
-{
-	unsigned int lsb = 16U * k + 16U;
-	unsigned int w = 4U - lsb / 32U, sh = lsb % 32U;
-
-	ones[w] |= (value & care & 0xffffU) << sh;
-	zeros[w] |= (~value & care & 0xffffU) << sh;
-}
 
 static uint32_t be16(const uint8_t *p)
 {
 	return ((uint32_t)p[0] << 8) | p[1];
 }
 
-static void mcc_planes(const struct mcc_slot *s, uint32_t ones[ODI_SW_MC_RULE_WORDS],
-		       uint32_t zeros[ODI_SW_MC_RULE_WORDS])
+/* What the slot counts, and the log class alone: count in `counter`, decide
+ * nothing. */
+static void mcc_rule(const struct mcc_slot *s, uint32_t counter, struct odi_sw_acl_rule *r)
 {
-	memset(ones, 0, ODI_SW_MC_RULE_WORDS * sizeof(uint32_t));
-	memset(zeros, 0, ODI_SW_MC_RULE_WORDS * sizeof(uint32_t));
-	ones[0] = ODI_SW_MC_RULE_VALID;
-	/* The template, all three bits, and the ingress port: its own bit in
-	 * the ones plane, every other port in the zeros plane. */
-	ones[4] = ((1U << s->port) << MCC_PORT_SHIFT) | ODI_SW_MCC_TEMPLATE;
-	zeros[4] = ((MCC_PORTS_ALL & ~(1U << s->port)) << MCC_PORT_SHIFT) |
-		   (MCC_TMPL_BITS & ~ODI_SW_MCC_TEMPLATE);
+	odi_sw_acl_rule_init(r, ODI_SW_MCC_TEMPLATE, 1U << s->port);
 	if (s->match == ODI_SW_MCC_MATCH_MAC) {
-		mcc_slot_put(ones, zeros, 0U, be16(s->mac + 4), be16(s->mac_mask + 4));
-		mcc_slot_put(ones, zeros, 1U, be16(s->mac + 2), be16(s->mac_mask + 2));
-		mcc_slot_put(ones, zeros, 2U, be16(s->mac), be16(s->mac_mask));
+		odi_sw_acl_rule_slot(r, 0U, be16(s->mac + 4), be16(s->mac_mask + 4));
+		odi_sw_acl_rule_slot(r, 1U, be16(s->mac + 2), be16(s->mac_mask + 2));
+		odi_sw_acl_rule_slot(r, 2U, be16(s->mac), be16(s->mac_mask));
 	} else {
-		mcc_slot_put(ones, zeros, 3U, MCC_ETHERTYPE_IPV4, 0xffffU);
-		mcc_slot_put(ones, zeros, 4U, s->dst, s->dst_mask);
-		mcc_slot_put(ones, zeros, 5U, s->dst >> 16, s->dst_mask >> 16);
+		odi_sw_acl_rule_slot(r, 3U, MCC_ETHERTYPE_IPV4, 0xffffU);
+		odi_sw_acl_rule_slot(r, 4U, s->dst, s->dst_mask);
+		odi_sw_acl_rule_slot(r, 5U, s->dst >> 16, s->dst_mask >> 16);
 	}
+	r->act[1] = (MCC_ACT_LOG_COUNTER << 3) | (counter >> 2);
+	r->act[2] = (counter & 3U) << 30;
+	r->classes = MCC_ACT_EN_LOG;
 }
 
 static uint32_t mcc_counter(uint32_t n)
 {
 	return ODI_SW_MCC_COUNTER_BASE + n;
-}
-
-/* The log class alone: count in the slot's counter, decide nothing. */
-static void mcc_action(uint32_t counter, uint32_t act[ODI_SW_MC_ACTION_WORDS])
-{
-	act[0] = 0;
-	act[1] = (MCC_ACT_LOG_COUNTER << 3) | (counter >> 2);
-	act[2] = (counter & 3U) << 30;
-}
-
-static void mcc_entry_clear(uint32_t entry)
-{
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	static const uint32_t zact[ODI_SW_MC_ACTION_WORDS] = { 0, 0, 0 };
-
-	/* The valid bit first, so the rule stops matching before anything
-	 * under it changes; the class word back to its reset value, never
-	 * zero, which would chain the entry to the one before it. */
-	(void)odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, zero, ODI_SW_MC_RULE_WORDS);
-	(void)odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN_MASK, entry, zero, ODI_SW_MC_RULE_WORDS);
-	(void)odi_switch_table_write(ODI_SW_TBL_ACL_ACTIONS, entry, zact, ODI_SW_MC_ACTION_WORDS);
-	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_RESET);
 }
 
 /* The other slot of a counter pair, which shares its unit. */
@@ -181,56 +158,30 @@ static uint32_t mcc_partner(uint32_t n)
 static void mcc_gone(uint32_t n)
 {
 	if (!slots[mcc_partner(n)].used)
-		odi_sw_log_unit(mcc_counter(n), 0);
+		mcc_log_unit(mcc_counter(n), 0);
 	if (!nused)
 		mcc_template_restore();
 }
 
 static int mcc_install(uint32_t n, struct mcc_slot *s)
 {
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	uint32_t ones[ODI_SW_MC_RULE_WORDS], zeros[ODI_SW_MC_RULE_WORDS];
-	uint32_t act[ODI_SW_MC_ACTION_WORDS], permit, port_en;
-	uint32_t entry = ODI_SW_MCC_ENTRY_BASE + n, counter = mcc_counter(n);
-	uint32_t pbit = 1U << s->port;
+	uint32_t counter = mcc_counter(n);
+	struct odi_sw_acl_rule r;
 	int rc;
 
-	mcc_planes(s, ones, zeros);
-	mcc_action(counter, act);
-
+	mcc_rule(s, counter, &r);
 	if (!nused)
 		mcc_template_set();
-	/* A permit for a frame no rule matches before the lookup, or a port
-	 * with the lookup on drops everything; neither is taken away (the
-	 * stock init has both on for every port). */
-	permit = odi_reg_read(ODI_SW_ACL_DEFAULT_PERMIT_OFF);
-	if (!(permit & pbit))
-		odi_reg_write(ODI_SW_ACL_DEFAULT_PERMIT_OFF, permit | pbit);
-	port_en = odi_reg_read(ODI_SW_MC_ACL_PORT_EN_OFF);
-	if (!(port_en & pbit))
-		odi_reg_write(ODI_SW_MC_ACL_PORT_EN_OFF, port_en | pbit);
-
+	odi_sw_acl_port_on(1U << s->port);
 	/* What the pair counts, before anything can count in it. */
-	odi_sw_log_unit(counter, s->bytes);
-
-	rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, zero, ODI_SW_MC_RULE_WORDS);
-	if (!rc)
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN_MASK, entry, zeros,
-					    ODI_SW_MC_RULE_WORDS);
-	if (!rc)
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_ACTIONS, entry, act,
-					    ODI_SW_MC_ACTION_WORDS);
-	if (!rc) {
-		odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, MCC_ACT_EN_LOG);
-		/* The counter is never cleared: what the rule counts is the
-		 * difference from here, the last moment before it can match. */
-		s->last = odi_sw_log_read(counter);
-		s->total = 0;
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, ones,
-					    ODI_SW_MC_RULE_WORDS);
-	}
+	mcc_log_unit(counter, s->bytes);
+	/* The counter is never cleared: what the rule counts is the
+	 * difference from here. The slot is free, so its entry is clear and
+	 * nothing counts until the rule is in. */
+	s->last = odi_reg_read(MCC_LOG_CNT(counter));
+	s->total = 0;
+	rc = odi_sw_acl_rule_put(ODI_SW_MCC_ENTRY_BASE + n, &r);
 	if (rc) {
-		mcc_entry_clear(entry);
 		mcc_gone(n);
 		return rc;
 	}
@@ -243,7 +194,7 @@ static void mcc_remove(uint32_t n)
 {
 	if (!slots[n].used)
 		return;
-	mcc_entry_clear(ODI_SW_MCC_ENTRY_BASE + n);
+	odi_sw_acl_rule_clear(ODI_SW_MCC_ENTRY_BASE + n);
 	slots[n].used = 0;
 	nused--;
 	mcc_gone(n);
@@ -254,7 +205,7 @@ static void mcc_remove(uint32_t n)
  * folded in; two are lost, which a reader avoids by reading often enough. */
 static void mcc_fold(struct mcc_slot *s, uint32_t counter, uint32_t *now)
 {
-	uint32_t w = odi_sw_log_read(counter);
+	uint32_t w = odi_reg_read(MCC_LOG_CNT(counter));
 
 	s->total += (uint32_t)(w - s->last);
 	s->last = w;
@@ -335,7 +286,7 @@ int odi_sw_mc_count_request(struct odi_sw_mc_count *r)
 	if (rc)
 		return rc;
 	p = &slots[mcc_partner(n)];
-	if (s->used || odi_sw_probe_active() || (p->used && p->bytes != r->bytes))
+	if (s->used || (p->used && p->bytes != r->bytes))
 		return MCC_EBUSY;
 	s->port = r->port;
 	s->match = r->match;

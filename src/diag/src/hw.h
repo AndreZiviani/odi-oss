@@ -111,16 +111,9 @@ int hw_l2_get(uint32_t index, struct odi_sw_l2_row *row);
 int hw_l2_next(uint32_t *index, struct odi_sw_l2_row *row);
 int hw_l2_mode(uint32_t *rows, uint32_t *ipmc_on_group);
 
-/* One ACL probe request (odi_sw_ioctl.h), answered in place. Returns 0 or
- * the driver's negative errno: -22 for a request it refuses, -16 while
- * another process holds the probes or the snooping lease is held, -25 on a
- * kernel without the probes. */
-struct odi_sw_acl_probe;
-int hw_acl_probe(struct odi_sw_acl_probe *p);
-
 /* One multicast group counter request (odi_sw_ioctl.h), answered in place.
  * Returns 0 or the driver's negative errno: -22 for a request it refuses,
- * -16 while another process holds the counters or a probe is in, or for a
+ * -16 while another process holds the counters, or for a
  * unit the other slot of the pair does not count in, -25 on a kernel
  * without them. */
 struct odi_sw_mc_count;

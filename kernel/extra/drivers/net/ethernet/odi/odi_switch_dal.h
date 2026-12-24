@@ -547,8 +547,6 @@ void odi_sw_cf_del(uint32_t idx, int is_us);
  * the default permit on for those ports first, never off. Returns 0 or the
  * table engine's error, with the entry left invalid. */
 int odi_sw_acl_drop_set(uint32_t entry, uint32_t ports, int vid, int pri);
-/* The rule stops matching, then goes. */
-void odi_sw_acl_drop_del(uint32_t entry);
 /* The three action words of one CF row written alone, the rule and the mask
  * left as they are (a downstream row's priority changed under it). */
 void odi_sw_cf_act_write(uint32_t idx, int is_us, const uint32_t act[3]);
