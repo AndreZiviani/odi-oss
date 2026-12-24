@@ -84,17 +84,15 @@ lock_try() {
 		[ -d "$LOCKDIR" ] || [ -d "${LOCKDIR%/*}" ] || return 1
 		p=$(cat "$LOCKDIR/pid" 2>/dev/null)
 		if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then
-			rm -rf "$LOCKDIR"
-			continue
+			rm -rf "$LOCKDIR" 2>/dev/null && continue
 		fi
 		# A holder killed between its mkdir and its pid write leaves no
-		# pid: after the wait, that lock is stale too.
-		if [ "$i" -ge "$LOCK_S" ] && [ -z "$p" ]; then
-			rm -rf "$LOCKDIR"
-			i=0
-			continue
+		# pid: after the wait, that lock is stale too. One more mkdir and
+		# no new wait: it can fail for good (/var/run full or read-only).
+		if [ "$i" -ge "$LOCK_S" ]; then
+			[ -z "$p" ] && rm -rf "$LOCKDIR" 2>/dev/null && mkdir "$LOCKDIR" 2>/dev/null && break
+			return 1
 		fi
-		[ "$i" -lt "$LOCK_S" ] || return 1
 		"$SLEEP" 1
 		i=$((i + 1))
 	done
@@ -105,6 +103,7 @@ lock() {
 	_rc=$?
 	[ "$_rc" = 0 ] && return 0
 	[ "$_rc" = 2 ] && [ -z "${LOCK_STRICT:-}" ] && return 0
+	[ -d "$LOCKDIR" ] || die "cannot make the lock $LOCKDIR"
 	die "busy: another $LOCK_OWNER holds $LOCKDIR"
 }
 unlock() { rm -rf "$LOCKDIR"; }

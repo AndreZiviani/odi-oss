@@ -506,6 +506,21 @@ mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
 out=$(sh "$S" try LAN_IP_ADDR=10.1.1.1 2>&1)
 t "a lock held by a live process makes the caller give up, bounded" "busy" "$out"
 rm -rf "$LOCKDIR"
+# ---- a lock that can never be made, and a stale one that cannot be removed:
+# the script gives up after LOCK_S. The mkdir stub ends a script that asks
+# for ever.
+mkdir -p "$T/nolock"
+printf '#!/bin/sh\necho x >> "%s/mkdirs"\n[ "$(wc -l < "%s/mkdirs")" -lt 50 ] || kill "$PPID"\nexit 1\n' "$T" "$T" > "$T/nolock/mkdir"
+printf '#!/bin/sh\ncase "$*" in *lock) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$T/nolock/rm"
+chmod +x "$T/nolock/"*
+out=$(PATH="$T/nolock:$PATH" LOCK_S=3 sh "$S" try LAN_IP_ADDR=10.0.0.9 2>&1); rc=$?
+t "a lock that cannot be made: the caller is told, bounded" "^1 .*cannot make the lock" "$rc $out"
+t "  after LOCK_S tries and one more" "^[45]$" "$(wc -l < "$T/mkdirs" | tr -d ' ')"
+rm -f "$T/mkdirs"
+mkdir -p "$LOCKDIR"; echo 999999 > "$LOCKDIR/pid"
+out=$(PATH="$T/nolock:$PATH" LOCK_S=3 sh "$S" try LAN_IP_ADDR=10.0.0.9 2>&1); rc=$?
+t "a stale lock that cannot be removed: the caller gives up, bounded" "^1 .*busy" "$rc $out"
+rm -rf "$LOCKDIR"
 
 
 # ---- LAN_ROUTES, the sixth key of the trial (odi.conf, applied by network.sh)

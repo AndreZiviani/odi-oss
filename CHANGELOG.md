@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- The scripts that change the address, the host port or the PON identity no
+  longer wait for ever when their lock cannot be made (`/var/run` full or
+  read-only) or when a dead holder's lock cannot be removed. They try for
+  `LOCK_S` seconds and once more, then say `cannot make the lock` or `busy`
+  and exit 1.
+
 - Diagnostics bundle: it reads the three factory words that say whether the
   chip wants corrections at boot, which the stock firmware applies and this
   image does not. `SUMMARY.txt` says `none asked for`, or `WANTED` when it
