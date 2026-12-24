@@ -5,10 +5,9 @@
  * odi_switch_mc_count.c: what each rule matches, that its action does
  * nothing but count, which counter it counts in and in what unit, the 64-bit
  * total folded from the 32-bit counter, what it refuses, and that taking
- * the rules out leaves the switch as it was, the probes' half of LOG_TYPE
- * included.
+ * the rules out leaves the switch as it was.
  *
- * As in odi_switch_acl_probe_test.c, a rule is checked by what it MATCHES:
+ * A rule is checked by what it MATCHES:
  * a small matcher built from the plane semantics is asked about frames, the
  * slot contents following the field codes read back from the template
  * registers, and the action entry is decoded by absolute bit number.
@@ -54,15 +53,7 @@ int odi_switch_table_write(uint32_t table, uint32_t index, const uint32_t *data,
 	return 0;
 }
 
-/* The probes, as odi_switch_acl_probe.c would answer. */
-static int probe_active;
-
-int odi_sw_probe_active(void)
-{
-	return probe_active;
-}
-
-#include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_log.c"
+#include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_acl.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_mc_count.c"
 
 static int failures;
@@ -88,7 +79,7 @@ static unsigned int bad_reads;
 
 static void read_hook(uint32_t off)
 {
-	if (off == ODI_SW_LOG_TYPE_OFF)
+	if (off == MCC_LOG_TYPE_OFF)
 		bad_reads++;
 }
 
@@ -189,7 +180,6 @@ static void boot_state(void)
 	memset(act_tbl, 0, sizeof act_tbl);
 	ntw = 0;
 	tw_fail_at = -1;
-	probe_active = 0;
 	memset(slots, 0, sizeof slots);
 	nused = 0;
 	log_type = 0;
@@ -206,7 +196,7 @@ static void boot_state(void)
 	for (e = 0; e < ENTRIES; e++)
 		set_reg(0x15048U + 4U * e, 0x7f);
 	set_reg(0x1504cU, 0x4);		/* entry 1, the replayed rule */
-	set_reg(ODI_SW_LOG_TYPE_OFF, 0x5a5a5a5aU);
+	set_reg(MCC_LOG_TYPE_OFF, 0x5a5a5a5aU);
 }
 
 static int mcc_set_mac(uint32_t slot, uint32_t port, uint32_t bytes, const uint8_t *mac,
@@ -316,7 +306,7 @@ static void test_group_from_the_pon(void)
 	CHECK(act_bits(e, 35, 2) == 1 && act_bits(e, 30, 5) == 0, "log class: count in counter 0");
 	CHECK(act_bits(e, 0, 30) == 0 && act_bits(e, 43, 32) == 0 && act_bits(e, 75, 21) == 0,
 	      "nothing else in the action");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == 1U, "LOG_TYPE: pair 0 counts bytes, nothing else set");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 1U, "LOG_TYPE: pair 0 counts bytes, nothing else set");
 	CHECK(reg(0x15040U) == 0xd && reg(0x15044U) == 0xd,
 	      "the PON gets its ACL lookup and its permit, the other ports keep theirs");
 	CHECK(reg(0x1504cU) == 0x4, "entry 1, the replayed rule, is untouched");
@@ -351,7 +341,7 @@ static void test_masks_and_ipv4(void)
 	CHECK(mcc_set_mac(3, 2, 0, ra, all48, NULL) == 0, "the all-nodes address alone");
 	e = ODI_SW_MCC_ENTRY_BASE + 3;
 	CHECK(matches(e, &ra_pon) && !matches(e, &ns_pon), "all-nodes counts, solicited-node does not");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == 0, "pair 1 counts frames");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 0, "pair 1 counts frames");
 
 	CHECK(mcc_set_ip(4, 2, 0, IP4(224, 0, 0, 0), 0xf0000000U) == 0, "IPv4 224.0.0.0/4 from the PON");
 	e = ODI_SW_MCC_ENTRY_BASE + 4;
@@ -380,17 +370,17 @@ static void test_total_is_folded(void)
 	struct odi_sw_mc_count r;
 
 	boot_state();
-	set_reg(ODI_SW_LOG_CNT_OFF + 4U * 5U, 0xfffffff0U);
+	set_reg(MCC_LOG_CNT(5U), 0xfffffff0U);
 	CHECK(mcc_set_mac(5, 2, 1, grp_mac, all48, &r) == 0, "installs");
 	CHECK(r.counter == 5 && r.now == 0xfffffff0U && r.total_lo == 0 && r.total_hi == 0,
 	      "the counter as found counts as zero");
-	set_reg(ODI_SW_LOG_CNT_OFF + 4U * 5U, 0x00000010U);
+	set_reg(MCC_LOG_CNT(5U), 0x00000010U);
 	r = mcc_get(5);
 	CHECK(r.now == 0x10 && r.total_lo == 0x20 && r.total_hi == 0, "a wrap of the word is folded in");
-	set_reg(ODI_SW_LOG_CNT_OFF + 4U * 5U, 0x00000000U);
+	set_reg(MCC_LOG_CNT(5U), 0x00000000U);
 	r = mcc_get(5);
 	CHECK(r.total_lo == 0x10 && r.total_hi == 1, "almost 2^32 more: the high word moves");
-	set_reg(ODI_SW_LOG_CNT_OFF + 4U * 5U, 0x00000030U);
+	set_reg(MCC_LOG_CNT(5U), 0x00000030U);
 	r = mcc_get(5);
 	CHECK(r.total_lo == 0x40 && r.total_hi == 1, "and goes on from there");
 	r = mcc_get(5);
@@ -432,12 +422,7 @@ static void test_refusals(void)
 	      "frames beside bytes in one pair is EBUSY: the pair has one unit");
 	CHECK(mcc_set_mac(1, 2, 1, grp_mac, all48, NULL) == 0, "bytes beside bytes goes in");
 	CHECK(mcc_set_mac(2, 2, 0, grp_mac, all48, NULL) == 0, "frames in the next pair goes in");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == 1U, "pair 0 bytes, pair 1 frames");
-	odi_sw_mc_count_release();
-	probe_active = 1;
-	CHECK(mcc_set_mac(0, 2, 1, grp_mac, all48, NULL) == -16,
-	      "nothing goes in while an ACL probe is in");
-	CHECK(!odi_sw_mc_count_active(), "and nothing is held");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 1U, "pair 0 bytes, pair 1 frames");
 }
 
 static void test_removal_restores(void)
@@ -446,14 +431,11 @@ static void test_removal_restores(void)
 	unsigned int e0 = ODI_SW_MCC_ENTRY_BASE, e1 = ODI_SW_MCC_ENTRY_BASE + 1, first;
 
 	boot_state();
-	/* The probes' pairs, as a probe run would leave them while in. */
-	odi_sw_log_unit(16, 1);
-	odi_sw_log_unit(30, 1);
 	t2 = reg(0x15010U);
 	t3 = reg(0x15014U);
 	CHECK(mcc_set_mac(0, 2, 1, grp_mac, all48, NULL) == 0, "first");
 	CHECK(mcc_set_mac(1, 2, 1, grp_mac, all48, NULL) == 0, "second, the same pair");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == ((1U << 8) | (1U << 15) | 1U), "pair 0 bytes beside the probes' pairs");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 1U, "pair 0 bytes");
 
 	first = ntw;
 	CHECK(mcc_del(0) == 0, "the first goes");
@@ -461,7 +443,7 @@ static void test_removal_restores(void)
 	      !(tw[first].w0 & (1U << 16)), "valid bit first");
 	CHECK(!matches(e0, &grp_pon), "it matches nothing");
 	CHECK(reg(0x15048U + 4U * e0) == 0x7f, "its class word is back at reset, never zero");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) & 1U, "the pair keeps bytes while the second slot counts");
+	CHECK(reg(MCC_LOG_TYPE_OFF) & 1U, "the pair keeps bytes while the second slot counts");
 	CHECK(reg(0x15010U) != t2, "the template stays while a rule uses it");
 	CHECK(odi_sw_mc_count_active(), "still active");
 	CHECK(mcc_del(0) == 0, "a second delete is harmless");
@@ -469,8 +451,7 @@ static void test_removal_restores(void)
 	CHECK(mcc_del(ODI_SW_MCC_ALL) == 0, "delete all");
 	CHECK(!matches(e1, &grp_pon) && reg(0x15048U + 4U * e1) == 0x7f, "the second is gone");
 	CHECK(reg(0x15010U) == t2 && reg(0x15014U) == t3, "template 1 is as the replay left it");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == ((1U << 8) | (1U << 15)),
-	      "pair 0 back to frames, the probes' pairs untouched");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 0U, "pair 0 back to frames");
 	CHECK(!odi_sw_mc_count_active(), "nothing active");
 	CHECK(reg(0x15040U) == 0xd && reg(0x15044U) == 0xd,
 	      "lookup and permit stay on: they are never taken away");
@@ -482,7 +463,7 @@ static void test_removal_restores(void)
 	odi_sw_mc_count_release();
 	CHECK(!matches(ODI_SW_MCC_ENTRY_BASE + 7, &grp_pon) && !odi_sw_mc_count_active(),
 	      "release takes it out");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == 0 && reg(0x15010U) == 0x0080c101U, "and puts things back");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 0 && reg(0x15010U) == 0x0080c101U, "and puts things back");
 }
 
 static void test_failed_install_rolls_back(void)
@@ -493,7 +474,7 @@ static void test_failed_install_rolls_back(void)
 	CHECK(!slots[0].used && !odi_sw_mc_count_active(), "nothing is held");
 	CHECK(!matches(ODI_SW_MCC_ENTRY_BASE, &grp_pon), "the entry matches nothing");
 	CHECK(reg(0x15048U + 4U * ODI_SW_MCC_ENTRY_BASE) == 0x7f, "its class word is at reset");
-	CHECK(reg(0x15010U) == 0x0080c101U && reg(ODI_SW_LOG_TYPE_OFF) == 0,
+	CHECK(reg(0x15010U) == 0x0080c101U && reg(MCC_LOG_TYPE_OFF) == 0,
 	      "template and LOG_TYPE as left by no rule");
 
 	boot_state();
@@ -501,7 +482,7 @@ static void test_failed_install_rolls_back(void)
 	tw_fail_at = (int)ntw + 3;	/* the second rule's valid write */
 	CHECK(mcc_set_mac(1, 2, 1, grp_mac, all48, NULL) == -110, "second fails");
 	CHECK(slots[0].used && matches(ODI_SW_MCC_ENTRY_BASE, &grp_pon), "the first still counts");
-	CHECK(reg(ODI_SW_LOG_TYPE_OFF) == 1U, "and its pair still counts bytes");
+	CHECK(reg(MCC_LOG_TYPE_OFF) == 1U, "and its pair still counts bytes");
 	CHECK(slot_code(1, 0) == 0x01, "the template stays");
 }
 

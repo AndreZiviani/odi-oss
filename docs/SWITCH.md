@@ -2149,7 +2149,7 @@ With the lease held (`odi_switch_mcast.c`, `ODI_SW_IOC_MC_SNOOP`):
   interval, so every group the host already watches has reported again.
 - **MLD** (`ODI_SW_MC_SNOOP_MLD`, igmpd `-6`, only with the copy). Three
   more rules, ACL entries 9 to 11 on template 2, which no rule here names
-  (the discards are on 5, the probes on 4, the replayed rule on 3; entries 9
+  (the discards are on 5, the replayed rule on 3; entries 9
   to 15 are kept for snooping): slot 0 the EtherType, slot 1 field code
   0x15, the next header behind any IPv6 extension headers (its low octet;
   the traffic class above it is not compared), slot 2 field code 0x40, the
@@ -2195,7 +2195,7 @@ With the lease held (`odi_switch_mcast.c`, `ODI_SW_IOC_MC_SNOOP`):
   lists: `docs/TOOLS.md`, `igmpd`), the lease holds `ODI_SW_MC_SNOOP_TRAP`
   as well, and the same rule's action is "trap" (3 at bits 42:41, no port)
   instead of "mirror": the report reaches the CPU and nothing leaves by the
-  PON, as measured with `diag acl-probe` (below). The match is the copy's,
+  PON, as [measured](#measured-acl-rules). The match is the copy's,
   so the take, like the copy, never sees a frame from the PON. A change of
   mode rewrites the action entry alone. The RX hook marks a frame received
   while the take is on (bit 7 of the second prefix byte), and igmpd sends
@@ -2228,154 +2228,44 @@ and the isolation masks are not touched, and `test/odi_switch_mcast_test.c`
 checks each rule by what it matches (the UNI port and IGMP, or the four MLD
 types, nothing else, the PON least of all).
 
-### ACL probes
+### Measured ACL rules
 
-`diag acl-probe` (`odi_switch_acl_probe.c`, `ODI_SW_IOC_ACL_PROBE`) installs
-rules by hand to measure what this section otherwise takes from another
-implementation: eight slots, ACL entries 88 to 95 on template 4 (slot 0 the
-EtherType, 1 the IPv4 protocol, 2 and 3 the low and high halves of the IPv4
-destination; the snooping copy keeps entry 8 and template 6, the extended
-VLAN discards 16 to 47 and template 5). Slot n counts in log counter
-16 + 2n (`LOG_CNT`, 0x032600 + 4i), and its pair's bit of `LOG_TYPE`
-(0x034008) says frames or bytes. Those two layouts, the action fields (log
-class type at bits 36:35 and counter at 34:30 of the action entry, class
-enable bit 3; trap 3 and mirror 2 at bits 42:41) and the receive reason of a
-frame an ACL rule sends the CPU (128 plus the entry) are another
-implementation's measurements; the probes are how they get checked here.
-`LOG_TYPE` is never read (no read of it has been made on a stick): it has
-two owners, the probes (pairs 8 to 15) and the multicast group counters
-below (pairs 0 to 7), so it is kept as a shadow (`odi_switch_log.c`) in which
-each changes only the bits of its own pairs, and the shadow is written
-whole; the last probe out puts its pairs back to frames and leaves the
-others. The counter itself is read, and a probe reports what it counted as
-the difference from the moment it went in.
+ISP1, 2026-10-25 and 2026-10-26, with hand-installed rules (the first run
+with a `diag acl-probe` that later images no longer have, the second is
+`count-proof.sh`, [below](#multicast-group-counters)):
 
-What a probe may do is narrow. A counting rule applies the log class alone
-(class word 0x08), which leaves the forwarding of the frames to the switch.
-A copy (`mirror`, to the CPU port) or a take (`trap`, no port) matches IGMP
-entering the UNI and nothing else; a rule on the PON port can only count. A
-frame a probe sends the CPU is counted by `odi_omci.c` (an RX hook below the
-IGMP one, registered when the first probe goes in, which counts by receive
-reason and takes nothing), and then goes where it would have gone: from the
-UNI to the net device, and the NIC still drops anything from the PON no hook
-took, so the PON isolation below is unchanged. The probes belong to the open
-file of `/dev/odi_sw` that installed the first one: its close removes them
-all, and another file is refused (EBUSY) until then. Probes and the snooping
-lease exclude each other, since the copy rule and a probe of the same frames
-would decide for each other, and so do probes and the group counters below
-(of two rules that match a frame only the lower entry counts it, and the
-counters sit below the probes). `test/odi_switch_acl_probe_test.c` checks each
-rule by what it matches and decodes its action by bit.
+- **A counting rule counts, on the UNI and on the PON, and leaves
+  forwarding alone.** Its action is the log class alone (class word 0x08):
+  type 1 at bits 36:35 of the action entry, the counter at bits 34:30.
+- **A log counter is free-running**, not cleared by a read. There are 32,
+  `LOG_CNT` at 0x032600 + 4i. `LOG_TYPE`
+  (0x034008) switches a pair of counters to bytes, and a byte count includes
+  the FCS: 64 bytes a frame counted, 60 received by the CPU (untagged).
+- **A copy (`mirror`, 2 at bits 42:41 of the action) of the UNI IGMP
+  reaches the CPU once a frame and still goes on.** 32 counted, 32 at the
+  CPU with the receive reason 128 plus the entry and source port 0, and 32
+  multicast frames out of the PON. The snooping copy is this rule.
+- **A trap (3, no port) takes the UNI IGMP to the CPU and nowhere else.** 32
+  frames at the CPU, none out of the PON. The take is this rule.
+- **Nothing from the PON reached the CPU** in the first run: `rx_pon` equalled
+  the OMCI frames delivered, and `rx_pon_dropped` stayed 0.
 
-`tools/mcast-probe/mcast-probe.sh` runs the measurements below on a stick as
-one nohup script: counting windows on both ports, the same in bytes, two
-identical rules, a copy and a take of the UNI IGMP, and a static row for a
-test group naming port 1 alone. The UNI half needs IGMP and multicast from
-the host; the script header has the loop to run on the host beside it. It
-writes no flash and nothing of the boot slots, and every way out (end, a
-signal, the holder of the probes ending) leaves the switch as found;
-`test/mcast_probe_test.sh` runs it against stubs and kills it both ways.
-
-#### What is not known
-
-The copy rule follows another implementation's decoded layout and the one
-rule the stock replay writes; the probe run below copied the host IGMP to
-the CPU with it, but no frame has been matched against a static multicast
-row yet (the row layout was
-checked by reading it back, `docs/KERNEL.md`). Whether the lookup is keyed
-on the MAC or on the group address follows `L2_LOOKUP_SETUP` bit 23, which
-reads 0 here (MAC); another implementation measured the MAC-keyed row
-steering the frames. The probe run answers these, window by window:
-
-- **Does the OLT's IGMP reach the ONU, and how often?** `count`, PON in,
-  IGMP: the general queries a receive-only path to the CPU would see.
-  (The VLAN they arrive in is not counted yet.)
-- **How much other IPv4 multicast enters by the PON?** `count`, PON in,
-  other IPv4 multicast; against `MIB port 2 in multicast`.
-- **Does a counting rule leave forwarding alone?** `count`: the UNI IGMP and
-  multicast are counted while `MIB port 2 out multicast` keeps moving, the
-  PON's while `MIB port 0 out multicast` does.
-- **Is a log counter free-running, not cleared by a read?** Every count is
-  read again a second after the window: a cleared counter would read low.
-- **Does `LOG_TYPE` switch a pair to bytes, and what does a byte count
-  include?** `bytes`, against the frame rates of `count`; and `trap`, whose
-  rule counts bytes while the CPU sums the length of each frame it gets
-  (the difference a frame says whether the switch counts the FCS, and a
-  tag the NIC takes off).
-- **When two rules match the same frame, does only the lower entry count?**
-  `overlap`: entry 88 should count, entry 89 not.
-- **Does a copy of the UNI IGMP reach the CPU once a frame, with reason 128
-  plus the entry and source port 0, and still reach the PON?** `mirror`:
-  `cpu` equal to the count, `cpu_ports` 0x1, nothing by another reason, and
-  `MIB port 2 out multicast` at the rate of `count`. This is the mechanism
-  of the snooping copy, without igmpd.
-- **Does a take reach the CPU and nothing else?** `trap`: `cpu` frames at
-  the IGMP rate, and `MIB port 2 out multicast` lower than in `count` by
-  that rate.
-- **Does a static row keyed on the group MAC (SVL, filtering id 0) steer an
-  untagged frame from the UNI?** `row`: with the row naming port 1 alone,
-  the frames to the group stop reaching the PON (`MIB port 2 out
-  multicast` lower than in `count` by their rate). A tagged frame is the
-  same run with the host loop on a VLAN interface.
-- **Does anything from the PON reach the CPU meanwhile?** `isolation`:
-  `rx_pon_dropped` stays 0.
-
-Not answered by a run on a line without IPTV: the OLT's stream on its
-multicast GEM port, the PON drop with a real stream, the tags on the fibre,
-and igmpd's own delivery path (the run does not start it). Those are what a
-first run with a real stream has to check, with `diag l2-table get all`, the
-port counters (`diag mib dump counter port all`, ports 0 and 2) and
-`/proc/odi_omci` (`igmp_delivered`, `igmp_dropped`).
-
-#### Measured on a stick
-
-ISP1, one run of `tools/mcast-probe/mcast-probe.sh` (848 s, windows as in
-the script), on an image with this tree's probes. The line carries no IPTV,
-and the OLT sent no IGMP during the run. The host sent its IGMP (80 reports
-in the 300 s count window); the multicast it was meant to send to the test
-group never left it, so no frame to the group entered the UNI. The run
-ended with every probe and the test row removed.
-
-What is now known:
-
-- **A counting rule counts and leaves forwarding alone.** The 80 reports
-  from the host were counted on the UNI, and the PON sent out 80
-  multicast frames in the same window (`MIB port 2 out multicast`).
-- **A log counter is free-running.** Every count read the same a second
-  later, with no traffic between.
-- **`LOG_TYPE` switches a pair to bytes, and a byte count includes the
-  FCS.** The same reports counted 2048 bytes for 32 frames, 64 bytes a
-  frame, while the CPU received them as 1920 bytes, 60 a frame: 4 bytes a
-  frame more on the switch, the FCS (untagged frames).
-- **A copy (`mirror`) of the UNI IGMP reaches the CPU once a frame and still
-  goes on.** 32 counted, 32 at the CPU, all with the receive reason 128 plus
-  the entry and source port 0, none by another reason, and 32 multicast
-  frames out of the PON. This is the mechanism the snooping copy uses.
-- **A trap takes the UNI IGMP to the CPU and nowhere else.** 32 frames at
-  the CPU by the rule's reason, and no multicast frame out of the PON in that
-  window. Upstream tag control by trap and re-send can rest on this.
-- **Nothing from the PON reached the CPU.** Over the run `rx_pon` (55)
-  equals the OMCI frames delivered (55), and `rx_pon_dropped` stayed 0.
-
-What is still not known, and why:
+What is still not known:
 
 - **Whether the OLT's IGMP reaches the ONU, and in which VLAN.** None
   arrived: this OLT does not query a line without IPTV.
-- **Whether a counting rule counts on the PON ingress.** The two PON rules
-  counted 0 while the PON received 237 multicast frames
-  (`MIB port 2 in multicast`, all flooded to the UNI). With no IPv4
-  multicast counted on the UNI either, those were most likely IPv6 or
-  non-IP multicast, which the rules do not match; a PON rule that counts
-  nothing at all would read the same. A line with IPTV, or any IPv4
-  multicast from the OLT, settles it.
-- **Whether only the lower of two matching entries counts.** `overlap` ran
-  on the PON ingress and saw no frame.
+- **Whether only the lower of two matching entries counts.** Two identical
+  `diag mc-count` rules answer it.
 - **Whether a static row keyed on the group MAC steers a frame.** The row
-  went in (`01:00:5E:7F:4D:01`, SVL, port 1 alone, read back) but no frame
-  to the group came from the host. A second run with a sender that works,
-  untagged and then tagged, answers it.
-- Everything a real stream decides (the stream on its multicast GEM port,
-  the PON drop, tags on the fibre), and igmpd's own delivery path, as above.
+  layout was checked by reading it back (`docs/KERNEL.md`), and
+  `L2_LOOKUP_SETUP` bit 23 reads 0 here (lookup by MAC); another
+  implementation measured the MAC-keyed row steering the frames.
+  `igmpd -w -j <group> -p 0x2` with the host sending to the group, and the
+  port 2 out multicast counter, answer it.
+- Everything a real stream decides: the stream on its multicast GEM port,
+  the PON drop, the tags on the fibre, and igmpd's own delivery path. Look
+  at `diag l2-table get all`, `diag mib dump counter port all` (ports 0 and 2)
+  and `/proc/odi_omci` (`igmp_delivered`, `igmp_dropped`).
 
 ### Multicast group counters
 
@@ -2386,47 +2276,45 @@ its alarm 0 and the bandwidth of ME 311 (`docs/TOOLS.md`, `igmpd`).
 
 | | |
 |---|---|
-| entries | 48 to 63, one rule a slot (64 to 79 kept for more); below the probes (88 to 95), above the extended VLAN discards (16 to 47) |
+| entries | 48 to 63, one rule a slot (64 to 79 kept for more); above the extended VLAN discards (16 to 47) |
 | template | 1: slots 0 to 2 the destination MAC (codes 0x01, 0x02, 0x03, bits 15:0 first), 3 the EtherType, 4 and 5 the IPv4 destination (0x12, 0x13); 6 and 7 nothing. The module-load replay writes codes into template 1, but no rule uses it (the tables are emptied at boot and the replayed rule is entry 1 on template 3); its words are saved with the first rule and put back with the last |
 | counters | slot n counts in log counter n, so the slots own pairs 0 to 7 of `LOG_TYPE`; slots 2k and 2k + 1 share a unit |
 | action | the log class alone (class word 0x08): a frame is forwarded exactly as without the rule |
 | match | a MAC under a mask (igmpd: the group MAC, whole), or EtherType 0x0800 and an IPv4 prefix |
 | the count | 32 bits in the switch, folded into 64 by the kernel on every read (a byte counter wraps in 13.8 s at the full downstream rate; igmpd reads each second) |
-| hold | the open file of `/dev/odi_sw` that installed the first: its close removes them all; the probes and these exclude each other |
+| hold | the open file of `/dev/odi_sw` that installed the first: its close removes them all |
 
 The ACL map, then: entry 1 and template 3 the module-load replay, entries 6
 and 7 and template 0 the management VLAN ([The management
 VLAN](#the-management-vlan)), entry 8 and template 6 the snooping copy
 (entries 9 to 11 and template 2 its MLD rules), entries 16 to 47 and template 5 the
-extended VLAN discards, entries 48 to 63 and template 1 these counters,
-entries 88 to 95 and template 4 the probes; log counters 0 to 15 these, 16
-to 31 the probes. `test/odi_switch_mc_count_test.c` checks each rule by what
-it matches, its action by bit, the folded total and the shared `LOG_TYPE`.
+extended VLAN discards, entries 48 to 63, template 1 and log counters 0 to 15 these. Entries 64 to
+95, template 4 and log counters 16 to 31 are free.
+`test/odi_switch_mc_count_test.c` checks each rule by what
+it matches, its action by bit and the folded total.
 
-What is not known, and how to find out. Two facts these rest on have not
-been measured on a stick: that a rule on the PON ingress counts at all (the
-probe run saw the two PON rules count nothing while the port received 237
-multicast frames, most likely not IPv4), and the order of the three MAC
-codes (taken from another open implementation's reading, by analogy with the
-IPv4 halves). Until both are, igmpd treats a counter that never grew as
-unknown, never as a lost group, so a stick on which neither holds tells the
-OLT nothing wrong. `tools/mcast-probe/count-proof.sh` settles both, on a line
-without IPTV, in one nohup script with its own restore (about 18 minutes; it
-refuses to run beside igmpd):
+Measured on ISP1, 2026-10-26, by `tools/mcast-probe/count-proof.sh` (one
+nohup script with its own restore, about 18 minutes, on a line without
+IPTV; it refuses to run beside igmpd). It can be run again on another line:
 
 - **pon**: every group-addressed frame entering the PON in three rules that
-  cannot overlap (33:33/16, first octet 01, broadcast), against `MIB port 2
-  in multicast` plus `in broadcast`. PASS is the counted sum within 5 % (or
-  3 frames) of the MIB, over at least 10 frames.
-- **ra**: 33:33:00:00:00:01 alone (router advertisements and MLD queries)
-  and 224.0.0.x, the multicast every line carries by itself.
-- **bytes**: the pon rules counting bytes; bytes a frame between 64 and
-  1522 says the unit igmpd uses works on the PON.
-- **ip**: an IPv4 rule for 224.0.0.0/4, the kind the probes ran.
-- **uni** and **uni-ip**: the test group the host sends to (the loop is in
-  the script header), by its exact MAC and then by its IPv4 address. Equal
-  rates are the MAC field order proved; the IPv4 rule counting and the MAC
-  rule not is the order wrong.
+  cannot overlap (33:33/16, first octet 01, broadcast) counted 1149 frames,
+  and `MIB port 2 in multicast` plus `in broadcast` grew by 1149. A rule on
+  the PON ingress counts.
+- **ra**: 33:33:00:00:00:01 alone counted 216 frames.
+- **bytes**: the pon rules counting bytes gave 119.6 bytes a frame, so the
+  unit igmpd uses works on the PON.
+- **ip**: an IPv4 rule for 224.0.0.0/4 counted 0, and so did the
+  01:00:5e MAC prefix: that line carries no IPv4 multicast.
+- **uni** and **uni-ip**: the test group the host sent to counted by its
+  exact MAC equalled `MIB port 0 in multicast` (180 frames), and the IPv4
+  rule for the same group counted 194 in a window of the same length: the
+  order of the MAC codes is right.
+- With the rules in, forwarding was untouched: `MIB port 0 out multicast`
+  grew by the 288 IPv6 multicast frames the PON received.
+
+igmpd still treats a counter that never grew as unknown, never as a lost
+group.
 
 ## PON port isolation
 
@@ -2682,7 +2570,7 @@ provisioning drives writes entries 0 to 7 or template 0: cmd 51 writes the
 classifier rows, VLAN rows 2 to 4094 (the management one too, see [The VLAN
 row](#the-vlan-row)), the egress tag modes and the discards
 (16 to 47, template 5); snooping writes 8 to 11 and templates 6 and 2, the
-group counters 48 to 63 and template 1, the probes 88 to 95 and template 4.
+group counters 48 to 63 and template 1.
 The boot empties the ACL tables (the platform step) and replays entry 1;
 `odi_switch_boot_init()` then writes the management rules again from the
 parameter, which `network.sh` set before, so they are in before omcid
@@ -2730,11 +2618,10 @@ first frame the trap hands the CPU is already answered tagged. A row that
 cannot be read or written keeps the rules out, as an ACL write that fails
 does.
 
-**Entry 7 is not measured.** Whether an ACL rule on the PON ingress matches
-at all is open here (the probe run in [ACL probes](#acl-probes) saw two PON
-rules count nothing while the port received multicast, most likely not
-IPv4), and no line here sends a frame of the management VID from the OLT.
-It rests on another open implementation's measurements, which had an ACL
+**Entry 7 is not measured.** ACL rules on the PON ingress do match
+([measured](#measured-acl-rules)), but only with a counting action so far,
+and no line here sends a frame of the management VID from the OLT.
+The drop rests on another open implementation's measurements, which had an ACL
 drop act on each of the two ports and their own rule keep their management
 VLAN off the PON both ways. If it does not match, a frame of the VID from
 the fibre reaches the router as it would without the rule; the stick

@@ -78,7 +78,7 @@ run() {
 			echo "ifOutBroadcastPkts                 :                       $(cat "$S/p${p}o")"
 			echo "ifOutMulticastPkts                 :                       0"
 		done ;;
-	"acl-probe show"|"mc-count show") echo "slot=$3 entry=0 counter=0 empty" ;;
+	"mc-count show") echo "slot=$3 entry=0 counter=0 empty" ;;
 	esac
 }
 while read -r line; do echo "RTK.0> $line"; run "$line"; done

@@ -36,7 +36,7 @@ static int tw_fail;
 static unsigned int tw_fail_nth, tw_calls;
 /* What the driver says about a teardown write that failed. */
 static unsigned int n_warn;
-#define MC_WARN(fmt, ...) (n_warn++)
+#define ACL_WARN(fmt, ...) (n_warn++)
 
 int odi_switch_table_write(uint32_t table, uint32_t index, const uint32_t *data, uint32_t n)
 {
@@ -155,6 +155,7 @@ static int tx_record(const uint8_t *frame, uint32_t len, uint32_t flow)
 	return tx_rc;
 }
 
+#include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_acl.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_switch_mcast.c"
 
 static int failures;
@@ -531,7 +532,7 @@ static void last_rule(uint32_t **ones, uint32_t **zeros, uint32_t **act)
 }
 
 /* The take: the same rule, whose action is "trap" (3 at bits 42:41) with no
- * port, as diag acl-probe measured it on a stick: the report reaches the CPU
+ * port, as measured on a stick: the report reaches the CPU
  * and nothing leaves by the PON. */
 static void test_trap_rule(void)
 {
@@ -908,7 +909,7 @@ static void test_teardown_failure_warns(void)
 	tw_fail = 1;
 	CHECK(odi_switch_mcast_snoop_set(0) == 0, "the lease is let go");
 	tw_fail = 0;
-	CHECK(n_warn == 3U * 4U, "three warnings for each of the four rules");
+	CHECK(n_warn == 2U * 4U, "two warnings for each of the four rules: the valid bit and the action");
 }
 
 static void test_mld_trap(void)
