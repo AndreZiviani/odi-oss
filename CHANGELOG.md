@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `apply.sh omci` keeps closer to its 20 s wait, and so further from the 25 s
+  after which the web UI gives up: reading the state omcid reports no longer
+  runs `sed` and `head` (four processes in each second of the wait).
+
 - Diagnostics bundle: half a password, serial number or MAC address can no
   longer get through at the point where a log is cut. The bundle masks whole
   values, and a log cut by size began in the middle of a line. That line is
