@@ -2,15 +2,16 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * odi_nic_rx_test.c -- the RX path and the error counters of odi_nic.c.
- * odi_rx_ring(), odi_mib_fold_locked(), odi_mib_fold() and
- * odi_ndo_get_stats64() are the driver text (cut out by the .sh); the kernel
- * calls around them are stubs that count what happened.
+ * odi_rx_ring(), odi_mib_fold_locked(), odi_mib_fold(), odi_poll(),
+ * odi_ndo_open() and odi_ndo_get_stats64() are the driver text (cut out by
+ * the .sh); the kernel calls around them are stubs that count what happened.
  *
  * Covers: a good frame reaches the stack; a frame with a DMA error is
  * dropped and counted, never reaches a hook or the stack, and its buffer
  * goes back to the hardware as it was. The 16-bit hardware counters are
  * summed across a wrap, show on eth0 alone in their own netdev statistic,
- * and are not read with the hardware down.
+ * and are not read with the hardware down. The poll sums them once a jiffy,
+ * and the first open does not count what the registers already hold.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -41,6 +42,7 @@ struct rtnl_link_stats64 {
 };
 struct net_device {
 	struct rtnl_link_stats64 stats;
+	const char *name;
 };
 struct sk_buff {
 	struct net_device *dev;
@@ -67,6 +69,14 @@ static struct {
 	int lock;
 	_Bool tx_up;
 	struct { struct net_device *dev; } ports[1];
+	/* What odi_poll() and odi_ndo_open() touch besides. */
+	unsigned long mib_jiffy;
+	unsigned int napi_polls, irq_entries, tok_irqs, tok_work, tok_idle, backstop_reclaims;
+	unsigned int tok_seen_queued, tx_queued;
+	int irq_requested, irq_storm_tripped, state_dump_fire, rx2_routed;
+	struct { int count; } irq_storm;
+	struct net_device *napi_dev;
+	int napi, state_dump_work;
 } odi;
 
 static u16 regs[0x40];
@@ -109,10 +119,41 @@ static void netif_receive_skb(struct sk_buff *skb)
 	free(skb);
 }
 
+static unsigned long jiffies;
+struct napi_struct { int x; };
+#define odi_tx_reclaim() ((void)0)
+#define napi_complete(n) ((void)(n))
+#define odi_w16(a, v) ((void)0)
+
+static int open_count, odi_irq_log_count;
+#define odi_open_count open_count
+#define atomic_read(v) (*(v))
+#define atomic_inc_return(v) (++*(v))
+#define atomic_dec(v) (--*(v))
+#define ODI_NIC_IRQ_NUM 7
+#define IRQF_SHARED 0
+#define ODI_STATE_DUMP_DELAY_MS 0
+static _Bool odi_nic_omci_ring;
+#define pr_err(...) ((void)0)
+#define odi_rings_alloc(d) ((void)(d), 0)
+#define odi_rings_free(d) ((void)(d))
+#define odi_init_hw(d) ((void)(d))
+#define request_irq(i, h, f, n, p) 0
+#define napi_enable(n) ((void)(n))
+#define odi_start_hw() ((void)0)
+#define odi_rx_multi_apply(on) ((void)(on))
+#define schedule_delayed_work(w, t) ((void)(w))
+#define msecs_to_jiffies(t) (t)
+#define netif_carrier_on(d) ((void)(d))
+#define netif_start_queue(d) ((void)(d))
+#define READ_ONCE(x) (x)
+
 #include "odi_rx_ring.inc"
 #include "odi_mib_fold_locked.inc"
 #include "odi_mib_fold.inc"
 #include "odi_ndo_get_stats64.inc"
+#include "odi_poll.inc"
+#include "odi_ndo_open.inc"
 
 /* Every counter at its own offset, the values apart so a swap shows. */
 static void set_regs(u16 base)
@@ -155,6 +196,44 @@ static void test_counters(void)
 	odi_ndo_get_stats64(&other, &s);
 	CHECK(s.rx_errors == 0 && s.tx_errors == 0 && s.rx_missed_errors == 0,
 	      "another device has no hardware counters");
+}
+
+/* The poll folds by itself, at most once a jiffy: with nothing reading the
+ * statistics the 16-bit registers would wrap unseen.
+ */
+static void test_poll_fold(void)
+{
+	struct napi_struct napi = { 0 };
+	u32 was = odi.mib[ODI_NIC_MIB_RX_NO_DESC];
+
+	jiffies = 1000;
+	regs[ODI_NIC_RX_NO_DESC_CNT] += 7;
+	odi_poll(&napi, 0);
+	CHECK(odi.mib[ODI_NIC_MIB_RX_NO_DESC] == was + 7, "a poll sums the counters");
+	regs[ODI_NIC_RX_NO_DESC_CNT] += 2;
+	odi_poll(&napi, 0);
+	CHECK(odi.mib[ODI_NIC_MIB_RX_NO_DESC] == was + 7, "once a jiffy only");
+	jiffies++;
+	odi_poll(&napi, 0);
+	CHECK(odi.mib[ODI_NIC_MIB_RX_NO_DESC] == was + 9, "and again in the next one");
+}
+
+/* A reopen: the registers hold something else than at the last stop, and
+ * none of it is counted.
+ */
+static void test_open_baseline(void)
+{
+	static struct net_device dev = { .name = "eth0" };
+	u32 was[ODI_NIC_MIB_NUM];
+	unsigned int i;
+
+	odi.tx_up = 0;
+	memcpy(was, odi.mib, sizeof(was));
+	set_regs(0);
+	CHECK(odi_ndo_open(&dev) == 0 && odi.tx_up, "the first open brings the hardware up");
+	odi_mib_fold();
+	for (i = 0; i < ODI_NIC_MIB_NUM; i++)
+		CHECK(odi.mib[i] == was[i], "the registers as they stand at open are not counted");
 }
 
 static struct odi_rx_desc desc[DEPTH];
@@ -205,6 +284,8 @@ int main(void)
 	for (i = 0; i < DEPTH; i++)
 		free(skbs[i]);
 	test_counters();
+	test_poll_fold();
+	test_open_baseline();
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

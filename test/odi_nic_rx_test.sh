@@ -25,7 +25,8 @@ extract() {
 		}' "$SRC"
 }
 
-for f in odi_rx_ring odi_mib_fold_locked odi_mib_fold odi_ndo_get_stats64; do
+for f in odi_rx_ring odi_mib_fold_locked odi_mib_fold odi_ndo_get_stats64 \
+		odi_poll odi_ndo_open; do
 	extract "$f" > "$DIR/$f.inc"
 	[ -s "$DIR/$f.inc" ] || { echo "odi_nic_rx_test: $f not found in odi_nic.c" >&2; exit 1; }
 done
