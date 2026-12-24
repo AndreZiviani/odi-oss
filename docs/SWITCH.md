@@ -182,7 +182,7 @@ the fields it owns. Board ports: UNI 0, PON 2, CPU 3; port 1 is unused.
   and that a key-only delete left a row behind the CPU port in place; the
   stick's pin is such a row. Multicast deletes (igmpd) still send the key
   alone, which was checked on a stick.
-- **acl**: `ACL_PORT_ENABLE`, one bit per port. The `switch` verb clears
+- **acl**: `ACL_PORT_ENABLE`, one bit per port. The `acl` verb clears
   every port; this step turns on the UNI and the PON (`0x5`, the value read
   on the stock stick), two writes, one per port, as the stock module load
   makes them. That is not the final value: the module-load replay, later in

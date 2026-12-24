@@ -331,7 +331,7 @@ static inline uint32_t ODI_SW_SVLAN_UPLINK_PORTS_UPLINK_SET(uint32_t reg, uint32
 /* ---- ACL and classification */
 
 /* ACL_PORT_ENABLE: 0x015040, 4 ports packed 1 bit each. The odi_init
- * "switch" verb clears every port; the platform init turns the UNI and
+ * "acl" verb clears every port; the platform init turns the UNI and
  * the PON back on, and the module-load replay after it leaves 0xf.
  */
 #define ODI_SW_ACL_PORT_ENABLE_OFF	0x15040U
