@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Kernel: reading and clearing a row of the GEM port CAM, the Alloc-ID CAM
+  and the multicast filter is one function instead of nine copies of the
+  same request. The registers written are the same, in the same order.
 - Kernel: the GPON state machine no longer calls five leaves that did
   nothing (laser on/off, start and stop of TO1 and TO2). The timers follow
   the state in `odi_gpon.c` and the TX-disable line follows it in

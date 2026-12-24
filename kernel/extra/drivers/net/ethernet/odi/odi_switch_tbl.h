@@ -38,6 +38,24 @@
 #define ODI_SW_EOPNOTSUPP	(-95)
 #endif
 
+/* One request on a row of the GEM port CAM, the Alloc-ID CAM or the
+ * multicast filter: the control word, the same with REQ set, then DONE
+ * polled. The three control words (ctl_off) have one layout and differ only
+ * in how wide the row is; the caller keeps the row inside its table.
+ * READ sets ROW_VALID in the control word and leaves the row in RDATA.
+ * CLEAR takes no WDATA. A write puts WDATA between the two control writes,
+ * so the two row writes below do it themselves.
+ *
+ * Wait for each request: one still running when the next is written can be
+ * lost, and an Alloc-ID row left valid keeps this ONU answering grants the
+ * OLT may have given another ONU. Returns 0 or -ETIMEDOUT; *ctl, when not
+ * NULL, is the control word the poll last read. The caller holds
+ * odi_switch_dsf_lock.
+ */
+#define ODI_SW_CAM_OP_READ	2U
+#define ODI_SW_CAM_OP_CLEAR	3U
+int odi_switch_cam_request(uint32_t ctl_off, uint32_t row, uint32_t op, uint32_t *ctl);
+
 /* The downstream GEM port CAM: DSF_GEM_CAM_CTL (write, row idx), the GEM
  * port id into DSF_GEM_CAM_WDATA, DSF_GEM_CAM_CTL again with REQ set,
  * poll for DONE, then DSF_GEM_FLOW_TYPE(idx) = traffic_cfg whatever the
