@@ -236,6 +236,50 @@ static void test_simulated_disable(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O1 && line == 0, "simulated: from O1 nothing happens (a dash)");
 }
 
+/* The activation state of every write gpondeact makes to the state register,
+ * in order, the ONU-ID write that follows included.
+ */
+static unsigned int state_writes(struct odi_gpon_fsm *fsm, unsigned int *val, unsigned int max)
+{
+	unsigned int i, n = 0;
+
+	odi_mock.log_n = 0;
+	odi_gpon_verb_deactivate(fsm);
+	for (i = 0; i < odi_mock.log_n; i++)
+		if (odi_mock.log[i].kind == 'W' && odi_mock.log[i].addr == ODI_GPON_DSF_ONU_STATE_OFF && n < max)
+			val[n++] = ODI_GPON_DSF_ONU_STATE_ACTIVATION_STATE_GET(odi_mock.log[i].val);
+	return n;
+}
+
+/* Only O5 passes through O6 on the way to rest. From every other state, the
+ * held O7 included, no write carries anything but the rest state.
+ */
+static void test_deactivate_writes(void)
+{
+	struct odi_gpon_fsm fsm;
+	unsigned int s, i, n, val[8] = { 0 };
+
+	for (s = ODI_GPON_STATE_O1; s <= ODI_GPON_STATE_O7; s++) {
+		setup((enum odi_gpon_state)s, 0, &fsm);
+		n = state_writes(&fsm, val, 8U);
+		i = 0;
+		if (s == ODI_GPON_STATE_O5) {
+			CHECK(n > 1U && val[0] == ODI_GPON_STATE_O6, "gpondeact from O5: O6 first");
+			i = 1;
+		}
+		CHECK(n > i, "gpondeact writes the rest state");
+		for (; i < n; i++)
+			CHECK(val[i] == ODI_GPON_STATE_O1, "gpondeact: then only O1");
+	}
+
+	setup(ODI_GPON_STATE_O5, 1, &fsm);
+	olt_sends(&fsm, 0xff, sn);
+	n = state_writes(&fsm, val, 8U);
+	CHECK(n > 0U, "gpondeact in a held O7 writes the state");
+	for (i = 0; i < n; i++)
+		CHECK(val[i] == ODI_GPON_STATE_O7, "gpondeact in a held O7: only O7");
+}
+
 /* No hook (a build without the board): the hold is kept all the same. */
 static void test_no_hook(void)
 {
@@ -258,6 +302,7 @@ int main(void)
 	test_local_release();
 	test_simulated_disable();
 	test_no_hook();
+	test_deactivate_writes();
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

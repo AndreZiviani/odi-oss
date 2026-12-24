@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Deactivating the ONU (`gpondeact`, also part of re-registration) writes the
+  intermediate state O6 only when the ONU is in O5, as the stock kernel does.
+  Before, it wrote the next state number from any state, so from O7 a value
+  that is no state at all.
 - A received frame that the NIC marks with a DMA error is now dropped, as the
   stock kernel does, and counted: `rx_errors` and `rx_fifo_errors` of `eth0`,
   and `rx_dma_errors` in `/proc/odi_nic`. Before, it went on to the network
