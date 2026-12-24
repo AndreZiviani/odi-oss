@@ -28,6 +28,7 @@ static int ddm_fails;
 static unsigned sent;             /* alarm notifications */
 static uint8_t last_bits, last_seq;
 static uint16_t last_cls;
+static unsigned lines;            /* event=alarm log lines */
 static int bad;
 
 int __wrap_omci_drv_call_quiet(uint32_t cmd, void *buf, uint32_t len)
@@ -56,6 +57,13 @@ void __wrap_frames_note(int dir, const uint8_t *f, uint32_t len)
 	last_cls = nl_get16(f + 4);
 	last_bits = f[8];
 	last_seq = f[39];
+}
+
+void __wrap_ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up)
+{
+	(void)name; (void)up;
+	if (cls == OMCI_ME_ANI_G && inst == ANI_G)
+		lines++;
 }
 
 int __wrap_snapshot_save(void)
@@ -111,7 +119,7 @@ static void fresh(void)
 	put(LINK, "1\n");
 	alarm_mib_reset();
 	ticks(2);
-	sent = 0;
+	sent = lines = 0;
 }
 
 int main(void)
@@ -140,6 +148,7 @@ int main(void)
 	ticks(1);
 	check("a condition that stays 3 s is raised, both alarms in one message",
 	      sent == 1 && last_bits == 0x0a && last_seq == 1);
+	check("one log line for each of the two", lines == 2);
 
 	/* The clear hold, and that it is the shipped 300 s. */
 	tx = TX_OK;
@@ -159,6 +168,7 @@ int main(void)
 		ticks(i % 10 ? 54 : 194);
 	}
 	check("a value that crosses its limit 1000 times is one alarm", sent == 1 && last_bits == 0x04);
+	check("and one log line", lines == 1);
 	ticks(300);
 	check("cleared once it stays back", sent == 2 && last_bits == 0);
 
@@ -235,6 +245,7 @@ int main(void)
 	ticks(1);
 	check("respawn: it clears after a whole hold, with the next sequence number",
 	      sent == 3 && last_bits == 0 && last_seq == 2);
+	check("respawn: a line for the clear only", lines == 3);
 
 	/* What is not held. */
 	fresh();
@@ -252,6 +263,7 @@ int main(void)
 	put(LINK, "1\n");
 	ticks(1);
 	check("and that it is back", sent == 4 && last_bits == 0);
+	check("the alarms that are not held have no log line", lines == 0);
 
 	sys_unlink(GPON);
 	sys_unlink(LINK);

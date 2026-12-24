@@ -134,7 +134,7 @@ $(BUILD)/mib_sync_test: ../test/mib_sync_test.c $(filter-out $(BUILD)/main.o,$(O
 
 # The hold of the measured alarms, second by second with no clock.
 $(BUILD)/alarm_hold_test: ../test/alarm_hold_test.c $(filter-out $(BUILD)/main.o,$(OBJS))
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=omci_drv_call_quiet -Wl,--wrap=frames_note -Wl,--wrap=snapshot_save -I. -o $@ $^
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=omci_drv_call_quiet -Wl,--wrap=frames_note -Wl,--wrap=ev_alarm -Wl,--wrap=snapshot_save -I. -o $@ $^
 
 $(BUILD)/omci_mib.o: ../generated/omci_mib.c ../generated/omci_mib.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<

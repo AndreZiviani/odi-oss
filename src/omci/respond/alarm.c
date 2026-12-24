@@ -147,6 +147,7 @@ struct alm {
 	uint8_t bits[ALM_BYTES];
 	uint8_t pending;             /* changed, not yet notified */
 	uint16_t run[HELD_BITS];     /* bit_hold(): evaluations against the bit */
+	uint8_t told;                /* bitmap byte 0 as the OLT was last told */
 };
 
 struct avc {
@@ -304,6 +305,29 @@ static void bit_hold(struct alm *a, unsigned n, int lvl)
 		return;
 	a->run[n] = 0;
 	bit_put(a, n, lvl);
+}
+
+/* The names the held alarms have in the log; the others have none there. */
+static const char *const held_names[HELD_BITS] = {
+	[ALM_ANIG_LOW_RX] = "low_rx_power",
+	[ALM_ANIG_HIGH_RX] = "high_rx_power",
+	[ALM_ANIG_LOW_TX] = "low_tx_power",
+	[ALM_ANIG_HIGH_TX] = "high_tx_power",
+	[ALM_ANIG_BIAS] = "laser_bias",
+};
+
+/* One line per held alarm the notification just sent has changed. The hold
+ * is the limit on them: one alarm makes two lines in 5 minutes at most. */
+static void log_told(struct alm *a)
+{
+	uint8_t moved = (uint8_t)(a->told ^ a->bits[0]);
+
+	a->told = a->bits[0];
+	if (a->cls != OMCI_ME_ANI_G)
+		return;
+	for (unsigned n = 0; n < HELD_BITS; n++)
+		if (held_names[n] && (moved & (0x80u >> n)))
+			ev_alarm(a->cls, a->inst, held_names[n], bit_get(a, n));
 }
 
 /* Every hold starts again: out of O5, and when the bitmaps are made anew. */
@@ -612,6 +636,7 @@ void alarm_init(void)
 			for (unsigned b = 0; b < ALM_BYTES; b++)
 				a->bits[b] = 0;
 			a->pending = 0;
+			a->told = 0;
 		}
 		for (unsigned k = 0; k < sizeof arc_attrs / sizeof arc_attrs[0]; k++)
 			if (arc_attrs[k].cls == cls && arc_n < ARC_MAX) {
@@ -705,6 +730,7 @@ void alarm_mib_reset(void)
 		for (unsigned b = 0; b < ALM_BYTES; b++)
 			alm[i].bits[b] = 0;
 		alm[i].pending = 0;
+		alm[i].told = 0;
 	}
 	holds_restart();
 	for (unsigned i = 0; i < arc_n; i++)
@@ -781,6 +807,7 @@ void alarm_tick(void)
 		alarm_seq = (uint8_t)(alarm_seq == 255 ? 1 : alarm_seq + 1);
 		a->pending = 0;
 		notify_send(16, a->cls, a->inst, body);
+		log_told(a);
 	}
 	/* The bitmaps and the sequence number are part of what a respawned
 	 * omcid resumes (snapshot.c); written after the notification, so one
@@ -833,6 +860,7 @@ void alarm_state_put(const struct alarm_state *s)
 		for (unsigned b = 0; b < ALM_BYTES; b++)
 			alm[i].bits[b] = s->alm[k].bits[b];
 		alm[i].pending = 0;
+		alm[i].told = alm[i].bits[0];
 	}
 	holds_restart();
 	snap_n = s->nsnap < ALM_MAX ? s->nsnap : ALM_MAX;

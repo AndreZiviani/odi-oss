@@ -212,6 +212,12 @@ check "the bias high flag instead: still raised, nothing new sent" "$(count '=> 
 printf '1000 5000 0\n' > /tmp/omcid-ddm
 need "$log" "^$(alarm 0107 8001 30 03)" 10
 check "no flag: alarm 6 cleared" "$(count "$(alarm 0107 8001 30 03)")" "1"
+# One log line per optical alarm raised or cleared at the OLT, in the order of
+# the changes above, none for SF and SD. The clear that ARC silenced has its
+# line when the next bitmap, the one of SF and SD, tells the OLT of it.
+check "the optical alarms sent are in the log, once each" \
+      "$(sed -n 's/^event=alarm class=263 inst=32769 alarm=//p' "$log" | tr '\n' ',')" \
+      "low_rx_power state=raised,low_tx_power state=raised,low_tx_power state=cleared,low_rx_power state=cleared,low_rx_power state=raised,low_rx_power state=cleared,laser_bias state=raised,laser_bias state=cleared,"
 
 # Not O5: nothing is sent, the link goes unreported. Back in O5 the standing
 # LAN-LOS is declared; the operational state that moved meanwhile is taken

@@ -660,6 +660,8 @@ void ev_mgmt_vlan(unsigned vid, const char *action);
 extern const char *mgmt_param_dir;
 /* The VID of the management VLAN a service of the OLT holds out, 0 for none. */
 unsigned mgmt_vlan_clash(void);
+/* A measured alarm of the ANI-G the OLT was just told of (alarm.c). */
+void ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up);
 void ev_tick(void);
 
 /* ------------------------------------------- alarms and AVCs (alarm.c)

@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a log line when one of the held optical alarms is sent to the OLT,
+  `event=alarm class=263 inst=32769 alarm=high_tx_power state=raised`, and
+  one when it is cleared; the hold keeps a value at its limit to two lines in
+  5 minutes. `SUMMARY.txt` of the diagnostics bundle adds the raised ones to
+  the optics line, when there are any. Refs #669.
+
 - OMCI: an optical value that sits at its alarm limit no longer sends the OLT
   a message each time it crosses it. The low and high power alarms and the
   laser bias alarm of the ANI-G are raised when the condition has stayed for

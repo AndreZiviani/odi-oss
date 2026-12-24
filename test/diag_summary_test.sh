@@ -131,6 +131,19 @@ has "$out" "rx dropped     : length 0  devid 0  crc 2  (trailer odd, answered: 0
 has "$out" "mib sync       : 184  (pon/omcli_state.txt)" "the MIB data sync"
 has "$out" "unknown MEs    : 2 first requests logged  (syslog.txt; log/omcid-unknown.txt has the list)" "unknown MEs counted"
 has "$out" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA, 3.17 V  (pon/diag.txt)" "the optics"
+grep -q 'alarms sent' "$out" && no "no alarm in the log: the optics line says none" "$(cat "$out")" ||
+	ok "no alarm in the log: the optics line says none"
+cp "$D/syslog.txt" "$T/syslog.keep"
+cat >> "$D/syslog.txt" <<'EOF'
+Jan  1 00:10:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised
+Jan  1 00:20:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=cleared
+Jan  1 00:30:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised
+Jan  1 00:30:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=laser_bias state=raised
+EOF
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA, 3.17 V  (pon/diag.txt); alarms sent to the OLT: high_tx_power 2, laser_bias 1  (syslog.txt)" \
+	"the optical alarms sent to the OLT, raised ones counted"
+cp "$T/syslog.keep" "$D/syslog.txt"
 has "$out" "previous boot  : ended by wdt_userland  (ramlog_prev.txt)" "the previous boot reason"
 has "$out" "boot count     : boot=1 short_before=0 limit=5 wdt_before=0 wdt_limit=3 prev=wdt_userland uptime=5  (dmesg.txt)" "the boot count line"
 has "$out" "failed steps   : module/a0.txt (rc 1)  (MANIFEST.txt)" "failed steps: a number other than 0, not a dash"
