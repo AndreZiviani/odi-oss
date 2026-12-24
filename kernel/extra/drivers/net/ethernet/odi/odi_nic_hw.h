@@ -620,16 +620,4 @@ static inline int odi_desc_aligned(const void *virt, uint32_t dma_addr)
 	return !((uintptr_t)virt % ODI_DESC_ALIGN) && !(dma_addr % ODI_DESC_ALIGN);
 }
 
-/* ---- The parking ring --------------------------------------------------
- *
- * A two-descriptor ring the CPU owns. It is allocated and given to no
- * register: with MULTI_RX clear the engine runs ring 1 only.
- */
-#define ODI_NIC_RX_PARK_DEPTH		2U
-/* The parking ring's allocation: the descriptors at 0, the buffer they
- * point at from ODI_NIC_PARK_BUF_OFF, as large as any RX buffer.
- */
-#define ODI_NIC_PARK_BUF_OFF		256U
-#define ODI_NIC_PARK_ALLOC		(ODI_NIC_PARK_BUF_OFF + 2048U)
-
 #endif /* ODI_NIC_HW_H */

@@ -176,13 +176,6 @@ struct odi_nic {
 	u32 rx_split_dropped;
 	u32 rx_dma_errors;	/* frames dropped for ODI_RXD_BIT24 */
 
-	/* The parking ring (odi_nic_hw.h, "The parking ring"): two
-	 * descriptors the CPU owns, and a buffer they point at so that even a
-	 * stray engine write lands in memory of ours. No register points at it.
-	 */
-	struct odi_rx_desc *park;
-	dma_addr_t park_dma;
-
 	/* The hardware error counters (odi_nic_hw.h, ODI_NIC_MIB_*), summed
 	 * from their 16-bit registers by odi_mib_fold(), under lock;
 	 * mib_jiffy keeps the poll to one fold a jiffy.
@@ -386,25 +379,6 @@ static int odi_rings_alloc(struct device *dev)
 		odi.rx_ring[i].opts3 = 0;
 	}
 
-	/* The parking ring and its buffer, one coherent page: the
-	 * descriptors zeroed (CPU-owned, so the engine never writes them),
-	 * the last one marked as the end of the ring.
-	 */
-	odi.park = dma_alloc_coherent(dev, ODI_NIC_PARK_ALLOC, &odi.park_dma, GFP_KERNEL);
-	if (!odi.park)
-		return -ENOMEM;
-	if (!odi_desc_aligned(odi.park, (u32)odi.park_dma)) {
-		pr_err(DRV_NAME ": parking ring not %u-byte aligned (virt %p dma 0x%08x)\n",
-		       ODI_DESC_ALIGN, odi.park, (u32)odi.park_dma);
-		return -EFAULT;
-	}
-	for (i = 0; i < ODI_NIC_RX_PARK_DEPTH; i++) {
-		odi.park[i].addr = (u32)odi.park_dma + ODI_NIC_PARK_BUF_OFF;
-		odi.park[i].opts1 = (i == ODI_NIC_RX_PARK_DEPTH - 1) ? ODI_RXD_WRAP : 0;
-		odi.park[i].opts2 = 0;
-		odi.park[i].opts3 = 0;
-	}
-
 	odi.tx_ring = dma_alloc_coherent(dev, tx_sz, &odi.tx_ring_dma, GFP_KERNEL);
 	odi.tx_buf = kcalloc(ODI_TX_RING_DEPTH, sizeof(*odi.tx_buf), GFP_KERNEL);
 	odi.tx_dma = kcalloc(ODI_TX_RING_DEPTH, sizeof(*odi.tx_dma), GFP_KERNEL);
@@ -457,9 +431,6 @@ static void odi_rings_free(struct device *dev)
 		dma_free_coherent(dev, sizeof(struct odi_rx_desc) * ODI_RX_RING_DEPTH,
 				   odi.rx_ring, odi.rx_ring_dma);
 	odi.rx_ring = NULL;
-	if (odi.park)
-		dma_free_coherent(dev, ODI_NIC_PARK_ALLOC, odi.park, odi.park_dma);
-	odi.park = NULL;
 	if (odi.tx_buf) {
 		for (i = 0; i < ODI_TX_RING_DEPTH; i++) {
 			if (!odi.tx_buf[i])
@@ -1527,11 +1498,6 @@ static int __init odi_nic_init(void)
 	BUILD_BUG_ON(ODI_RX_RING_DEPTH > 256);
 	BUILD_BUG_ON(ODI_NIC_FC_OFF > 255 || ODI_NIC_FC_OFF >= ODI_RX_RING_DEPTH);
 	BUILD_BUG_ON(ODI_NIC_FC_ON >= ODI_NIC_FC_OFF);
-	/* The parking ring: its descriptors before its buffer, the buffer as
-	 * large as any RX buffer.
-	 */
-	BUILD_BUG_ON(ODI_NIC_RX_PARK_DEPTH * sizeof(struct odi_rx_desc) > ODI_NIC_PARK_BUF_OFF);
-	BUILD_BUG_ON(ODI_NIC_PARK_ALLOC - ODI_NIC_PARK_BUF_OFF < ODI_NIC_RX_ALLOC);
 
 	odi_mmio = ioremap(CPHYSADDR(ODI_NIC_MMIO_BASE), ODI_NIC_MMIO_SIZE);
 	if (!odi_mmio) {
