@@ -78,7 +78,7 @@
 /* The MLD rules: entries 9 to 11 (of the 9 to 15 kept for snooping), ahead
  * of every other rule but the IGMP one (the lowest matching entry decides),
  * on template 2, which no rule here names (the extended VLAN discards are on
- * 5, the ACL probes on 4, the replayed rule on 3). Template 2 compares the
+ * 5, the replayed rule on 3). Template 2 compares the
  * EtherType, the IPv6 next header behind any extension headers, and the
  * window of user field selector 0, pointed at the start of the IPv6 payload:
  * the type and code of an ICMPv6 message. Both field codes and the

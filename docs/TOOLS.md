@@ -932,10 +932,9 @@ grown since it went in and then stood still for 10 s is **lost**, and flows
 again the second it grows; the log says both (`lost: 239.1.1.1: nothing
 arrived for 10 s`, `flowing again: 239.1.1.1`). A counter that has never
 grown says nothing: that group is **unknown**, never lost, and so is a group
-past the sixteenth MAC. That a counter on the PON ingress counts at all has
-not been measured on a stick yet (`docs/SWITCH.md`, "Multicast group
-counters"); until it is, a stick on which it does not reads every group as
-unknown, and the OLT is told nothing wrong. `/var/run/odi-mcast.meter`, a
+past the sixteenth MAC. That a counter on the PON ingress counts was measured
+on one line (`docs/SWITCH.md`, "Multicast group counters"); a stick on which
+it does not reads every group as unknown, and the OLT is told nothing wrong. `/var/run/odi-mcast.meter`, a
 file per group, has what omcid answers from it:
 
     bps=1500
@@ -1039,13 +1038,6 @@ reference; the commands:
     l2-table get index <index>        one row by number, with its raw words
     register get <address> <words>    switch-core register read
     register set <address> <value>    switch-core register write
-    acl-probe count|bytes <slot> port <port> proto <proto>
-    acl-probe count|bytes <slot> port <port> group <group> <length>
-                                      count IPv4 entering port 0 (UNI) or 2 (PON)
-    acl-probe mirror|trap <slot> igmp [bytes]
-                                      the UNI IGMP copied or taken to the CPU
-    acl-probe show <slot>             a probe, its count, what reached the CPU
-    acl-probe delete <slot>|all       remove probes
     mc-count frames|bytes <slot> pon|uni mac <high> <low> <length>
     mc-count frames|bytes <slot> pon|uni ipv4 <address> <length>
                                       count a multicast destination entering
@@ -1112,27 +1104,15 @@ rcS and network.sh. `register set` writes the switch core
 directly: it is how rcS and network.sh program the optics and the host
 SerDes, and a wrong value there can take the host link away.
 
-`acl-probe` is for measuring the switch, and nothing in the image runs it.
-It installs one of eight ACL rules (entries 88 to 95) that counts the IPv4
-frames of one protocol, or to one address prefix, entering the UNI or the
-PON, in frames or bytes, without changing where they go; or that copies
-(`mirror`) or takes (`trap`) the IGMP entering the UNI to the CPU. It
-refuses anything else to the CPU, and anything at all from the PON to the
-CPU. The rules belong to the diag process that installed the first one and
-go when it exits, so they are installed and read from one diag fed on
-stdin; `show` works from any process. It refuses while igmpd holds its
-snooping lease, and igmpd is refused while probes are in.
-`tools/mcast-probe/mcast-probe.sh` runs the measurements
-(`docs/SWITCH.md`, "Multicast").
-
 `mc-count` installs by hand the counters igmpd meters its groups with: one of
 sixteen ACL rules (entries 48 to 63) counting, in frames or in bytes, what
 enters the PON or the UNI to a destination MAC prefix (the first two octets,
 the last four and a prefix length: `mac 0x3333 0x00000001 48` is
-33:33:00:00:00:01) or to an IPv4 prefix. It only counts. Held like the
-probes, by the diag that installed the first, and the probes and these
-exclude each other; while igmpd meters its groups neither goes in.
-`tools/mcast-probe/count-proof.sh` is the measurement that proves a counter
+33:33:00:00:00:01) or to an IPv4 prefix. It only counts. The
+counters belong to the diag process that installed the first one and go when
+it exits, so they are installed and read from one diag fed on stdin; `show`
+works from any process. None goes in while igmpd meters its groups.
+`tools/mcast-probe/count-proof.sh` is the measurement that proved a counter
 on the PON ingress counts (`docs/SWITCH.md`, "Multicast group counters").
 
 ### `i2cget`, `i2cdump`, `i2cset` -- the optics module over I2C
@@ -2313,7 +2293,7 @@ drivers behind them.
 
 | file | read | write |
 |---|---|---|
-| `/dev/odi_sw` | ioctls: registers, MIB counters, DDM, the L2 table, the ACL probes, the multicast group counters (diag, metricsd, igmpd) | register writes (diag), L2 multicast writes, the snooping lease and the group counters (igmpd -w), the ACL probes (diag acl-probe), the group counters (diag mc-count) |
+| `/dev/odi_sw` | ioctls: registers, MIB counters, DDM, the L2 table, the multicast group counters (diag, metricsd, igmpd) | register writes (diag), L2 multicast writes, the snooping lease and the group counters (igmpd -w), the group counters (diag mc-count) |
 | `/proc/odi_gpon/status` | ONU state, `in_state_s <n>` (whole seconds in that state on the monotonic clock, so a wrong wall clock does not move it; any transition restarts it, so in O5 it is the time since the line last came up), `onu_id <n>` (the ONU-ID the OLT assigned, 0 to 253, and 0 is a valid one; `-1` while the ONU holds none, which is outside O4, O5 and O6), the serial number, EqD, the Alloc-IDs the OLT assigned (`alloc_ids`, in CAM row order: the assignment order, a row freed by a deallocation reused first), the GEM ports the downstream path decrypts (`enc_ports <n> <port>...`: each DS slot whose AES bit is set in the hardware, and any port the OLT asked to decrypt that has no slot yet; omcid answers the GEM port network CTP's Encryption state from it), the REI count, the TO1/TO2 expiries, `deact_directed <n>` (the Deactivate_ONU-ID PLOAMs addressed to the ONU-ID the ONU holds, counted since the driver loaded; broadcasts and other ONUs' are not: omcid counts refusals from it), `o7_hold keep <0|1> held <0|1>` (`GPON_KEEP_DISABLE`: the key reached the driver, a kept Emergency Stop is in force), `boot_replay not_run|done|failed <errno>` (the boot replay of `gpon_init.bin`: `failed` while the last boot `gponact` did not complete it, `-5` or `-145` after a GPON table clean that failed, another errno when it was refused before the replay; `docs/SWITCH.md`, "GPON boot init"), the interrupt bookkeeping, `laser on <0|1> ldd_id <id byte, -1 if unread> unverified <0|1>` (the `laser` verb's outcome: `on 0` means the laser was left off and `gponact` is refused, `docs/SETTINGS.md`), `laser_emergency_stop <0|1>` (1 while the OLT holds the ONU in Emergency Stop, O7: the TX-disable line is high and the laser off until the OLT re-enables it, or `gpondeact`/`gponact` or a reboot leaves O7), the last LOS sample, the last Upstream_Overhead and Ranging_Time decoded (`upstream_overhead`, `ranging_time`, with the USF_MIN_RESP_DELAY value and the MULTFRAME/INFRAME written), the last PON-ID since the last loss of signal (`pon_id odn_class <0-7> reach_extender <0|1> tol <n> id <14 hex digits> ms <ms since boot>`, or `pon_id none`: G.984.3 Annex C, sent only by an OLT provisioned to; `odn_class` 0 A, 1 B, 2 B+, 3 C, 4 C+; `reach_extender` 1 when TOL is a reach extender's rather than the OLT's; `tol` the mean launch power in 0.1 dB steps above -30 dBm, so `tol 334` is +3.4 dBm and the path loss is about that less the stick's receive power, 65535 when the OLT does not report it; `id` the PON identifier the operator set), and the live alarm and FEC bits and the alarm and ONU state times (below) | -- |
 | `/proc/odi_gpon/counters` | the sampled GPON link counters (below) | -- |
 | `/proc/odi_gpon/flows` | the sampled per-flow GEM counters, one line per flow OMCI created (below) | -- |
@@ -2652,9 +2632,6 @@ this repository:
 - Killing omcid leaves the OLT unanswered until init has respawned it.
 - `diag register set` and writes to `/proc/odi_init` or `/proc/odi_omci`
   reprogram the hardware under a running stack.
-- `diag acl-probe trap` keeps the IGMP of the host from the OLT while it is
-  in: a line carrying IPTV loses its joins for that long. The counting
-  probes change no forwarding.
 - `igmpd -w` (the daemon or `-j`/`-l`) writes static L2 multicast entries.
   The driver refuses unicast, broadcast and 01:80:c2:00:00:0x addresses, but
   a wrong member mask on a group that carries traffic misforwards it

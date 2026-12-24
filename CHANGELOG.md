@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Removed `diag acl-probe`, its `/dev/odi_sw` request and
+  `tools/mcast-probe/mcast-probe.sh`. They installed test rules by hand to
+  measure what an ACL rule does; those questions are answered
+  (`docs/SWITCH.md`, "Measured ACL rules"), and nothing in the image or the web
+  UI used them. `diag mc-count` still counts frames or bytes to a MAC or an IPv4
+  prefix; counting by IPv4 protocol, and copying or taking the host IGMP by
+  hand, are gone. An older `diag` on this kernel gets an error for it. The docs now
+  also say that a counting rule on the PON port was measured to count.
 - Kernel: reading and clearing a row of the GEM port CAM, the Alloc-ID CAM
   and the multicast filter is one function instead of nine copies of the
   same request. The registers written are the same, in the same order.

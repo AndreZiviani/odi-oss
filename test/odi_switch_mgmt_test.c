@@ -13,7 +13,7 @@
  * last. test/odi_switch_mgmt_row_test.c checks the row itself against the
  * boot sweep and cmd 51.
  *
- * As in odi_switch_acl_probe_test.c, a rule is checked by what it MATCHES:
+ * As in odi_switch_mc_count_test.c, a rule is checked by what it MATCHES:
  * a small matcher built from the plane semantics (ones plane: bits that must
  * be 1, zeros plane: bits that must be 0) is asked about frames, the key
  * built from the field codes the template registers hold; the action entry

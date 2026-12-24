@@ -33,8 +33,7 @@
 # 1, through diag mc-count: rules that count and change the forwarding of no
 # frame. Nothing else: no flash, no config store, no boot slot variable, no
 # service started or stopped, nothing sent, no register read directly. It
-# refuses to run while igmpd runs (it would hold the counters) or while an
-# ACL probe is in.
+# refuses to run while igmpd runs (it would hold the counters).
 #
 # The UNI windows need multicast from the host. Run this beside the script,
 # on the host, on the interface that faces the stick (a Linux host; IFACE
@@ -254,8 +253,8 @@ count bytes 1 pon mac 0x0100 0 8
 window bytes "$BYTES_S"
 clear_counts
 
-# PON, an IPv4 rule for all of 224.0.0.0/4: the kind of rule the probes
-# measured counting nothing on the PON.
+# PON, an IPv4 rule for all of 224.0.0.0/4: 0 on a line that
+# carries no IPv4 multicast.
 count frames 0 pon ipv4 0xe0000000 4
 window ip "$IP_S"
 clear_counts

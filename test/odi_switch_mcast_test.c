@@ -531,7 +531,7 @@ static void last_rule(uint32_t **ones, uint32_t **zeros, uint32_t **act)
 }
 
 /* The take: the same rule, whose action is "trap" (3 at bits 42:41) with no
- * port, as diag acl-probe measured it on a stick: the report reaches the CPU
+ * port, as measured on a stick: the report reaches the CPU
  * and nothing leaves by the PON. */
 static void test_trap_rule(void)
 {

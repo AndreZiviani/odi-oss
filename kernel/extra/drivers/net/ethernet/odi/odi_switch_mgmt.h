@@ -29,7 +29,7 @@
  * NIC (docs/SWITCH.md, "PON port isolation"): the stick stays unreachable
  * from the fibre whatever they do.
  *
- * Plain C with no kernel dependency, like odi_switch_acl_probe.c: the host
+ * Plain C with no kernel dependency: the host
  * test (test/odi_switch_mgmt_test.c) builds it against test/odi_switch_mock.h,
  * and test/odi_switch_mgmt_row_test.c with the switch core and cmd 51.
  * odi_sw_mgmt_apply() is called with odi_switch_lock held.

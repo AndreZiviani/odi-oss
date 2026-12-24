@@ -5,10 +5,9 @@
  * the UNI port (odi_switch_mc_count.h says what they are for and why they
  * may do no more than count).
  *
- * The rule layout is odi_switch_mcast.c's and the action the probes' log
- * class (odi_switch_acl_probe.c has the bit positions, and the probe run of
- * docs/SWITCH.md measured a rule like this counting while the frames went
- * on as before). Template 1 is laid out for both kinds of match:
+ * The rule layout is odi_switch_mcast.c's. The action is the log class alone,
+ * measured counting while the frames went on as before (docs/SWITCH.md,
+ * "Measured ACL rules"). Template 1 is laid out for both kinds of match:
  *
  *   slot 0  destination MAC bits 15:0   (field code 0x01)
  *   slot 1  destination MAC bits 31:16  (0x02)
@@ -20,10 +19,9 @@
  *
  * The three MAC codes are another open implementation's reading ("a MAC
  * address takes three consecutive codes"); that the first holds the low
- * bits follows the IPv4 pair, whose first code is the low half. Neither
- * order has been measured on a stick: count-proof.sh's UNI window, an exact
- * MAC rule on frames the host sends, is the check. A MAC rule compares the
- * three MAC slots alone, so a tagged frame, an IPv6 one and an IPv4 one to
+ * bits follows the IPv4 pair, whose first code is the low half. Both were
+ * measured on a stick by the UNI windows of count-proof.sh. A MAC rule
+ * compares the three MAC slots alone, so a tagged frame, an IPv6 one and an IPv4 one to
  * the same MAC are all counted; an IPv4 rule compares the EtherType and
  * the address.
  */
@@ -34,8 +32,6 @@
 #endif
 
 #include "odi_switch_mc_count.h"
-#include "odi_switch_acl_probe.h"
-#include "odi_switch_log.h"
 #include "odi_switch_mcast.h"
 #include "odi_switch_dal.h"
 #include "odi_switch_hw.h"
@@ -57,6 +53,27 @@ struct mcc_slot {
 static struct mcc_slot slots[ODI_SW_MCC_SLOTS];
 static uint32_t nused;
 static uint32_t saved_tmpl[2];
+
+/* ---- the log counters ----------------------------------------------------- */
+
+/* 32 counters of 32 bits, free-running: a read does not clear them. LOG_TYPE
+ * has a bit a pair of counters (2k, 2k + 1): 1 counts bytes, FCS included, 0
+ * frames. The register is never read, since no read of it has been made on a
+ * stick: a shadow is written whole, and its reset value is taken as 0, frames
+ * everywhere, which is also what is left when the last rule has gone. */
+#define MCC_LOG_CNT(n)		(0x32600U + 4U * (n))
+#define MCC_LOG_TYPE_OFF	0x34008U
+
+static uint32_t log_type;
+
+/* What the pair of `counter` counts from now on: bytes (1) or frames (0). */
+static void mcc_log_unit(uint32_t counter, uint32_t bytes)
+{
+	uint32_t bit = 1U << (counter / 2U);
+
+	log_type = bytes ? log_type | bit : log_type & ~bit;
+	odi_reg_write(MCC_LOG_TYPE_OFF, log_type);
+}
 
 /* ---- template 1 ----------------------------------------------------------- */
 
@@ -181,7 +198,7 @@ static uint32_t mcc_partner(uint32_t n)
 static void mcc_gone(uint32_t n)
 {
 	if (!slots[mcc_partner(n)].used)
-		odi_sw_log_unit(mcc_counter(n), 0);
+		mcc_log_unit(mcc_counter(n), 0);
 	if (!nused)
 		mcc_template_restore();
 }
@@ -211,7 +228,7 @@ static int mcc_install(uint32_t n, struct mcc_slot *s)
 		odi_reg_write(ODI_SW_MC_ACL_PORT_EN_OFF, port_en | pbit);
 
 	/* What the pair counts, before anything can count in it. */
-	odi_sw_log_unit(counter, s->bytes);
+	mcc_log_unit(counter, s->bytes);
 
 	rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, zero, ODI_SW_MC_RULE_WORDS);
 	if (!rc)
@@ -224,7 +241,7 @@ static int mcc_install(uint32_t n, struct mcc_slot *s)
 		odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, MCC_ACT_EN_LOG);
 		/* The counter is never cleared: what the rule counts is the
 		 * difference from here, the last moment before it can match. */
-		s->last = odi_sw_log_read(counter);
+		s->last = odi_reg_read(MCC_LOG_CNT(counter));
 		s->total = 0;
 		rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, ones,
 					    ODI_SW_MC_RULE_WORDS);
@@ -254,7 +271,7 @@ static void mcc_remove(uint32_t n)
  * folded in; two are lost, which a reader avoids by reading often enough. */
 static void mcc_fold(struct mcc_slot *s, uint32_t counter, uint32_t *now)
 {
-	uint32_t w = odi_sw_log_read(counter);
+	uint32_t w = odi_reg_read(MCC_LOG_CNT(counter));
 
 	s->total += (uint32_t)(w - s->last);
 	s->last = w;
@@ -335,7 +352,7 @@ int odi_sw_mc_count_request(struct odi_sw_mc_count *r)
 	if (rc)
 		return rc;
 	p = &slots[mcc_partner(n)];
-	if (s->used || odi_sw_probe_active() || (p->used && p->bytes != r->bytes))
+	if (s->used || (p->used && p->bytes != r->bytes))
 		return MCC_EBUSY;
 	s->port = r->port;
 	s->match = r->match;

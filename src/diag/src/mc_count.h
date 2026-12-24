@@ -3,7 +3,7 @@
 
 /* `mc-count`: hand-installed multicast group counters, the rules igmpd meters
  * its groups with (odi_switch_mc_count.h in the kernel tree has what they
- * match and why they only count). Like the probes, the rules belong to the
+ * match and why they only count). The rules belong to the
  * process that installed the first of them and go when it exits: install
  * and read them from one diag reading its commands from stdin
  * (tools/mcast-probe/count-proof.sh does).

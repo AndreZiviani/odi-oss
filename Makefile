@@ -223,11 +223,9 @@ test-host:
 	bash test/odi_nic_rx_test.sh
 	bash test/odi_switch_test.sh
 	bash test/odi_switch_mcast_test.sh
-	bash test/odi_switch_acl_probe_test.sh
 	bash test/odi_switch_mgmt_test.sh
 	bash test/odi_switch_mgmt_row_test.sh
 	bash test/odi_switch_mc_count_test.sh
-	bash test/mcast_probe_test.sh
 	bash test/count_proof_test.sh
 	bash test/vlan_probe_test.sh
 	bash test/egress_probe_test.sh
@@ -399,7 +397,7 @@ test-qemu:
 # tarball, but under bash rules for shellcheck (it is checked with image/).
 DEVICE_SCRIPTS = rootfs/skeleton/etc/init.d/* rootfs/skeleton/etc/scripts/*.sh \
 	rootfs/skeleton/etc/scripts/flash tools/regdump/dump.sh \
-	tools/mcast-probe/mcast-probe.sh tools/mcast-probe/count-proof.sh \
+	tools/mcast-probe/count-proof.sh \
 	tools/mgmt-vlan/vlan-probe.sh tools/mgmt-vlan/egress-probe.sh \
 	tools/storm-control/storm-probe.sh \
 	test/qemu/diag-stub.sh test/qemu/memhog.sh

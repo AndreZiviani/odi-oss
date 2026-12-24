@@ -93,7 +93,7 @@ static int failed(int rc)
 		break;
 	case -16:
 		out("% busy: the slot is in use, another process holds the counters,\n"
-		    "% an ACL probe is in, or the other slot of the pair counts the\n"
+		    "% or the other slot of the pair counts the\n"
 		    "% other unit (slots 2k and 2k+1 share one)\n");
 		break;
 	case -25:

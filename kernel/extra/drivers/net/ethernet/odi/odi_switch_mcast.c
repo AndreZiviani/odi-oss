@@ -136,9 +136,9 @@ static void mc_rule_planes(uint32_t ones[ODI_SW_MC_RULE_WORDS],
  * (word 1 bits 10:9), 2 meaning "mirror", and its port mask bits 40:37
  * (word 1 bits 8:5): the CPU port, 3, alone. 3 is "trap", with no port:
  * the frame goes to the CPU and nowhere else. Both were measured on a stick
- * with diag acl-probe on the host's IGMP (docs/SWITCH.md, "Measured on a
- * stick"): a mirror reached the CPU and still left by the PON, a trap
- * reached the CPU by the rule's reason and nothing left by the PON.
+ * with the IGMP of the host (docs/SWITCH.md, "Measured ACL rules"): a mirror
+ * reached the CPU and still left by the PON, a trap reached the CPU by the
+ * reason of the rule and nothing left by the PON.
  */
 #define MC_ACT_FWD_MIRROR	2U
 #define MC_ACT_FWD_TRAP		3U
