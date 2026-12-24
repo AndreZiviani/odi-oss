@@ -2130,7 +2130,9 @@ firmware works on the line). `SUMMARY.txt` is the output of
 `diag-summary.sh` on the bundle: image, uptime, slot, identity masked or
 not, the ONU state and its last change with how long ago, how often the
 ONU left O5 in the retained log and why (the `cause` of each `event=onu_state
-from=O5`), LOS and LOF events, the alarms set now, the `mib resets`, `rx
+from=O5`), LOS and LOF events, with `LIGHT BUT NO FRAME SYNC` and the time
+when `alarm_ms lof` is 10 s or more above `alarm_ms los` in
+`/proc/odi_gpon/status`, the alarms set now, the `mib resets`, `rx
 dropped` and `mib sync` lines of `omcli state`, the `event=unknown_me`
 count, the optics (from `pon get transceiver` in `pon/diag.txt`, the reads
 the exporter makes on every scrape), one line for the host link (in

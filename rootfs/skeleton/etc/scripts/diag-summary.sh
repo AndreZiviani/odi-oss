@@ -92,9 +92,25 @@ echo
 
 # The ONU state, and the changes still present in the collected dmesg:
 # "[  123.456] odi_gpon: event=onu_state from=O5 to=O2 ... cause=X side=Y".
+# Light but no frame sync: LOF set while LOS is clear. alarm_ms counts how
+# long each was set since boot, and a dark fibre sets both, so LOF minus LOS
+# is time with light and no sync, never too long. Under 10 s is not said: the
+# short LOF of a boot or of the light coming back is normal.
+nosync=
+if readok pon/odi_gpon-status.txt; then
+	nosync=$(awk '
+	$1 == "alarm_now" { now[$2] = $3 }
+	$1 == "alarm_ms" { ms[$2] = $3 }
+	END {
+		if (!("los" in ms) || !("lof" in ms) || ms["lof"] - ms["los"] < 10000)
+			exit
+		printf "; LIGHT BUT NO FRAME SYNC for at least %d s since boot, ", (ms["lof"] - ms["los"]) / 1000
+		print (now["lof"] == 1 && now["los"] == 0 ? "and now" : "not now") "  (pon/odi_gpon-status.txt)"
+	}' "$d/pon/odi_gpon-status.txt")
+fi
 echo "onu state      : ${state:-$na}${state:+  (pon/odi_gpon-status.txt)}"
 if readok dmesg.txt; then
-	awk -v up="$up" '
+	awk -v up="$up" -v nosync="$nosync" '
 	function field(k,   i) {
 		for (i = 1; i <= NF; i++)
 			if (index($i, k "=") == 1)
@@ -141,14 +157,14 @@ if readok dmesg.txt; then
 			printf "left O5        : %d in retained log: %s  (dmesg.txt)\n", drops, s
 		else
 			print "left O5        : 0 in retained log  (dmesg.txt)"
-		printf "LOS / LOF      : %d / %d in retained log  (dmesg.txt)\n", los, lof
+		printf "LOS / LOF      : %d / %d in retained log  (dmesg.txt)%s\n", los, lof, nosync
 	}' "$d/dmesg.txt"
 else
 	why="no dmesg.txt"
 	[ -f "$d/dmesg.txt" ] && why="the dmesg step failed"
 	echo "last change    : unread ($why)"
 	echo "left O5        : unread"
-	echo "LOS / LOF      : unread"
+	echo "LOS / LOF      : unread$nosync"
 fi
 
 # The GPON alarms set now, from gpon get alarm-status in pon/diag.txt:
