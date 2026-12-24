@@ -1996,6 +1996,18 @@ latched bit can be cleared by the read, so read twice.
 | `CLASSIFY_LAST_HIT_LAYOUT1` 0x16004 | the same for the rows below 128, row in the low bits | measured with one row only: `0x05068341` for row 65; 0 for a hit in row 128. Only `0x1ff` in 0x16000 together with 0 here went with dropped frames |
 | `PORT_DROP_REASON` 0x1c098 | why the switch last dropped or trapped a frame of a port | the codes are not listed here |
 
+`USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
+forced laser bits. Bit 14 (`LASER_FORCED_OFF`) turned the laser off on a
+stick: no transmit power, bias current 0 mA, receive unchanged, and the link
+back about 6 s after the bit was cleared. The firmware does not use it. Bit
+15 (`LASER_FORCED_ON`) must never be set: a stick that lights the fibre blinds
+every ONU on it.
+
+`LANE_RESET`, bit 6 of `HOST_LANE_RESET` (0x2180c), holds the lane digital
+logic in reset while set; setting and clearing it on a Fiber 1G stick
+brought the link down and back. It has not been tried on a silent link, and
+it is not something to run from a diagnosis.
+
 ### Counters read by the bundle
 
 No driver collects these. `diag-bundle.sh` reads them through `diag`, and
@@ -2035,20 +2047,7 @@ words and `SUMMARY.txt` says so when a chip wants corrections.
 A word is asked for by writing its number with bit 16 to `FUSE_READ_CMD` (0x1c)
 and read in bits 15:0 of `FUSE_READ_DATA` (0x20), bit 16 there meaning busy. Bit
 17 of the request is the write enable (stock register table; believed to program
-the word for good): never set it. Only the boot
-steps and the bundle write 0x1c.
-
-`USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
-forced laser bits. Bit 14 (`LASER_FORCED_OFF`) turned the laser off on a
-stick: no transmit power, bias current 0 mA, receive unchanged, and the link
-back about 6 s after the bit was cleared. The firmware does not use it. Bit
-15 (`LASER_FORCED_ON`) must never be set: a stick that lights the fibre blinds
-every ONU on it.
-
-`LANE_RESET`, bit 6 of `HOST_LANE_RESET` (0x2180c), holds the lane digital
-logic in reset while set; setting and clearing it on a Fiber 1G stick
-brought the link down and back. It has not been tried on a silent link, and
-it is not something to run from a diagnosis.
+the word for good): never set it. Only the boot steps and the bundle write 0x1c.
 
 ## Multicast
 
