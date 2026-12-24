@@ -42,7 +42,8 @@
  * multicast filter: the control word, the same with REQ set, then DONE
  * polled. The three control words (ctl_off) have one layout and differ only
  * in how wide the row is; the caller keeps the row inside its table.
- * READ sets ROW_VALID in the control word and leaves the row in RDATA.
+ * After a READ, ROW_VALID in the control word says whether the row holds an
+ * entry, and RDATA has it.
  * CLEAR takes no WDATA. A write puts WDATA between the two control writes,
  * so the two row writes below do it themselves.
  *

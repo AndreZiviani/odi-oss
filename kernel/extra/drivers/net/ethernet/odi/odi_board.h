@@ -100,8 +100,10 @@ void odi_board_laser_get(struct odi_board_laser *out);
  * laser off, so leaving O7 can never light a laser the verb refused, and
  * the verb, run later, keeps the line high while 1 stands. The GPON leaf
  * calls it, with odi_gpon_lock held, on every state it writes
- * (odi_gpon_hw_set_tx_disable()); a repeat writes nothing, and one that
- * failed is tried again at the next state. 0 or the SoC write error.
+ * (odi_gpon_hw_set_tx_disable()); a repeat writes nothing. 0 or the SoC write error.
+ * That error means the SoC window is not mapped, and then the laser verb
+ * failed too, so it cannot leave a lit laser on in O7. (The next state
+ * written tries again, but O7 itself has none until the OLT enable.)
  */
 int odi_board_tx_disable(int disable);
 
