@@ -1056,12 +1056,14 @@ speaks. `HOST_SERDES` picks another:
   host that links in SGMII only does not reach the stick after a fallback
   or in the safe mode; the safe mode keeps the key, so the next boot runs
   `sgmii` again. The boot watch takes bit 17 of 0x214 as the link,
-  which read clear with the host port off. SGMII and Fiber 1G run at the
-  same line rate, and it is not known how the bit reads against a host
-  that negotiates in Fiber 1G and gets no link from this mode: if it reads
-  set, the boot watch does not fall back, and the way in is the safe mode
-  ("Recovery: the safe mode" below). If the link is up and the stick
-  receives nothing from the host, set the host port down and up
+  which read clear with the host port off. The bit says that the host sends
+  a signal the lane can lock to, not that the host accepts the mode: SGMII
+  and Fiber 1G run at the same line rate, and the bit stayed set in a trial
+  against a host port left in Fiber 1G, and against a port set down that
+  keeps its signal on. The boot watch falls back only when the bit is clear,
+  so with a host that sends a signal but gets no link it does not, and the
+  way in is the safe mode ("Recovery: the safe mode" below). If the link is
+  up and the stick receives nothing from the host, set the host port down and up
   (`docs/SWITCH.md`, "A link with no frames").
 
 **What the host reads from the module.** Which EEPROM the host reads
@@ -2191,7 +2193,7 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   (2.5G media converters and a UniFi gateway: `docs/QUALIFICATION.md`), who ran
   its trials and, in #478, the sync bit across link drops (bit 17 of 0x214
   followed the lane). `sgmii` was run by a community reporter, in trials only,
-  on a DFP-34X-2C3: its values are what the stock firmware of that stick
+  on a DFP-34X-2C3, and in one 25 s trial on a DFP-34X-2C2 of ours: its values are what the stock firmware of that stick
   writes, but for 0x21c00 and 0x22e4c, which take the `fiber1g` values. Not run on
   hardware: the safe
   mode with the key set, whether the HSGQ board links in Fiber 1G, and bit 17

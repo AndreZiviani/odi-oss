@@ -12,10 +12,11 @@ listed here.
   DFP-34X-2C3 writes. Start with a trial over ssh,
   `/etc/scripts/host-serdes.sh try sgmii`: it goes back by itself after 120 s
   unless confirmed. A boot that sees no sync in this mode falls back to Fiber
-  1G, as in the other modes; it is not known whether a host that negotiates
-  in Fiber 1G shows as no sync, since both modes run at the same rate. The safe mode runs Fiber 1G for that boot only and
-  keeps this setting, where it removes the other modes, because a host that
-  needs it may have no link in Fiber 1G. With `HOST_PAUSE=1` the PAUSE is
+  1G, as in the other modes; a host that runs Fiber 1G shows as in sync, since
+  both modes run at the same rate, so with it there is no fallback. The safe
+  mode runs Fiber 1G for that boot only and keeps this setting, where it
+  removes the other modes, because a host that needs it may have no link in
+  Fiber 1G. With `HOST_PAUSE=1` the PAUSE is
   forced on in this mode, as in HiSGMII. Trials passed frames on a DFP-34X-2C3
   against a Banana Pi BPI-R4; as a boot setting it has not been run on a
   stick. After the host resets its port, or a reboot, the link can come up
