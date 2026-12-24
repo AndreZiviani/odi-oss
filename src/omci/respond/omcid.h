@@ -544,7 +544,7 @@ int iphost_switch_port(uint16_t id);
 void cli_row(const struct mib_row *r, int secrets);
 void v_banner(const struct omci_class *c);
 int vendor_row_exists(const struct omci_class *c);
-int vendor_row(const struct mib_row *r, const struct omci_class *c);
+int vendor_row(const struct mib_row *r, const struct omci_class *c, int secrets);
 uint32_t cli_mib(void);
 uint32_t cli_flows(void);
 uint32_t cli_caps(void);

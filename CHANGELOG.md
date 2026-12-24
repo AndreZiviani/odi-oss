@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `omcicli mib get 256` no longer prints the LOID and its password in clear.
+  The vendor-shaped dump of ONU-G has its own renderer, which did not mask
+  them; both now show `**` for every byte unless `--secrets` is given, as
+  `docs/TOOLS.md` says and `omcli mib 256` already did.
+
 - VLAN filters from the OLT (class 84): the forward operations that mean "all
   but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
   built as "only the listed ones", so the VLANs the OLT meant to pass were

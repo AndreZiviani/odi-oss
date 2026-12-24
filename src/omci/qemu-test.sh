@@ -1192,6 +1192,17 @@ check "and keeps the operation id readable" \
 out=$($Q cli/build/omcli mib 65530 --secrets 2>&1)
 check "--secrets shows the LOID and the password" \
       "$(echo "$out" | grep -ci -e "$LOIDX" -e "$LPWX")" "2"
+# ONU-G carries the same two as its logical id and password, and has a
+# renderer of its own in the vendor-shaped dump: text, not hex.
+out=$($Q cli/build/omcli mib get 256 --vendor 2>&1)
+check "the vendor-shaped ONU-G dump hides the LOID and the password" \
+      "$(echo "$out" | grep -c -e 'user-one' -e 'pw-current')" "0"
+check "and shows ** for every byte, on the same keys" \
+      "$(echo "$out" | grep -c -e '^LogicalOnuID: \*\{48\}$' -e '^LogicalPassword: \*\{24\}$')" "2"
+check "and keeps the serial number line" "$(echo "$out" | grep -c '^SerialNum: ')" "1"
+out=$($Q cli/build/omcli mib get 256 --vendor --secrets 2>&1)
+check "--secrets shows them there too" \
+      "$(echo "$out" | grep -c -e '^LogicalOnuID: user-one$' -e '^LogicalPassword: pw-current$')" "2"
 omcid_stop "$pid"
 rm -f /var/config/lastgood.xml /var/config/lastgood_hs.xml
 : > /tmp/omcid4.log
