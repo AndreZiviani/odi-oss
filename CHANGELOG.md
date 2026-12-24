@@ -20,6 +20,38 @@ listed here.
   the standard one, and either form undoes the other. The standard message
   (type `0x06`) is unchanged. Never seen on our two lines; host tests only.
 
+- Tests: every switch port counter is now checked against its name, so a
+  wrong row in the driver's table or in the list of names fails
+  `test/odi_reg_test.sh`. The table was right.
+
+- `fwu_starter.sh`: a comment described the time limit of an older web UI. No
+  change in what it does.
+
+- `apply.sh omci` keeps closer to its 20 s wait, and so further from the 25 s
+  after which the web UI gives up: the wait for the outcome no longer runs
+  `sed` and `head` (four processes a second).
+
+- Diagnostics bundle: half a password, serial number or MAC address can no
+  longer get through at the point where a log is cut. The bundle masks whole
+  values, and a log cut by size began in the middle of a line. That line is
+  now left out: in the logs the bundle shortens, in the once-a-minute trim of
+  `/var/log`, and at the two cuts of the previous boot log
+  (`ramlog_prev.txt`; a first page that is not full has no cut and stays
+  whole).
+
+- `gponkeep 0` written by hand while an OLT disable is held no longer leaves
+  the hold in place after the OLT enables the stick again. The hold stays
+  until that enable, as before, and ends with it. `GPON_KEEP_DISABLE` is
+  still off by default.
+
+- The scripts that change the address, the host port or the PON identity no
+  longer wait for ever when their lock cannot be made (`/var/run` full or
+  read-only) or when a dead holder's lock cannot be removed. They try for
+  `LOCK_S` seconds and once more, then say `cannot make the lock` or `busy`
+  and exit 1. The background part of an address or host port trial still
+  tries, once a second between rounds, for as long as its trial runs: giving
+  up would leave the trial in force.
+
 - Diagnostics bundle: it reads the three factory words that say whether the
   chip wants corrections at boot, which the stock firmware applies and this
   image does not. `SUMMARY.txt` says `none asked for`, or `WANTED` when it

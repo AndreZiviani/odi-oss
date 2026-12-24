@@ -1452,14 +1452,15 @@ int odi_gpon_hw_hold_enabled(void)
  * before and after. With the feature on, an entry into O7 that nothing here
  * asked for is the OLT disabling this ONU: hold starts. A leave from O7
  * while held is the OLT enable (this side releases through
- * odi_gpon_hw_hold_set(0) first, so it never gets here): hold ends. With
- * the feature off nothing is read or written.
+ * odi_gpon_hw_hold_set(0) first, so it never gets here): hold ends, also
+ * when the feature was turned off (gponkeep 0) meanwhile. With the feature
+ * off no hold starts.
  */
 enum odi_gpon_hold_change odi_gpon_hw_hold_track(enum odi_gpon_state prev, enum odi_gpon_state now)
 {
-	if (!odi_gpon_hw.hold_keep || prev == now)
+	if (prev == now)
 		return ODI_GPON_HOLD_UNCHANGED;
-	if (now == ODI_GPON_STATE_O7 && !odi_gpon_hw.hold) {
+	if (now == ODI_GPON_STATE_O7 && odi_gpon_hw.hold_keep && !odi_gpon_hw.hold) {
 		odi_gpon_hw.hold = 1;
 		return ODI_GPON_HOLD_RECORDED;
 	}

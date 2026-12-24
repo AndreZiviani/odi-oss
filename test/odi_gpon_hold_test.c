@@ -171,6 +171,22 @@ static void test_olt_enable_releases(void)
 	olt_sends(&fsm, 0xff, sn);
 	CHECK(olt_sends(&fsm, 0x0f, other) == ODI_GPON_HOLD_RELEASED && fsm.state == ODI_GPON_STATE_O2,
 	      "enable-all ends it too");
+
+	/* gponkeep 0 by hand while the disable is held: the hold stays until
+	 * the OLT enables this ONU, and ends then. The next disable is not kept.
+	 */
+	setup(ODI_GPON_STATE_O5, 1, &fsm);
+	olt_sends(&fsm, 0xff, sn);
+	odi_gpon_hw_hold_enable(0);
+	odi_gpon_verb_deactivate(&fsm);
+	odi_gpon_verb_activate(&fsm);
+	CHECK(fsm.state == ODI_GPON_STATE_O7 && odi_gpon_hw_hold_get(), "gponkeep 0 alone does not end a hold");
+	CHECK(olt_sends(&fsm, 0x00, sn) == ODI_GPON_HOLD_RELEASED && !odi_gpon_hw_hold_get(),
+	      "gponkeep 0 during a hold: the OLT enable still ends it");
+	odi_gpon_verb_deactivate(&fsm);
+	CHECK(fsm.state == ODI_GPON_STATE_O1, "and gpondeact goes to O1 again");
+	CHECK(olt_sends(&fsm, 0xff, sn) == ODI_GPON_HOLD_UNCHANGED && !odi_gpon_hw_hold_get(),
+	      "and a later disable starts no hold");
 }
 
 /* The vendor-specific form (type 0x81) starts and ends the hold as the

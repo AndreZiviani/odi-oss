@@ -126,6 +126,79 @@ int main(void)
 	CHECK(odi_sw_mib_get(2, 27, &v64) != 0,
 	      "mib_get refuses etherStatsOctets (27), left unmapped -- ambiguous stock diag dup");
 
+	/* Every counter the driver answers reads the word its name stands for:
+	 * the names in the order of the words of each block, "" for a word with
+	 * no counter. Each word holds its own offset. A 64-bit counter is its low
+	 * word here (the high one is 0) and etherStatsTxOctets is the second name
+	 * of ifOutOctets, checked above. An index with no word is refused.
+	 */
+	{
+		static const struct {
+			uint32_t base;
+			const char *name[26];
+		} blocks[] = {
+			{ ODI_SW_PORT_TX_COUNTERS(1, 0), {
+				"etherStatsTxMulticastPkts", "etherStatsTxBroadcastPkts",
+				"etherStatsTxUndersizePkts", "etherStatsTxOversizePkts",
+				"etherStatsTxPkts64Octets", "etherStatsTxPkts65to127Octets",
+				"etherStatsTxPkts128to255Octets", "etherStatsTxPkts256to511Octets",
+				"etherStatsTxPkts512to1023Octets", "etherStatsTxPkts1024to1518Octets",
+				"ifOutOctets", "",
+				"dot3StatsSingleCollisionFrames", "dot3StatsMultipleCollisionFrames",
+				"dot3StatsDeferredTransmissions", "dot3StatsLateCollisions",
+				"etherStatsCollisions", "dot3StatsExcessiveCollisions",
+				"dot3OutPauseFrames", "ifOutDiscards",
+				"etherStatsTxPkts1519toMaxOctets", "",
+				"dot1dTpPortInDiscards", "ifOutUcastPkts",
+				"ifOutMulticastPkts", "ifOutBroadcastPkts" } },
+			{ ODI_SW_PORT_RX_COUNTERS(1, 0), {
+				"ifInOctets", "",
+				"etherStatsCRCAlignErrors", "dot3StatsSymbolErrors",
+				"dot3InPauseFrames", "dot3ControlInUnknownOpcodes",
+				"etherStatsFragments", "etherStatsJabbers",
+				"ifInUcastPkts", "etherStatsDropEvents",
+				"ifInMulticastPkts", "ifInBroadcastPkts",
+				"etherStatsRxPkts1519toMaxOctets", "",
+				"etherStatsRxUndersizePkts", "etherStatsRxOversizePkts",
+				"etherStatsRxPkts64Octets", "etherStatsRxPkts65to127Octets",
+				"etherStatsRxPkts128to255Octets", "etherStatsRxPkts256to511Octets",
+				"etherStatsRxPkts512to1023Octets", "etherStatsRxPkts1024to1518Octets" } },
+			{ ODI_SW_PORT_OAM_COUNTERS(1, 0), { "outOamPduPkts", "inOamPduPkts" } },
+		};
+		uint32_t want[sizeof mib_names / sizeof mib_names[0]] = { 0 };
+		unsigned int b, w, c, named = 0, found = 0;
+
+		odi_mock_reset();
+		for (b = 0; b < sizeof blocks / sizeof blocks[0]; b++)
+			for (w = 0; w < 26U; w++) {
+				const char *name = blocks[b].name[w];
+
+				if (!name || !*name)
+					continue;
+				named++;
+				odi_reg_write(blocks[b].base + 4U * w, blocks[b].base + 4U * w);
+				for (c = 0; c < sizeof want / sizeof want[0]; c++)
+					if (!strcmp(mib_names[c], name)) {
+						want[c] = blocks[b].base + 4U * w;
+						found++;
+					}
+			}
+		CHECK(found == named, "every counter of the blocks has one name in mib.h");
+		for (c = 0; c < sizeof want / sizeof want[0]; c++) {
+			int rc;
+
+			if (!strcmp(mib_names[c], "etherStatsTxOctets"))
+				continue;
+			v64 = 0;
+			rc = odi_sw_mib_get(1, c, &v64);
+			if (want[c] ? rc != 0 || v64 != want[c] : rc == 0) {
+				fprintf(stderr, "%s (%u): rc %d, value 0x%llx, wanted 0x%x\n",
+					mib_names[c], c, rc, (unsigned long long)v64, (unsigned int)want[c]);
+				CHECK(0, "a counter reads the word of its name");
+			}
+		}
+	}
+
 	/* A 64-bit counter read while its low word wraps: never 4 GiB off.
 	 * Starting 0x10 below the wrap, 0x20 a read, a low-then-high read
 	 * gets the old low word with the new high one (0x2fffffff0); the

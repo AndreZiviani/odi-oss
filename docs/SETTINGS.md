@@ -831,6 +831,8 @@ activated and ranges again. Whether the OLT then lets it in is its decision;
 if it disabled the ONU on purpose it will disable it again. To turn the
 feature off, `flash set GPON_KEEP_DISABLE 0` (the next boot ignores the marker;
 the file stays until `clear`, and counts again if the key is set again).
+`echo "gponkeep 0" > /proc/odi_init` turns it off until the next boot; a disable
+held at that moment stays held, and ends when the OLT enables the ONU.
 
 `/proc/odi_gpon/status` has the line `o7_hold keep <0|1> held <0|1>`: `keep 1`
 is the key as the driver was told at boot, `held 1` is a kept disable in force.
