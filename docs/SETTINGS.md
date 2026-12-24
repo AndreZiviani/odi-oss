@@ -739,9 +739,12 @@ cut: a truncated version is a different version to an OLT that whitelists it,
 so the device id is answered instead and `omcli ident` says why. The stock
 store keeps a key of its own, `HW_HWVER` (lastgood_hs.xml; on our sticks one
 of `RTL960x`, `TCG2232` or a 14-character vendor string, depending on which
-firmware wrote the store), which this image does not read. The stock firmware
-answers it as the ONU-G Version when the store holds it, but a value an ISP
-whitelists is better set on purpose than inherited. Copying it by hand is
+firmware wrote the store), which this image never answers to the OLT. The
+stock firmware answers it as the ONU-G Version when the store holds it, but a
+value an ISP whitelists is better set on purpose than inherited. While
+`ONU_HW_VERSION` is not set, `omcli ident` shows it on a `stock hw` line,
+unless it could not be used (too long, not printable) or is `RTL960x`, which
+this image's own store template holds. Copying it by hand is
 `flash set ONU_HW_VERSION "$(flash get HW_HWVER | cut -d= -f2)"`.
 
 `ONU_VENDOR_ID` is odi-only for the same reason. The stock firmware answers

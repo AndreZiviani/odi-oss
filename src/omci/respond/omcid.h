@@ -1108,9 +1108,11 @@ int cfg_get(const char *path, const char *key, char *out, int max);
 extern const char *cfg_trial_path;
 int cfg_odi_get(const char *path, const char *key, char *out, int max);
 extern const char *const CFG_CS_PATH;
+extern const char *const CFG_HS_PATH;
 void cfg_load_identity(void);
 void cfg_load_identity_from(const char *cs, const char *hs);
 int cfg_set(const char *path, const char *dir, const char *key, const char *value);
 void cfg_show_identity(void);
+void cfg_show_stock_hw(const char *cs, const char *hs);
 
 #endif

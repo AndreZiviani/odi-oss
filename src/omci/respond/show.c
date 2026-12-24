@@ -990,6 +990,7 @@ uint32_t cli_ident(void)
 		cfg_load_report_from(cs, hs, CFG_REPORT_SWITCH,
 				     odi ? odi : CFG_ODI_PATH);
 		cfg_show_identity();
+		cfg_show_stock_hw(cs, hs);
 		return OMCLI_OK;
 	}
 	{
@@ -999,6 +1000,7 @@ uint32_t cli_ident(void)
 		cfg_load_identity();
 		cfg_load_report();
 		cfg_show_identity();
+		cfg_show_stock_hw(CFG_CS_PATH, CFG_HS_PATH);
 		show_not_applied(&live, CFGD_SN | CFGD_PLOAM | CFGD_LOID |
 				 CFGD_LOID_PWD | CFGD_SW_VER1 | CFGD_SW_VER2 |
 				 CFGD_MODEL | CFGD_OMCC_VER | CFGD_PRODUCT |

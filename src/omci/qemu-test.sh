@@ -761,6 +761,28 @@ check "an empty key keeps the device id" \
       "$got / $got2" "hw version  (not in odi.conf: the device id) / 0e1d290a01000000004000$Z14"
 rm -f /var/config/omci-identity.on
 
+# The stock store has a hardware version of its own, HW_HWVER. omcli ident
+# says so while ONU_HW_VERSION is not set, and nothing answers it to the OLT.
+stockhw() {   # stockhw <HW_HWVER> [odi.conf] -> the stock hw line of omcli ident
+	printf '<Config Name="ROOT">\n <Dir Name="HW_MIB_TABLE">\n  <Value Name="HW_HWVER" Value="%s"/>\n </Dir>\n</Config>\n' \
+		"$1" > /tmp/hs-hw.xml
+	$Q cli/build/omcli ident test/cfg_report.xml /tmp/hs-hw.xml "${2:-/tmp/odi-hw-empty.conf}" 2>&1 | grep '^stock hw'
+}
+: > /var/config/omci-identity.on
+got=$(stockhw HWV-1.2)
+got2=$(ask 0e40 0100 0000 4000 | cut -c1-50)
+check "a stock HW_HWVER is named with the key to set, and not reported with the switch on" \
+      "$got / $got2" "stock hw    HWV-1.2 (HW_HWVER of the stock store, not reported: set ONU_HW_VERSION to use it) / 0e40290a01000000004000$Z14"
+rm -f /var/config/omci-identity.on
+check "fourteen characters are named" "$(stockhw ABCDEFGHIJKLMN | cut -c1-27)" "stock hw    ABCDEFGHIJKLMN "
+check "no line for fifteen, the placeholder, an empty or an unprintable one, nor with ONU_HW_VERSION set" \
+      "$(stockhw ABCDEFGHIJKLMNO; stockhw RTL960x; stockhw ''; stockhw "$(printf 'A\001B')"; stockhw HWV-1.2 /tmp/odi-hw.conf; stockhw HWV-1.2 /tmp/odi-hw-long.conf)" ""
+# Without paths it reads the store itself, as on a stick.
+stockhw HWV-9 > /dev/null
+cp /tmp/hs-hw.xml /var/config/lastgood_hs.xml
+check "the store itself, no paths given" "$($Q cli/build/omcli ident 2>&1 | grep -c '^stock hw    HWV-9 ')" "1"
+rm -f /var/config/lastgood_hs.xml
+
 # ONU-G (256) attribute 1, Vendor id, 4 bytes: the serial prefix unless
 # ONU_VENDOR_ID (odi.conf) is set and the switch is on, as the stock stack
 # answers PON_VENDOR_ID there. Exactly four printable characters or nothing.

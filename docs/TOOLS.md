@@ -1224,6 +1224,10 @@ omcli uses omcid's own queue and commands:
     omcli ident [cs.xml hs.xml [odi.conf]]  the identity and the OLT
                                          identity keys, and whether those are
                                          reported (passwords are never printed)
+                                         `stock hw` is the hardware version of
+                                         the stock store, shown while
+                                         ONU_HW_VERSION is not set and never
+                                         reported (docs/SETTINGS.md).
                                          Without paths both read the store
                                          and change nothing omcid runs with;
                                          keys that differ from it are named

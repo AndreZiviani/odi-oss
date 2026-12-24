@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `omcli ident` says when the stock store holds a hardware version
+  (`HW_HWVER`) and `ONU_HW_VERSION` is not set, with the key to set to report
+  it. The OLT still sees the device id until the owner sets the key.
+
 - Diagnostics bundle: a bundle that is killed while it runs no longer leaves
   its work directory, up to several MB with nothing redacted, in RAM until
   the next reboot. The next bundle removes it. The directory of a bundle that
