@@ -157,19 +157,16 @@ static struct odi_gpon_hw_state odi_gpon_hw;
  */
 #define ODI_GPON_HW_US_FRAME_BITS	155520UL
 
-/* Configure_Port-ID's own traffic-cfg byte, the one value this capture
- * shows (react.txt, DSF_GEM_FLOW_TYPE[64] = 0x04) -- the packed
- * fields (is_eth/is_omci/is_mcast/aes_en) are named elsewhere but
- * not their bit positions; this driver does not decode this byte further,
- * it only replays the one value evidence gives it. A later pass with more
- * captures (different port types) would need to actually decode it.
+/* The traffic type Configure_Port-ID writes to the OMCC row
+ * (DSF_GEM_FLOW_TYPE[64] = 0x04 in react.txt): the FLAGS bit for OMCI
+ * (odi_switch_hw.h; believed, not measured on a stick).
  */
 #define ODI_GPON_HW_TRAFFIC_CFG_PRIMARY	0x04U
 
-/* Fixed switch-core PON stream index (odi_switch_hw.h ODI_SW_PONQ_STREAM_VALID
- * own comment has the evidence and the single-PON-port caveat).
+/* The PONQ_STREAM_VALID word that holds the valid bit of the OMCI upstream
+ * flow (flow 64, the same number as the GEM row), in its bit 0.
  */
-#define ODI_GPON_HW_PON_SID_INDEX	2U
+#define ODI_GPON_HW_OMCI_VALID_WORD	(ODI_GPON_HW_GEM_ROW_PRIMARY / 32U)
 
 #ifndef __KERNEL__
 static void (*odi_gpon_hw_test_key_fn)(uint8_t key[16]);
@@ -881,8 +878,8 @@ void odi_gpon_hw_ack_send(uint8_t onu_id, const struct odi_gpon_ploam *acked)
  * port_write() does the CAM add/TRAFFIC_CFG write (odi_switch_tbl.c,
  * already tested), then this leaf adds the two things that primitive
  * does not cover: the upstream mirror (US_GEM_PORT_MAP, a plain
- * array write, no CAM handshake) and the switch-core
- * stream-valid gate (0xf02144, odi_switch_hw.h ODI_SW_PONQ_STREAM_VALID) --
+ * array write, no CAM handshake) and the valid bit of
+ * the OMCI upstream flow (0xf02144, odi_switch_hw.h ODI_SW_PONQ_STREAM_VALID) --
  * both written 1:1 with `activate` in the capture (react.txt L479-489 for
  * the on side, L34-37 for the off side at deactivate).
  */
@@ -912,7 +909,7 @@ void odi_gpon_hw_gem_port_configure(uint16_t gem_port_id, int activate)
 	if (!already || !activate) {
 		odi_reg_write(ODI_SW_US_GEM_PORT_MAP(ODI_GPON_HW_GEM_ROW_PRIMARY),
 			       ODI_SW_US_GEM_PORT_MAP_GEM_PORT_SET(0, activate ? gem_port_id : 0U));
-		odi_reg_write(ODI_SW_PONQ_STREAM_VALID(ODI_GPON_HW_PON_SID_INDEX),
+		odi_reg_write(ODI_SW_PONQ_STREAM_VALID(ODI_GPON_HW_OMCI_VALID_WORD),
 			       ODI_SW_PONQ_STREAM_VALID_STREAM_ON_SET(0, activate ? 1U : 0U));
 	}
 
@@ -1286,7 +1283,7 @@ static void hw_release_rows(void)
 			       ODI_SW_DSF_GEM_FLOW_TYPE_FLAGS_SET(0, 0));
 		odi_reg_write(ODI_SW_US_GEM_PORT_MAP(ODI_GPON_HW_GEM_ROW_PRIMARY),
 			       ODI_SW_US_GEM_PORT_MAP_GEM_PORT_SET(0, 0));
-		odi_reg_write(ODI_SW_PONQ_STREAM_VALID(ODI_GPON_HW_PON_SID_INDEX),
+		odi_reg_write(ODI_SW_PONQ_STREAM_VALID(ODI_GPON_HW_OMCI_VALID_WORD),
 			       ODI_SW_PONQ_STREAM_VALID_STREAM_ON_SET(0, 0));
 		if (!rc)
 			odi_gpon_hw.gem_port_active = 0;
