@@ -213,9 +213,9 @@ sds_rmw() {
 #             PHY_SIDE_SEL, 0x112
 #   SDS_FIB   HOST_FIBER_CTRL 0x21c00 POWER_DOWN bit11: 0, or 1 in HiSGMII
 #             (AUTONEG, bit12, is set after the sequence, below)
-#   SDS_TX    HOST_FIBER_TX 0x22e4c TX_MODE [15:14]: 0 in Fiber 1G, 1 else
+#   SDS_TX    PON_FIBER_EXT_TX 0x22e4c TX_MODE [15:14]: 0 in Fiber 1G, 1 else
 #   SDS_ANA   0x215b4, the TX amplitude word: 0x1264, 0x1764, 0x1564
-#   SDS_ANF   SDS_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on
+#   SDS_ANF   HOST_LANE_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on
 #             the host lane: 0x100 in HiSGMII, 0 else (sds_anf, below)
 #   SDS_SHP   0x02d8b8 bit 19, the 2.5G override of the second egress
 #             shaper register of the host port: 0x80000 in 2500basex and
@@ -236,7 +236,7 @@ mode_vars() {
 # 0). The pulse is a sequence, not a state: the word reads 0 after it, and
 # is not compared.
 #
-# SDS_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on the host
+# HOST_LANE_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on the host
 # lane (0x70e0 out of reset, bit 8 clear): set in HiSGMII, as the stock
 # HSGQ kernel does in its LAN SerDes mode 4 (0x70e0 -> 0x71e0). Newer hosts
 # passed frames only with it, the 3.125G page and the receive pulse

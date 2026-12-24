@@ -7,7 +7,7 @@
 # downstream multicast on a multicast-flagged GEM flow dropped in the GPON
 # MAC, for a line that carries no IPTV.
 #
-# Bit 0 of GPON_GEM_DS_MC_CFG (0x704080) says what the MAC multicast filter
+# Bit 0 of DS_MC_MODE (0x704080) says what the MAC multicast filter
 # table means: set, the table lists the groups to drop; clear, it lists the
 # groups to pass. The table is empty (the boot replay cleans it), so clearing
 # the bit drops every group, joined ones included, and setting it passes

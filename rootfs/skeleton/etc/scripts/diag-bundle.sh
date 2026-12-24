@@ -324,8 +324,8 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 	echo "# safe-mode.sh status"
 	timeout "$STEP_TIMEOUT_S" sh "$SAFE_MODE_SH" status 2>&1
 	echo "# HOST_FIBER_CTRL 0x21c00, PORT_ABILITY(0) 0x198, PORT_FORCE_SELECT(0) 0x1b4, PORT_FORCE_ABILITY(0) 0x180,"
-	echo "# SDS_CTRL 0x214 (bit 17: the host lane receiver is in sync; bits 4:0 the lane mode, 4 = 1000BASE-X),"
-	echo "# SDS_AN_CTRL 0x21808 (bits 9:8 force in-band negotiation off, one bit per lane; bit 8 = the host lane)"
+	echo "# HOST_SERDES_MODE 0x214 (bit 17: the host lane receiver is in sync; bits 4:0 the lane mode, 4 = 1000BASE-X),"
+	echo "# HOST_LANE_AN_CTRL 0x21808 (bit 8 forces in-band negotiation of the host lane, bit 9 the forced value, 0 = off)"
 	echo "# SerDes pages, one word each, read-only: 0x214 host SerDes mode (bit 17 = in sync), 0x110 host port,"
 	echo "# 0x21500 RX enable, 0x2160x 0x2161x 0x2166x 0x2168x 0x2169x 1.25G page, 0x2170x 0x2171x 0x2176x 3.125G page,"
 	echo "# 0x215bx 0x215e4 analog, 0x21c04 fiber word 2, 0x22e4c"

@@ -417,7 +417,7 @@ read. `tools/regtrace/replayblob.py trim-gpon` takes these 1,728 records
 out of the `mkgponinit.py` output (`GPON_INIT_TRIMMED` has the exact
 shapes, each matched whole and once), which leaves 800.
 The boot table sets the filter up to be consulted for downstream
-multicast (`GPON_GEM_DS_MC_CFG` 0x704080 ends at 0x59: no IPv4 or IPv6
+multicast (`DS_MC_MODE` 0x704080 ends at 0x59: no IPv4 or IPv6
 force pass or drop), so a row left behind could change which groups
 get through; the clean above reads it back and clears it, but what a
 stick holds there after a power cut has not been seen yet.
@@ -1729,7 +1729,7 @@ is a UNI PHY ability for cmd 30, and the host SerDes has no such PHY.
 The bit layout is the one of the stock register table for this block. The
 same table has a second candidate, a two-bit "force auto-negotiation" field
 (bits 9:8, one bit per lane, bit 8 the host lane) of another host SerDes
-word, `SDS_AN_CTRL` 0x021808. `HOST_AUTONEG` uses bit 12 of the PCS
+word, `HOST_LANE_AN_CTRL` 0x021808. `HOST_AUTONEG` uses bit 12 of the PCS
 control word, whose meaning is the standard clause-22 one, and does not
 touch 0x021808. Only the host SerDes mode does: bit 8 set in HiSGMII,
 clear in Fiber 1G and 2500BASE-X ("Host port SerDes mode" below). On a stick it
@@ -1791,7 +1791,7 @@ one is the sequence this image always ran.
 The sequence: the same thirteen steps in every mode, in this order (the
 mode parked, the analog block, the mode selected). The two 3.125 Gbaud
 modes, 2500BASE-X and HiSGMII, add the 3.125G analog page before the mode
-is selected and a receive pulse after it. Every mode ends with `SDS_AN_CTRL`
+is selected and a receive pulse after it. Every mode ends with `HOST_LANE_AN_CTRL`
 0x21808 bit 8, in-band negotiation forced off on the host lane: set in
 HiSGMII, as the stock HSGQ kernel does in its LAN SerDes mode 4 (HiSGMII
 PHY; 0x70e0 becomes 0x71e0), clear in the other two (mode 6, 2500BaseX,
@@ -1814,7 +1814,7 @@ RMW is a read-modify-write of the bits named; the rest are plain writes.
 | 1 | `HOST_SERDES_MODE` 0x214 `HOLD_CLK_GLITCH` bit 13 := 1 (RMW) | same | same | same |
 | 2 | 0x214 `PCIE_SELECT` bit 15 := 0, `LINK_MODE` [4:0] := 0x1f, parked (RMW) | same | same | same |
 | 3 | `HOST_FIBER_CTRL` 0x21c00 `POWER_DOWN` bit 11 (RMW) | 0 | 0 | 1 |
-| 4 | `HOST_FIBER_TX` 0x22e4c `TX_MODE` [15:14] (RMW) | 0 | 1 | 1 |
+| 4 | `PON_FIBER_EXT_TX` 0x22e4c `TX_MODE` [15:14] (RMW) | 0 | 1 | 1 |
 | 5-8 | 0x21680 := 0, 0x2168c := 0x3001, 0x21698 := 0x68, 0x215b8 := 0x98c5 | same | same | same |
 | 9 | 0x215b4, the TX amplitude word | 0x1264 | 0x1764 | 0x1564 |
 | 10-11 | 0x215bc := 0x400f, 0x215e4 := 0xfc00 | same | same | same |
@@ -1823,7 +1823,7 @@ RMW is a read-modify-write of the bits named; the rest are plain writes.
 | 13 | `PHY_PATCH_STATUS` 0x110 `PATCH_DONE` bit 0 := 1 (RMW) | same | same | same |
 | -- | 0x21500 := 0x10, then 0x30, then 0: a receive pulse | -- | written | written |
 | -- | `0x02d8b8` bit 19, the 2.5G override of the host port shaper (RMW; 0x0003ffff out of reset) | 0, written only when it reads 1 | 1 | 1 |
-| -- | `SDS_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 |
+| -- | `HOST_LANE_AN_CTRL` 0x21808 bit 8 (RMW; 0x70e0 out of reset) | 0, written only when it reads 1 | 0, written only when it reads 1 | 1 |
 
 What the boot compares, before writing anything and after: the words of
 steps 2 to 13 under their masks (0x214 under 0xa11f, 0x21c00 under 0x800,
@@ -1969,7 +1969,7 @@ exercised with a multicast stream: neither of our lines carries IPTV.
   reads `0x3` (multicast and Ethernet) on its flow for GEM port 4095. The
   GPON MAC applies its multicast filter only to flows with that bit.
 - **The GPON multicast filter passes everything while its table is empty.**
-  `GPON_GEM_DS_MC_CFG` (0x704080) reads `0x59` on ISP1 (the boot table writes the same word on both lines): bit 0 set, the
+  `DS_MC_MODE` (0x704080) reads `0x59` on ISP1 (the boot table writes the same word on both lines): bit 0 set, the
   table lists the multicast to drop, and it is empty; bits 3, 4 and 6 are
   FCS check, unicast pass and broadcast pass; no IPv4 or IPv6 override.
   Another implementation measured exactly this configuration passing 224.0.0.1,

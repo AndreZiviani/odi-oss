@@ -417,11 +417,11 @@ static inline uint32_t ODI_GPON_USF_LASER_MARGIN_OFF_MARGIN_SET(uint32_t reg, ui
  * and repeat count
  */
 #define ODI_GPON_USF_BURST_HDR_SETUP_OFF	0x705054U
-static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_GET(uint32_t reg)
+static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_GET(uint32_t reg)
 {
 	return (reg >> 8) & 0xfU;
 }
-static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_SET(uint32_t reg, uint32_t val)
+static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_SET(uint32_t reg, uint32_t val)
 {
 	return (reg & ~(0xfU << 8)) | ((val & 0xfU) << 8);
 }

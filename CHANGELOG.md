@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Docs and register names (no change in what the firmware writes): the
+  registers of the host SerDes lane, the classifier hit and drop-reason words,
+  the upstream GPON setup words and others now have names of ours in
+  `src/diag/tools/regnames.txt`. `HOST_FIBER_TX` (0x22e4c) is renamed
+  `PON_FIBER_EXT_TX`: it is a word of the PON SerDes block, not of the host
+  lane. `docs/SWITCH.md` names the status registers worth reading on a link
+  problem, and several "not decoded" notes now say what is known and how.
+
 ## v1.22.0 (2026-12-23)
 
 - Releases: confd v1.26.1. A command the web UI runs is stopped at its time

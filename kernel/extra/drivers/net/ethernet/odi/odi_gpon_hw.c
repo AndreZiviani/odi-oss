@@ -432,7 +432,7 @@ static void hw_write_boh(uint32_t len)
 
 	if (len > ODI_GPON_HW_BOH_LEN_MAX)
 		len = ODI_GPON_HW_BOH_LEN_MAX;
-	boh_cfg = ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_SET(boh_cfg, 8U);
+	boh_cfg = ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_SET(boh_cfg, 8U);
 	boh_cfg = ODI_GPON_USF_BURST_HDR_SETUP_LENGTH_SET(boh_cfg, len);
 	odi_reg_write(ODI_GPON_USF_BURST_HDR_SETUP_OFF, boh_cfg);
 	for (i = 0; i < 9U; i++)
