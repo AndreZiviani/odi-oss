@@ -20,6 +20,29 @@ listed here.
   classifier hit word 0x16000 reading `0x1ff` alone does not mean that no rule
   matched (rows below 128 show in 0x16004), and `USF_SETUP` bit 14 turns the
   laser off (not used by the firmware).
+- Diagnostics bundle: `SUMMARY.txt` has a `host link` line: in Fiber 1G, what
+  the router advertised in auto-negotiation, or that there is no signal, no
+  sync or no completed negotiation. `host-link.txt` also holds the two configuration words, the lane
+  state and the symbol error count, and `pon/diag.txt` four samples of the
+  classifier row the last packet hit (two words: the row is in one or the
+  other, `README.md` in the bundle says how to read them).
+- The error counters of the CPU-port NIC are now reported. On `eth0` (there is
+  one NIC behind all the devices): `rx_errors`, `rx_fifo_errors`,
+  `rx_frame_errors`, `rx_missed_errors`, `tx_errors`, `tx_aborted_errors` and
+  `tx_fifo_errors`; `/proc/odi_nic` has the same as `rx_err` to
+  `tx_underrun`, and `rx_missed` as before. In `/proc/net/dev` the missed
+  frames are part of the receive `drop` column. Before, only the count of
+  frames with no free descriptor (`rx_missed`) was read, and no interface
+  statistic had it. What each error counter counts is believed from a related
+  chip, not measured on a stick.
+- Deactivating the ONU (`gpondeact`, also part of re-registration) writes the
+  intermediate state O6 only when the ONU is in O5, as the stock kernel does.
+  Before, it wrote the next state number from any state, so from O7 a value
+  that is no state at all.
+- A received frame that the NIC marks with a DMA error is now dropped, as the
+  stock kernel does, and counted: `rx_errors` and `rx_fifo_errors` of `eth0`,
+  and `rx_dma_errors` in `/proc/odi_nic`. Before, it went on to the network
+  stack or to omcid.
 
 ## v1.22.0 (2026-12-23)
 

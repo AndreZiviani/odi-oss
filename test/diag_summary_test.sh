@@ -193,6 +193,65 @@ sh "$S" "$D" > "$T/s2" 2>&1
 has "$T/s2" "alarms now     : none  (pon/diag.txt)" "alarms: fewer known alarms, all clear, is still none"
 cp "$T/diag.keep" "$D/pon/diag.txt"
 
+# The host link line. hl RUNNING AUTONEG MODE LANE WORD STATUS: a
+# host-link.txt as diag-bundle.sh writes it, an empty word left out as a
+# failed read leaves it, then the line of the summary.
+hl() {
+	{
+		printf '# host-serdes.sh status\nsetting=%s\nrunning=%s\nautoneg=%s\n' "$1" "$1" "$2"
+		printf '# host-autoneg.sh status\nrunning=on\n'
+		printf 'RTK.0> register get 0x214 1\n'
+		for p in "214 $3" "21a74 $4" "21c14 $5" "21c04 $6"; do
+			# shellcheck disable=SC2086 # address and word
+			set -- $p
+			if [ -n "${2:-}" ]; then
+				printf '\n0x%08x %s \n' "0x$1" "$2"
+			else
+				printf '\n%% register read failed\n'
+			fi
+		done
+	} > "$D/host-link.txt"
+	sh "$S" "$D" > "$T/s2" 2>&1
+}
+good="fiber1g on 0x00260004 0x00000111"
+# shellcheck disable=SC2086 # the four words of $good
+{
+hl $good 0x000041a0 0x00000129
+has "$T/s2" "host link      : router advertises 1G full duplex, pause and asymmetric pause  (host-link.txt, 0x21c14 = 0x000041a0)" \
+	"host link: the word of a good link"
+hl $good 0x000041a0 0x00000109
+has "$T/s2" "host link      : lane in sync, auto-negotiation with the router not complete (0x21c04 = 0x00000109), router word not decoded  (host-link.txt)" \
+	"host link: negotiation not complete, the old word is not decoded"
+hl $good 0x000061a0 0x00000129
+has "$T/s2" "host link      : router advertises 1G full duplex, pause and asymmetric pause, REMOTE FAULT 2  (host-link.txt, 0x21c14 = 0x000061a0)" \
+	"host link: a remote fault"
+hl $good "" 0x00000129
+has "$T/s2" "host link      : unread (no 0x21c04 or 0x21c14 word in host-link.txt)" "host link: a failed word read is unread"
+hl $good 0x000041a0 ""
+has "$T/s2" "host link      : unread (no 0x21c04 or 0x21c14 word in host-link.txt)" "host link: a failed status read is unread"
+}
+hl fiber1g on 0x00260004 "" 0x000041a0 0x00000129
+has "$T/s2" "host link      : unread (no 0x214 or 0x21a74 word in host-link.txt)" "host link: a failed lane read is unread"
+hl fiber1g on 0x00240004 0x00000100 0x000041a0 0x00000129
+has "$T/s2" "host link      : signal from the router, but no link and sync (0x21a74 = 0x00000100)  (host-link.txt)" \
+	"host link: signal only, the old word is not decoded"
+hl fiber1g on 0x00200004 0x00000000 0x000041a0 0x00000129
+has "$T/s2" "host link      : no signal from the router (0x21a74 = 0x00000000)  (host-link.txt)" "host link: no signal"
+hl fiber1g off 0x00260004 0x00000111 0x00000000 0x00000129
+has "$T/s2" "host link      : lane in sync, auto-negotiation is off on the stick, router word not decoded  (host-link.txt)" \
+	"host link: our auto-negotiation off"
+for m in 2500basex hisgmii sgmii; do
+	hl "$m" on 0x00260016 0x00000111 0x000041a0 0x00000129
+	has "$T/s2" "host link      : router words not decoded: the port runs $m, they are only known for fiber1g  (host-link.txt)" \
+		"host link: $m is not decoded"
+done
+hl fiber1g on 0x00260016 0x00000111 0x000041a0 0x00000129
+has "$T/s2" "host link      : the lane is not in Fiber 1G mode (0x214 = 0x00260016), router words not decoded  (host-link.txt)" \
+	"host link: the chip is not in the mode the script names"
+hl unknown on 0x00260004 0x00000111 0x000041a0 0x00000129
+has "$T/s2" "host link      : host SerDes mode not known, router words not decoded  (host-link.txt)" "host link: mode unknown"
+rm -f "$D/host-link.txt"
+
 n=$(wc -l < "$out")
 [ "$n" -le 25 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
 
@@ -231,7 +290,7 @@ mkdir "$E"
 sh "$S" "$E" > "$out" 2>&1
 rc=$?
 [ "$rc" = 0 ] && ok "an empty bundle: exit 0" || no "an empty bundle: exit 0" "rc $rc"
-for k in image uptime "onu state" "mib resets" optics "previous boot" "boot count"; do
+for k in image uptime "onu state" "mib resets" optics "host link" "previous boot" "boot count"; do
 	grep -q "^$k *: .*not in bundle" "$out" && ok "empty: $k says not in bundle" ||
 		no "empty: $k says not in bundle" "$(grep "^$k" "$out")"
 done
@@ -395,6 +454,14 @@ grep -q 'Value="0000:0000:0000"' "$X/config/lastgood.xml" && grep -q 'Value="not
 grep -q 'RGWANIndex" Value="1"' "$X/config/lastgood.xml" && ok "the entry next to MacAddr is untouched" || no "the entry next to MacAddr is untouched"
 grep -q 'not a mac deadbeefcafe 0a1b2c3d4f07' "$X/log/messages" && ok "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" || no "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" "$(cat "$X/log/messages")"
 has "$X/SUMMARY.txt" "boot count     : boot=1 sn=MASKED-5678 pw=REDACTED  (dmesg.txt)" "the summary is scrubbed: serial masked, password redacted"
+[ "$(grep -cx 'register get 0x16000 2' "$T/diag.stdin")" = 4 ] && ok "the diag batch samples the last classifier row four times" ||
+	no "the diag batch samples the last classifier row four times" "$(cat "$T/diag.stdin")"
+for a in 0x21c10 0x21c14 0x21a74 0x21a00; do
+	grep -qx "register get $a 1" "$T/diag.stdin" && ok "the diag batch reads $a" || no "the diag batch reads $a"
+done
+grep -q '^| the classifier row the last packet hit |.*0x1ff alone does not mean that no rule matched' "$X/README.md" &&
+	ok "README: how to read the classifier samples, 0x1ff alone is not a miss" ||
+	no "README: how to read the classifier samples, 0x1ff alone is not a miss" "$(grep 'classifier row' "$X/README.md")"
 grep -qx 'register get 0x701040 1' "$T/diag.stdin" && ok "the diag batch reads DSF_LOS_SETUP (0x701040)" ||
 	no "the diag batch reads DSF_LOS_SETUP (0x701040)" "$(cat "$T/diag.stdin")"
 for c in rx-power tx-power temperature bias-current voltage; do
