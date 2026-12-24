@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Tests: every switch port counter is now checked against its name, so a
+  wrong row in the driver's table or in the list of names fails
+  `test/odi_reg_test.sh`. The table was right.
+
 - `fwu_starter.sh`: a comment described the time limit of an older web UI. No
   change in what it does.
 
