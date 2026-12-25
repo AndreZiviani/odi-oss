@@ -5,6 +5,22 @@ listed here.
 
 ## Unreleased
 
+- Docs: a line that reaches O5 and drops was blamed on the PLOAM password
+  alone. A refused password ends it in a fraction of a second; a line that
+  stays in O5 for some seconds first may have an OLT that does not accept the
+  vendor id or the software version. Refs #589, Refs #559.
+
+- Flashing from the stock firmware: when its `LAN_SDS_MODE` is 4 or 6, a 2.5G
+  host link, and `HOST_SERDES` is not set, `fwu.sh` prints the `HOST_SERDES`
+  line to add if the router port runs in that mode. This image still starts in
+  Fiber 1G and sets nothing.
+
+- `omcli services` ends its summary line with `refused=N`: the VLAN tables of
+  the OLT that omcid could not apply in the last rebuild, which until now only
+  the log said (`?` after an omcid respawn, until the next rebuild). The
+  diagnostics bundle holds the output
+  (`pon/omcli_services.txt`), and `SUMMARY.txt` names a count above zero.
+
 - OMCI: a software download from the OLT is granted windows of 64 sections at
   most, as on the stock firmware. The stick granted up to the 256 the OLT may
   ask for, more than its receive ring holds. The image is still discarded.
