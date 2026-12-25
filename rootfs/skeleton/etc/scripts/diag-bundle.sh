@@ -28,7 +28,8 @@
 # DSF_LOS_SETUP, the COUNTER_REGS), /proc/odi_gpon/ (status, counters, flows, ploam,
 # cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
-# FwdOp override; numbers only), voip (masked), and the MIB
+# FwdOp override; numbers only), services (the installed VLAN rules and the
+# count of refused VLAN tables), voip (masked), and the MIB
 # classes in OMCI_CLASSES), and the last OMCI frames as pon/omci.pcap
 # (omcli frames, masked), and under module/ the optics module on /dev/i2c-0: A0h whole (a0.txt), A2h
 # with the page select as found (a2.txt), and in chip.txt the page select,
@@ -459,7 +460,7 @@ done
 # ok once omcid gave the SIP secret list (empty or not).
 sip_list=missing
 if step pon/omcli_state.txt omcli state; then
-	for c in provision flows tcont check conn vlan; do
+	for c in provision flows tcont check conn vlan services; do
 		step "pon/omcli_$c.txt" omcli "$c"
 	done
 	# The phone lines an OLT provisioned, in the view that masks the number,

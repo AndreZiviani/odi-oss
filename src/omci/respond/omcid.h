@@ -396,6 +396,10 @@ int mcast_tagstrip(void);
  * have moved. */
 extern int qos_full;
 void bdgconn_rebuild(void);
+/* The class 171 tables the last bdgconn_rebuild() of this process could not
+ * apply, whole tables only. 0 before the first one, -1 (unknown) from a resume
+ * until the next one: the snapshot does not hold it. */
+extern int ev_refused;
 int bdgconn_retry_pending(void);
 void us_qos_rebuild(void);
 /* The upstream state the driver holds as omcid programmed it, one block,
@@ -544,7 +548,7 @@ int iphost_switch_port(uint16_t id);
 void cli_row(const struct mib_row *r, int secrets);
 void v_banner(const struct omci_class *c);
 int vendor_row_exists(const struct omci_class *c);
-int vendor_row(const struct mib_row *r, const struct omci_class *c);
+int vendor_row(const struct mib_row *r, const struct omci_class *c, int secrets);
 uint32_t cli_mib(void);
 uint32_t cli_flows(void);
 uint32_t cli_caps(void);

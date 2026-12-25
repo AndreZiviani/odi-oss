@@ -1540,6 +1540,8 @@ struct ev_ing {
 
 static struct ev_ing ev_tab[8];
 
+int ev_refused;
+
 /* The S-VLAN TPID setting as the switch driver reports it, read at every
  * rebuild (bdgconn_plan()): 1 plans an outer 0x8100 tag as the S-tag
  * (evtocd_plan_stag()). The driver applies it at the end of switch_init,
@@ -2032,6 +2034,34 @@ static int ev_note(const int *ingress, int ning, int spoken)
 		said[i] = now[i];
 	nsaid = n;
 	return uni_said;
+}
+
+/* The class 171 tables this rebuild could not apply, by instance, for the
+ * summary line of omcli services: the ones ev_note() and lane_ev_build()
+ * name. A table of default rules alone is not one, though olt_note() may say
+ * it was not applied: it asks for nothing. */
+static void ev_count_refused(int ning)
+{
+	uint16_t seen[8];
+	int n = 0;
+
+	for (int g = 0; g < ning; g++) {
+		const struct ev_ing *ev = &ev_tab[g];
+		uint16_t inst;
+		int k;
+
+		if (ev->bad_why)
+			inst = ev->bad_inst;
+		else if (ev->like >= 0 && ev->own)
+			inst = ev->own_inst;
+		else
+			continue;
+		for (k = 0; k < n && seen[k] != inst; k++)
+			;
+		if (k == n)
+			seen[n++] = inst;
+	}
+	ev_refused = n;
 }
 
 /* Say the entries a table that was not refused left out (ev_read(), skip),
@@ -2936,8 +2966,8 @@ void bdgconn_rebuild(void)
 
 /* OMCI_MCAST_VID: the multicast GEM an OLT creates (class 281) and never
  * attaches to a bridge port of TP type 6. Nothing above then builds a rule
- * for it, the switch has no row for its frames and drops them (its
- * classifier has no GEM match: a row compares tags, never the GEM port).
+ * for it, the switch has no row for its frames and drops them (the
+ * classifier rows here compare tags, and none names the GEM port).
  * With the key set, each such class 281 instance gets one downstream-only
  * connection to every UNI-side ingress, matching the key VID alone and
  * forwarding the frames as they come, plus the VLAN row of that VID with the
@@ -3147,6 +3177,7 @@ static int bdgconn_plan(void)
 		uc_vids[i] = uc_row_vids[i] = uni_listed[i] = 0;
 	mcast_vid_on = 0;
 	n_other_svc = 0;
+	ev_refused = 0;
 	if (!c47 || !c266 || !c268 || !c281 || !c84)
 		return -1;
 	for (int i = 0; i < MIB_ROWS && ning < 8; i++) {
@@ -3226,6 +3257,7 @@ static int bdgconn_plan(void)
 		/* cppcheck-suppress uninitvar */
 		if (ingress_iphost[g])
 			lane_ev_build(&ev_tab[g], (uint16_t)ingress[g], (uint16_t)ingress_bport[g]);
+	ev_count_refused(ning);
 	{
 		int lane_ev = 0;
 

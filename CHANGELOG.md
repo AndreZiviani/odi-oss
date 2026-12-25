@@ -10,6 +10,45 @@ listed here.
   first window it then set the limit, left it on at the end, and had already
   deleted the state `restore` needs.
 
+- `omcicli mib get 256` no longer prints the LOID and its password in clear.
+  The vendor-shaped dump of ONU-G has its own renderer, which did not mask
+  them; both now show `**` for every byte unless `--secrets` is given, as
+  `docs/TOOLS.md` says and `omcli mib 256` already did.
+
+- `flash` and `identity.sh` remove, at their next write, the temporary copies
+  of the config store that a killed run or a power cut left behind. Those on
+  the config partition stayed for good, one more for every such run.
+
+- Comment only, no change in behaviour: `trial-lib.sh` said the web UI knows
+  a trial by its deadline. It goes by `trial_id`; the deadline moves when the
+  apply had to wait for the lock.
+
+- Settings trials (`HOST_SERDES`, `HOST_AUTONEG`, management address, line
+  identity): the lock of a state change is now a `flock`. With the old lock
+  directory, a trial did not expire before a reboot when the directory could
+  not be made, or when a dead holder left it and its pid was reused; and two
+  scripts waiting on a dead holder could both take it.
+
+- Docs: a line that reaches O5 and drops was blamed on the PLOAM password
+  alone. A refused password ends it in a fraction of a second; a line that
+  stays in O5 for some seconds first may have an OLT that does not accept the
+  vendor id or the software version. Refs #589, Refs #559.
+
+- Flashing from the stock firmware: when its `LAN_SDS_MODE` is 4 or 6, a 2.5G
+  host link, and `HOST_SERDES` is not set, `fwu.sh` prints the `HOST_SERDES`
+  line to add if the router port runs in that mode. This image still starts in
+  Fiber 1G and sets nothing.
+
+- `omcli services` ends its summary line with `refused=N`: the VLAN tables of
+  the OLT that omcid could not apply in the last rebuild, which until now only
+  the log said (`?` after an omcid respawn, until the next rebuild). The
+  diagnostics bundle holds the output
+  (`pon/omcli_services.txt`), and `SUMMARY.txt` names a count above zero.
+
+- OMCI: a software download from the OLT is granted windows of 64 sections at
+  most, as on the stock firmware. The stick granted up to the 256 the OLT may
+  ask for, more than its receive ring holds. The image is still discarded.
+
 - VLAN filters from the OLT (class 84): the forward operations that mean "all
   but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
   built as "only the listed ones", so the VLANs the OLT meant to pass were

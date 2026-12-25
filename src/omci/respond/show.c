@@ -11,13 +11,18 @@
 /* A secret attribute shows as ** per byte, the same width as its hex, so a
  * parser that splits the line sees the same fields; one that was never set
  * (all zero) has nothing to hide and shows its zeros. */
+static int row_any(const struct mib_row *r, int off, uint16_t w)
+{
+	int any = 0;
+
+	for (uint16_t b = 0; b < w; b++)
+		any |= row_get(r, (unsigned)off + b) != 0;
+	return any;
+}
+
 static void row_hex(const struct mib_row *r, int off, uint16_t w, int mask)
 {
-	if (mask) {
-		mask = 0;
-		for (uint16_t b = 0; b < w; b++)
-			mask |= row_get(r, (unsigned)off + b) != 0;
-	}
+	mask = mask && row_any(r, off, w);
 	for (uint16_t b = 0; b < w; b++) {
 		if (mask)
 			out("**");
@@ -153,14 +158,19 @@ void v_banner(const struct omci_class *c)
  * wire size -- the model records the NUL -- so stop at the first NUL or at
  * size-1, whichever comes first. */
 static void v_str(const char *name, const struct mib_row *r,
-		  const struct omci_class *c, unsigned k)
+		  const struct omci_class *c, unsigned k, int mask)
 {
 	int off = attr_offset(c, k);
 	uint16_t w = attr_width(c, k);
 
 	out(name);
 	out(": ");
-	if (off >= 0 && w) {
+	if (mask && off >= 0 && off + w <= MIB_ROW_MAX && row_any(r, off, w)) {
+		/* ** for every byte, as row_hex() does: the length of a
+		 * secret is not told either. */
+		for (uint16_t i = 0; i < w; i++)
+			out("**");
+	} else if (off >= 0 && w) {
 		/* w is already the width on the wire, without the vendor's
 		 * NUL (attr_width), so every byte of it is printable: a
 		 * four-character vendor id printed as three before. */
@@ -189,16 +199,17 @@ static void v_dec(const char *name, uint32_t v)
 }
 
 /* Class 256, ONU-G. Fifteen attributes, printed in model order, which is the
- * order the vendor prints them in. */
-static void v_ontg(const struct mib_row *r, const struct omci_class *c)
+ * order the vendor prints them in. The logical ONU id and password are the
+ * LOID and its password, masked unless --secrets as in our own dump. */
+static void v_ontg(const struct mib_row *r, const struct omci_class *c, int secrets)
 {
 	static const char *dec[] = { "TraffMgtOpt", "AtmCCOpt", "BatteryBack",
 				     "AdminState", "OpState", "OnuSurvivalTime",
 				     "CredentialsStatus", "OntState" };
 
 	v_hex("EntityID", r->inst, 2);
-	v_str("VID", r, c, 1);
-	v_str("Version", r, c, 2);
+	v_str("VID", r, c, 1, 0);
+	v_str("Version", r, c, 2, 0);
 	/* SerialNum is four ASCII characters of vendor id followed by four
 	 * binary bytes, and the vendor prints the second half as hex without a
 	 * separator: ABCD01234567 (example value). */
@@ -224,7 +235,8 @@ static void v_ontg(const struct mib_row *r, const struct omci_class *c)
 		if (is_dec)
 			v_dec(n, row_u32(r, c, k));
 		else if (c->attrs[k].type == OMCI_STRING)
-			v_str(n, r, c, k);
+			v_str(n, r, c, k,
+			      !secrets && me_attr_secret(r->classId, k));
 		else
 			v_hex(n, row_u32(r, c, k), 1);
 	}
@@ -239,8 +251,8 @@ static void v_oltg(const struct mib_row *r, const struct omci_class *c)
 
 	v_hex("EntityId", r->inst, 2);
 	v_hex("OltVendorId", row_u32(r, c, 1), 8);
-	v_str("EquipId", r, c, 2);
-	v_str("Version", r, c, 3);
+	v_str("EquipId", r, c, 2, 0);
+	v_str("Version", r, c, 3, 0);
 	out("ToDInfo:\n");
 	off = attr_offset(c, 4);
 	if (off >= 0 && off + 14 <= MIB_ROW_MAX) {
@@ -369,13 +381,13 @@ int vendor_row_exists(const struct omci_class *c)
 		     c->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
 }
 
-int vendor_row(const struct mib_row *r, const struct omci_class *c)
+int vendor_row(const struct mib_row *r, const struct omci_class *c, int secrets)
 {
 	if (!c)
 		return 0;
 	switch (c->classId) {
 	case OMCI_ME_ONU_G:
-		v_rule(); v_ontg(r, c);       v_rule(); return 1;
+		v_rule(); v_ontg(r, c, secrets); v_rule(); return 1;
 	case OMCI_ME_OLT_G:
 		v_rule(); v_oltg(r, c);       v_rule(); return 1;
 	case OMCI_ME_VLAN_TAGGING_FILTER_DATA:
@@ -457,7 +469,7 @@ int mib_dump(uint16_t cls, int want_inst, uint16_t inst, int vendor,
 				banner = c->classId;
 				bannered = 1;
 			}
-			vendor_row(v, c);
+			vendor_row(v, c, secrets);
 		} else {
 			cli_row(v, secrets);
 		}
@@ -844,9 +856,11 @@ uint32_t cli_services(void)
 		 * several source rules can merge into one slot. */
 		out(" vlan_me=? gem_ctp_me=?\n");
 	}
-	out_fmt("summary live=%u pending=%u dry_run=%u rebuild_pending=%u\n",
+	out_fmt("summary live=%u pending=%u dry_run=%u rebuild_pending=%u",
 		(unsigned long)live, (unsigned long)pending, (unsigned long)dry,
 		(unsigned long)(conn_dirty != 0 || qos_dirty != 0));
+	service_print_value("refused", ev_refused);      /* -1 is TAG_UNKNOWN, "?" */
+	out("\n");
 	return OMCLI_OK;
 }
 
