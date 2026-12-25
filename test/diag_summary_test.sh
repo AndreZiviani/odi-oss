@@ -919,6 +919,17 @@ run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev
 has "$X/module/a0.txt" "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    7890991231ZQh???" "--full: the date code stays"
 mv "$T/i2cdump.keep" "$T/bin/i2cdump"
 
+# A bundle told to stop while tar writes the archive leaves no part of it.
+printf '#!/bin/sh\necho x > "$2"\necho "$4" > "%s/tarred"\nkill -TERM "$PPID"\nexec sleep 1\n' "$T" > "$T/bin/tar"
+chmod +x "$T/bin/tar"
+run_bundle "$T/term.tar.gz"
+rm -f "$T/bin/tar"
+if [ -s "$T/tarred" ] && [ ! -e "$(cat "$T/tarred")" ] && [ ! -e "$T/term.tar.gz.part" ] && [ ! -e "$T/term.tar.gz" ]; then
+	ok "a bundle stopped by TERM in tar leaves nothing behind"
+else
+	no "a bundle stopped by TERM in tar leaves nothing behind" "$(ls "$T"/term* 2>&1)"
+fi
+
 # The work directory of a bundle that was killed goes at the next start; one
 # in use, a link, another name and an empty one stay. They are in /tmp, where
 # the bundle makes its own. A host without flock (macOS) removes nothing.

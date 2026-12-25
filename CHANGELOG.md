@@ -12,7 +12,8 @@ listed here.
 - Diagnostics bundle: a bundle that is killed while it runs no longer leaves
   its work directory, up to several MB with nothing redacted, in RAM until
   the next reboot. The next bundle removes it. The directory of a bundle that
-  is still running is left alone.
+  is still running is left alone. One that is told to stop (SIGTERM) while it
+  writes the archive removes the unfinished file, `odi-diag.tar.gz.part`.
 
 - OMCI: a log line when one of the held optical alarms is sent to the OLT,
   `event=alarm class=263 inst=32769 alarm=high_tx_power state=raised`, and

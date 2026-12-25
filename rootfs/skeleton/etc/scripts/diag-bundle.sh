@@ -244,9 +244,11 @@ mkdir "$b"
 # restore_page is set while the module section has a page selected that
 # is not the one it found (below): an exit then puts that page back.
 restore_page=
+# The archive while tar writes it: a bundle stopped then leaves no part of it.
+part=
 cleanup() {
 	[ -n "$restore_page" ] && timeout "$STEP_TIMEOUT_S" i2cset -y 0 0x51 0x7f "$restore_page" 2>/dev/null
-	rm -rf "$work"
+	rm -rf "$work" ${part:+"$part"}
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -1498,11 +1500,11 @@ rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "
 if [ "$pcap_ok" = 1 ]; then
 	mv "$pcap" "$b/pon/omci.pcap" || fail "cannot add pon/omci.pcap"
 fi
-tar -czf "$out.part" -C "$work" odi-diag || { rm -f "$out.part"; fail "tar failed"; }
-n=$(size_of "$out.part")
+part=$out.part
+tar -czf "$part" -C "$work" odi-diag || fail "tar failed"
+n=$(size_of "$part")
 if [ "${n:-0}" -gt "$BUNDLE_MAX" ]; then
-	rm -f "$out.part"
 	fail "the bundle came to $n bytes, over BUNDLE_MAX ($BUNDLE_MAX)"
 fi
-mv "$out.part" "$out" || fail "cannot write $out"
+mv "$part" "$out" || fail "cannot write $out"
 echo "$out"
