@@ -10,6 +10,12 @@ listed here.
   use the stock shell for the first install (`docs/FLASHING.md`, "The stock web
   page commits what it writes").
 
+- `tools/storm-control/storm-probe.sh` reads the registers back after it
+  restores them, and tries three times. If they are still not back it says so,
+  exits 1 and keeps the state file `restore` needs. It deleted that file even
+  when a write had failed. It also does not start when it cannot read or save
+  the registers first.
+
 ## v1.23.0 (2026-12-25)
 
 - Releases: confd v1.27.0 and metricsd v1.13.1. When there is no internet or

@@ -14,8 +14,9 @@
 #     nohup sh /var/tmp/storm-probe.sh > /var/tmp/storm-probe.log 2>&1 &
 #
 # `sh storm-probe.sh check` reads and prints the registers and changes
-# nothing. `sh storm-probe.sh restore` undoes what a run killed with SIGKILL
-# left behind, from its state file.
+# nothing. `sh storm-probe.sh restore` undoes what a run killed with SIGKILL,
+# or one whose own restore failed (exit status 1), left behind, from its
+# state file.
 #
 # What it measures, one window each (WIN_S seconds, 20 by default):
 #
@@ -56,8 +57,9 @@
 #                board, so the stick management is not expected to go.
 #
 # What it changes, and puts back on every way out (the EXIT trap; restore for
-# SIGKILL): the broadcast class enable and selector words for port $PORT,
-# meter $METER (rate, bucket, unit) and its latch bit. Nothing else: no flash,
+# SIGKILL or a restore that was not read back): the broadcast class enable and
+# selector words for port $PORT, meter $METER (rate, bucket, unit) and its
+# latch bit. Nothing else: no flash,
 # no config store, no boot slot variable, no service. Meter $METER defaults
 # to 14, the top of the pool the driver draws from the bottom of (meter 15 is
 # the CPU port queue meter, rate 5000 after module load); the run
@@ -171,6 +173,10 @@ save_state() {
 		echo "PORT=$PORT"
 		echo "METER=$METER"
 	} > "$STATE"
+	if grep -q '_WORD=$' "$STATE" || [ "$(grep -c . "$STATE")" != 6 ]; then
+		rm -f "$STATE"
+		die "cannot read or save the registers a run changes; nothing written"
+	fi
 }
 
 restored=0
@@ -186,15 +192,25 @@ do_restore() {
 	restored=1
 	# shellcheck disable=SC1090
 	. "$STATE"
-	# Off first, then the selector, then the meter: the class is never live
-	# against a meter that is being changed.
-	setr $EN "$EN_WORD"
-	setr $SEL "$SEL_WORD"
-	setr "$(mhi)" "$HI_WORD"
-	setr "$(mlo)" "$LO_WORD"
-	setr $LATCH $((1 << METER))
-	say "restored: enable $(reg $EN), select $(reg $SEL), meter $METER $(reg "$(mhi)") $(reg "$(mlo)")"
-	rm -f "$STATE"
+	want="$(hex "$EN_WORD") $(hex "$SEL_WORD") $(hex "$HI_WORD") $(hex "$LO_WORD")"
+	for try in 1 2 3; do
+		# Off first, then the selector, then the meter: the class is never
+		# live against a meter that is being changed.
+		setr $EN "$EN_WORD"
+		setr $SEL "$SEL_WORD"
+		setr "$(mhi)" "$HI_WORD"
+		setr "$(mlo)" "$LO_WORD"
+		setr $LATCH $((1 << METER))
+		got="$(reg $EN) $(reg $SEL) $(reg "$(mhi)") $(reg "$(mlo)")"
+		if [ "$got" = "$want" ]; then
+			say "restored: enable, select, meter $METER high and low $got"
+			rm -f "$STATE"
+			return 0
+		fi
+		say "restore, try $try: read back $got, want $want"
+	done
+	say "NOT restored, $STATE is kept: run sh storm-probe.sh restore again, or reboot"
+	return 1
 }
 
 case "${1:-run}" in
@@ -202,7 +218,7 @@ check)
 	print_regs
 	exit 0 ;;
 restore)
-	do_restore
+	do_restore || exit 1
 	exit 0 ;;
 run) ;;
 *) die "usage: sh storm-probe.sh [run|check|restore]" ;;
@@ -247,7 +263,7 @@ on_signal() {
 	[ -z "$busy" ] || kill $pids ${!:-} 2> /dev/null
 	exit 130
 }
-trap 'do_restore' EXIT
+trap 'do_restore || exit 1' EXIT
 trap on_signal INT TERM
 say "run: port $PORT meter $METER limit $RATE_PPS packets/s window ${WIN_S}s"
 print_regs
@@ -305,7 +321,7 @@ show_win b
 rb_l=$(latch)
 res "latch after window b: $rb_l"
 
-do_restore
+do_restore || exit 1
 expect=$((RATE_PPS * WIN_S))
 res "---- done: compare port 0 out broadcast of a and b, about $expect expected in b ----"
 exit 0
