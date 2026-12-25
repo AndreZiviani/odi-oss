@@ -127,10 +127,12 @@ void odi_switch_ponq_show(const struct odi_switch_ponq_snap *s,
  * <words> is "rule <2> mask <2> action <3> template <0|1>", as the tables
  * hold them. A row neither side has prints nothing. A read that times out is
  * the last line: the rows from it on were not compared, and no rows_read
- * line follows. At most 768 table reads and one timed-out poll. A line may
- * come in several puts. The caller holds odi_switch_lock throughout, so no
+ * line follows. At most 768 table reads and one timed-out poll a call, and
+ * less than ODI_SWITCH_CLASSIFIER_SHOW_MAX characters. A line may come in
+ * several puts. The caller holds odi_switch_lock throughout, so no
  * rebuild is seen half done.
  */
+#define ODI_SWITCH_CLASSIFIER_SHOW_MAX	65536U
 void odi_switch_classifier_show(void (*put)(void *ctx, const char *line), void *ctx);
 
 /* buf/len: the argument struct omcid built for command cmd, as

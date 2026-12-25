@@ -71,7 +71,7 @@ static void engine(uint32_t off, uint32_t val)
 		*reg(ODI_SW_TABLE_READ_WORD(i)) = store[kind][row][i];
 }
 
-static char text[65536];
+static char text[2U * ODI_SWITCH_CLASSIFIER_SHOW_MAX];
 
 static void put(void *ctx, const char *line)
 {
@@ -272,6 +272,25 @@ int main(int argc, char **argv)
 	ok(!strstr(text, "differs") && strstr(text, "rows_read 256\n") && template_rows() == 1,
 	   "its row matches, on the other template");
 	ok(odi_switch_cmd(50, &id, sizeof id) == 0, "and out again");
+
+	puts("every row different, the longest list:");
+	{
+		unsigned int i;
+		int rows = 0;
+
+		for (i = 0; i < ODI_SW_CF_ROWS; i++) {
+			odi_sw_cf[i] = (struct odi_sw_cf_row){ .used = 1 };
+			store[KIND_CF][RULE(i)][1] = ODI_SW_CF_W0_VALID;
+			store[KIND_CF][RULE(i)][0] = 1;
+		}
+		show();
+		for (i = 0; text[i]; i++)
+			rows += text[i] == '\n';
+		ok(rows == 257 && strstr(text, "row 255 differs: ") && !strstr(text, "none"),
+		   "256 rows with both sides");
+		ok(strlen(text) < ODI_SWITCH_CLASSIFIER_SHOW_MAX,
+		   "fits the buffer the proc file opens with");
+	}
 
 	printf("%s (%d failures)\n", failures ? "FAILED" : "all ok", failures);
 	return failures != 0;

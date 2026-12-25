@@ -1822,7 +1822,8 @@ static const struct proc_ops odi_gpon_proc_ponq_fops = {
 /* /proc/odi_gpon/classifier: the classifier rows of the chip against the
  * ones the driver wrote (odi_switch_classifier_show() has the lines). Reads
  * the table through the engine every rebuild writes it with, so only when
- * somebody opens the file.
+ * somebody reads the file. The buffer holds the longest list: seq_file calls
+ * show again, and so reads the whole table again, for one that does not fit.
  */
 static int odi_gpon_proc_classifier_show(struct seq_file *seq, void *v)
 {
@@ -1835,7 +1836,8 @@ static int odi_gpon_proc_classifier_show(struct seq_file *seq, void *v)
 
 static int odi_gpon_proc_classifier_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, odi_gpon_proc_classifier_show, NULL);
+	return single_open_size(file, odi_gpon_proc_classifier_show, NULL,
+				ODI_SWITCH_CLASSIFIER_SHOW_MAX);
 }
 
 static const struct proc_ops odi_gpon_proc_classifier_fops = {
