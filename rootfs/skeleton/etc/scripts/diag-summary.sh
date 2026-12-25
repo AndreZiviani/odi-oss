@@ -199,8 +199,15 @@ fi
 echo
 
 # Optics, from the transceiver lines of pon/diag.txt: "Rx Power: -22.92  dBm".
+# With the optical alarms omcid sent the OLT, when the log has any:
+# "event=alarm class=263 inst=32769 alarm=high_tx_power state=raised".
+sent=
+if readok syslog.txt; then
+	sent=$(sed -n 's/.*event=alarm .* alarm=\([a-z_]*\) state=raised.*/\1/p' "$d/syslog.txt" | sort | uniq -c |
+		awk '{ s = s (NR > 1 ? ", " : "") $2 " " $1 } END { if (NR) print "; alarms sent to the OLT: " s "  (syslog.txt)" }')
+fi
 if [ -f "$d/pon/diag.txt" ]; then
-	awk '
+	awk -v sent="$sent" '
 	function num(s) { sub(/^[^:]*: */, "", s); sub(/ +[A-Za-z]+$/, "", s); return s + 0 }
 	/^Rx Power: / { rx = sprintf("%.2f dBm", num($0)) }
 	/^Tx Power: / { tx = sprintf("%.2f dBm", num($0)) }
@@ -211,8 +218,8 @@ if [ -f "$d/pon/diag.txt" ]; then
 		if (rx == "" && tx == "" && te == "")
 			print "optics         : not in bundle (no transceiver lines in pon/diag.txt)"
 		else
-			printf "optics         : rx %s, tx %s, %s, bias %s, %s  (pon/diag.txt)\n",
-				rx ? rx : "?", tx ? tx : "?", te ? te : "?", bi ? bi : "?", vo ? vo : "?"
+			printf "optics         : rx %s, tx %s, %s, bias %s, %s  (pon/diag.txt)%s\n",
+				rx ? rx : "?", tx ? tx : "?", te ? te : "?", bi ? bi : "?", vo ? vo : "?", sent
 	}' "$d/pon/diag.txt"
 else
 	echo "optics         : $na"

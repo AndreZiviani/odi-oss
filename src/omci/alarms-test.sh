@@ -11,6 +11,10 @@
 # and -l, as in live-test.sh. With no line side an autonomous message is
 # printed as "=> <frame>" (a reply as "-> ").
 #
+# The ANI-G alarms made from the DDM (powers, bias current) are raised after
+# 3 s and cleared after 300 s (respond/alarm.c); omcid-drvtrace is built with
+# 2 s to clear. test/alarm_hold_test.c has the shipped times, second by second.
+#
 # Run from src/omci, inside the toolchain image (make test-omci-alarms):
 #   docker run --rm -v "$PWD/../..":/src -w /src/src/omci "$(../../toolchain/image.sh diag)" \
 #          sh alarms-test.sh
@@ -136,7 +140,7 @@ need "$log" "^$(alarm 0107 8001 80 04)" 10
 # 1.7 uW (-27.7 dBm) is inside the threshold but within its 0.5 dB band:
 # the alarm holds. 3.5 uW (-24.6 dBm) clears it.
 printf '17 5000\n' > /tmp/omcid-ddm
-sleep 3
+sleep 5
 check "a level just inside the threshold does not clear it (0.5 dB band)" \
       "$(count "$(alarm 0107 8001 00)")" "0"
 printf '35 5000\n' > /tmp/omcid-ddm
@@ -154,7 +158,7 @@ check "an OLT low Rx threshold of -20 dBm raises the alarm at -24.6 dBm" \
 # the alarm table still moves, the notification does not go.
 send 0111 48 0107 8001 "018001ff"
 printf '1000 5000\n' > /tmp/omcid-ddm
-sleep 3
+sleep 5
 check "ARC on: a cleared alarm is not notified" \
       "$(count "$(alarm 0107 8001 00 07)")" "0"
 send 0112 4b 0002 0000 ""
@@ -197,7 +201,7 @@ check "the kernel's SF and SD lines: ANI-G alarms 2 and 3" \
 # raises alarm 6, the high flag (0x08) keeps it, no flag clears it.
 n=$(count '=> ')
 printf '1000 5000 128\n' > /tmp/omcid-ddm
-sleep 3
+sleep 6
 check "a module flag that is not about the bias raises nothing" "$(count '=> ')" "$n"
 printf '1000 5000 4\n' > /tmp/omcid-ddm
 need "$log" "^$(alarm 0107 8001 32 02)" 10
@@ -208,6 +212,12 @@ check "the bias high flag instead: still raised, nothing new sent" "$(count '=> 
 printf '1000 5000 0\n' > /tmp/omcid-ddm
 need "$log" "^$(alarm 0107 8001 30 03)" 10
 check "no flag: alarm 6 cleared" "$(count "$(alarm 0107 8001 30 03)")" "1"
+# One log line per optical alarm raised or cleared at the OLT, in the order of
+# the changes above, none for SF and SD. The clear that ARC silenced has its
+# line when the next bitmap, the one of SF and SD, tells the OLT of it.
+check "the optical alarms sent are in the log, once each" \
+      "$(sed -n 's/^event=alarm class=263 inst=32769 alarm=//p' "$log" | tr '\n' ',')" \
+      "low_rx_power state=raised,low_tx_power state=raised,low_tx_power state=cleared,low_rx_power state=cleared,low_rx_power state=raised,low_rx_power state=cleared,laser_bias state=raised,laser_bias state=cleared,"
 
 # Not O5: nothing is sent, the link goes unreported. Back in O5 the standing
 # LAN-LOS is declared; the operational state that moved meanwhile is taken

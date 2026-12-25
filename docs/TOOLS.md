@@ -249,6 +249,18 @@ reprogrammed a quiet second later; any other change reprograms only the
 T-CONTs, queues and flows it changed (docs/SWITCH.md, upstream PON queues).
 `omcli tcont` shows each binding and where it came from.
 
+The ANI-G alarms made from a measurement (low and high received power, low
+and high transmit power, laser bias current) are told to the OLT only when
+the condition has stayed for 3 s, and cleared only when it has been gone for
+300 s. A value that sits at its limit is then one standing alarm instead of
+hundreds of messages, and the first second of O5, which can still read a
+laser that was off, raises none. G.988 clause 7.2 asks for such a hold in the
+ONU and leaves the times to it. The other alarms are told in the second they are
+seen: signal fail and degrade, the host link down, a lost multicast group and
+the threshold crossing alerts. The limits are the OLT's, or the defaults of
+the stock firmware. Get All Alarms answers what was told, so a condition
+still in its hold is not in it.
+
 It logs every OMCI frame in and out (`<-` / `->` lines) and every driver
 call to `/var/log/omcid.log`, about 1.7 MB a day on a busy OLT before the
 trim. `omcli` and `omcicli` are its clients; `cat /proc/odi_omci` shows the
@@ -1209,6 +1221,10 @@ omcli uses omcid's own queue and commands:
     omcli ident [cs.xml hs.xml [odi.conf]]  the identity and the OLT
                                          identity keys, and whether those are
                                          reported (passwords are never printed)
+                                         `stock hw` is the hardware version of
+                                         the stock store, shown while
+                                         ONU_HW_VERSION is not set and never
+                                         reported (docs/SETTINGS.md).
                                          Without paths both read the store
                                          and change nothing omcid runs with;
                                          keys that differ from it are named
@@ -2135,7 +2151,8 @@ when `alarm_ms lof` is 10 s or more above `alarm_ms los` in
 `/proc/odi_gpon/status`, the alarms set now, the `mib resets`, `rx
 dropped` and `mib sync` lines of `omcli state`, the `event=unknown_me`
 count, the optics (from `pon get transceiver` in `pon/diag.txt`, the reads
-the exporter makes on every scrape), one line for the host link (in
+the exporter makes on every scrape, with the alarms `event=alarm` says the
+OLT was sent, when there are any), one line for the host link (in
 Fiber 1G, what the router advertised in the configuration word at 0x21c14,
 read; not decoded in any other mode, when the lane at 0x21a74 has no link
 and sync, or when bit 5 of 0x21c04 says negotiation is not complete),
@@ -2211,6 +2228,11 @@ the page found is always written back, also when the bundle is
 interrupted. Without the bus (qemu, or a build without the adapter)
 every `module/` step is listed in `MANIFEST.txt` with a failing status
 and the bundle still succeeds.
+
+The files are collected unredacted in a work directory, `/tmp/odi-diag.XXXXXX`,
+which goes when the bundle ends. A bundle killed with SIGKILL cannot remove
+it, so the next one does: each bundle holds a lock (`flock`) on its own
+directory, and one that nobody holds is removed at the start.
 
 **Redaction.** In the copies of `lastgood.xml`, `lastgood_hs.xml`, `odi.conf` and
 `config-reseeded` (when present), the value of every key below is replaced by `REDACTED` (an empty
@@ -2511,6 +2533,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `omcid: event=uni_lock inst=257 port=0 action=applied effect=host_link_down_until_unlock` | warning (`applied`), notice | the OLT locked or unlocked an Ethernet UNI (ME 11 AdministrativeState), once per change of the port's state. `action=ignored`: a lock answered and stored, the port kept up (the default, `OMCI_UNI_LOCK` not `1`). `action=applied`: `OMCI_UNI_LOCK=1`, the host link goes down now and with it the web UI, ssh, syslog and metrics; sent before the port is touched, so it is the last line a host sees. `action=unlocked`: the OLT unlocked it. `action=cleared` (`inst=0`): a MIB reset or an omcid start unlocked a port a lock had taken down (docs/SETTINGS.md) |
 | `omcid: event=mgmt_vlan vid=2 action=suspended reason=olt_service_uses_vid` | warning (`suspended`), notice (`resumed`) | the management VLAN (`MGMT_VLAN`) asked for is a VID of a service the OLT provisions, found when omcid rebuilt the bridge connections and told the switch driver the VIDs (`odi_switch.service_vids`): the driver keeps the VLAN out and the service wins, nothing stored changes. `action=resumed`: the OLT stopped using the VID and the VLAN is back. Once per change; docs/SWITCH.md, "A VLAN the OLT uses" |
 | `omcid: event=unsupported class=298 cmd=59 what=rate_limiter` | notice | the OLT provisioned something omcid sends to the driver and the kernel refuses as not implemented (`class` is the managed entity, `cmd` the driver command, `what` names the request: `rate_limiter`, `uni_max_frame_size`, `uni_loopback`, `tod_info`, `gem_block_length`; the rate limiter is carried out for the UNI port, so its line means the OLT asked for a limit the switch cannot give, on the PON or CPU port or in a slot or class it has none of, and `dscp_pbit_map` is no longer refused by the kernel of this image). The OLT was answered success and nothing changed in the hardware; the line is sent once per class and command for the life of omcid, not per Set. What each one means is in docs/SWITCH.md, "OLT requests the hardware path does not carry out" |
+| `omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised` | notice | omcid sent the OLT an ANI-G alarm made from a measurement: `alarm` is `low_rx_power`, `high_rx_power`, `low_tx_power`, `high_tx_power` or `laser_bias`, `state` is `raised` or `cleared`. An alarm is raised after 3 s and cleared after 300 s ("`omcid` -- the OMCI stack"), so a value at its limit makes two lines in 5 minutes at most; after a MIB reset a standing alarm is sent, and logged, again. One the OLT silenced with ARC has its line only when a later alarm message, which carries the whole bitmap, tells the OLT of it |
 | `omcid: event=snapshot_fail rows=161` | notice | omcid could not write its MIB snapshot (`/var/run/omcid-mib.snap`: a full tmpfs, a failed write or rename); `rows` is the MIB rows held. The previous snapshot is removed with it, so a respawn re-registers instead of resuming from an older MIB than the OLT was told about |
 | `omcid: event=sw_image op=download_start inst=1 size=2621440 window=32 result=ok` | notice | a software download step from the OLT: `op=download_start` (the image size and sections per window), `download_end` (`sections=N`, the sections accepted, and `crc=ok` or `bad`), `activate`, `commit`. `result` is `ok`; `not_supported` with `OLT_SW_DOWNLOAD=reject`; `refused_active` (a download to the image that is active or committed), `refused_invalid` (activate or commit of an image that is not valid), `crc_error`, `size_mismatch`, `short` or `no_download` otherwise. Accepted or not, the image is discarded and nothing is flashed (docs/SETTINGS.md, "Software download from the OLT") |
 | `omcid: event=unknown_me class=351 op=create mt=4` | notice | the first request this boot for a managed entity class omcid has no model for, per class and operation (`op` is `create`, `set`, `get`, `delete`, `get_next` or `test`; `mt` the message type); answered "unknown entity" unless `OMCI_UNKNOWN_ME_OK=1` (docs/SETTINGS.md) |

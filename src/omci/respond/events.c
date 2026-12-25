@@ -647,6 +647,18 @@ void ev_olt_command(uint8_t mt, uint16_t cls, uint16_t inst, const char *result)
 	ev_emit(&e, EV_SEV_NOTICE);
 }
 
+void ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up)
+{
+	struct evline e;
+
+	ev_begin(&e, "alarm");
+	ev_num(&e, "class", cls);
+	ev_num(&e, "inst", inst);
+	ev_str(&e, "alarm", name);
+	ev_str(&e, "state", up ? "raised" : "cleared");
+	ev_emit(&e, EV_SEV_NOTICE);
+}
+
 /* The snapshot could not be written (full tmpfs, a failed write or rename).
  * The previous one is removed with it (snapshot.c), so a respawn registers
  * afresh instead of resuming from an older MIB than the one the OLT was told
