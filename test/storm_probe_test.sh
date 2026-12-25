@@ -116,7 +116,8 @@ FAKE_NOREAD=''
 # restore command then finishes it.
 export FAKE_STUCK=0x00000000
 run 0 TERM
-if [ "$rc" = 1 ] && [ -f "$W/out/state" ] && grep -q 'NOT restored' "$W/run.log"; then ok "a failed restore keeps the state file and exits 1"
+if [ "$rc" = 1 ] && [ -f "$W/out/state" ] && grep -q 'NOT restored' "$W/run.log" &&
+	[ "$(grep -c 'restore, try' "$W/run.log")" = 3 ]; then ok "a failed restore keeps the state file and exits 1"
 else bad "a failed restore: status $rc"; cat "$W/run.log"; fi
 rc=0; sh "$SCRIPT" restore > "$W/run.log" 2>&1 || rc=$?
 if [ "$rc" = 1 ] && [ -f "$W/out/state" ]; then ok "and so does a restore command that fails"; else bad "restore command: status $rc"; fi
