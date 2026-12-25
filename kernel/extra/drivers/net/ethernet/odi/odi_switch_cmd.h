@@ -116,6 +116,23 @@ void odi_switch_ponq_snap(struct odi_switch_ponq_snap *s);
 void odi_switch_ponq_show(const struct odi_switch_ponq_snap *s,
 			  void (*put)(void *ctx, const char *line), void *ctx);
 
+/* /proc/odi_gpon/classifier: the classifier table read back from the chip
+ * and compared with the rows cmd 51 and 50 left, plus the default row 255:
+ *
+ *   row <n> ok
+ *   row <n> differs: expected <words>|none, chip <words>|none
+ *   row <n> timeout
+ *   rows_read 256
+ *
+ * <words> is "rule <2> mask <2> action <3> template <0|1>", as the tables
+ * hold them. A row neither side has prints nothing. A read that times out is
+ * the last line: the rows from it on were not compared, and no rows_read
+ * line follows. At most 768 table reads and one timed-out poll. A line may
+ * come in several puts. The caller holds odi_switch_lock throughout, so no
+ * rebuild is seen half done.
+ */
+void odi_switch_classifier_show(void (*put)(void *ctx, const char *line), void *ctx);
+
 /* buf/len: the argument struct omcid built for command cmd, as
  * omci_drv_call() sent it. Returns 0, or a negative errno (-EOPNOTSUPP,
  * -95, for a command not implemented).

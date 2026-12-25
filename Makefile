@@ -305,6 +305,7 @@ test-host:
 	bash test/odi_switch_flows_test.sh
 	bash test/odi_switch_ponq_test.sh
 	bash test/odi_switch_ponq_show_test.sh
+	bash test/odi_switch_classifier_show_test.sh
 	bash test/boot_golden_test.sh
 	python3 test/regnames_kernel_test.py
 	$(MAKE) -s -C src/omci/fuzz replay

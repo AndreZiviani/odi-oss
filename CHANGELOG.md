@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- `omcli check` also compares the VLAN rules with the switch. It compared
+  T-CONTs, queues and GEM flows only, so it said `0 differ` whatever the VLAN
+  rows held. It now prints `vlan rules: N rows ok`, a line per row that
+  differs with the words expected and found, and a row nobody asked for, all
+  counted in the total. A table read that times out is `not compared`. The
+  driver does the comparison when the new `/proc/odi_gpon/classifier` is read,
+  and never on its own; the diagnostics bundle has the file too.
+
 - Docs: `docs/SWITCH.md` now gives the bits of `PORT_DROP_REASON` (0x1c098:
   dropped, handed to the CPU and a code), lists the values seen, and says that
   the word goes back to 0 while frames are still being dropped. Refs #651.

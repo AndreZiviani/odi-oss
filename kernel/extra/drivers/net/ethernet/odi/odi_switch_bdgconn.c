@@ -13,6 +13,14 @@
 
 #include "uapi/omci_bdgconn.h"
 
+#ifdef __KERNEL__
+#include <linux/kernel.h>
+#include <linux/string.h>
+#else
+#include <stdio.h>
+#include <string.h>
+#endif
+
 /* One slot per active service id (omci_bdgconn.service_id), holding the
  * CF rows that service owns and the VLAN row it contributes. A second activation of an active
  * service_id (omcid merging another ingress into its uni_mask) updates the
@@ -1390,4 +1398,114 @@ int odi_switch_bdgconn_us_flow_known(uint32_t flow)
 			return 1;
 	}
 	return 0;
+}
+
+/* ---- /proc/odi_gpon/classifier -------------------------------------------
+ *
+ * A row as eight words: rule, mask and action as the tables hold them, then
+ * the template bit. Bits no table field has are left out, and so is bit 16
+ * of the mask, which says how the row was last written (cf_emit()) and
+ * matches nothing.
+ */
+#define CF_ROW_WORDS	8U
+
+/* Row 255, the one row no command writes: the downstream default of the
+ * module-load replay (docs/SWITCH.md#cf-rows). */
+static const uint32_t cf_row_default[CF_ROW_WORDS] = {
+	ODI_SW_CF_W0_VALID, ODI_SW_CF_W1_DS, 0, 0, 0, 0x00240000U, 0x80240000U, 0
+};
+
+/* What row idx should hold. Returns 0 when it should not be valid. */
+static int cf_row_expected(uint32_t idx, uint32_t w[CF_ROW_WORDS])
+{
+	const struct odi_sw_cf_row *r = &odi_sw_cf[idx];
+
+	if (idx == ODI_SW_CF_ROWS - 1U) {
+		memcpy(w, cf_row_default, sizeof(cf_row_default));
+		return 1;
+	}
+	if (!r->used)
+		return 0;
+	w[0] = ODI_SW_CF_W0_VALID | r->rule_w0;
+	w[1] = r->rule_w1;
+	w[2] = r->mask_w0;
+	w[3] = r->mask_w1;
+	w[4] = r->act[0];
+	w[5] = r->act[1];
+	w[6] = r->act[2];
+	w[7] = r->tmpl ? 1U : 0U;
+	return 1;
+}
+
+/* What the chip holds in row idx. Returns 1, 0 when the row is not valid
+ * (only its rule is read then), or the error of a read that did not finish.
+ * Both rule layouts and both directions are the same storage, so the B and
+ * the upstream descriptors read every row. */
+static int cf_row_read(uint32_t idx, uint32_t w[CF_ROW_WORDS])
+{
+	int rc = odi_switch_table_read(ODI_SW_TBL_CLS_RULE_B, idx, &w[0], 2);
+
+	if (rc)
+		return rc;
+	if (!(w[0] & ODI_SW_CF_W0_VALID))
+		return 0;
+	rc = odi_switch_table_read(ODI_SW_TBL_CLS_MASK_B, idx, &w[2], 2);
+	if (!rc)
+		rc = odi_switch_table_read(ODI_SW_TBL_CLS_US_ACTION, idx, &w[4], 3);
+	if (rc)
+		return rc;
+	w[0] &= ODI_SW_CF_W0_VALID | ODI_SW_CF_W0_ET_MASK;
+	w[2] &= ODI_SW_CF_W0_ET_MASK;
+	w[4] &= 0x7U;
+	w[7] = odi_sw_cf_row_template(idx);
+	return 1;
+}
+
+static void cf_row_put(const char *name, int valid, const uint32_t w[CF_ROW_WORDS],
+		       void (*put)(void *ctx, const char *line), void *ctx)
+{
+	char s[128];
+
+	if (valid)
+		snprintf(s, sizeof(s),
+			 " %s rule %08x %08x mask %08x %08x action %08x %08x %08x template %u",
+			 name, (unsigned int)w[0], (unsigned int)w[1], (unsigned int)w[2],
+			 (unsigned int)w[3], (unsigned int)w[4], (unsigned int)w[5],
+			 (unsigned int)w[6], (unsigned int)w[7]);
+	else
+		snprintf(s, sizeof(s), " %s none", name);
+	put(ctx, s);
+}
+
+void odi_switch_classifier_show(void (*put)(void *ctx, const char *line), void *ctx)
+{
+	uint32_t want[CF_ROW_WORDS], chip[CF_ROW_WORDS];
+	char s[32];
+	uint32_t i;
+
+	for (i = 0; i < ODI_SW_CF_ROWS; i++) {
+		int held = cf_row_expected(i, want);
+		int valid = cf_row_read(i, chip);
+
+		if (!held && !valid)
+			continue;
+		if (valid < 0) {
+			/* The engine may still be busy: no further command. */
+			snprintf(s, sizeof(s), "row %u timeout\n", (unsigned int)i);
+			put(ctx, s);
+			return;
+		}
+		if (held && valid && !memcmp(want, chip, sizeof(want))) {
+			snprintf(s, sizeof(s), "row %u ok\n", (unsigned int)i);
+			put(ctx, s);
+			continue;
+		}
+		snprintf(s, sizeof(s), "row %u differs:", (unsigned int)i);
+		put(ctx, s);
+		cf_row_put("expected", held, want, put, ctx);
+		put(ctx, ",");
+		cf_row_put("chip", valid, chip, put, ctx);
+		put(ctx, "\n");
+	}
+	put(ctx, "rows_read 256\n");
 }

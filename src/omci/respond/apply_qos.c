@@ -1795,7 +1795,9 @@ void qos_reset(void)
  * read from the kernel, never written: /proc/odi_gpon/ponq (the upstream
  * PON queue block) and /proc/odi_gpon/cam (the Alloc-ID and downstream GEM
  * CAMs), next to gpon_proc_path. Only rows omcid programmed are compared;
- * the others hold whatever the replays or an earlier provisioning left.
+ * the others hold whatever the replays or an earlier provisioning left. The
+ * VLAN rules are compared by the driver itself (chk_rules()), with the rows
+ * it wrote for omcid, not with the MIB.
  *
  * The expected values come from the MIB through the same derivation the
  * rebuild uses (us_queue_decode(), ctp_us_rates(), tcont_bound_alloc_id());
@@ -2139,6 +2141,62 @@ static void chk_ds_flows(void)
 	}
 }
 
+/* The classifier (VLAN) rows: the driver compares its own rows with the chip
+ * when /proc/odi_gpon/classifier is read, since only it knows where each
+ * rule went; this counts the outcome and repeats the rows that differ. The
+ * file ends with a rows_read line unless a table read timed out or the list
+ * outgrew the buffer: what it does not cover is skipped, never ok. */
+static void chk_rules(void)
+{
+	long len = chk_read("classifier", chk_ponq_buf, sizeof chk_ponq_buf);
+	unsigned ok = 0, at = 0, n;
+	uint32_t row = 0, v;
+	int whole = 0, timeout = 0;
+
+	if (len <= 0) {
+		out("vlan rules: not compared, /proc/odi_gpon/classifier is not readable\n");
+		chk_skip++;
+		return;
+	}
+	for (; at < (unsigned)len; at += n + 1) {
+		const char *l = chk_ponq_buf + at;
+		unsigned w = 4;
+
+		for (n = 0; at + n < (unsigned)len && l[n] != '\n'; n++)
+			;
+		if (at + n == (unsigned)len)
+			break;		/* cut short */
+		if (pp_word_u32(l, n, "rows_read", &v)) {
+			whole = 1;
+			break;
+		}
+		if (!pp_starts(l, n, "row") || !pp_word_u32(l, n, "row", &row))
+			continue;
+		while (w < n && l[w] != ' ')
+			w++;
+		w++;
+		if (w < n && l[w] == 'o') {
+			ok++;
+		} else if (w < n && l[w] == 't') {
+			timeout = 1;
+			break;
+		} else {
+			chk_ponq_buf[at + n] = 0;
+			out_fmt("vlan %s\n", l);
+			chk_bad++;
+		}
+	}
+	chk_ok += ok;
+	out_fmt("vlan rules: %d rows ok", (long)ok);
+	if (timeout)
+		out_fmt(", not compared from row %d on: the table read timed out", (long)row);
+	else if (!whole)
+		out_fmt(", not compared after row %d: the list is cut short", (long)row);
+	out_char('\n');
+	if (!whole)
+		chk_skip++;
+}
+
 uint32_t qos_check(void)
 {
 	long np = chk_read("ponq", chk_ponq_buf, sizeof chk_ponq_buf);
@@ -2148,6 +2206,7 @@ uint32_t qos_check(void)
 	 * "not readable": anything omcid programmed shows as a difference. */
 	int rp = np >= 0 ? pp_ponq(chk_ponq_buf, (unsigned)np, &chk_ponq) : -1;
 	int rc = nc > 0 ? pp_cam(chk_cam_buf, (unsigned)nc, &chk_cam) : -1;
+	int none;
 
 	if (rp < 0 || rc < 0) {
 		out("the chip state is not readable (/proc/odi_gpon/ponq and cam: "
@@ -2162,7 +2221,10 @@ uint32_t qos_check(void)
 	chk_queues();
 	chk_us_flows();
 	chk_ds_flows();
-	if (!chk_ok && !chk_bad && !chk_skip)
+	none = !chk_ok && !chk_bad && !chk_skip;
+	chk_rules();
+	/* The default row alone is not a provisioning. */
+	if (none && !chk_bad)
 		out("nothing provisioned yet: the OLT has set up no T-CONT or GEM port\n");
 	else if (chk_skip)
 		out_fmt("%d ok, %d differ, %d skipped\n", (long)chk_ok, (long)chk_bad,

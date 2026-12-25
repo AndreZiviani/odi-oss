@@ -26,7 +26,7 @@
 # state, alarms, GEM flows, port counters, the PON queue registers that
 # cmd 23 and 25 write with the buffer peak and the rate limits behind them,
 # DSF_LOS_SETUP, the COUNTER_REGS), /proc/odi_gpon/ (status, counters, flows, ploam,
-# cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
+# cam, ponq, classifier), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
 # FwdOp override; numbers only), services (the installed VLAN rules and the
 # count of refused VLAN tables), voip (masked), and the MIB
@@ -428,7 +428,7 @@ grab pon/odi_omci.txt /proc/odi_omci
 # status; the class and TOL stay.
 # drops (the records around each drop out of O5) has PLOAM types and
 # ONU-IDs only, never a body, so it is copied as it is.
-for f in status counters flows ploam drops cam ponq; do
+for f in status counters flows ploam drops cam ponq classifier; do
 	if [ -e "$GPON_PROC_DIR/$f" ]; then
 		timeout "$STEP_TIMEOUT_S" cat "$GPON_PROC_DIR/$f" > "$work/gpon-$f.raw" 2>&1
 		rc=$?

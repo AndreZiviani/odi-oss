@@ -3,16 +3,19 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # omcli check (respond/apply_qos.c, qos_check): the MIB against the chip
-# state the kernel publishes in /proc/odi_gpon/ponq and /proc/odi_gpon/cam.
-# qemu has no kernel of ours, so both files are written here, next to the
-# status file -g names, in the shapes odi_switch_ponq_show() and
-# odi_gpon_proc_cam_show() print.
+# state the kernel publishes in /proc/odi_gpon/ponq and /proc/odi_gpon/cam,
+# and the kernel's own comparison of the VLAN rules in
+# /proc/odi_gpon/classifier. qemu has no kernel of ours, so the files are
+# written here, next to the status file -g names, in the shapes
+# odi_switch_ponq_show(), odi_gpon_proc_cam_show() and
+# odi_switch_classifier_show() print.
 #
 # Covered: no chip state at all; one T-CONT, its queue and its GEM port in
 # both directions matching; and each kind of difference: the Alloc-ID CAM
 # row, the T-CONT enable bit, the queue mask, the queue rate, the upstream
 # flow (valid bit, GEM port, queue), the downstream GEM CAM row, and a rate
-# the OLT sets after the chip was read.
+# the OLT sets after the chip was read; VLAN rows that differ, a list that
+# stops at a read that timed out, one cut short, and no list at all.
 #
 # Run from src/omci, inside the toolchain image (make test-omci-check):
 #   docker run --rm -v "$PWD/../..":/src -w /src/src/omci "$(../../toolchain/image.sh diag)" \
@@ -55,8 +58,13 @@ omcid_up /tmp/omcid-check.log
 NOTHING="nothing provisioned yet: the OLT has set up no T-CONT or GEM port"
 : > "$D/ponq"
 printf 'alloc_cam_valid 0\ngem_cam_valid 0\n' > "$D/cam"
+printf 'row 255 ok\nrows_read 256\n' > "$D/classifier"
 got=$($Q cli/build/omcli check 2>&1 | tail -1)
 check "empty chip, nothing provisioned: says so" "$got" "$NOTHING"
+printf 'row 70 differs: expected none, chip rule 1\nrow 255 ok\nrows_read 256\n' > "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | tail -1)
+check "but a VLAN row left over then is counted" "$got" "1 ok, 1 differ"
+printf 'row 255 ok\nrows_read 256\n' > "$D/classifier"
 $Q cli/build/omcli check > /dev/null 2>&1
 check "and the status is ok" "$?" "0"
 NOREAD="the chip state is not readable (/proc/odi_gpon/ponq and cam: not our kernel, or an older one)"
@@ -94,7 +102,7 @@ check "no chip state: says so, compares nothing" "$got" \
 : > "$D/ponq"
 printf 'alloc_cam_valid 0\ngem_cam_valid 0\n' > "$D/cam"
 got=$($Q cli/build/omcli check 2>&1 | tail -1)
-check "empty chip, provisioned MIB: count" "$got" "0 ok, 4 differ"
+check "empty chip, provisioned MIB: count" "$got" "1 ok, 4 differ"
 got=$($Q cli/build/omcli check 2>&1 | grep -c differs)
 check "every object shows as differing" "$got" "4"
 rm -f "$D/ponq" "$D/cam"
@@ -115,15 +123,55 @@ ponq() {
 }
 cam 1024 1562 > "$D/cam"
 ponq 1 0x00000001 262143 1 1562 0 > "$D/ponq"
+printf 'row %s ok\n' 64 65 66 67 253 254 255 > "$D/rows_ok"
+{ cat "$D/rows_ok"; echo "rows_read 256"; } > "$D/classifier"
 
 ALL_OK="programming is off: omcid sent nothing, so differences are expected
 tcont me 8000 alloc 1024 index 0: ok
 queue me 8006 tcont 0 ordinal 0 (queue 0): ok
 us gem 1562 (ctp 0002) flow 0: ok
 ds gem 1562 flow 0: ok
-4 ok, 0 differ"
+vlan rules: 7 rows ok
+11 ok, 0 differ"
 got=$($Q cli/build/omcli check 2>&1)
 check "chip matches the MIB: every object ok" "$got" "$ALL_OK"
+
+W1="rule 00010000 80005008 mask 00000000 007fa810 action 00000000 0f240005 88240003 template 0"
+{
+	printf 'row 64 ok\nrow 65 differs: expected %s, chip none\n' "$W1"
+	printf 'row 128 differs: expected none, chip %s\nrow 255 ok\nrows_read 256\n' "$W1"
+} > "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | tail -4)
+check "VLAN rows that differ: a line each, and the count" "$got" \
+"vlan row 65 differs: expected $W1, chip none
+vlan row 128 differs: expected none, chip $W1
+vlan rules: 2 rows ok
+6 ok, 2 differ"
+printf 'row 64 ok\nrow 65 timeout\n' > "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | tail -2)
+check "a table read that timed out is not ok" "$got" \
+"vlan rules: 1 rows ok, not compared from row 65 on: the table read timed out
+5 ok, 0 differ, 1 skipped"
+printf 'row 64 ok\nrow 65 o' > "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | tail -2)
+check "a list cut short is not ok" "$got" \
+"vlan rules: 1 rows ok, not compared after row 64: the list is cut short
+5 ok, 0 differ, 1 skipped"
+# More than the buffer holds: 60 rows of about 200 characters.
+for i in $(seq 1 60); do
+	echo "row $i differs: expected $W1, chip $W1"
+done > "$D/classifier"
+echo "rows_read 256" >> "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | grep '^vlan rules')
+check "a list longer than omcid reads says where it stopped" \
+	"$(echo "$got" | sed 's/row [0-9]*:/row N:/')" \
+	"vlan rules: 0 rows ok, not compared after row N: the list is cut short"
+rm -f "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | tail -2)
+check "a kernel without the file" "$got" \
+"vlan rules: not compared, /proc/odi_gpon/classifier is not readable
+4 ok, 0 differ, 1 skipped"
+{ cat "$D/rows_ok"; echo "rows_read 256"; } > "$D/classifier"
 
 cam 1030 1562 > "$D/cam"
 got=$($Q cli/build/omcli check 2>&1 | grep '^tcont')
@@ -163,7 +211,7 @@ got=$($Q cli/build/omcli check 2>&1 | grep '^us gem')
 check "upstream flow on another queue" "$got" \
       "us gem 1562 (ctp 0002) flow 0: differs: mib queue 0, chip queue 63"
 got=$($Q cli/build/omcli check 2>&1 | tail -1)
-check "the count" "$got" "3 ok, 1 differ"
+check "the count" "$got" "10 ok, 1 differ"
 ponq 1 0x00000001 262143 1 1562 0 > "$D/ponq"
 
 cam 1024 - > "$D/cam"
@@ -206,7 +254,7 @@ got=$($Q cli/build/omcli check 2>&1 | grep '^us gem 1700')
 check "a CTP omcid set up no flow for is skipped" "$got" \
       "us gem 1700 (ctp 0005): not set up by omcid, skipped"
 got=$($Q cli/build/omcli check 2>&1 | tail -1)
-check "and counted apart" "$got" "4 ok, 1 differ, 1 skipped"
+check "and counted apart" "$got" "11 ok, 1 differ, 1 skipped"
 # Its downstream flow omcid did set up, and the GEM CAM written here has
 # no row for it.
 got=$($Q cli/build/omcli check 2>&1 | grep '^ds gem 1700' | sed 's/flow [0-9]*/flow N/; s/row [0-9]*/row N/')

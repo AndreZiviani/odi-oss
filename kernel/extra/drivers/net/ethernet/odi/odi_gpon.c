@@ -1819,6 +1819,30 @@ static const struct proc_ops odi_gpon_proc_ponq_fops = {
 	.proc_lseek = seq_lseek, .proc_release = single_release,
 };
 
+/* /proc/odi_gpon/classifier: the classifier rows of the chip against the
+ * ones the driver wrote (odi_switch_classifier_show() has the lines). Reads
+ * the table through the engine every rebuild writes it with, so only when
+ * somebody opens the file.
+ */
+static int odi_gpon_proc_classifier_show(struct seq_file *seq, void *v)
+{
+	(void)v;
+	mutex_lock(&odi_switch_lock);
+	odi_switch_classifier_show(odi_gpon_proc_put, seq);
+	mutex_unlock(&odi_switch_lock);
+	return 0;
+}
+
+static int odi_gpon_proc_classifier_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, odi_gpon_proc_classifier_show, NULL);
+}
+
+static const struct proc_ops odi_gpon_proc_classifier_fops = {
+	.proc_open = odi_gpon_proc_classifier_open, .proc_read = seq_read,
+	.proc_lseek = seq_lseek, .proc_release = single_release,
+};
+
 static int odi_gpon_proc_cam_open(struct inode *inode, struct file *file)
 {
 	return single_open(file, odi_gpon_proc_cam_show, NULL);
@@ -1957,6 +1981,8 @@ static int __init odi_gpon_module_init(void)
 		pr_info("odi_gpon: /proc/odi_gpon/drops not created\n");
 	if (!proc_create("ponq", 0444, odi_gpon_proc_dir, &odi_gpon_proc_ponq_fops))
 		pr_info("odi_gpon: /proc/odi_gpon/ponq not created\n");
+	if (!proc_create("classifier", 0444, odi_gpon_proc_dir, &odi_gpon_proc_classifier_fops))
+		pr_info("odi_gpon: /proc/odi_gpon/classifier not created\n");
 	return 0; /* never fail module_init over odi_gpon_init()'s own result */
 }
 module_init(odi_gpon_module_init);

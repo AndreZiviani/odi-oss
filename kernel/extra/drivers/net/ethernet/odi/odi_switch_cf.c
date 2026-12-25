@@ -112,6 +112,11 @@ void odi_sw_cf_reset(void)
 		odi_sw_cf_tmpl_bits[i] = 0;
 }
 
+uint32_t odi_sw_cf_row_template(uint32_t idx)
+{
+	return (odi_reg_read(ODI_SW_CLASSIFY_PATTERN_SEL(idx / 32U)) >> (idx % 32U)) & 1U;
+}
+
 uint32_t odi_sw_cf_layout1_row(void)
 {
 	return ODI_SW_CLASSIFY_SETUP_PATTERN1_FIRST_ROW(odi_reg_read(ODI_SW_CLASSIFY_SETUP_OFF));
