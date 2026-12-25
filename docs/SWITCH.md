@@ -1353,9 +1353,9 @@ tag of the OLT the first of the table is the one to undo. So with DsMode 0, when
 no entry of the line matches a VID of the OLT at any priority, one entry gets a
 second downstream row that names the VID and no priority: the first of the
 table that sets that VID, a rule for priority-tagged frames only when it is the
-only one. The row is class 1 of the ordered region and the rows that name the
-priority are class 0, so an entry whose priority the frame has still decides,
-whatever went in first. `omcli conn` lists it after the row of its entry.
+only one. The row is class 1 of the ordered region and the rows of the entries
+that name the VID and a priority are class 0, so an entry whose priority the
+frame has still decides, whatever went in first. `omcli conn` lists it after the row of its entry.
 
 There is no such row, and the table is built as it was, when
 
@@ -1364,6 +1364,13 @@ There is no such row, and the table is built as it was, when
 - the entry keeps the VID and the table passes tagged frames: a frame at
   another priority passes as it comes, by the class 84 plan;
 - DsMode is not 0;
+- a class 84 filter of the line goes by priority alone or names the VID with a
+  priority, or a list that names the VID is on a port whose 802.1p mapper gives
+  a GEM port one priority alone (that one only while the table passes tagged
+  frames), or an entry of the table is for one priority of every VID. The rows
+  these build are class 1 too, but for the ones of the priority alone from
+  class 84, so the install order would pick between them; and a filter that
+  goes by priority refuses the ones it does not list;
 - an IP host lane has rules from its own class 171 table.
 
 Not run on a stick with a table from an OLT.

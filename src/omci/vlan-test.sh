@@ -1149,10 +1149,12 @@ for w in rules:
     act = {2: 'off', 3: 'to %d%s' % (w[29], pri), 4: 'kept'}.get(w[25], w[25])
     print('%d/%s %s' % (w[14], w[13] if w[17] & 16 else 'any', act))
 PYRULES
-# dscheck <what> <DsMode> <want> <entry>...
+# dscheck <what> <DsMode> <want> <entry>...; DSEXTRA is a function that adds
+# frames to the session.
+DSEXTRA=:
 dscheck() {
 	what=$1; dsm=$2; want=$3; shift 3
-	DSM=$dsm sessionx 8100 8100 "$@" > /tmp/s171-ds.txt
+	{ DSM=$dsm sessionx 8100 8100 "$@"; $DSEXTRA; } > /tmp/s171-ds.txt
 	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
 	run171 ev-ds /tmp/s171-ds.txt
 	check "$what" "$(python3 /tmp/dsrules.py /tmp/omcid-171-ev-ds.log)" "$want"
@@ -1184,6 +1186,48 @@ dscheck "another VID, tagged frames passed: undone at any priority" 00 \
 "196/0 to 7
 196/any to 7" "$V7" "$PASS1" "$PASS2"
 dscheck "DsMode 2 compares the priority: only at its own" 02 "196/0 to 7" "$V7" "$DEF1" "$DEF2"
+
+# Beside a rule of the line that goes by the priority of the frame, the second
+# row stays out: a class 84 row that names a VID and a priority, or an entry
+# for one priority of every VID, is of the same class in the switch, so which
+# took a frame would go by the order they went in, and a class 84 filter
+# refuses the priorities it does not list.
+# shellcheck disable=SC2317,SC2329 # called through DSEXTRA
+c84_tci() { frame 44 0054 1002 "00c4a0c4$(printf '%040d' 0)0c02"; }     # VID 196 at 0 and at 5
+# shellcheck disable=SC2317,SC2329
+c84_pri() { frame 44 0054 1002 "$(printf '%048d' 0)0801"; }             # priority 0
+# shellcheck disable=SC2317,SC2329
+c84_vid() { frame 44 0054 1002 "00c4$(printf '%044d' 0)1001"; }         # VID 196
+# shellcheck disable=SC2317,SC2329
+c84_vid_p5() {                          # and priority 5 on a GEM port of its own
+	c84_vid
+	frame 44 010c 0003 "03e8800003800700000008"
+	frame 44 010a 1003 "00030510020000000200"
+	frame 48 0082 1002 "02001003"
+}
+DSEXTRA=c84_tci
+dscheck "a class 84 list of VID 196 at priorities 0 and 5: undone at 0 only" 00 \
+"196/0 to 7" "$V7" "$PASS1" "$PASS2"
+DSEXTRA=c84_pri
+dscheck "a class 84 list of priority 0: undone at 0 only" 00 \
+"196/0 to 7" "$V7" "$PASS1" "$PASS2"
+DSEXTRA=c84_vid_p5
+dscheck "a class 84 list of VID 196 and a GEM port for priority 5 alone: undone at 0 only" 00 \
+"196/0 to 7" "$V7" "$PASS1" "$PASS2"
+check "its class 84 rule names VID 196 at priority 5" \
+	"$(rebuild /tmp/omcid-171-ev-ds.log 0 | grep -c 'gem 1000 rule vid-filter vid 196 pri 5')" "1"
+dscheck "the same and the table discards tagged frames: no such rule, undone at any" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$DEF1" "$DEF2"
+DSEXTRA=c84_vid
+dscheck "a class 84 list of VID 196, one GEM port: undone at any priority" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$PASS1" "$PASS2"
+DSEXTRA=:
+PRI5=f800000058000000000f8000000f8000   # priority 5 of every VID: unchanged
+dscheck "an entry for priority 5 of every VID: undone at 0 only" 00 \
+"4096/5 kept
+196/0 to 7" "$V7" "$PRI5" "$PASS1" "$PASS2"
 
 # DsMode (odi-oss #562): the add-tag rule built for the one shape (VID 100
 # added to untagged frames) takes the tag off downstream, which only the

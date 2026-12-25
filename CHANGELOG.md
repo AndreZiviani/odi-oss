@@ -10,7 +10,8 @@ listed here.
   to the router with their VLAN undone. They were dropped, or passed with the
   OLT's tag. An entry that names the priority still decides for its frames; the
   first entry of that VLAN takes the others. Tables whose entries keep the
-  priority build the same rules as before. Refs #652.
+  priority build the same rules as before, and so does a table beside a VLAN
+  filter (class 84) that goes by priority for that VLAN. Refs #652.
 
 - Docs: an install from the upgrade page of the stock web UI is not a trial.
   After a successful write the stock firmware commits the new slot itself, so

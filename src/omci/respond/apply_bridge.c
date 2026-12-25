@@ -1066,6 +1066,32 @@ static int c84_pri_filter(void)
 	return 0;
 }
 
+/* Whether the class 84 filter of GEM-side port `bp` investigates by a list that
+ * names `vid`, by the VID or the whole TCI, as bp_rules() reads it. */
+static int c84_vid_listed(uint16_t bp, int vid)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
+	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0;
+	struct fwdop f;
+	uint8_t tbl[24];
+
+	if (!nent)
+		return 0;
+	f = fwdop_decode(cfg_fwdop(bp, row_u32(vt, c84, 2)));
+	if (!f.supported)
+		f = fwdop_decode(FWDOP_MANDATORY);
+	if (f.tagged != FWD_TAG_VID && f.tagged != FWD_TAG_TCI)
+		return 0;
+	for (unsigned b = 0; b < sizeof tbl; b++)
+		tbl[b] = 0;
+	attr_value(c84, bp, 1, tbl);
+	for (unsigned e = 0; e < nent && e < 12; e++)
+		if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == vid)
+			return 1;
+	return 0;
+}
+
 /* Whether a class 84 list that filters on the whole TCI names `vid`, so a row
  * with a priority passes that VID. The manual tag replaces such an entry; a
  * tag from class 171 leaves it in place (bp_rules()). */
@@ -1093,6 +1119,44 @@ static int c84_tci_names(int vid)
 		for (unsigned e = 0; e < nent; e++)
 			if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == vid)
 				return 1;
+	}
+	return 0;
+}
+
+/* Whether some GEM-side port gets a class 84 rule that names `vid` and a
+ * priority because the 802.1p mapper sends its GEM port one priority alone
+ * (tgt_pbit in bdgconn_plan()). Either mapper the port may resolve to there is
+ * looked at, so a port with two may be counted without need. */
+static int c84_pbit_names(int vid)
+{
+	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct omci_class *c130 = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
+	const struct omci_class *c266 = find_class(OMCI_ME_GEM_IW_TP);
+
+	if (!c47 || !c130 || !c266)
+		return 0;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i), *iw, *m[2];
+		uint16_t ptr;
+
+		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA ||
+		    row_u32(r, c47, 3) != 3 || !c84_vid_listed(r->inst, vid))
+			continue;
+		ptr = (uint16_t)row_u32(r, c47, 4);
+		iw = mib_find(OMCI_ME_GEM_IW_TP, ptr);
+		m[0] = mib_find(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE, ptr);
+		m[1] = iw ? mib_find(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE,
+				     (uint16_t)row_u32(iw, c266, 3)) : 0;
+		for (int k = 0; k < 2; k++)
+			for (int pri = 0; m[k] && pri < 8; pri++) {
+				uint32_t id = row_u32(m[k], c130, 2 + pri);
+				int same = 0;
+
+				for (int q = 0; q < 8; q++)
+					same += row_u32(m[k], c130, 2 + q) == id;
+				if (id != 0 && id != 0xffff && same == 1)
+					return 1;
+			}
 	}
 	return 0;
 }
@@ -2326,7 +2390,8 @@ static void ev_match_of(const struct evtocd_plan *u, int *vid, int *pri)
 }
 
 /* What the downstream rule of an entry compares: returns the VID, -1 for none,
- * with the priority (-1 any) and the tags of the frame in *pri and *tags.
+ * with the priority (-1 any) and the tags of the frame in *pri and *tags (-1
+ * both when it has no such rule).
  * *keeps: the frame leaves with the VIDs it came with. */
 static int ev_ds_match(const struct ev_rule *er, int *pri, int *tags, int *keeps)
 {
@@ -2335,9 +2400,10 @@ static int ev_ds_match(const struct ev_rule *er, int *pri, int *tags, int *keeps
 	const char *why;
 	int k;
 
+	*pri = *tags = -1;
+	*keeps = 1;
 	if (!evtocd_plan_ds(&er->u, er->dsmode, &d, &why))
 		return -1;
-	*keeps = 1;
 	for (k = 0; k < 2; k++)
 		if (q[k]->op != EVTOCD_OP_PASS &&
 		    !(q[k]->op == EVTOCD_OP_REWRITE && q[k]->vid == q[k]->f_vid))
@@ -2359,9 +2425,15 @@ static int ev_ds_match(const struct ev_rule *er, int *pri, int *tags, int *keeps
  * priority-tagged frames only when there is no other (ev_yield_pt()). Not for
  * an entry that keeps the VID while the table passes tagged frames: they pass
  * as they come. Nor beside the class 171 rules of an IP host, which match a
- * VID alone too (any_pri_note()). */
+ * VID alone too (any_pri_note()). Nor beside a rule of the same class in the
+ * switch, one that names two of VID, priority and tag flags, where which takes
+ * a frame would go by the order they went in: a class 84 row of the VID and a
+ * priority, or an entry for one priority of every VID. A class 84 filter that
+ * goes by priority also refuses the frames of the ones it does not list. */
 static void ev_any_pri(const int *iphost, int ning)
 {
+	if (c84_pri_filter())
+		return;
 	for (int g = 0; g < ning; g++)
 		if (iphost[g] && ev_tab[g].active)
 			return;
@@ -2374,7 +2446,8 @@ static void ev_any_pri(const int *iphost, int ning)
 			int vid = er->dsmode == EVTOCD_DSMODE_INVERSE ?
 				  ev_ds_match(er, &pri, &tags, &keeps) : -1;
 
-			if (vid < 1 || vid > 4094 || pri < 0 || (keeps && !ev->ctl.skip_tagged))
+			if (vid < 1 || vid > 4094 || pri < 0 || (keeps && !ev->ctl.skip_tagged) ||
+			    c84_tci_names(vid) || (!ev->ctl.skip_tagged && c84_pbit_names(vid)))
 				continue;
 			er->any_pri = 1;
 			for (int h = 0; h < ning && er->any_pri; h++)
@@ -2383,9 +2456,16 @@ static void ev_any_pri(const int *iphost, int ning)
 					int opri, otags, okeeps;
 					int opt = o->u.c.in && !o->u.s.in && o->u.c.f_vid == 0;
 
-					if (ev_ds_match(o, &opri, &otags, &okeeps) != vid ||
-					    otags != tags)
+					int ovid = ev_ds_match(o, &opri, &otags, &okeeps);
+
+					if (otags != tags || (ovid != vid && ovid >= 0))
 						continue;
+					/* One priority of every VID. */
+					if (ovid < 0) {
+						if (opri >= 0)
+							er->any_pri = 0;
+						continue;
+					}
 					if (opri < 0 || (h == g && (opt == pt ? j < i : pt)))
 						er->any_pri = 0;
 				}
