@@ -1502,6 +1502,7 @@ struct ev_rule {
 	struct evtocd_plan u, d;
 	uint8_t dsmode;
 	uint8_t entry;           /* index in the table, for the log */
+	uint8_t any_pri;         /* undone at every priority: ev_any_pri() */
 	uint16_t inst;
 };
 
@@ -1731,6 +1732,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			continue;
 		}
 		er->dsmode = dsmode;
+		er->any_pri = 0;
 		er->entry = place[i];
 		er->inst = r->inst;
 		/* DsMode 5 to 8 say what else the OLT wants discarded; the
@@ -2240,7 +2242,8 @@ static void lane_refused(uint16_t bp, uint32_t gem, const char *kind, int iphost
 
 struct ev_out {
 	struct omci_vlan_oper us, ds;
-	int has_ds;
+	struct omci_vlan_oper ds_any;   /* ds without the priority (ev_any_pri()) */
+	int has_ds, has_any;     /* ds_any goes with ds, never alone */
 	int pt;                  /* matches priority-tagged frames (C-VID 0) */
 	int untag_add;           /* takes the untagged frames of every EtherType
 				  * no entry names and adds a tag: the rule the
@@ -2322,6 +2325,74 @@ static void ev_match_of(const struct evtocd_plan *u, int *vid, int *pri)
 	*pri = q->f_pri;
 }
 
+/* What the downstream rule of an entry compares: returns the VID, -1 for none,
+ * with the priority (-1 any) and the tags of the frame in *pri and *tags.
+ * *keeps: the frame leaves with the VIDs it came with. */
+static int ev_ds_match(const struct ev_rule *er, int *pri, int *tags, int *keeps)
+{
+	struct evtocd_plan d;
+	const struct evtocd_plane *q[2] = { &d.c, &d.s };
+	const char *why;
+	int k;
+
+	if (!evtocd_plan_ds(&er->u, er->dsmode, &d, &why))
+		return -1;
+	*keeps = 1;
+	for (k = 0; k < 2; k++)
+		if (q[k]->op != EVTOCD_OP_PASS &&
+		    !(q[k]->op == EVTOCD_OP_REWRITE && q[k]->vid == q[k]->f_vid))
+			*keeps = 0;
+	k = d.cmp == EVTOCD_CMP_S;
+	*pri = q[k]->f_pri;
+	*tags = k | d.c.in << 1 | d.s.in << 2;
+	return q[k]->in ? q[k]->f_vid : -1;
+}
+
+/* Which entries are undone at every priority. With DsMode 0 the downstream
+ * rule of an entry that sets the priority matches that priority, as the stock
+ * one does, and an OLT that answers at another one loses its frames (odi-oss
+ * #652). So when no rule matches a VID of the OLT at any priority, one entry
+ * gets a second downstream rule that does. It ranks behind every rule that
+ * names the priority as well, so an entry whose priority matches still decides,
+ * and of several entries with the VID it is the first of the table that
+ * undoes the rest (G.988 9.3.13, many-to-one mappings), a rule for
+ * priority-tagged frames only when there is no other (ev_yield_pt()). Not for
+ * an entry that keeps the VID while the table passes tagged frames: they pass
+ * as they come. Nor beside the class 171 rules of an IP host, which match a
+ * VID alone too (any_pri_note()). */
+static void ev_any_pri(const int *iphost, int ning)
+{
+	for (int g = 0; g < ning; g++)
+		if (iphost[g] && ev_tab[g].active)
+			return;
+	for (int g = 0; g < ning; g++) {
+		struct ev_ing *ev = &ev_tab[g];
+
+		for (int i = 0; ev->active && i < ev->nrules; i++) {
+			struct ev_rule *er = &ev->rules[i];
+			int pri, tags, keeps, pt = er->u.c.in && !er->u.s.in && er->u.c.f_vid == 0;
+			int vid = er->dsmode == EVTOCD_DSMODE_INVERSE ?
+				  ev_ds_match(er, &pri, &tags, &keeps) : -1;
+
+			if (vid < 1 || vid > 4094 || pri < 0 || (keeps && !ev->ctl.skip_tagged))
+				continue;
+			er->any_pri = 1;
+			for (int h = 0; h < ning && er->any_pri; h++)
+				for (int j = 0; ev_tab[h].active && j < ev_tab[h].nrules; j++) {
+					const struct ev_rule *o = &ev_tab[h].rules[j];
+					int opri, otags, okeeps;
+					int opt = o->u.c.in && !o->u.s.in && o->u.c.f_vid == 0;
+
+					if (ev_ds_match(o, &opri, &otags, &okeeps) != vid ||
+					    otags != tags)
+						continue;
+					if (opri < 0 || (h == g && (opt == pt ? j < i : pt)))
+						er->any_pri = 0;
+				}
+		}
+	}
+}
+
 /* `rest`: the rule is for untagged frames and the table has rules that name
  * an EtherType, which must come first. An entry that names one is a rule for
  * each EtherType (PPPoE is two); the downstream rule undoes the tag by its
@@ -2346,6 +2417,10 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 		o->has_ds = k == 0 && evtocd_plan_ds(u, er->dsmode, &d, &dwhy);
 		if (o->has_ds)
 			evtocd_plan_oper(&d, &o->ds);
+		o->has_any = o->has_ds && er->any_pri &&
+			     evtocd_plan_ds(u, EVTOCD_DSMODE_VID, &d, &dwhy);
+		if (o->has_any)
+			evtocd_plan_oper(&d, &o->ds_any);
 		o->pt = !u->s.in && u->c.in && u->c.f_vid == 0;
 		o->untag_add = !u->s.in && !u->c.in && !u->et_n && u->out_tags;
 		ev_match_of(u, &o->vid, &o->pri);
@@ -2370,7 +2445,7 @@ static int ev_add_drop(int n, const struct ev_drop *dr, int pri)
 		return n;
 	o = &ev_outs[n];
 	evtocd_drop_oper(&dr->d, pri, &o->us);
-	o->has_ds = 0;
+	o->has_ds = o->has_any = 0;
 	o->pt = 0;
 	o->untag_add = 0;
 	o->vid = dr->d.vid;
@@ -3258,6 +3333,7 @@ static int bdgconn_plan(void)
 		if (ingress_iphost[g])
 			lane_ev_build(&ev_tab[g], (uint16_t)ingress[g], (uint16_t)ingress_bport[g]);
 	ev_count_refused(ning);
+	ev_any_pri(ingress_iphost, ning);
 	{
 		int lane_ev = 0;
 
@@ -3524,6 +3600,9 @@ static int bdgconn_plan(void)
 					if (o->has_ds && (dir & OMCI_DIR_DS)) {
 						id = bdgconn_add(ingress[g], (uint16_t)port, OMCI_DIR_DS, &o->ds);
 						if (id >= 0)
+							added++;
+						if (o->has_any &&
+						    bdgconn_add(ingress[g], (uint16_t)port, OMCI_DIR_DS, &o->ds_any) >= 0)
 							added++;
 					}
 				}

@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- OMCI: with a VLAN table applied entry by entry (class 171, DsMode 0), frames
+  the OLT sends at another priority than the one the table sets now come back
+  to the router with their VLAN undone. They were dropped, or passed with the
+  OLT's tag. An entry that names the priority still decides for its frames; the
+  first entry of that VLAN takes the others. Tables whose entries keep the
+  priority build the same rules as before. Refs #652.
+
 - Docs: an install from the upgrade page of the stock web UI is not a trial.
   After a successful write the stock firmware commits the new slot itself, so
   use the stock shell for the first install (`docs/FLASHING.md`, "The stock web

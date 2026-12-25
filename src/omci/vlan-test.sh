@@ -645,7 +645,11 @@ untagrows() { rebuild "$1" 0 | grep -v ' gem 4094 ' | grep -E 'rule (untagged|fo
 { twoports "$T669" ""
   frame 44 0054 1002 "00c4$(printf '%044d' 0)1001"; } > /tmp/s171-669.txt
 run171 669 /tmp/s171-669.txt
-R669=$(for p in 0 1 2 3 4 5 6 7; do printf '1 ext-vlan vid 7 pri %s\n2 ext-vlan vid 7 pri %s\n' "$p" "$p"; done)
+# The first entry has a second downstream rule: VID 196 at any priority.
+R669=$(for p in 0 1 2 3 4 5 6 7; do
+	printf '1 ext-vlan vid 7 pri %s\n2 ext-vlan vid 7 pri %s\n' "$p" "$p"
+	[ "$p" = 0 ] && echo '2 ext-vlan vid 7 pri 0'
+done)
 check "the #669 table: VID 7 at each priority, and nothing for untagged frames" \
 	"$(portrules /tmp/omcid-171-669.log 0101)" "$R669"
 check "and the same on the VEIP" "$(portrules /tmp/omcid-171-669.log 0601)" "$R669"
@@ -1082,8 +1086,9 @@ check "VID 0, VID 1033 and untagged all to VID 1033: three upstream rules" "$got
 47/1002 gem 657 rule ext-vlan vid 0 pri -1
 47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
 got=$(fbrules /tmp/omcid-171-ev-pt.log | grep ' ds ')
-check "two downstream rules, both on VID 1033: none for the VID 0 entry" "$got" \
-"657 ds vid 1033 pri 0
+check "downstream rules on VID 1033 alone, one at any priority: none for the VID 0 entry" "$got" \
+"657 ds vid 1033
+657 ds vid 1033 pri 0
 657 ds vid 1033 pri 0"
 # The first downstream descriptor of the port is the one the switch applies:
 # the VID 1033 entry, which puts VID 1033 back.
@@ -1117,6 +1122,68 @@ for ord in "ID UT PT" "ID PT UT" "UT ID PT" "UT PT ID" "PT ID UT" "PT UT ID"; do
 	check "table set in the order $ord: the first downstream rule is the VID 1033 entry" "$got" \
 "47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
 done
+
+# The priority the OLT answers at (odi-oss #652), in a table applied entry by
+# entry: an entry that sets the priority is undone at that one first, and where
+# no rule takes the VID at any priority, one more rule does. dsrules <log>: the
+# downstream rules of GEM 657 in the order sent, "<vid>/<pri or any> <what the
+# C-tag becomes>".
+cat > /tmp/dsrules.py <<'PYRULES'
+import re, struct, sys
+rules, current, meta, words = [], [], None, []
+for line in open(sys.argv[1]):
+    m = re.search(r'\[dry\] serv \d+ ingress [0-9a-f]+ gem (\d+) dir (\d+)', line)
+    if m:
+        meta, words = m.groups(), []
+    m = re.match(r'   [0-9a-f]{3}  ([0-9a-f]{32})', line)
+    if m and meta:
+        words.extend(struct.unpack('>4I', bytes.fromhex(m[1])))
+        if len(words) == 40:
+            if meta == ('657', '2'):
+                current.append(words)
+            meta = None
+    if 'bridge connections rebuilt' in line:
+        rules, current = current, []
+for w in rules:
+    pri = '' if w[27] == 4 else ' pri %d' % w[28]
+    act = {2: 'off', 3: 'to %d%s' % (w[29], pri), 4: 'kept'}.get(w[25], w[25])
+    print('%d/%s %s' % (w[14], w[13] if w[17] & 16 else 'any', act))
+PYRULES
+# dscheck <what> <DsMode> <want> <entry>...
+dscheck() {
+	what=$1; dsm=$2; want=$3; shift 3
+	DSM=$dsm sessionx 8100 8100 "$@" > /tmp/s171-ds.txt
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	run171 ev-ds /tmp/s171-ds.txt
+	check "$what" "$(python3 /tmp/dsrules.py /tmp/omcid-171-ev-ds.log)" "$want"
+}
+V7=f800000080038000400f800000000624     # C-VID 7 -> 196 priority 0
+V8P5=f800000080040000400f800000050624   # C-VID 8 -> 196 priority 5
+ID196=f800000080620000400f800000000624  # C-VID 196 -> 196 priority 0
+IDK196=f800000080620000400f800000080624 # the same, priority kept
+UT196=f8000000f8000000000f800000000624  # untagged -> 196 priority 0
+store 0 0
+dscheck "one VID to another at priority 0: undone at any priority too" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$DEF1" "$DEF2"
+dscheck "two VIDs on one VID of the OLT, told apart by priority: each at its own, the first at the others" 00 \
+"196/0 to 7
+196/any to 7
+196/5 to 8" "$V7" "$V8P5" "$DEF1" "$DEF2"
+dscheck "a rule that keeps the priority takes the VID at any already: no other" 00 \
+"196/any to 196
+196/0 off" "$IDK196" "$UT196" "$DEF1" "$DEF2"
+dscheck "the VID kept, tagged frames discarded: back at any priority, tagged" 00 \
+"196/0 to 196
+196/any to 196
+196/0 off" "$ID196" "$UT196" "$DEF1" "$DEF2"
+dscheck "the VID kept, tagged frames passed: they pass at the others as they come" 00 \
+"196/0 to 196
+196/0 off" "$ID196" "$UT196" "$PASS1" "$PASS2"
+dscheck "another VID, tagged frames passed: undone at any priority" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$PASS1" "$PASS2"
+dscheck "DsMode 2 compares the priority: only at its own" 02 "196/0 to 7" "$V7" "$DEF1" "$DEF2"
 
 # DsMode (odi-oss #562): the add-tag rule built for the one shape (VID 100
 # added to untagged frames) takes the tag off downstream, which only the

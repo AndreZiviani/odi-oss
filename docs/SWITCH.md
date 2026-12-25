@@ -1214,7 +1214,7 @@ read has measured.
 | a row that discards every untagged frame (outer and inner priority 15, no EtherType, RemoveTags 3; the VID and TPID of the tag that is not there are not read; [odi-oss #669](https://github.com/AndreZiviani/odi-oss/issues/669)) | done, by building no rule for untagged frames. It is not an ACL discard: the ACL reads VID 0 where there is no tag, so its row would take the priority-tagged frames too. What the table and the class 84 plan leave to other frames is unchanged: a forward-all becomes `tagged`, which compares a C-tag, as below. An entry for the untagged frames of one EtherType keeps them, as beside an entry that tags the rest. An entry that tags the untagged frames with the same filter refuses the table. Nothing else brings them back: the class 78 tag is not read beside an applied table (the discard of a VEIP yields to it, [below](#a-table-each-for-the-uni-and-the-veip)), `VLAN_EAPOL_UNTAGGED` has no rule to follow and builds none, every other GEM port of the bridge gets the same plan, and frames for the stick itself (its address, the management VLAN) go to the CPU port and never to the PON. Downstream no row of the table takes untagged frames; one of a port with no table does, the forward-all of a multicast GEM port among them. The log says once that untagged frames are discarded | no row matches them, so they have no stream and are dropped ([facts](#extended-vlan-rules) above); **not run on a stick with a table from an OLT** |
 | default rules: single-tag pass (or none) | done: the tagged frames the table does not name get the pass rule of the class 84 plan; when an entry for untagged frames names no EtherType that rule is `tagged`, which compares a C-tag, never forward-all: a forward-all (and the untagged row it gets on a mapper that splits the priorities) goes in after the table rules, in the bottom region, and would rank ahead of the table rule for the untagged frames whose EtherType no entry names (REST) (`test/odi_switch_bdgconn_extvlan_test.c`). When every entry for untagged frames names an EtherType there is no such rule and it stays forward-all: the EtherType rows sit in the second layout, ahead of it, and the untagged frames of the other EtherTypes pass as they come, as the G.988 default rule passes them | the bottom region fills down, so of two rows there the later wins |
 | default rules: double-tag discard, or a default that adds or removes a tag | discard ignored (not enforced); the other refused | |
-| downstream, DsMode 0 | done, the inverse: a tag the rule added is removed, one it removed is put back with the filter VID and priority, one it replaced is replaced back; a rule that merged frames (a filter that did not name the VID) has no downstream rule; neither has a rule for priority-tagged frames (C-VID 0) when another rule of the port has the same downstream match, since the first one sent is the one applied and it would give the frames back with a VID 0 tag (odi-oss #560) | |
+| downstream, DsMode 0 | done, the inverse: a tag the rule added is removed, one it removed is put back with the filter VID and priority, one it replaced is replaced back; a rule that merged frames (a filter that did not name the VID) has no downstream rule; neither has a rule for priority-tagged frames (C-VID 0) when another rule of the port has the same downstream match, since the first one sent is the one applied and it would give the frames back with a VID 0 tag (odi-oss #560). An entry that sets the priority is undone at that priority, and one entry of each VID at every other one too ([below](#downstream-priorities-of-a-table)) | |
 | DsMode 1 | no downstream rule (forwarded unchanged) | |
 | DsMode 2, 3, 4 | done: the inverse on VID and priority, VID, or priority only | |
 | DsMode 5, 6, 7 | as 2, 3, 4, and logged that what they discard is forwarded | no drop action |
@@ -1342,6 +1342,31 @@ rule is written with the lookup and the permit turned on for its ports first
 (never off), the valid bit last, and released valid bit first. A discard
 programmed from the OLT's table, and one split by priority, has not been run
 through an OLT by anyone yet; only the drop on a C-tag has.
+
+#### Downstream priorities of a table
+
+The stock stack undoes an entry that sets the priority only on frames that
+come back at that priority, and so did omcid, so an OLT that answers at another
+one lost its frames (odi-oss #652, on the one add-tag shape). G.988 leaves the
+downstream filter of DsMode 0 to the ONU, and where several entries lead to one
+tag of the OLT the first of the table is the one to undo. So with DsMode 0, when
+no entry of the line matches a VID of the OLT at any priority, one entry gets a
+second downstream row that names the VID and no priority: the first of the
+table that sets that VID, a rule for priority-tagged frames only when it is the
+only one. The row is class 1 of the ordered region and the rows that name the
+priority are class 0, so an entry whose priority the frame has still decides,
+whatever went in first. `omcli conn` lists it after the row of its entry.
+
+There is no such row, and the table is built as it was, when
+
+- an entry keeps the priority of the frame, or takes it from the DSCP: its own
+  row already matches the VID at any priority;
+- the entry keeps the VID and the table passes tagged frames: a frame at
+  another priority passes as it comes, by the class 84 plan;
+- DsMode is not 0;
+- an IP host lane has rules from its own class 171 table.
+
+Not run on a stick with a table from an OLT.
 
 #### A table each for the UNI and the VEIP
 
