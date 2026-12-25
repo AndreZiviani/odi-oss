@@ -108,9 +108,12 @@
  * same 22 hours with these holds are 33 messages instead of 1301; with 10 s
  * to clear they are 1087, with 60 s 583. An alarm that is over is told up to
  * 5 minutes late. A 60 s hold before the raise would make the 33
- * messages 31. */
+ * messages 31. The Makefile gives omcid-drvtrace, a test build, a shorter
+ * clear hold: no suite can wait for this one. */
 #define RAISE_HOLD_S     3
+#ifndef CLEAR_HOLD_S
 #define CLEAR_HOLD_S     300
+#endif
 #define HELD_BITS        8           /* the held alarms are in bitmap byte 0 */
 
 /* What a measurement says of its alarm, besides 1 (over the limit) and 0
@@ -182,7 +185,6 @@ static struct { uint16_t cls, inst; uint8_t bits[ALM_BYTES]; } snap[ALM_MAX];
 static unsigned snap_n;
 
 unsigned long notify_sent;
-unsigned alarm_clear_hold_s = CLEAR_HOLD_S;
 
 static long now_s(void)
 {
@@ -301,7 +303,7 @@ static void bit_hold(struct alm *a, unsigned n, int lvl)
 		return;
 	}
 	/* The first of them starts the hold: N seconds are N + 1 readings. */
-	if (++a->run[n] <= (up ? alarm_clear_hold_s : RAISE_HOLD_S))
+	if (++a->run[n] <= (up ? CLEAR_HOLD_S : RAISE_HOLD_S))
 		return;
 	a->run[n] = 0;
 	bit_put(a, n, lvl);

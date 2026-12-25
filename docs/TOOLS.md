@@ -161,7 +161,6 @@ daemon that decides whether the OLT sees a working ONU.
     omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state] [-g file]
           [-o file] [-l file] [-m file] [-n file] [-p file] [-t file]
           [-u file] [-i file] [-j seconds] [-k pid]
-          [-A seconds]
 
     -a          program the switch (apply mode); without it, dry run
     -r          restart: first remove every bridge connection a previous
@@ -195,8 +194,6 @@ daemon that decides whether the OLT sees a working ONU.
     -j seconds  how long a reload waits for O5 (default 150; test only)
     -k pid      the process an accepted OLT Reboot signals instead of
                 init (test only)
-    -A seconds  how long a measured alarm must be over before it is cleared
-                (default 300; test only)
     -f          start even if a live process holds redirect type 1
     -h          this text; starts nothing
 

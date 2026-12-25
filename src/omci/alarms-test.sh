@@ -12,8 +12,8 @@
 # printed as "=> <frame>" (a reply as "-> ").
 #
 # The ANI-G alarms made from the DDM (powers, bias current) are raised after
-# 3 s and cleared after 300 s (respond/alarm.c); -A 2 makes that 2 s to clear
-# here. test/alarm_hold_test.c has the shipped times, second by second.
+# 3 s and cleared after 300 s (respond/alarm.c); omcid-drvtrace is built with
+# 2 s to clear. test/alarm_hold_test.c has the shipped times, second by second.
 #
 # Run from src/omci, inside the toolchain image (make test-omci-alarms):
 #   docker run --rm -v "$PWD/../..":/src -w /src/src/omci "$(../../toolchain/image.sh diag)" \
@@ -69,7 +69,7 @@ printf '1\n' > /tmp/alarms-link
 
 log=/tmp/omcid-alarms.log
 : > "$log"
-$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -A 2 -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
 pid=$!
 omcid_up "$log"
 sleep 3

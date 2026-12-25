@@ -48,15 +48,19 @@ $(BIN): $(OBJS)
 	$(STRIP) $@
 
 # The driver-call golden (../drv-test.sh): the same objects, except drv.c
-# built with OMCI_DRV_TRACE, where every driver call is logged and succeeds.
+# built with OMCI_DRV_TRACE, where every driver call is logged and succeeds,
+# and alarm.c, where a measured alarm clears after 2 s instead of 300.
 # Never shipped; omcid itself is unchanged by it.
-$(BUILD)/omcid-drvtrace: $(filter-out $(BUILD)/drv.o,$(OBJS)) $(BUILD)/drv-drvtrace.o
+$(BUILD)/omcid-drvtrace: $(filter-out $(BUILD)/drv.o $(BUILD)/alarm.o,$(OBJS)) $(BUILD)/drv-drvtrace.o $(BUILD)/alarm-drvtrace.o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
 	$(HARDEN_CHECK) $@
 	$(STRIP) $@
 
 $(BUILD)/drv-drvtrace.o: drv.c $(OMCID_HDRS) | $(BUILD)
 	$(CC) $(CFLAGS) -DOMCI_DRV_TRACE -c -o $@ $<
+
+$(BUILD)/alarm-drvtrace.o: alarm.c $(OMCID_HDRS) | $(BUILD)
+	$(CC) $(CFLAGS) -DCLEAR_HOLD_S=2 -c -o $@ $<
 
 $(BUILD)/start.o: $(DIAG)/src/start.S | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<

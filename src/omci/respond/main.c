@@ -77,8 +77,7 @@ static void catch_signals(int fd, uint32_t tid)
 static void usage(void)
 {
 	out("usage: omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state]\n"
-	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-u file] [-i file] [-j seconds] [-k pid]\n"
-	    "             [-A seconds] [-h]\n"
+	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-u file] [-i file] [-j seconds] [-k pid] [-h]\n"
 	    "\n"
 	    "The OMCI responder: registers for redirect type 1 and answers the\n"
 	    "OLT, and serves the omcli and omcicli queues.\n"
@@ -114,8 +113,6 @@ static void usage(void)
 	    "  -j seconds  how long a reload waits for O5 (test only)\n"
 	    "  -k pid      the process an accepted OLT Reboot signals instead of\n"
 	    "              init (test only)\n"
-	    "  -A seconds  how long a measured alarm must be over before it is\n"
-	    "              cleared (test only)\n"
 	    "  -f          start even if a live process holds redirect type 1\n"
 	    "  -h          this text; starts nothing\n");
 }
@@ -265,13 +262,6 @@ int main(int argc, char **argv)
 			reload_o5_wait_s = 0;
 			for (const char *s = argv[++i]; *s >= '0' && *s <= '9'; s++)
 				reload_o5_wait_s = reload_o5_wait_s * 10 + (*s - '0');
-		}
-		/* -A seconds: the clear hold of the measured alarms, 300 s
-		 * otherwise, which no suite can wait for. */
-		else if (str_eq(argv[i], "-A") && i + 1 < argc) {
-			alarm_clear_hold_s = 0;
-			for (const char *s = argv[++i]; *s >= '0' && *s <= '9'; s++)
-				alarm_clear_hold_s = alarm_clear_hold_s * 10 + (unsigned)(*s - '0');
 		} else {
 			out_fmt("omcid: unknown argument %s\n", argv[i]);
 			usage();
