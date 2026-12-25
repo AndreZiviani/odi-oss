@@ -415,9 +415,9 @@ request, so the setting cannot help there.
 **With a switch in between.** When the stick sits in a switch, flow control
 has to be on for the switch port the stick is in. The stick then stops
 dropping, but the switch has to hold the excess, and one with small buffers
-may drop it instead. The signs: on the Status page "PAUSE sent" grows and
-"Frames not forwarded" on the router side does not, and uploads still lose
-packets.
+may drop it instead. The signs, with the setting on: uploads still lose
+packets, and on the Status page, under "Router side of the switch", "PAUSE
+sent" grows while "Frames not forwarded" does not.
 
 **Without PAUSE.** Many routers can limit the upload themselves (a shaper or
 limiter, best with FQ-CoDel). Set it a little below the speed the line holds
