@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `flash` and `identity.sh` remove, at their next write, the temporary copies
+  of the config store that a killed run or a power cut left behind. Those on
+  the config partition stayed for good, one more for every such run.
+
 - Comment only, no change in behaviour: `trial-lib.sh` said the web UI knows
   a trial by its deadline. It goes by `trial_id`; the deadline moves when the
   apply had to wait for the lock.
