@@ -107,7 +107,7 @@ DIAG=${DIAG:-/bin/diag}
 PARAM_DIR=${PARAM_DIR:-/sys/module/odi_switch/parameters}
 STATE=${STATE:-/var/run/host-serdes}
 AN_STATE=${AN_STATE:-/var/run/host-autoneg}
-LOCKDIR=${LOCKDIR:-/var/run/host-autoneg.lock}
+LOCKFILE=${LOCKFILE:-/var/run/host-autoneg.lock}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 SDS_OFF=${SDS_OFF:-/etc/config/sds.off}
 UPTIME=${UPTIME:-/proc/uptime}
@@ -133,10 +133,9 @@ die() { echo "host-serdes: $*" >&2; exit 1; }
 
 # The lock, the state file, the event line and the trial run
 # (trial-lib.sh). The lock is the host-port lock, shared with
-# host-autoneg.sh (the directory keeps the name it had before this script).
+# host-autoneg.sh (the file keeps the name it had before this script).
 TAG=host-serdes
 LOCK_OWNER="host-port change"
-LOCK_STRICT=1
 STATE_KEYS="setting running phase fallback fb_linked trial_mode trial_prev trial_id
 	trial_deadline watch_until event:ev event_uptime:ev_up message:ev_msg"
 # Next to this script; ${0%/*} rather than dirname, which would be one more
@@ -515,7 +514,7 @@ save() { state_save; }
 
 boot() {
 	locked=0
-	if lock_try; then locked=1; else say "no lock ($LOCKDIR); applying anyway, the boot needs the link" >&2; fi
+	if lock_try; then locked=1; else say "no lock ($LOCKFILE); applying anyway, the boot needs the link" >&2; fi
 	load
 	raw=$(key_raw)
 	setting=$(parse "$raw")

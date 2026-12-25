@@ -5,6 +5,7 @@
 # flock (macOS). The two forms the image scripts and the host tests use, both
 # exclusive, -n failing at once (exit 1) where the lock is taken:
 #   flock [-n] FD            the lock on a descriptor the caller holds open
+#   flock -u FD              drops it
 #   flock [-n] FILE CMD...   the lock on FILE, held while CMD runs; the exit
 #                            status is that of the command
 import fcntl
@@ -17,8 +18,10 @@ mode = fcntl.LOCK_EX
 while args and args[0].startswith("-"):
     if args[0] == "-n":
         mode |= fcntl.LOCK_NB
+    elif args[0] == "-u":
+        mode = fcntl.LOCK_UN
     elif args[0] != "-x":
-        sys.stderr.write("flock: only -n and -x are known here\n")
+        sys.stderr.write("flock: only -n, -u and -x are known here\n")
         sys.exit(2)
     args = args[1:]
 

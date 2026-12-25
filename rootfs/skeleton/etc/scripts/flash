@@ -103,6 +103,10 @@ take_lock() {
 		sleep 1
 		_i=$((_i + 1))
 	done
+	# What a killed writer, or a power cut, left behind: copies of the
+	# store, on a config partition of 240 KB or in RAM. No writer is using
+	# them while this shell holds the lock.
+	rm -f "$CS".new.* "$HS".new.* "$ODI_CONF".new.* "$ODI_CONF".tmp.* "$TMPDIR_"/flash.[0-9]*
 }
 
 # sed_set KEY ESCAPED_VALUE FILE: FILE with the value of KEY replaced. It is

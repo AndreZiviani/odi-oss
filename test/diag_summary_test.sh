@@ -457,6 +457,17 @@ has "$T/s3" "CONFIG STORE   : recreated from the image defaults (lastgood_hs.xml
 	"a store config-reseed.sh recreated is named"
 rm -f "$D/config/config-reseeded"
 
+# ------------------------------------------------------ refused VLAN tables
+grep -q '^vlan tables' "$out" && no "no refused line without omcli services" || ok "no refused line without omcli services"
+echo 'summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0' > "$D/pon/omcli_services.txt"
+sh "$S" "$D" > "$T/s4" 2>&1
+grep -q '^vlan tables' "$T/s4" && no "no refused line at refused=0" || ok "no refused line at refused=0"
+echo 'summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=2' > "$D/pon/omcli_services.txt"
+sh "$S" "$D" > "$T/s4" 2>&1
+has "$T/s4" "vlan tables    : 2 from the OLT not applied, log/omcid.log says why  (pon/omcli_services.txt)" \
+	"refused VLAN tables are named"
+rm -f "$D/pon/omcli_services.txt"
+
 # ------------------------------------------------------- an empty bundle
 E=$T/empty
 mkdir "$E"
