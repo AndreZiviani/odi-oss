@@ -5,9 +5,9 @@ listed here.
 
 ## Unreleased
 
-- `diag`: `PORT_DROP_REASON` (0x1c098) is shown as dropped, handed to the CPU
-  and a code. `docs/SWITCH.md` lists the values seen, and says that the word
-  goes back to 0 while frames are still being dropped. Refs #651.
+- Docs: `docs/SWITCH.md` now gives the bits of `PORT_DROP_REASON` (0x1c098:
+  dropped, handed to the CPU and a code), lists the values seen, and says that
+  the word goes back to 0 while frames are still being dropped. Refs #651.
 
 - OMCI: with a VLAN table applied entry by entry (class 171, DsMode 0), frames
   the OLT sends at another priority than the one the table sets now come back

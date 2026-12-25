@@ -111,8 +111,10 @@ reg 0x015048 ACL_ACT_EN 7:7=NEGATE 6:6=ROUTE 5:5=CLASSIFY_TAG 4:4=FORWARD 3:3=PO
 # rows below. 0x16000 = 0x1ff alone does not mean that no rule matched.
 reg 0x016000 CLASSIFY_LAST_HIT 8:0=HIT_WORD
 reg 0x016004 CLASSIFY_LAST_HIT_LAYOUT1 8:0=HIT_WORD
-# What the switch did with a recent frame of a port; it goes back to 0.
-reg 0x01c098 PORT_DROP_REASON  9:9=DROPPED 8:8=TO_CPU 7:0=REASON_CODE
+# What the switch did with a recent frame of a port; it goes back to 0. The
+# binary table has one 10 bit field here: bit 9 dropped, bit 8 handed to the
+# CPU, bits 7:0 a code.
+reg 0x01c098 PORT_DROP_REASON  9:0=REASON_CODE
 reg 0x01c0f4 PRIO_SOURCE_WEIGHT 17:15=FROM_SVLAN 14:12=FROM_L4 11:9=FROM_ACL 8:6=FROM_DSCP 5:3=FROM_CTAG 2:0=FROM_PORT
 # Two words: bit 32 is bit 0 of the word at 0x0230c8, bits 31..0 are the word
 # at 0x0230cc, the one the driver writes.
