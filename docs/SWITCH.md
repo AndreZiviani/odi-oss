@@ -137,8 +137,8 @@ the fields it owns. Board ports: UNI 0, PON 2, CPU 3; port 1 is unused.
   rows 0-31 of the first rule and mask tables and rows 32-255 of the second.
   What is not settled: whether the stock value is a boot constant or moves with
   provisioning (the module-load capture writes `0x1c09` three times and never
-  another value, and the replay overwrites it with 0x1009), and what pattern 1
-  does to the S-tag template (above). It is not written here.
+  another value, and the replay overwrites it with 0x1009). What the template
+  bit means in the second layout is in [CF rows](#cf-rows). It is not written here.
 - **acl clean**: every row of the three ACL tables (96 each: the rule
   pattern, kind 2 rows 128-223; the rule mask, kind 2 rows 0-95; the
   action, kind 3) is read back, written all-zero and read back again,

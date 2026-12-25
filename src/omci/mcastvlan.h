@@ -14,9 +14,10 @@
  *   4  replace its VID only, priority and DEI kept
  *   5-7  as 2-4 with the VID of the subscriber's service package table row
  *
- * The switch cannot tell a multicast frame from a unicast one: a downstream
- * classifier row compares the tags, never the GEM port or the destination
- * address (docs/SWITCH.md, "CF rows"). So the treatment goes on the VLANs the
+ * The rules here cannot tell a multicast frame from a unicast one: the
+ * downstream classifier rows used compare the tags; no row here uses the GEM
+ * port, and none can see the destination address (docs/SWITCH.md, "CF rows").
+ * So the treatment goes on the VLANs the
  * profile itself says carry its groups downstream, the VLAN (ANI) of each
  * part 0 row of its two access control lists, one rule per VLAN, and only
  * where that VLAN is a multicast VLAN and nothing else:
