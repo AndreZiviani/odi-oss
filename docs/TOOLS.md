@@ -1214,8 +1214,9 @@ omcli uses omcid's own queue and commands:
                                          Alloc-ID and where it came from
     omcli check                          the MIB against the chip, one line
                                          per T-CONT, upstream queue and GEM
-                                         flow omcid set up: `ok` or what
-                                         differs; see below
+                                         flow omcid set up, `ok` or what
+                                         differs, then the VLAN rows; see
+                                         below
     omcli vlan [cs.xml]                  the manual VLAN from the config store,
                                          and whether the tag is applied
     omcli ident [cs.xml hs.xml [odi.conf]]  the identity and the OLT
@@ -1253,14 +1254,17 @@ it wrote (`/proc/odi_gpon/classifier`), and `check` prints
 the words expected and the words the chip holds; `expected none` is a row
 nobody asked for, `chip none` one that is gone. This compares the chip with
 the driver, not with the OLT's tables: `omcli services` has what those became.
-The discard rows (ACL) and the VLAN member table are not compared. If a table
+The default row 255 is one of the N. Not compared: the discard rows (ACL), the
+VLAN member table, and the registers that say how every row is matched
+(`CLASSIFY_SETUP`, `CLASSIFY_TEMPLATE`). If a table
 read times out, the rest is `not compared` and counted as skipped, never as
 ok. For the rest it looks only at what omcid set
 up, since rows nothing uses keep stale values: an upstream CTP omcid set up
 no flow for (its T-CONT has no Alloc-ID yet, say) is listed as `skipped`. A difference right after an
 OLT Set can be the rebuild that has not run yet; one that stays is a
 command that did not reach the hardware. It ends with `N ok, M differ` (and `K skipped`), and
-says so and fails when the kernel does not publish the files.
+says so and fails when the kernel does not publish `ponq` or `cam`; without
+`classifier` only the VLAN rules are skipped.
 
 `bridge` and `cfgset` write; the rest read. `cfgset` takes the config store
 writer lock (`/var/tmp/flash-writer.lock`, the one `flash` and `identity.sh`
