@@ -5,6 +5,8 @@ listed here.
 
 ## Unreleased
 
+## v1.24.0 (2026-12-25)
+
 - Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256
   of the file, the value a release page gives, instead of its md5. A script
   that uses `/api/upload` reads `sha256` now, not `md5`. The write command the
