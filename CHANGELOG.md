@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: the troubleshooting guide, under "Slow upload", says what to do with a
+  switch between the stick and the router, and how to limit the upload in the
+  router instead of using PAUSE.
+
 - `omcli check` also compares the VLAN rules with the switch. It compared
   T-CONTs, queues and GEM flows only, so it said `0 differ` whatever the VLAN
   rows held. It now prints `vlan rules: N rows ok`, a line per row that

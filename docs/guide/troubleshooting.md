@@ -404,14 +404,30 @@ effect at once, with no reboot and no interruption.
 Turn it on only when both are true:
 
 - upload is short of the line speed, and
-- flow control is on for that port in the router.
+- flow control is on for the port the stick is plugged into, on the router
+  or on the switch.
 
 Do not turn it on otherwise. A router that obeys PAUSE is held for as long
 as the fibre takes nothing, and some network cards stop sending altogether
 and may reset. A router that does not honour flow control ignores the
 request, so the setting cannot help there.
 
-The measurements and the warning are in the `HOST_PAUSE` row of
+**With a switch in between.** When the stick sits in a switch, flow control
+has to be on for the switch port the stick is in. The stick then stops
+dropping, but the switch has to hold the excess, and one with small buffers
+may drop it instead. The signs, with the setting on: uploads still lose
+packets, and on the Status page, under "Router side of the switch", "PAUSE
+sent" grows while "Frames not forwarded" does not.
+
+**Without PAUSE.** Many routers can limit the upload themselves (a shaper or
+limiter, best with FQ-CoDel). Set it a little below the speed the line holds
+without loss, and the excess waits in the router, so the stick and the
+switch have little to drop. To find that speed, run
+`iperf3 -c <server> -b 100M` (an upload test) on a computer at home, and
+raise the number until the `Retr` column it prints, the packets sent again,
+starts to grow. Loss that stays at a low speed has another cause.
+
+The PAUSE measurements and warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
 in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
 
