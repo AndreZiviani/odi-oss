@@ -594,6 +594,13 @@ check "a line for each of the two tables, with its port" "$(saidof /tmp/omcid-17
 ext vlan 171/0002: not applied on VEIP 0601, transparent as Ethernet port 0101 on the same switch port"
 check "2pu: refused=2" "$(refused 2pu)" "2"
 
+# The one add-tag shape on the Ethernet port serves both ports, and the table
+# of the VEIP is not read: nothing is said of it, and it is not counted.
+twoports "$ADD100 $DEF1 $DEF2" "$TAGGEDET" > /tmp/s171-2pn.txt
+run171 2pn /tmp/s171-2pn.txt
+check "2pn: a table that is not read is not counted" \
+	"$(saidof /tmp/omcid-171-2pn.log)$(refused 2pn)" "0"
+
 # Both refused: a line each. Neither has an entry that is a rule, and what the
 # check of the one shape found is said of the Ethernet port.
 twoports "$TAGGEDET" "$TAGGEDET" > /tmp/s171-2pb.txt

@@ -1388,9 +1388,12 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   or the complete resulting switch configuration.
 - `refused=N` counts the VLAN tables of the OLT (class 171) that the last
   rebuild could not apply; `/var/log/omcid.log` says why. Entries left
-  out of a table that applies are not counted. It is 0 with `VLAN_CFG_TYPE` 1,
-  except for the table of a voice IP host (`OMCI_POTS_PORTS`), and 0 after an
-  omcid respawn that resumed without rebuilding.
+  out of a table that applies are not counted. Nor is a table omcid does not read: with `VLAN_CFG_TYPE` 1
+  every one but that of a voice IP host (`OMCI_POTS_PORTS`), a table for a
+  port omcid builds no rule for, and, when the table of the Ethernet port
+  only adds one tag to untagged frames, the one of the VEIP. A rule the
+  switch driver refused is not counted either. `refused=?` means omcid
+  resumed after a respawn and has not rebuilt the rules since.
 
 ### `omciprobe` -- one raw driver command
 

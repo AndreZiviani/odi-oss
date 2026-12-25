@@ -17,7 +17,8 @@ listed here.
 
 - `omcli services` ends its summary line with `refused=N`: the VLAN tables of
   the OLT that omcid could not apply in the last rebuild, which until now only
-  the log said. The diagnostics bundle holds the output
+  the log said (`?` after an omcid respawn, until the next rebuild). The
+  diagnostics bundle holds the output
   (`pon/omcli_services.txt`), and `SUMMARY.txt` names a count above zero.
 
 - VLAN filters from the OLT (class 84): the forward operations that mean "all
