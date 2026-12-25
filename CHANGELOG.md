@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.27.0 and metricsd v1.13.1. When there is no internet or
+  the line keeps dropping, the web page now says what is probably wrong and
+  what to check. It offers the hardware version the stock firmware has, warns
+  before a VLAN change that may need another VLAN, and no longer waits for ever
+  for a stick that stopped answering. The exporter reports the
+  auto-negotiation the host port really runs. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS; source.tar.gz is the
+  GitHub tag archive.
+
 - `tools/storm-control/storm-probe.sh`: Ctrl-C or a SIGTERM now ends the run
   after putting the switch back. It put the switch back and went on. In the
   first window it then set the limit, left it on at the end, and had already

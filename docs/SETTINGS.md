@@ -1391,7 +1391,7 @@ partition is there, and a missing `confd.auth` means what it means on any
 boot: nobody set a password yet.
 
 The web UI half of all this is confd's, and confd is released apart from
-this image (odi-ui). The pinned confd (v1.26.1; `login=` is read since
+this image (odi-ui). The pinned confd (v1.27.0; `login=` is read since
 v1.20.0) opens `admin` / `admin` only with `login=default`, keeps the saved
 credential with `login=stored`, and with `cause=config` and no usable
 `confd.auth` refuses every web login until a power cycle. **A confd older
@@ -2166,7 +2166,7 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   instead (`drain_bounded()`/`kill_and_reap()`,
   odi-sfp-exporter's `src/syscall.h`) and report the failure as a metric
   (`gpon_omci_up`) rather than going silent. In the metricsd this image
-  pins (v1.13.0) every child (the `diag` batch, the `omcicli` queries,
+  pins (v1.13.1) every child (the `diag` batch, the `omcicli` queries,
   `md5sum`) has one deadline over its whole run, the reads and the wait for
   its exit, and a child still alive after its `SIGKILL` is reaped at a later
   scrape.
