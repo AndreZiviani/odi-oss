@@ -1102,8 +1102,10 @@ with the fibre unplugged was asked for). See
 The HSGQ XPON stick is the same board as far as this image can see (the
 same U-Boot, environment and flash layout), and its stock firmware runs
 one of these two. Nothing on the board says which stick it is, so the key
-is the only input, and the stock `LAN_SDS_MODE` is not read: a DFP-34X-2C2
-can hold 3 there and run Fiber 1G. Whether the HSGQ board links in Fiber
+is the only input, and the stock `LAN_SDS_MODE` does not choose it: a DFP-34X-2C2
+can hold 3 there and run Fiber 1G. `fwu.sh`, run from the stock firmware,
+only reads it to print a hint: with 4 (HiSGMII) or 6 (2500BASE-X) there and
+no `HOST_SERDES` set, it prints the line to add. Whether the HSGQ board links in Fiber
 1G is untested (the one run without the key changed two things at once,
 against an unknown host), and its reporter has been asked. Until it is
 known, set the key on an HSGQ stick before the first boot of this image:

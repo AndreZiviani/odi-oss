@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Flashing from the stock firmware: when its `LAN_SDS_MODE` is 4 or 6, a 2.5G
+  host link, and `HOST_SERDES` is not set, `fwu.sh` prints the `HOST_SERDES`
+  line to add if the router port runs at 2.5G. This image still starts in
+  Fiber 1G and sets nothing.
+
 - `omcli services` ends its summary line with `refused=N`: the VLAN tables of
   the OLT that omcid could not apply in the last rebuild, which until now only
   the log said. The diagnostics bundle holds the output

@@ -556,6 +556,29 @@ if [ "${FWU_RECORD_VERSION:-0}" = 1 ] &&
 	rm -f /tmp/fwu_ver
 fi
 
+# From the stock firmware only: /etc/odi-build is on every image of ours. The
+# stock LAN_SDS_MODE says which mode that firmware was set to for the host
+# port: 4 is HiSGMII and 6 is 2500BASE-X, both 2.5G. Our image starts in Fiber
+# 1G and a stick that ran Fiber 1G can hold another value, so this only prints
+# the line the owner may add. Nothing is set.
+ODI_BUILD=${ODI_BUILD:-/etc/odi-build}
+STOCK_CONF=${STOCK_CONF:-/var/config}
+if [ ! -f "$ODI_BUILD" ] &&
+   ! grep '^HOST_SERDES=.' "$STOCK_CONF/odi.conf" >/dev/null 2>&1; then
+	sds=$(sed -n 's/.*Name="LAN_SDS_MODE" Value="\([0-9]*\)".*/\1/p' "$STOCK_CONF/lastgood_hs.xml" 2>/dev/null | sed -n '1p')
+	serdes=
+	case $sds in
+	4) serdes=hisgmii ;;
+	6) serdes=2500basex ;;
+	esac
+	if [ -n "$serdes" ]; then
+		echo "fwu: hint: the stock LAN_SDS_MODE is $sds, a 2.5G host link. This image starts"
+		echo "     the host port in Fiber 1G and does not use that value. If your router"
+		echo "     port runs at 2.5G, add this line before the trial boot:"
+		echo "       echo HOST_SERDES=$serdes >> $STOCK_CONF/odi.conf"
+	fi
+fi
+
 echo "fwu: slot $slot written."
 echo "fwu: it is NOT active yet. 'nv setenv sw_tryactive $slot' boots it once,"
 echo "     with the watchdog armed, and reverts by itself if it does not come up."

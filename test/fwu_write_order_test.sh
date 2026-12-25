@@ -36,7 +36,7 @@ exec $(command -v tar) "\$@"
 SHIM
 	chmod +x "$B/tar"
 fi
-for c in sed cksum cmp cat; do
+for c in sed cksum cmp cat grep; do
 	p=$(command -v "$c") || { echo "SKIP  host has no $c"; exit 0; }
 	ln -s "$p" "$B/$c"
 done
@@ -101,6 +101,26 @@ t "erase kernel, erase rootfs, write rootfs, write kernel" \
   "erase mtd6,erase mtd7,write mtd7,write mtd6," "$order"
 t "the kernel partition holds the kernel" "KERNEL-IMAGE-BYTES" "$(cat "$T/dev/mtd6")"
 t "the rootfs partition holds the rootfs" "ROOTFS-IMAGE-BYTES-LONGER" "$(cat "$T/dev/mtd7")"
+
+# The host link hint: only from the stock firmware (no /etc/odi-build), only
+# for a stock 2.5G mode with no HOST_SERDES, and nothing is written.
+mkdir "$T/conf"
+hint() {   # hint <LAN_SDS_MODE> <odi-build file>: the line offered, if any
+	printf '<Value Name="LAN_SDS_MODE" Value="%s"/>\n' "$1" > "$T/conf/lastgood_hs.xml"
+	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
+	    DEV_DIR="$T/dev" ODI_BUILD="$2" STOCK_CONF="$T/conf" "$SH" "$FWU" 1 "$T/good.tar" 2>&1 ) |
+		sed -n 's/^ *echo \(HOST_SERDES=[a-z0-9]*\) >>.*/\1/p'
+}
+t "stock mode 4 offers hisgmii" "HOST_SERDES=hisgmii" "$(hint 4 "$T/none")"
+t "stock mode 6 offers 2500basex" "HOST_SERDES=2500basex" "$(hint 6 "$T/none")"
+for m in 0 1 2 3 5 7; do
+	t "stock mode $m says nothing" "" "$(hint "$m" "$T/none")"
+done
+: > "$T/odi-build"
+t "from our own image nothing is said" "" "$(hint 6 "$T/odi-build")"
+t "nothing was set" "no" "$([ -e "$T/conf/odi.conf" ] && echo yes || echo no)"
+echo "HOST_SERDES=fiber1g" > "$T/conf/odi.conf"
+t "a HOST_SERDES already set says nothing" "" "$(hint 6 "$T/none")"
 
 # 2. The rootfs write fails (its device is a directory): the kernel must still
 #    be erased, never written.
