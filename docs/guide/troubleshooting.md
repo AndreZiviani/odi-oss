@@ -422,10 +422,10 @@ sent" grows while "Frames not forwarded" does not.
 **Without PAUSE.** Many routers can limit the upload themselves (a shaper or
 limiter, best with FQ-CoDel). Set it a little below the speed the line holds
 without loss, and the excess waits in the router, so the stick and the
-switch have little to drop. To find that speed, repeat
-`iperf3 -c <server> -b 700M` with other values until packets start to be
-sent again (the `Retr` column). Loss that stays at a low speed has another
-cause.
+switch have little to drop. To find that speed, run
+`iperf3 -c <server> -b 100M` (an upload test) on a computer at home, and
+raise the number until the `Retr` column it prints, the packets sent again,
+starts to grow. Loss that stays at a low speed has another cause.
 
 The measurements and the warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
