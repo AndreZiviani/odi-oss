@@ -1379,9 +1379,10 @@ An OLT often provisions a second service for the stick itself, its own
 management for example: a GEM port on a bridge with no Ethernet or VEIP port,
 with a VLAN filter (class 84). omcid builds no rule for it, and while every
 other downstream rule names its VID, nothing matches its frames and they are
-dropped. A rule that names no VID (the forward operation 0x00 or 0x02 or a
-priority filter, from the OLT or from `RTK_DEVINFO_SPECVER`; or a port with no
-VLAN filter, a multicast one included) takes them to the router as well, since
+dropped. A rule that names no VID (the forward operation 0x00 or 0x02, one that
+passes all but the listed VIDs and is built as one of the two, or a priority
+filter, from the OLT or from `RTK_DEVINFO_SPECVER`; or a port with no VLAN
+filter, a multicast one included) takes them to the router as well, since
 no row of ours names the GEM port ([Downstream queues](#downstream-queues)).
 
 So when such a rule is in the plan, each VLAN that the VLAN filter of a
@@ -1392,7 +1393,8 @@ ordered region, ahead of every row that names no VID. A TCI filter gives the
 row its priority as well. The log says `rule other-service drop vid N`, and
 `omcli services` lists it as `dir=2 kind=drop`. No row is added for a VID that
 some rule of the line or the multicast profile names, or that the class 84
-list of a port on a bridge with a UNI or VEIP holds, nor on a line whose rules
+list of a port on a bridge with a UNI or VEIP holds (unless that list says
+which VIDs to keep out: 0x05, 0x06 and the like), nor on a line whose rules
 all name a VID. What the router sends up with that VID is not affected.
 
 A service whose own forward operation names no VID (0x02, say) gives omcid no

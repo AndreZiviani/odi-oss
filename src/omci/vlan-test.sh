@@ -1067,9 +1067,11 @@ done
 # An empty class 84 list (odi-oss #562): a FwdOp that says what happens to
 # tagged or untagged frames outright still holds. 0x01 bridges untagged frames
 # only, 0x02 and 0x15 tagged frames only; the codes that investigate by the
-# list (0x10, 0x03) read as before, everything forwarded.
+# list (0x10, 0x03) read as before, everything forwarded. With nothing listed,
+# "all but the listed" (0x05, 0x06) is exact.
 store 1 0
-for want in "00:forward-all" "01:untagged" "02:tagged" "15:tagged" "10:forward-all" "03:forward-all"; do
+for want in "00:forward-all" "01:untagged" "02:tagged" "15:tagged" "10:forward-all" "03:forward-all" \
+            "05:forward-all" "06:tagged"; do
 	fop=${want%%:*}; rule=${want#*:}
 	{
 		session none

@@ -1255,14 +1255,27 @@ untagged vid -1 pri -1 / vid-filter vid 100 pri -1
 vid-filter vid 200 pri -1
 untagged vid -1 pri -1"
 
-# Negative filtering (g) and positive filtering by TCI and MAC address (j)
-# have no bridge rule: built as 0x10, and said once per code.
-check "0x06 (negative filtering): built as 0x10" "$(fwdop 06)" \
-      "vid-filter vid 100 pri -1
-vid-filter vid 200 pri -1"
+# Negative filtering (g), all but the listed VIDs, priorities or both, and
+# positive filtering by TCI and MAC address (j) have no bridge rule. The first
+# passes every tagged frame, with or without the untagged ones; the second is
+# built as 0x10. Each is said once per code.
+check "0x06 (all but the listed VIDs, untagged discarded): built as 0x02" "$(fwdop 06)" \
+      "tagged vid -1 pri -1"
 got=$(grep '^event=vlan_fwdop' /tmp/omcid4.log)
 check "and logged as an event line" "$got" \
-      "event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x10"
+      "event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x02"
+for code in 0a 0e; do
+	check "0x$code (the same by priority or TCI): built as 0x02" "$(fwdop $code)" \
+	      "tagged vid -1 pri -1"
+	check "with its own line (0x$code)" \
+	      "$(grep -c "^event=vlan_fwdop code=0x$code inst=18 result=unsupported built_as=0x02" /tmp/omcid4.log)" "1"
+done
+for code in 05 09 0d; do
+	check "0x$code (all but the listed ones, untagged bridged): built as 0x00" "$(fwdop $code)" \
+	      "forward-all vid -1 pri -1"
+	check "with its own line (0x$code)" \
+	      "$(grep -c "^event=vlan_fwdop code=0x$code inst=18 result=unsupported built_as=0x00" /tmp/omcid4.log)" "1"
+done
 fwdop 04 > /dev/null
 fwdop 06 > /dev/null
 got=$(grep -c '^event=vlan_fwdop code=0x06' /tmp/omcid4.log)
@@ -1347,6 +1360,8 @@ check "0x01, untagged only: no drop" "$(drops 01)" ""
 $Q cli/build/omcli --inject "$(f84 01e4 48 0054 0021 80000064)" > /dev/null 2>&1
 settled /tmp/omcid4.log
 check "0x02, a VID in the list of the router port is not dropped" "$(drops 02)" ""
+check "0x06, where that list says what to keep out: it is dropped" "$(drops 06)" \
+      "gem 1001 rule other-service drop vid 100 pri -1"
 $Q cli/build/omcli --inject "$(f84 01e7 48 0054 0021 8000012c)" > /dev/null 2>&1
 settled /tmp/omcid4.log
 check "the other service moved to VID 300: that one is dropped" "$(drops 02)" \
@@ -1365,6 +1380,9 @@ check "0x03 under the manual tag: the add-tag rule takes untagged frames" "$(fwd
 vid-filter vid 200 pri -1
 manual-add vid 10 pri 0"
 check "0x00 under the manual tag: add-tag for untagged, tagged unchanged" "$(fwdop 00)" \
+      "tagged vid -1 pri -1
+manual-add vid 10 pri 0"
+check "0x05 under the manual tag: the same" "$(fwdop 05)" \
       "tagged vid -1 pri -1
 manual-add vid 10 pri 0"
 $Q cli/build/omcli --inject "$(f84 01f0 48 0054 0012 80000064000a)" > /dev/null 2>&1

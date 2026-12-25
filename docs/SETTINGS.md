@@ -509,6 +509,10 @@ investigates nothing, so a code that goes by the list (0x03, 0x10 and the
 like) forwards everything, as with no class 84; a code that names what
 happens to tagged or untagged frames outright still holds: 0x01 bridges
 untagged frames only, 0x02 and 0x15 tagged frames only.
+The codes that pass all but the listed VIDs, priorities or both are built
+without the list, as the stock firmware does: 0x05, 0x09 and 0x0d forward
+everything, 0x06, 0x0a and 0x0e every tagged frame and no untagged one. The
+listed ones pass too, and `event=vlan_fwdop` says so in the log.
 
 Some lines need a FwdOp other than the OLT's. One (odi-oss #301) filters
 every GEM port with FwdOp 0x10 and the service VID while its 802.1X EAPOL

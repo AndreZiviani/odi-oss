@@ -471,19 +471,24 @@ static void gen_vid_filter_rule(struct omci_vlan_oper *vr, unsigned vid, int pbi
  * forward tagged only, and a positive filter on VID, priority or both --
  * the (h) action, "admitted if and only if it matches, both ways". It
  * cannot say (g), negative filtering (forward all BUT the listed TCIs), or
- * (j), positive filtering by TCI and destination MAC with no flooding:
- * those codes are built as 0x10 is, and logged once (event=vlan_fwdop).
+ * (j), positive filtering by TCI and destination MAC with no flooding.
+ * A code with (g) is built without its list, as the stock firmware does: all
+ * tagged frames are bridged, the listed ones too, and the untagged half is
+ * kept, so it is 0x00 or 0x02. Reading the list as a positive filter would
+ * pass the listed VIDs only, the opposite of the code. The (j) codes are
+ * built as 0x10 is. Both are logged once (event=vlan_fwdop).
  * The table repeats itself (0x0f/0x1c are 0x03 again, and so on); the
  * repeats differ only in the letter, not in what reaches a rule here. */
 enum { FWD_TAG_ALL, FWD_TAG_NONE, FWD_TAG_VID, FWD_TAG_PRI, FWD_TAG_TCI };
 
-struct fwdop { uint8_t tagged, untagged_fwd, supported; };
+/* `all_but`: a (g) code. Its list names what to keep out, which is not done. */
+struct fwdop { uint8_t tagged, untagged_fwd, supported, all_but; };
 
 #define FWDOP_MANDATORY 0x10
 
 static struct fwdop fwdop_decode(uint32_t code)
 {
-	struct fwdop f = { FWD_TAG_VID, 0, 1 };
+	struct fwdop f = { FWD_TAG_VID, 0, 1, 0 };
 
 	switch (code) {
 	case 0x00: f.tagged = FWD_TAG_ALL;  f.untagged_fwd = 1; break;
@@ -502,7 +507,11 @@ static struct fwdop fwdop_decode(uint32_t code)
 		f.tagged = FWD_TAG_TCI; f.untagged_fwd = 1; break;
 	case 0x0c: case 0x14: case 0x21:
 		f.tagged = FWD_TAG_TCI; break;
-	default:                         /* (g), (j), and past the table */
+	case 0x05: case 0x09: case 0x0d: /* (g) by VID, priority, TCI */
+		f.tagged = FWD_TAG_ALL; f.untagged_fwd = 1; f.all_but = 1; break;
+	case 0x06: case 0x0a: case 0x0e:
+		f.tagged = FWD_TAG_ALL; f.all_but = 1; break;
+	default:                         /* (j), and past the table */
 		f.supported = 0;
 		break;
 	}
@@ -1205,7 +1214,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 		 * discards them whatever the list names. Only the codes that
 		 * investigate by the list read as before. */
 		const struct fwdop fo = vt ? fwdop_decode(cfg_fwdop(bp, code)) :
-					     (struct fwdop){ FWD_TAG_ALL, 1, 1 };
+					     (struct fwdop){ FWD_TAG_ALL, 1, 1, 0 };
 		const int no_tagged = fo.supported && fo.tagged == FWD_TAG_NONE;
 		const int no_untagged = fo.supported && fo.tagged == FWD_TAG_ALL && !fo.untagged_fwd;
 
@@ -1245,6 +1254,8 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	if (!f.supported) {
 		ev_vlan_fwdop(bp, (uint8_t)code, FWDOP_MANDATORY);
 		f = fwdop_decode(FWDOP_MANDATORY);
+	} else if (f.all_but) {
+		ev_vlan_fwdop(bp, (uint8_t)code, f.untagged_fwd ? 0x00 : 0x02);
 	}
 	if (nent > 12)
 		nent = 12;
@@ -2995,7 +3006,9 @@ static void uni_list_mark(uint16_t bp)
 	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0;
 	uint8_t tbl[24];
 
-	if (!nent)
+	/* The list of a code that passes all but the listed names no VID of the
+	 * router. */
+	if (!nent || fwdop_decode(cfg_fwdop(bp, row_u32(vt, c84, 2))).all_but)
 		return;
 	for (unsigned b = 0; b < sizeof tbl; b++)
 		tbl[b] = 0;
