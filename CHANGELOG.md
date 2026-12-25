@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256
+  of the file, the value a release page gives, instead of its md5. A script
+  that uses `/api/upload` reads `sha256` now, not `md5`. The write command the
+  page shows works on a stock-based image too. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS; source.tar.gz is the
+  GitHub tag archive.
+
 - Docs: the troubleshooting guide, under "Slow upload", says what to do with a
   switch between the stick and the router, and how to limit the upload in the
   router instead of using PAUSE.
