@@ -64,6 +64,9 @@ check "empty chip, nothing provisioned: says so" "$got" "$NOTHING"
 printf 'row 70 differs: expected none, chip rule 1\nrow 255 ok\nrows_read 256\n' > "$D/classifier"
 got=$($Q cli/build/omcli check 2>&1 | tail -1)
 check "but a VLAN row left over then is counted" "$got" "1 ok, 1 differ"
+printf 'row 64 timeout\n' > "$D/classifier"
+got=$($Q cli/build/omcli check 2>&1 | tail -1)
+check "and so are rows that could not be read" "$got" "0 ok, 0 differ, 1 skipped"
 printf 'row 255 ok\nrows_read 256\n' > "$D/classifier"
 $Q cli/build/omcli check > /dev/null 2>&1
 check "and the status is ok" "$?" "0"

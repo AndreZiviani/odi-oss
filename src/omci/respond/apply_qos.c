@@ -2223,8 +2223,9 @@ uint32_t qos_check(void)
 	chk_ds_flows();
 	none = !chk_ok && !chk_bad && !chk_skip;
 	chk_rules();
-	/* The default row alone is not a provisioning. */
-	if (none && !chk_bad)
+	/* The default row alone is not a provisioning. Rows that were not
+	 * compared are counted, provisioned or not. */
+	if (none && !chk_bad && !chk_skip)
 		out("nothing provisioned yet: the OLT has set up no T-CONT or GEM port\n");
 	else if (chk_skip)
 		out_fmt("%d ok, %d differ, %d skipped\n", (long)chk_ok, (long)chk_bad,
