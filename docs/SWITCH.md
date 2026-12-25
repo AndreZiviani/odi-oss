@@ -1161,7 +1161,7 @@ stock register table where the table says anything.
 | the classifier acts on the lowest-numbered matching row | other (an operator OLT's pass-through at a lower index shadowed a translation) |
 | a frame forwarded to the PON port with no stream is dropped silently in the PON MAC, so a rule up the PON names its stream (`us_flow`) like every other upstream row, and a frame no row matches has no stream | other |
 | `PON_EN` (`CLASSIFY_SETUP` bit 3) must be set for the C-tag actions to apply to frames crossing the PON port. Reads set (0x1009) | other; read |
-| the last `CLASSIFY_SETUP` 12:5 (`PATTERN1_COUNT`, reads 128) rows of the table, counted from the top, are matched with a second rule layout (row `i` when `i >= 256 - count`); the fields our rows use sit in the same place in both, the S-tag template bit is not known to work there, so such a row is not placed at or past the first of them (`cf_insert()` refuses with "classification table full"). The direction is the stock sweep's split at 32 with count 224; the layout difference itself is not measured here | other; read; the placement is ours |
+| the last `CLASSIFY_SETUP` 12:5 (`PATTERN1_COUNT`, reads 128) rows of the table, counted from the top, are matched with a second rule layout (row `i` when `i >= 256 - count`); the fields our rows use sit in the same place in both, the template bit means something else there: bits 47..32 hold the EtherType with it clear and the inner tag with it set (read in the stock firmware, not measured), so such a row is not placed at or past the first of them (`cf_insert()` refuses with "classification table full"). The direction is the stock sweep's split at 32 with count 224; the layout difference itself is not measured here | other; read; the placement is ours |
 | in a row of the second layout on template 0, rule and mask word 0 (our `rule_w0`, `mask_w0`, "bits 47..32" with the valid bit at 48) bits 15:0 are the frame's EtherType: the bits that must be 1 in the rule row, the bits that must be 0 in the mask row, the valid bit beside them. For 0x88b5 the words are 0x000188b5 and 0x0000774a. The first layout holds other keys there, so a row writes them only when it names an EtherType. Measured on untagged frames only: 100 of 100 untagged frames of 0x88b5 pushed a tag downstream and 0x88b6 untouched, and pushes on 0x8863 and on 0x8864 upstream each took their own frames; the EtherType behind a tag is not known | other |
 | a row that names an EtherType must sit in the second layout (row `256 - count` up, row 128 as programmed, from the register), and the lowest matching row still wins across both layouts | other; the placement is ours |
 | ACL (96 ternary rules, by ingress port): a rule compares up to eight 16-bit slots of a template, and the C-tag field (code 0x09) holds the VID in bits 11:0 and the priority in bits 15:13, 0 for a frame with no C-tag, so VIDs 1..4094 never match an untagged one; a forwarding decision of 1 (redirect) with an empty port mask drops the frame, with the class word at 0x10; a rule acts on the frames of its own ingress ports only; with the lookup on for a port the permit for unmatched frames must be on first; the lowest matching entry decides, and a zero class word chains an entry to the one before it | other (count-only rules on the field matched 50 of 50 frames of VLAN 410, also with priority 0 named, none with priority 5, none untagged; drops on a C-tag kept the target frames and passed the controls; the same field behind an S-tag is not known) |
@@ -2144,15 +2144,16 @@ service package VID) and the TCI to write. omcid builds it into the bridge
 rules of the multicast bridge port (`src/omci/mcastvlan.c`,
 `respond/apply_bridge.c`).
 
-A downstream classifier row compares the tags of a frame and nothing that
-says it is multicast: not its GEM port, not its destination address ([CF
-rows](#cf-rows)). So the treatment is put on the VLANs the profile names as
+The downstream classifier rows used here compare the tags of a frame and
+nothing that says it is multicast: no row uses its GEM port, and none can see
+its destination address ([CF rows](#cf-rows)). So the treatment is put on the VLANs the profile names as
 carrying its groups downstream, the VLAN (ANI) of the part 0 rows of its two
 access control lists: one rule per VLAN, rule_gen
 `OMCI_VLAN_OPER_EXTVLAN_GEN`, downstream only, matching a C-tag of that VID
 with no S-tag in front ([Extended VLAN rules](#extended-vlan-rules) for the
 row it becomes). The stock OMCI stack builds its multicast rules per ACL
-VLAN the same way, and another open implementation's measurements on this
+VLAN too, but its switch row leaves the tags of the stream as they are (read
+in the stock firmware), and another open implementation's measurements on this
 chip apply the profile's treatment on the ACL VLANs too.
 
 | type | rule |

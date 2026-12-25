@@ -919,7 +919,7 @@ OLT is told:
 
 | step | `accept` (default) | `reject` |
 |---|---|---|
-| Start software download | success, with the window size the OLT asked for; refused (parameter error) for the image that is active or committed, as G.988 and the stock stack do; the image then reads not valid | not supported |
+| Start software download | success, with the window size the OLT asked for, 64 sections at most; refused (parameter error) for the image that is active or committed, as G.988 and the stock stack do; the image then reads not valid | not supported |
 | Download section | the last section of each window is acknowledged; a window with a section missing is a processing error, so the OLT sends it again; every byte goes through the CRC and is dropped | not supported |
 | End software download | success when the CRC-32 the OLT sends matches the image and the size matches Start; a processing error otherwise; the image then reads valid | not supported |
 | Activate image | success; that image now reads active, the other not. **No reboot** | not supported |
