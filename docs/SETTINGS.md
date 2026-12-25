@@ -432,7 +432,9 @@ omcid. Two ways, tried in this order:
    `ext vlan 171/<instance> entry <n>: OLT rule not applied (<reason>),
    transparent on Ethernet port <id>`; that line is what to report. An OLT may
    send one table for the Ethernet port and one for the virtual port (VEIP),
-   which are the same socket on this stick. A refused table for the VEIP does
+   which are the same socket on this stick. A row that discards untagged
+   frames is carried out: the router must then tag them. If it is all the
+   table of the VEIP holds, the rules of the Ethernet port count. A refused table for the VEIP does
    not undo the one for the Ethernet port, whose rules then serve both
    (`VEIP <id> gets the rules of Ethernet port <id>`); with the one for the
    Ethernet port refused, both are transparent (`docs/SWITCH.md`, "A table

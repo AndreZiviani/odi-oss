@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 row that
+  discards untagged frames is now carried out. It made the stick refuse the
+  whole table, so the line went transparent and none of the VLAN rules of the
+  OLT was applied. Untagged frames get no rule and are dropped: with such an
+  OLT the router must tag its traffic. When the row is all a table of the VEIP
+  holds, the table of the Ethernet port, or its class 78 tag, counts. A row
+  that discards untagged frames of one EtherType is still refused. Checked
+  under qemu, not on a stick with a table from an OLT.
+  Refs #669, Refs #478.
+
 - VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 table
   the stick cannot carry out no longer cancels the tables of the other ports.
   An OLT that sends a good table for the Ethernet port and one we refuse for

@@ -740,7 +740,8 @@ static int olt_tag(int *pri, const char **why_out)
  * other mode are left alone, and the same goes for an instance on an IP host
  * (association type 1): that is the management path, not the UNI.
  * Class 171 on the Ethernet UNI wins: this is not read when one is there, nor
- * when another class 171 table is applied (ev_build()). Returns the VID with
+ * when another class 171 table is applied (ev_build()), but for one that only
+ * discards the untagged frames of a VEIP (ev_yields()). Returns the VID with
  * *pri set, or -1 for none. The tag is built as the manual one is (the same
  * rules, so the same downstream strip), not as a tag from class 171. */
 #define VLANTAG78_ASSOC_ETH_UNI   0
@@ -833,6 +834,8 @@ struct ev_ctl {
 	int skip_untagged;       /* an entry handles untagged frames */
 	int untagged_rest;       /* one of them names no EtherType: it takes the
 				  * untagged frames no EtherType entry names */
+	int drop_untagged;       /* that one discards them, so no rule may take
+				  * them up; the two above are set too */
 	int skip_tagged;         /* the single-tag default rule discards */
 };
 
@@ -1509,6 +1512,8 @@ struct ev_ing {
 	uint16_t own_inst;       /* the instance the rules come from, when it names
 				  * this ingress */
 	int own;                 /* own_inst is set */
+	int veip_drop;           /* applied, and all it does is discard untagged
+				  * frames, for a VEIP: ev_yields() */
 	int like;                /* the ingress whose rules or refusal stand in for
 				  * those of the own table, -1 none (ev_share_port()) */
 	int nskip;               /* entries left out (ev_skip()) */
@@ -1576,9 +1581,9 @@ static void ev_reset(struct ev_ing *ev)
 {
 	ev->active = ev->nrules = ev->ndrops = ev->nskip = 0;
 	ev->bad_why = 0;
-	ev->bad_none = ev->own = 0;
+	ev->bad_none = ev->own = ev->veip_drop = 0;
 	ev->like = -1;
-	ev->ctl.skip_untagged = ev->ctl.untagged_rest = ev->ctl.skip_tagged = 0;
+	ev->ctl = (struct ev_ctl){ 0 };
 }
 
 /* An entry left out (ev_read()), counted, the first kept for the log. */
@@ -1665,6 +1670,16 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			if (evtocd_discards_tagged(&e)) {
 				ev->ctl.skip_tagged = 1;
 				shadow = 1;
+				continue;
+			}
+			/* Every untagged frame: no row for them either, and a
+			 * forward-all is kept to the tagged ones as it is for
+			 * a rule that takes them (ev_forward_all()). A frame no
+			 * row matches has no stream and is dropped
+			 * (docs/SWITCH.md, "Extended VLAN rules"). */
+			if (evtocd_discards_untagged(&e)) {
+				ev->ctl.skip_untagged = ev->ctl.untagged_rest = 1;
+				ev->ctl.drop_untagged = 1;
 				continue;
 			}
 			if (ev->ndrops >= EV_DROPS_MAX) {
@@ -1771,6 +1786,17 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 			}
 		}
 	}
+	/* Two tables of one port, or two spellings of the filter: nothing
+	 * orders a discard of the untagged frames and a rule that takes them. */
+	for (int i = 0; ev->ctl.drop_untagged && i < ev->nrules; i++) {
+		const struct evtocd_plan *u = &ev->rules[i].u;
+
+		if (!u->s.in && !u->c.in && !u->et_n) {
+			ev_bad(ev, "a discard and a rule with the same filter",
+			       ev->rules[i].entry, ev->rules[i].inst);
+			break;
+		}
+	}
 	if (ev->bad_why) {
 		const struct mib_row *r = mib_find(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA, ev->bad_inst);
 
@@ -1854,14 +1880,47 @@ static int ev_build(const int *ingress, const int *bport, const int *iphost, int
 		if (iphost[g])
 			continue;
 		got = ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 0);
-		if (!got && !ev->bad_why)
+		if (!got && !ev->bad_why && ev->ctl.drop_untagged && !ingress_is_veip(ingress[g])) {
+			ev->active = 1;
+			continue;
+		}
+		if (!got && !ev->bad_why) {
+			const int drop = ev->ctl.drop_untagged;
+
+			/* A table with no rule: what the Ethernet UNI has, if
+			 * anything. A VEIP whose table only discards untagged
+			 * frames follows it too: the two are one switch port
+			 * (ev_share_port()), so the UNI table says what the
+			 * frames there get. With no such table the discard is
+			 * all there is, and it applies. */
 			got = ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 1);
-		ev->active = got > 0 && !ev->bad_why;
+			if (drop && (!got || ev->bad_why) && !ev->ctl.drop_untagged) {
+				(void)ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 0);
+				ev->active = ev->veip_drop = 1;
+				continue;
+			}
+		}
+		ev->active = (got > 0 || ev->ctl.drop_untagged) && !ev->bad_why;
 	}
 	ev_share_port(ingress, iphost, ning);
 	for (int g = 0; g < ning; g++)
 		active += ev_tab[g].active;
 	return active;
+}
+
+/* Every table that is applied is one of a VEIP that only discards untagged
+ * frames. The tag of class 78 on the Ethernet UNI, on the same switch port,
+ * says what those get, and takes the place of the discard. */
+static int ev_yields(int ning)
+{
+	int n = 0;
+
+	for (int g = 0; g < ning; g++) {
+		if (ev_tab[g].active && !ev_tab[g].veip_drop)
+			return 0;
+		n += ev_tab[g].active;
+	}
+	return n > 0;
 }
 
 /* Whether a table ev_build() applied names EAPOL (EtherType 0x888e) for
@@ -2049,7 +2108,7 @@ static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
 			ev_read(c171, r, ev, 0);
 	}
 	ev->ndrops = 0;
-	ev->ctl.skip_untagged = ev->ctl.untagged_rest = ev->ctl.skip_tagged = 0;
+	ev->ctl = (struct ev_ctl){ 0 };
 	/* Made into lane rules in place; entries that become the same rule
 	 * (IPoE and ARP of one VLAN, say) are one. */
 	for (int i = 0; i < ev->nrules && !ev->bad_why; i++) {
@@ -3104,8 +3163,13 @@ static int bdgconn_plan(void)
 		}
 		/* No class 171 applied: the OLT may say it in class 78. Built
 		 * as the manual tag is (tag_from_olt stays 0). */
-		if (mvid < 0 && !nev)
+		if (mvid < 0 && (!nev || ev_yields(ning)))
 			mvid = me78_tag(&tag_pri);
+		if (mvid >= 0 && nev) {
+			for (int g = 0; g < ning; g++)
+				ev_tab[g].active = 0;
+			nev = 0;
+		}
 	}
 	/* The loop above set the first ning entries. */
 	for (int g = 0; g < ning; g++)

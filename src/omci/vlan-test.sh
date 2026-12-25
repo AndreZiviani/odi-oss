@@ -591,6 +591,104 @@ check "two good tables: each port its own" \
 	"1 ext-vlan vid 410 pri -1 / 1 ext-vlan vid 103 pri -1"
 check "and nothing is said" "$(saidof /tmp/omcid-171-2pg.log)" ""
 
+# ---- a row that discards untagged frames --------------------------------------
+#
+# No rule is made for untagged frames, by the table or by the class 84 side, so
+# they match no row and are dropped (docs/SWITCH.md, "Extended VLAN rules").
+#
+# The table of odi-oss #669: C-VID 7 at each priority to VID 196 with the
+# priority kept, the same rows for a frame with a second tag on top, untagged
+# frames discarded, and both defaults discarding. The GEM port has a class 84
+# list with VID 196 and forward operation 0x10, which passes untagged frames.
+T669=""
+for p in 7 6 5 4 3 2 1 0; do
+	q=0; [ "$p" = 5 ] && q=5
+	T669="$T669 ${p}003d00088000000402f0000000${q}0623 f8000000${p}003d000402f0000000${q}0622"
+done
+T669="$T669 f8000000f0005000c00f0000000f0002 e8005000e8000000c00f0000000f8003 f8000000e8005000c00f0000000f8002"
+NOUNTAG=f8000000f8000000c00f0000000f0000    # untagged frames discarded, as #478 has it
+# untagrows <log>: the rules of the last rebuild that take untagged frames up.
+untagrows() { rebuild "$1" 0 | grep -v ' gem 4094 ' | grep -E 'rule (untagged|forward-all|manual-add)|vid -1 pri -1' | grep -v 'rule tagged'; }
+
+{ twoports "$T669" ""
+  frame 44 0054 1002 "00c4$(printf '%044d' 0)1001"; } > /tmp/s171-669.txt
+run171 669 /tmp/s171-669.txt
+R669=$(for p in 0 1 2 3 4 5 6 7; do printf '1 ext-vlan vid 7 pri %s\n2 ext-vlan vid 7 pri %s\n' "$p" "$p"; done)
+check "the #669 table: VID 7 at each priority, and nothing for untagged frames" \
+	"$(portrules /tmp/omcid-171-669.log 0101)" "$R669"
+check "and the same on the VEIP" "$(portrules /tmp/omcid-171-669.log 0601)" "$R669"
+check "and no table is said not to be applied" "$(saidof /tmp/omcid-171-669.log)" ""
+check "the double-tagged rows are left out, once" \
+	"$(grep -c 'ext vlan 171/0001 entry [0-9]*: 8 entries left out (a double-tag' /tmp/omcid-171-669.log)" "1"
+
+# The class 84 side with an operation that passes everything, and with no
+# class 84 at all: tagged frames keep their row where the table passes them.
+sessionx 8100 8100 "$TRANS410" "$NOUNTAG" > /tmp/s171-nu1.txt
+run171 nu1 /tmp/s171-nu1.txt
+check "untagged discard, tagged pass, no class 84: a rule for tagged frames only" \
+	"$(rebuild /tmp/omcid-171-nu1.log 0)" "47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 410 pri -1
+47/1002 gem 657 rule tagged vid -1 pri -1"
+for fop in 00 01 02 04 0c 10 15; do
+	{ cat /tmp/s171-nu1.txt
+	  frame 44 0054 1002 "0582$(printf '%044d' 0)${fop}01"; } > /tmp/s171-nu84.txt
+	run171 "nu84$fop" /tmp/s171-nu84.txt
+	check "untagged discard beside class 84 operation 0x$fop: no rule for untagged frames" \
+		"$(untagrows "/tmp/omcid-171-nu84$fop.log")" ""
+	check "and the entry for VID 410 stays (0x$fop)" \
+		"$(rebuild "/tmp/omcid-171-nu84$fop.log" 0 | grep -c 'rule ext-vlan vid 410')" "$([ $fop = 01 ] && echo 0 || echo 1)"
+done
+
+# A row of one EtherType of the untagged frames is still theirs, as beside a
+# row that tags the rest: PPPoE to VLAN 200, the others dropped.
+PPPOE200=f8000000f8000002000f800000000644
+sessionx 8100 8100 "$PPPOE200" "$NOUNTAG" "$DEF1" "$DEF2" > /tmp/s171-nuet.txt
+run171 nuet /tmp/s171-nuet.txt
+check "PPPoE tagged, other untagged frames discarded" "$(rebuild /tmp/omcid-171-nuet.log 0)" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan ethertype vid -1 pri -1
+47/1002 gem 657 rule ext-vlan ethertype vid -1 pri -1"
+# A discard that names an EtherType is not carried out: the table is refused.
+sessionx 8100 8100 "$TRANS410" f8000000f8000002c00f0000000f0000 > /tmp/s171-nuetd.txt
+run171 nuetd /tmp/s171-nuetd.txt
+check "a discard of untagged PPPoE frames alone: refused" "$(saidof /tmp/omcid-171-nuetd.log)" \
+"ext vlan 171/0001 entry 0: OLT rule not applied (a discard that filters on the EtherType), transparent on VEIP 0601"
+# The filter in two spellings (the TPID of the tag that is not there differs).
+sessionx 8100 8100 "$TRANS410" "$ADD100" f8000000f0005000c00f0000000f0002 > /tmp/s171-nutwo.txt
+run171 nutwo /tmp/s171-nutwo.txt
+check "a rule and a discard for untagged frames: refused" \
+	"$(rebuild /tmp/omcid-171-nutwo.log 0) $(grep -c 'a discard and a rule with the same filter' /tmp/omcid-171-nutwo.log)" "$TRANSPARENT 1"
+
+# VLAN_EAPOL_UNTAGGED: no rule tags untagged frames, so no EAPOL rule goes up.
+echo VLAN_EAPOL_UNTAGGED=1 > /var/config/odi.conf
+run171 nueap /tmp/s171-nu1.txt
+check "VLAN_EAPOL_UNTAGGED beside the discard: no EAPOL rule" \
+	"$(rebuild /tmp/omcid-171-nueap.log 0 | grep -c eapol) $(grep -c 'VLAN_EAPOL_UNTAGGED' /tmp/omcid-171-nueap.log)" "0 1"
+rm -f /var/config/odi.conf
+
+# The discard alone is a table to apply: tagged frames pass as they come. On the
+# VEIP it is when the Ethernet UNI has no table.
+twoports "$NOUNTAG" "" > /tmp/s171-nu2.txt
+run171 nu2 /tmp/s171-nu2.txt
+check "the untagged discard alone on the Ethernet port: tagged frames only, on both ports" \
+	"$(portrules /tmp/omcid-171-nu2.log 0101) / $(portrules /tmp/omcid-171-nu2.log 0601)" \
+	"3 tagged vid -1 pri -1 / 3 tagged vid -1 pri -1"
+{ session none; frame 44 00ab 0002 "0a0601"; frame 48 00ab 0002 "3800810081000000"
+  set171 0002 "$NOUNTAG"; } > /tmp/s171-nuv.txt
+run171 nuv /tmp/s171-nuv.txt
+check "the untagged discard alone on the VEIP: tagged frames only" "$(rebuild /tmp/omcid-171-nuv.log 0)" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule tagged vid -1 pri -1"
+
+# The provisioning of odi-oss #478: the Ethernet port has its table, the VEIP
+# the untagged discard alone. The rules are those of the Ethernet port, once.
+twoports "$T478" "$NOUNTAG" > /tmp/s171-478.txt
+run171 478 /tmp/s171-478.txt
+check "the #478 tables: the Ethernet port has its rules" "$(portrules /tmp/omcid-171-478.log 0101)" "$R478"
+check "and the descriptors are those without the table of the VEIP" \
+	"$(dryblock /tmp/omcid-171-478.log)" "$(dryblock /tmp/omcid-171-2p0.log)"
+check "and nothing is said" "$(saidof /tmp/omcid-171-478.log)" ""
+
 # A table longer than omcid reads is refused whole, never read in part. New
 # entries go at the head of the list, so the ones a cap leaves out are those
 # written first: here the default discards, written before eleven
@@ -2205,6 +2303,14 @@ check "class 171 and class 78 on the UNI: the class 171 tag" "$got" \
 47/1002 gem 657 rule manual-add vid 100 pri 0"
 check "and class 78 is not said" "$(grep -c "$SAID78" /tmp/omcid-171-m78-171.log)" "0"
 # A class 171 on the UNI that is not applied is still the class 171: transparent.
+# A class 171 table of the VEIP that only discards untagged frames does not
+# count here: the class 78 tag of the Ethernet UNI, the same switch port, is
+# what they get.
+{ cat /tmp/s171-nuv.txt; frame 44 004e $UNI78 "0f00c800000101"; } > /tmp/s78-171v.txt
+run171 m78-171v /tmp/s78-171v.txt
+check "the untagged discard of the VEIP beside a class 78 tag: the tag" \
+	"$(rebuild /tmp/omcid-171-m78-171v.log 0 | sed -n 2,3p)" "47/1002 gem 657 rule manual-add vid 200 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 { session "$COPYVID" "$DEF1" "$DEF2"; frame 44 004e $UNI78 "0f00c800000101"; } > /tmp/s78-171b.txt
 run171 m78-171b /tmp/s78-171b.txt
 check "class 171 on the UNI not applied, class 78 present: still transparent" \

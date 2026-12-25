@@ -318,6 +318,8 @@ Where to read more:
   With "Let the OLT decide", the OLT's VLAN rules come as one table. Some
   OLTs send two, one for the Ethernet port and one for a virtual port. Then
   the one for the Ethernet port counts if the other cannot be carried out.
+  Some tables discard untagged frames: the router then has to tag its traffic
+  with the VLAN of the service, or nothing passes.
 
   - *The rule.* If the table has a rule the stick cannot do, the stick
     applies none of it and passes frames as they come, as in transparent
