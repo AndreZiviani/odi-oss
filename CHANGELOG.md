@@ -5,6 +5,8 @@ listed here.
 
 ## Unreleased
 
+## v1.23.0 (2026-12-25)
+
 - Releases: confd v1.27.0 and metricsd v1.13.1. When there is no internet or
   the line keeps dropping, the web page now says what is probably wrong and
   what to check. It offers the hardware version the stock firmware has, warns
