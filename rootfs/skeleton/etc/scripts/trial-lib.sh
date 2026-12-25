@@ -136,9 +136,9 @@ trial_run() {
 		return 0
 	fi
 	if trial_apply; then
-		# An apply that had to wait for the lock starts its window now.
-		# Otherwise the deadline of try stands: the web UI knows a trial
-		# by it, and a new one stops its move to the new address.
+		# An apply that had to wait for the lock starts its window now,
+		# so the deadline moves; trial_id stays, and is what names the
+		# trial. Otherwise the deadline try stored stands.
 		if [ -n "$waited" ]; then
 			up=$(uptime_s)
 			[ -z "$up" ] || trial_deadline=$((up + secs))

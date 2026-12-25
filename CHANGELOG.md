@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Comment only, no change in behaviour: `trial-lib.sh` said the web UI knows
+  a trial by its deadline. It goes by `trial_id`; the deadline moves when the
+  apply had to wait for the lock.
+
 - Settings trials (`HOST_SERDES`, `HOST_AUTONEG`, management address, line
   identity): the lock of a state change is now a `flock`. With the old lock
   directory, a trial did not expire before a reboot when the directory could
