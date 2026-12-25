@@ -411,6 +411,21 @@ as the fibre takes nothing, and some network cards stop sending altogether
 and may reset. A router that does not honour flow control ignores the
 request, so the setting cannot help there.
 
+**With a switch in between.** When the stick sits in a switch, flow control
+has to be on for the switch port the stick is in. The stick then stops
+dropping, but the switch has to hold the excess, and one with small buffers
+may drop it instead. The signs: on the Status page "PAUSE sent" grows and
+"Frames not forwarded" on the router side does not, and uploads still lose
+packets.
+
+**Without PAUSE.** Many routers can limit the upload themselves (a shaper or
+limiter, best with FQ-CoDel). Set it a little below the speed the line holds
+without loss, and the excess waits in the router, so the stick and the
+switch have little to drop. To find that speed, repeat
+`iperf3 -c <server> -b 700M` with other values until packets start to be
+sent again (the `Retr` column). Loss that stays at a low speed has another
+cause.
+
 The measurements and the warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
 in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
