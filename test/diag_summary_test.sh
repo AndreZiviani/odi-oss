@@ -131,6 +131,19 @@ has "$out" "rx dropped     : length 0  devid 0  crc 2  (trailer odd, answered: 0
 has "$out" "mib sync       : 184  (pon/omcli_state.txt)" "the MIB data sync"
 has "$out" "unknown MEs    : 2 first requests logged  (syslog.txt; log/omcid-unknown.txt has the list)" "unknown MEs counted"
 has "$out" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA, 3.17 V  (pon/diag.txt)" "the optics"
+grep -q 'alarms sent' "$out" && no "no alarm in the log: the optics line says none" "$(cat "$out")" ||
+	ok "no alarm in the log: the optics line says none"
+cp "$D/syslog.txt" "$T/syslog.keep"
+cat >> "$D/syslog.txt" <<'EOF'
+Jan  1 00:10:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised
+Jan  1 00:20:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=cleared
+Jan  1 00:30:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised
+Jan  1 00:30:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=laser_bias state=raised
+EOF
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA, 3.17 V  (pon/diag.txt); alarms sent to the OLT: high_tx_power 2, laser_bias 1  (syslog.txt)" \
+	"the optical alarms sent to the OLT, raised ones counted"
+cp "$T/syslog.keep" "$D/syslog.txt"
 has "$out" "previous boot  : ended by wdt_userland  (ramlog_prev.txt)" "the previous boot reason"
 has "$out" "boot count     : boot=1 short_before=0 limit=5 wdt_before=0 wdt_limit=3 prev=wdt_userland uptime=5  (dmesg.txt)" "the boot count line"
 has "$out" "failed steps   : module/a0.txt (rc 1)  (MANIFEST.txt)" "failed steps: a number other than 0, not a dash"
@@ -905,6 +918,74 @@ rm -rf "$T/x" "$T/full.tar.gz" && mkdir "$T/x"
 run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev/null
 has "$X/module/a0.txt" "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    7890991231ZQh???" "--full: the date code stays"
 mv "$T/i2cdump.keep" "$T/bin/i2cdump"
+
+# A bundle told to stop while tar writes the archive leaves no part of it.
+printf '#!/bin/sh\necho x > "$2"\necho "$4" > "%s/tarred"\nkill -TERM "$PPID"\nexec sleep 1\n' "$T" > "$T/bin/tar"
+chmod +x "$T/bin/tar"
+run_bundle "$T/term.tar.gz"
+rm -f "$T/bin/tar"
+if [ -s "$T/tarred" ] && [ ! -e "$(cat "$T/tarred")" ] && [ ! -e "$T/term.tar.gz.part" ] && [ ! -e "$T/term.tar.gz" ]; then
+	ok "a bundle stopped by TERM in tar leaves nothing behind"
+else
+	no "a bundle stopped by TERM in tar leaves nothing behind" "$(ls "$T"/term* 2>&1)"
+fi
+
+# The work directory of a bundle that was killed goes at the next start; one
+# in use, a link, another name and an empty one stay. They are in /tmp, where
+# the bundle makes its own. A host without flock (macOS) removes nothing.
+if command -v flock > /dev/null; then
+	left=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	used=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	empty=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	link=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	rmdir "$link"
+	mkdir -p "$left/odi-diag" "$used/odi-diag" "$T/target/odi-diag" "$T/other/odi-diag"
+	echo secret > "$left/odi-diag/lastgood.xml"
+	ln -s "$T/target" "$link"
+	ln -s "$T/other" "$left/odi-diag/link"
+	mkdir -p "/tmp/odi-diag.keep-$$/odi-diag"
+	run_bundle_with_used() {
+		exec 7< "$used"
+		flock -n 7
+		run_bundle "$T/out.tar.gz"
+		exec 7<&-
+	}
+	run_bundle_with_used
+	[ ! -e "$left" ] && ok "a leftover work directory is removed" || no "a leftover work directory is removed" "$left"
+	[ -d "$used/odi-diag" ] && ok "the one of a running bundle stays" || no "the one of a running bundle stays" "$used"
+	[ -L "$link" ] && [ -d "$T/target/odi-diag" ] && [ -d "$T/other/odi-diag" ] &&
+		ok "no link is followed or removed" || no "no link is followed or removed" "$(ls -l "$T")"
+	[ -d "$empty" ] && [ -d "/tmp/odi-diag.keep-$$/odi-diag" ] &&
+		ok "an empty one and another name stay" || no "an empty one and another name stay" "$(ls -d /tmp/odi-diag*)"
+	rm -rf "$used" "$empty" "$link" "/tmp/odi-diag.keep-$$"
+
+	# For real: a bundle killed in a step that hangs, one that runs while
+	# another does, and the next after the kill.
+	cp "$T/bin/logread" "$T/logread.keep"
+	printf '#!/bin/sh\n[ -e "%s/hang" ] || exec echo "syslog line"\necho > "%s/hung"\nexec sleep 4\n' "$T" "$T" > "$T/bin/logread"
+	works() { for w in /tmp/odi-diag.??????; do [ -d "$w/odi-diag" ] && echo "$w"; done; }
+	before=$(works)
+	: > "$T/hang"
+	CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/nogpon" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+		METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=10 sh "$B" "$T/first.tar.gz" > /dev/null 2>&1 &
+	first=$!
+	n=0
+	while [ ! -e "$T/hung" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+	w=$(works | grep -v -x -F "${before:-none}")
+	rm -f "$T/hang"
+	run_bundle "$T/out.tar.gz"
+	[ -n "$w" ] && [ -d "$w/odi-diag" ] && [ -s "$T/out.tar.gz" ] &&
+		ok "a second bundle leaves the running one alone" || no "a second bundle leaves the running one alone" "work: $w"
+	kill -9 "$first" 2>/dev/null
+	wait "$first" 2>/dev/null
+	[ -d "$w/odi-diag" ] && ok "a killed bundle leaves its work directory" || no "a killed bundle leaves its work directory" "work: $w"
+	sleep 5
+	run_bundle "$T/out.tar.gz"
+	[ -n "$w" ] && [ ! -e "$w" ] && ok "and the next one removes it" || no "and the next one removes it" "work: $w"
+	mv "$T/logread.keep" "$T/bin/logread"
+else
+	echo "skip  the leftover work directories: no flock on this host"
+fi
 
 echo
 echo "diag_summary_test: $pass passed, $fail failed"

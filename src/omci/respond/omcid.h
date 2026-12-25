@@ -660,6 +660,8 @@ void ev_mgmt_vlan(unsigned vid, const char *action);
 extern const char *mgmt_param_dir;
 /* The VID of the management VLAN a service of the OLT holds out, 0 for none. */
 unsigned mgmt_vlan_clash(void);
+/* A measured alarm of the ANI-G the OLT was just told of (alarm.c). */
+void ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up);
 void ev_tick(void);
 
 /* ------------------------------------------- alarms and AVCs (alarm.c)
@@ -1104,9 +1106,11 @@ int cfg_get(const char *path, const char *key, char *out, int max);
 extern const char *cfg_trial_path;
 int cfg_odi_get(const char *path, const char *key, char *out, int max);
 extern const char *const CFG_CS_PATH;
+extern const char *const CFG_HS_PATH;
 void cfg_load_identity(void);
 void cfg_load_identity_from(const char *cs, const char *hs);
 int cfg_set(const char *path, const char *dir, const char *key, const char *value);
 void cfg_show_identity(void);
+void cfg_show_stock_hw(const char *cs, const char *hs);
 
 #endif

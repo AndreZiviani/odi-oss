@@ -5,6 +5,33 @@ listed here.
 
 ## Unreleased
 
+- `omcli ident` says when the stock store holds a hardware version
+  (`HW_HWVER`) and `ONU_HW_VERSION` is not set, with the key to set to report
+  it. The OLT still sees the device id until the owner sets the key.
+
+- Diagnostics bundle: a bundle that is killed while it runs no longer leaves
+  its work directory, up to several MB with nothing redacted, in RAM until
+  the next reboot. The next bundle removes it. The directory of a bundle that
+  is still running is left alone. One that is told to stop (SIGTERM) while it
+  writes the archive removes the unfinished file, `odi-diag.tar.gz.part`.
+
+- OMCI: a log line when one of the held optical alarms is sent to the OLT,
+  `event=alarm class=263 inst=32769 alarm=high_tx_power state=raised`, and
+  one when it is cleared; the hold keeps a value at its limit to two lines in
+  5 minutes. `SUMMARY.txt` of the diagnostics bundle adds the raised ones to
+  the optics line, when there are any. Refs #669.
+
+- OMCI: an optical value that sits at its alarm limit no longer sends the OLT
+  a message each time it crosses it. The low and high power alarms and the
+  laser bias alarm of the ANI-G are raised when the condition has stayed for
+  3 s and cleared when it has been gone for 300 s. On one line the high
+  transmit power alarm went up and down 651 times in 22 hours, which filled
+  most of the OMCI capture; the same hours with these times are 33 messages.
+  The false low power alarm of the first second of O5 is gone too. An alarm
+  that is over is now told up to 5 minutes later. The limits are unchanged,
+  and signal fail, signal degrade and the host link alarm are still told at
+  once. Refs #669, #559.
+
 - Diagnostics bundle: the `LOS / LOF` line of `SUMMARY.txt` says `LIGHT BUT
   NO FRAME SYNC`, for about how long in all since boot and whether it is so
   now, when the stick had light but could not lock to the signal of the OLT
