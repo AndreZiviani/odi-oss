@@ -14,8 +14,9 @@
 #     nohup sh /var/tmp/storm-probe.sh > /var/tmp/storm-probe.log 2>&1 &
 #
 # `sh storm-probe.sh check` reads and prints the registers and changes
-# nothing. `sh storm-probe.sh restore` undoes what a run killed with SIGKILL
-# left behind, from its state file.
+# nothing. `sh storm-probe.sh restore` undoes what a run killed with SIGKILL,
+# or one whose own restore failed (exit status 1), left behind, from its
+# state file.
 #
 # What it measures, one window each (WIN_S seconds, 20 by default):
 #
@@ -56,8 +57,9 @@
 #                board, so the stick management is not expected to go.
 #
 # What it changes, and puts back on every way out (the EXIT trap; restore for
-# SIGKILL): the broadcast class enable and selector words for port $PORT,
-# meter $METER (rate, bucket, unit) and its latch bit. Nothing else: no flash,
+# SIGKILL or a restore that was not read back): the broadcast class enable and
+# selector words for port $PORT, meter $METER (rate, bucket, unit) and its
+# latch bit. Nothing else: no flash,
 # no config store, no boot slot variable, no service. Meter $METER defaults
 # to 14, the top of the pool the driver draws from the bottom of (meter 15 is
 # the CPU port queue meter, rate 5000 after module load); the run
