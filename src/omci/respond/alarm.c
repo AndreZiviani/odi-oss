@@ -319,7 +319,8 @@ static const char *const held_names[HELD_BITS] = {
 };
 
 /* One line per held alarm the notification just sent has changed. The hold
- * is the limit on them: one alarm makes two lines in 5 minutes at most. */
+ * is the limit on them: one alarm makes two lines in 5 minutes at most, but
+ * for a MIB reset, after which a standing one is raised again. */
 static void log_told(struct alm *a)
 {
 	uint8_t moved = (uint8_t)(a->told ^ a->bits[0]);
