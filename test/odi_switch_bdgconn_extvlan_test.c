@@ -423,6 +423,30 @@ int main(void)
 		}
 	}
 
+	puts("the second downstream rule of an entry that sets the priority (issue 652):");
+	{
+		int any_us, any_ds;
+
+		/* C-VID 7 to 196 priority 0, undone on the VID alone, goes in
+		 * first; the rule that names priority 5 still ranks ahead. */
+		build(e, 15, 4096, 0,  8, 7, 0, 0,   1, 15, 4096, 0,  0, 196, 4);
+		ok(add_entry(e, 0x8100, 0x8100, EVTOCD_DSMODE_VID, &why) == 0, "undone at any priority: accepted");
+		any_us = upstream_id;
+		any_ds = downstream_id;
+		r = row_of(any_ds, 1);
+		d = W1_DS | W1_CT | W1_VID(196);
+		care = CARE_DS_BASE | VIDM;
+		ok(r && r->rule_w1 == RULE(d) && r->mask_w1 == MASK(care, d),
+		   "it matches VID 196 and no priority");
+		build(e, 15, 4096, 0,  8, 8, 0, 0,   1, 15, 4096, 0,  5, 196, 4);
+		ok(add_entry(e, 0x8100, 0x8100, 0, &why) == 0, "C-VID 8 to 196 priority 5, after it");
+		ok(row_index(downstream_id, 1) < row_index(any_ds, 1),
+		   "the row that names priority 5 ranks ahead of the one at any priority");
+		drop_entry();
+		release(any_us);
+		release(any_ds);
+	}
+
 	puts("untagged frames: add a C-tag, add an S-tag, add both:");
 	build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  2, 100, 4);
 	ok(add_entry(e, 0x8100, 0x8100, 0, &why) == 0, "untagged -> C-tag VID 100 pri 2");

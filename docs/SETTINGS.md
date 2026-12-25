@@ -398,7 +398,10 @@ omcid. Two ways, tried in this order:
    its one rule, so frames the router tags do not pass it.
    omcid logs `untagged frames get VLAN <vid> pri <p> from the OLT`.
 2. Any other table: each entry becomes its own rule, with the rule that
-   undoes it downstream as DsMode says. A single VID translated to another
+   undoes it downstream as DsMode says. With DsMode 0 an entry that sets the
+   priority is undone at that priority, and frames of its VLAN at a priority no
+   entry names go by the first entry that sets the VLAN (`docs/SWITCH.md`,
+   "Downstream priorities of a table"). A single VID translated to another
    (C-VID 410 to 1410), one VID split into rows by priority, an S-tag pushed
    or popped, a tag removed or added, untagged frames of one EtherType (IPoE,
    PPPoE, ARP, IPv6, EAPOL) given their own tag, the C-tagged frames of one
