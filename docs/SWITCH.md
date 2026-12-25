@@ -1364,8 +1364,10 @@ untagged frames of a REST row. So the table of the Ethernet UNI counts
 A table of the VEIP that only discards untagged frames (odi-oss #478) is not
 refused, but it follows the table of the Ethernet UNI in the same way, and the
 class 78 tag of the UNI when that is what there is: the frames are the same
-ones, and the UNI says what they get. With neither, the discard applies on the
-VEIP; an Ethernet UNI beside it with no table still passes them, as G.988 has
+ones, and the UNI says what they get. With the table of the UNI refused the
+VEIP is transparent, also when only the VEIP has a bridge port: the refused
+table may be the one that tags those frames. With no table and no tag for the
+UNI, the discard applies on the VEIP; an Ethernet UNI beside it with no table still passes them, as G.988 has
 a port with no table.
 
 With the same rules the two are one service with both ports in its mask

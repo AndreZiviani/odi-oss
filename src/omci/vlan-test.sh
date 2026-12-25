@@ -680,6 +680,24 @@ check "the untagged discard alone on the VEIP: tagged frames only" "$(rebuild /t
 "47/0ffe gem 4094 rule forward-all vid -1 pri -1
 47/1002 gem 657 rule tagged vid -1 pri -1"
 
+# With the table of the Ethernet UNI refused the discard of the VEIP is not
+# applied on its own: that table may be the one that tags the untagged frames
+# (odi-oss #520). The same whether the UNI has a bridge port or not.
+{ session none; frame 44 00ab 0001 "020101"; frame 48 00ab 0001 "3800810081000000"
+  set171 0001 "$TRANS410"; set171 0001 "$TAGGEDET"
+  frame 44 00ab 0002 "0a0601"; frame 48 00ab 0002 "3800810081000000"
+  set171 0002 "$NOUNTAG"; } > /tmp/s171-nuvb.txt
+run171 nuvb /tmp/s171-nuvb.txt
+check "the untagged discard of the VEIP, the table of an unbridged Ethernet port refused: transparent" \
+	"$(rebuild /tmp/omcid-171-nuvb.log 0)" "$TRANSPARENT"
+check "and the refused table is said" "$(saidof /tmp/omcid-171-nuvb.log)" \
+"ext vlan 171/0001 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on VEIP 0601"
+twoports "$TRANS410 $TAGGEDET" "$NOUNTAG" > /tmp/s171-nuvb2.txt
+run171 nuvb2 /tmp/s171-nuvb2.txt
+check "and the same with both bridged" \
+	"$(portrules /tmp/omcid-171-nuvb2.log 0101) / $(portrules /tmp/omcid-171-nuvb2.log 0601)" \
+	"3 forward-all vid -1 pri -1 / 3 forward-all vid -1 pri -1"
+
 # The provisioning of odi-oss #478: the Ethernet port has its table, the VEIP
 # the untagged discard alone. The rules are those of the Ethernet port, once.
 twoports "$T478" "$NOUNTAG" > /tmp/s171-478.txt

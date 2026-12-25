@@ -1902,10 +1902,13 @@ static int ev_build(const int *ingress, const int *bport, const int *iphost, int
 			 * anything. A VEIP whose table only discards untagged
 			 * frames follows it too: the two are one switch port
 			 * (ev_share_port()), so the UNI table says what the
-			 * frames there get. With no such table the discard is
-			 * all there is, and it applies. */
+			 * frames there get, or refuses to: the VEIP is then as
+			 * transparent as the UNI is, bridged or not, for that
+			 * table may tag the frames this one discards. With no
+			 * such table the discard is all there is, and it
+			 * applies. */
 			got = ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 1);
-			if (drop && (!got || ev->bad_why) && !ev->ctl.drop_untagged) {
+			if (drop && !got && !ev->bad_why && !ev->ctl.drop_untagged) {
 				(void)ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 0);
 				ev->active = ev->veip_drop = 1;
 				continue;

@@ -18,7 +18,8 @@ listed here.
   whole table, so the line went transparent and none of the VLAN rules of the
   OLT was applied. Untagged frames get no rule and are dropped: with such an
   OLT the router must tag its traffic. When the row is all a table of the VEIP
-  holds, the table of the Ethernet port, or its class 78 tag, counts. A row
+  holds, the table of the Ethernet port, or its class 78 tag, counts (with
+  that table refused, both are transparent as before). A row
   that discards untagged frames of one EtherType is still refused. Checked
   under qemu, not on a stick with a table from an OLT.
   Refs #669, Refs #478.
