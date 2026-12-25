@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `omcicli mib get 256` no longer prints the LOID and its password in clear.
+  The vendor-shaped dump of ONU-G has its own renderer, which did not mask
+  them; both now show `**` for every byte unless `--secrets` is given, as
+  `docs/TOOLS.md` says and `omcli mib 256` already did.
+
 - `flash` and `identity.sh` remove, at their next write, the temporary copies
   of the config store that a killed run or a power cut left behind. Those on
   the config partition stayed for good, one more for every such run.
