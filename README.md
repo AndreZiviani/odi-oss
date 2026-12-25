@@ -438,7 +438,9 @@ odi-oss image. Each step names the section with the detail; read
    verifies both members before it erases anything, and never touches the
    config partition ([`docs/FLASHING.md`](docs/FLASHING.md), "Before
    anything" and "Flashing"). One user installed from the stock web page
-   instead ([#299](https://github.com/AndreZiviani/odi-oss/issues/299)).
+   instead ([#299](https://github.com/AndreZiviani/odi-oss/issues/299)). That
+   way has no trial: the stock firmware commits the slot it wrote
+   ([`docs/FLASHING.md`](docs/FLASHING.md#the-stock-web-page-commits-what-it-writes)).
 
 5. **Boot it once, on trial**, from the stock shell:
 

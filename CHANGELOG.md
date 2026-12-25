@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: an install from the upgrade page of the stock web UI is not a trial.
+  After a successful write the stock firmware commits the new slot itself, so
+  use the stock shell for the first install (`docs/FLASHING.md`, "The stock web
+  page commits what it writes").
+
 - `tools/storm-control/storm-probe.sh` reads the registers back after it
   restores them, and tries three times. If they are still not back it says so,
   exits 1 and keeps the state file `restore` needs. It deleted that file even
