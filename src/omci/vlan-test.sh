@@ -165,8 +165,12 @@ run171() {
 		$Q cli/build/omcli --inject-file "$f" > /dev/null 2>&1
 		settled "$log"
 	done
+	$Q cli/build/omcli services | sed -n 's/^summary .* refused=//p' > "/tmp/omcid-171-$name.refused"
 	omcid_stop "$pid"
 }
+
+# refused <name>: the refused= of omcli services after that run.
+refused() { cat "/tmp/omcid-171-$1.refused"; }
 
 # rebuild <log> <n>: the rules of the n-th rebuild (0 = the last), sorted.
 rebuild() {
@@ -262,7 +266,22 @@ for shape in "copy-vid:$COPYVID:the added VID is not a concrete" \
 	check "unsupported ($sn): transparent" "$got" "$TRANSPARENT"
 	got=$(grep -c "ext vlan: OLT rule not applied ($why" "/tmp/omcid-171-bad-$sn.log")
 	check "unsupported ($sn): logged once" "$got" "1"
+	want=1
+	# Default rules alone ask for nothing: no table is counted.
+	[ "$sn" = noadd ] && want=0
+	check "unsupported ($sn): omcli services counts the refused table" "$(refused "bad-$sn")" "$want"
 done
+# The count is of the last rebuild: a table that applies clears it.
+session "$TAGGED" "$DEF1" > /tmp/s171-ref1.txt
+session "$ADD100" "$DEF1" "$DEF2" > /tmp/s171-ref2.txt
+run171 ref-again /tmp/s171-ref1.txt /tmp/s171-ref2.txt
+check "a refused table, then a good one: refused is 0 again" \
+	"$(grep -c 'OLT rule not applied (a rule for tagged frames)' /tmp/omcid-171-ref-again.log) $(refused ref-again)" "1 0"
+# With VLAN_CFG_TYPE 1 the OLT tables are not read, so none is refused.
+store 1 0
+run171 ref-type1 /tmp/s171-ref1.txt
+check "transparent (type 1, mode 0): the same table is not counted" "$(refused ref-type1)" "0"
+store 0 0
 session none > /tmp/s171-none.txt
 run171 none /tmp/s171-none.txt
 got=$(rebuild /tmp/omcid-171-none.log 0)
@@ -561,6 +580,7 @@ check "the descriptors are those of a VEIP with no table" \
 	"$(dryblock /tmp/omcid-171-2pv.log)" "$(dryblock /tmp/omcid-171-2p0.log)"
 check "one line for the refused table, with its port" "$(saidof /tmp/omcid-171-2pv.log)" \
 "ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), VEIP 0601 gets the rules of Ethernet port 0101"
+check "2pv: refused=1" "$(refused 2pv)" "1"
 
 # The other way round the Ethernet port is transparent, and the VEIP with it.
 twoports "$TRANS410 $TAGGEDET" "$TRANS410" > /tmp/s171-2pu.txt
@@ -572,6 +592,7 @@ check "and the table of the VEIP does not decide for it" \
 check "a line for each of the two tables, with its port" "$(saidof /tmp/omcid-171-2pu.log)" \
 "ext vlan 171/0001 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on Ethernet port 0101
 ext vlan 171/0002: not applied on VEIP 0601, transparent as Ethernet port 0101 on the same switch port"
+check "2pu: refused=2" "$(refused 2pu)" "2"
 
 # Both refused: a line each. Neither has an entry that is a rule, and what the
 # check of the one shape found is said of the Ethernet port.
@@ -582,6 +603,7 @@ check "both tables refused: transparent" "$(portrules /tmp/omcid-171-2pb.log 010
 check "and a line each" "$(saidof /tmp/omcid-171-2pb.log)" \
 "ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on VEIP 0601
 ext vlan: OLT rule not applied (a rule for tagged frames), transparent on Ethernet port 0101"
+check "2pb: refused=2" "$(refused 2pb)" "2"
 
 # Two tables that can both be applied are, as before.
 twoports "$TRANS410 $DEF1" "$TO103 $DEF1" > /tmp/s171-2pg.txt
@@ -590,6 +612,7 @@ check "two good tables: each port its own" \
 	"$(portrules /tmp/omcid-171-2pg.log 0101 | head -1) / $(portrules /tmp/omcid-171-2pg.log 0601 | head -1)" \
 	"1 ext-vlan vid 410 pri -1 / 1 ext-vlan vid 103 pri -1"
 check "and nothing is said" "$(saidof /tmp/omcid-171-2pg.log)" ""
+check "2pg: refused=0" "$(refused 2pg)" "0"
 
 # ---- a row that discards untagged frames --------------------------------------
 #
@@ -775,6 +798,7 @@ got=$(rebuild /tmp/omcid-171-ev-35.log 0)
 check "thirty-five entries: the table is not applied" "$got" "$TRANSPARENT"
 got=$(grep -c 'ext vlan 171/0001 entry 34: OLT rule not applied (more entries than omcid keeps), transparent' /tmp/omcid-171-ev-35.log)
 check "and the log says why, once" "$got" "1"
+check "ev-35: refused=1" "$(refused ev-35)" "1"
 
 # ---- the EtherType of untagged frames ---------------------------------------
 #

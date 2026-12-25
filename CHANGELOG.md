@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `omcli services` ends its summary line with `refused=N`: the VLAN tables of
+  the OLT that omcid could not apply in the last rebuild, which until now only
+  the log said. The diagnostics bundle holds the output
+  (`pon/omcli_services.txt`), and `SUMMARY.txt` names a count above zero.
+
 - VLAN filters from the OLT (class 84): the forward operations that mean "all
   but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
   built as "only the listed ones", so the VLANs the OLT meant to pass were

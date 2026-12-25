@@ -459,7 +459,7 @@ done
 # ok once omcid gave the SIP secret list (empty or not).
 sip_list=missing
 if step pon/omcli_state.txt omcli state; then
-	for c in provision flows tcont check conn vlan; do
+	for c in provision flows tcont check conn vlan services; do
 		step "pon/omcli_$c.txt" omcli "$c"
 	done
 	# The phone lines an OLT provisioned, in the view that masks the number,

@@ -1362,7 +1362,7 @@ switch. Example (synthetic):
 
 ```
 service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=?
-summary live=1 pending=0 dry_run=0 rebuild_pending=0
+summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
 ```
 
 - `state=live` means omcid accounts for an installed rule, not a hardware
@@ -1386,6 +1386,11 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0
 - `rebuild_pending=1` means the installed view may lag provisioning.
   Rules are individual matches, not a simulation of precedence, traffic,
   or the complete resulting switch configuration.
+- `refused=N` counts the VLAN tables of the OLT (class 171) that the last
+  rebuild could not apply; `dmesg` and the omcid log say why. Entries left
+  out of a table that applies are not counted. It is 0 with `VLAN_CFG_TYPE` 1,
+  except for the table of a voice IP host (`OMCI_POTS_PORTS`), and 0 after an
+  omcid respawn that resumed without rebuilding.
 
 ### `omciprobe` -- one raw driver command
 

@@ -396,6 +396,9 @@ int mcast_tagstrip(void);
  * have moved. */
 extern int qos_full;
 void bdgconn_rebuild(void);
+/* The class 171 tables the last bdgconn_rebuild() of this process could not
+ * apply, whole tables only. 0 before the first one. */
+extern int ev_refused;
 int bdgconn_retry_pending(void);
 void us_qos_rebuild(void);
 /* The upstream state the driver holds as omcid programmed it, one block,
