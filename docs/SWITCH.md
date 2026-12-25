@@ -1208,9 +1208,10 @@ read has measured.
 | priority copied between the two tags | refused unless the source is named in the filter, then done with its value | the source codes that copy from a tag are known by value (2 the first tag, 3 the second) but not measured, nor which tag of a double-tagged frame is the first |
 | priority from the DSCP (treatment priority 15 of an added or replaced C-tag) | done: the row's C-tag priority source is the DSCP map written by cmd 52; the way back matches the VID at any priority. Refused for an S-tag, on the host lane, and on a mapper that splits the priorities over several GEM ports (the GEM port would have to follow a priority nobody knows yet). **The register path read back on a stick**; a rule provisioned by an OLT and the P-bit on the wire are not run, [DSCP to priority](#dscp-to-priority) | the register facts below; what the chip does with a non-IP frame is not known |
 | entry that discards the C-tagged frames of one VID (RemoveTags 3, not a default rule), the priority named or not | done, one ACL row on the UNI ports (a row for each priority when the table has an entry of that VID naming some: those priorities are left out, since the ACL decides first); nothing downstream | the ACL drop above |
-| discard of untagged frames, of one priority of every VID, of S-tagged or double-tagged frames, one that names an EtherType, or in a table that acts on S-tags, or with a rule of the same filter or of a priority only beside it | refused | VID 0 reads like no tag; the C-tag field behind an S-tag is not known; nothing orders two rules of one filter |
+| discard of untagged frames of one EtherType, of one priority of every VID, of S-tagged or double-tagged frames, one of tagged frames that names an EtherType, or in a table that acts on S-tags, or with a rule of the same filter or of a priority only beside it | refused | the C-tag field behind an S-tag is not known; nothing orders two rules of one filter |
 | default rules: single-tag discard | done: tagged frames the table does not name are not passed | no row matches them, so they have no stream and are dropped |
 | a row that discards every single-tagged frame (outer not examined, inner priority 8, VID 4096, no TPID or EtherType filter, RemoveTags 3; [odi-oss #652](https://github.com/AndreZiviani/odi-oss/issues/652)) | done as the single-tag default discard: no rule is built for it, and the tagged frames no other row names are not passed. It is not an ACL discard: the ACL cannot name every VID, and does not need to, since a frame no row matches has no stream (above). It ranks behind every single-tag row that names a VID or a priority, as the default rule does, so those rows keep their frames. A single-tag row that sorts behind it (one that names a TPID) would never be reached, and refuses the table. Nothing downstream, as for every discard | the row above |
+| a row that discards every untagged frame (outer and inner priority 15, no EtherType, RemoveTags 3; the VID and TPID of the tag that is not there are not read; [odi-oss #669](https://github.com/AndreZiviani/odi-oss/issues/669)) | done, by building no rule for untagged frames. It is not an ACL discard: the ACL reads VID 0 where there is no tag, so its row would take the priority-tagged frames too. What the table and the class 84 plan leave to other frames is unchanged: a forward-all becomes `tagged`, which compares a C-tag, as below. An entry for the untagged frames of one EtherType keeps them, as beside an entry that tags the rest. An entry that tags the untagged frames with the same filter refuses the table. Nothing else brings them back: the class 78 tag is not read beside an applied table (the discard of a VEIP yields to it, [below](#a-table-each-for-the-uni-and-the-veip)), `VLAN_EAPOL_UNTAGGED` has no rule to follow and builds none, every other GEM port of the bridge gets the same plan, and frames for the stick itself (its address, the management VLAN) go to the CPU port and never to the PON. Downstream no row of the table takes untagged frames; one of a port with no table does, the forward-all of a multicast GEM port among them. The log says once that untagged frames are discarded | no row matches them, so they have no stream and are dropped ([facts](#extended-vlan-rules) above); **not run on a stick with a table from an OLT** |
 | default rules: single-tag pass (or none) | done: the tagged frames the table does not name get the pass rule of the class 84 plan; when an entry for untagged frames names no EtherType that rule is `tagged`, which compares a C-tag, never forward-all: a forward-all (and the untagged row it gets on a mapper that splits the priorities) goes in after the table rules, in the bottom region, and would rank ahead of the table rule for the untagged frames whose EtherType no entry names (REST) (`test/odi_switch_bdgconn_extvlan_test.c`). When every entry for untagged frames names an EtherType there is no such rule and it stays forward-all: the EtherType rows sit in the second layout, ahead of it, and the untagged frames of the other EtherTypes pass as they come, as the G.988 default rule passes them | the bottom region fills down, so of two rows there the later wins |
 | default rules: double-tag discard, or a default that adds or removes a tag | discard ignored (not enforced); the other refused | |
 | downstream, DsMode 0 | done, the inverse: a tag the rule added is removed, one it removed is put back with the filter VID and priority, one it replaced is replaced back; a rule that merged frames (a filter that did not name the VID) has no downstream rule; neither has a rule for priority-tagged frames (C-VID 0) when another rule of the port has the same downstream match, since the first one sent is the one applied and it would give the frames back with a VID 0 tag (odi-oss #560) | |
@@ -1317,9 +1318,11 @@ rows:
   the ordered region, ahead of the second layout, and tags the frames it
   takes.
 
-A table is applied whole: one entry in the refused rows leaves every frame as
-it comes and the log names the entry and the reason once. There are two
-exceptions, left out one by one with the rest of the table applied, the log
+A table is applied whole: one entry in the refused rows leaves every frame of
+the port the table is for as it comes, and the log names the entry, the reason
+and the port once. A refused table decides for its own port only, not for the
+tables of the other ports ([below](#a-table-each-for-the-uni-and-the-veip)).
+There are two exceptions, left out one by one with the rest of the table applied, the log
 saying once how many and the first entry (`N entries left out (<reason>), the
 rest applied`): the entries that leave three tags with `SVLAN_TPID_8100=1`
 ([S-VLAN TPID 0x8100](#s-vlan-tpid-0x8100)), and, without it, a double-tag
@@ -1340,15 +1343,48 @@ rule is written with the lookup and the permit turned on for its ports first
 programmed from the OLT's table, and one split by priority, has not been run
 through an OLT by anyone yet; only the drop on a C-tag has.
 
+#### A table each for the UNI and the VEIP
+
+An OLT can give the Ethernet UNI and the VEIP a bridge port and a class 171
+table each. On the stick both are one switch port (a VEIP fronts the Ethernet
+UNIs, `veip_uni_port_mask()`), so the rows of either match the frames of the
+other: the row and the ACL entry name switch ports, not the OMCI port. When both
+tables can be applied, both are. When one is refused, its port cannot simply
+go transparent beside the other: its forward-all would take the tagged frames
+the other table discards, and, going into the bottom region later, the
+untagged frames of a REST row. So the table of the Ethernet UNI counts
+(`ev_share_port()`, `apply_bridge.c`):
+
+| refused | the Ethernet UNI | the VEIP |
+|---|---|---|
+| the table of the VEIP | its own table | the same rules, as a VEIP with no table of its own has always got |
+| the table of the UNI | transparent | transparent |
+| both | transparent | transparent |
+
+A table of the VEIP that only discards untagged frames (odi-oss #478) is not
+refused, but it follows the table of the Ethernet UNI in the same way, and the
+class 78 tag of the UNI when that is what there is: the frames are the same
+ones, and the UNI says what they get. With the table of the UNI refused the
+VEIP is transparent, also when only the VEIP has a bridge port: the refused
+table may be the one that tags those frames. With no table and no tag for the
+UNI, the discard applies on the VEIP; an Ethernet UNI beside it with no table still passes them, as G.988 has
+a port with no table.
+
+With the same rules the two are one service with both ports in its mask
+(`omcli conn`), so nothing is added to the switch tables. The setting
+`SVLAN_TPID_8100` is one for the whole switch and is not touched by a refused
+table.
+
 #### VLANs of other services
 
 An OLT often provisions a second service for the stick itself, its own
 management for example: a GEM port on a bridge with no Ethernet or VEIP port,
 with a VLAN filter (class 84). omcid builds no rule for it, and while every
 other downstream rule names its VID, nothing matches its frames and they are
-dropped. A rule that names no VID (the forward operation 0x00 or 0x02 or a
-priority filter, from the OLT or from `RTK_DEVINFO_SPECVER`; or a port with no
-VLAN filter, a multicast one included) takes them to the router as well, since
+dropped. A rule that names no VID (the forward operation 0x00 or 0x02, one that
+passes all but the listed VIDs and is built as one of the two, or a priority
+filter, from the OLT or from `RTK_DEVINFO_SPECVER`; or a port with no VLAN
+filter, a multicast one included) takes them to the router as well, since
 no row of ours names the GEM port ([Downstream queues](#downstream-queues)).
 
 So when such a rule is in the plan, each VLAN that the VLAN filter of a
@@ -1359,7 +1395,8 @@ ordered region, ahead of every row that names no VID. A TCI filter gives the
 row its priority as well. The log says `rule other-service drop vid N`, and
 `omcli services` lists it as `dir=2 kind=drop`. No row is added for a VID that
 some rule of the line or the multicast profile names, or that the class 84
-list of a port on a bridge with a UNI or VEIP holds, nor on a line whose rules
+list of a port on a bridge with a UNI or VEIP holds (unless that list says
+which VIDs to keep out: 0x05, 0x06 and the like), nor on a line whose rules
 all name a VID. What the router sends up with that VID is not affected.
 
 A service whose own forward operation names no VID (0x02, say) gives omcid no

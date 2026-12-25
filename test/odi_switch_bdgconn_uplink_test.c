@@ -213,10 +213,50 @@ static void extvlan_shapes(void)
 	   "flow 6 is an upstream flow, 7 is not");
 }
 
+/* A class 171 table that discards untagged frames gets no rule for them
+ * (respond/apply_bridge.c, ev_read()), and "tagged" where the class 84 side
+ * would forward everything. The untagged frames must find no row. */
+static void untagged_discard(void)
+{
+	static const uint16_t et[] = { 0x0800, 0x0806, 0x86dd, 0x8863, 0x8864, 0x888e };
+	uint8_t e[EVTOCD_ENTRY_LEN];
+	struct evtocd_entry t;
+	struct evtocd_plan u;
+	struct omci_vlan_oper vr;
+	struct odi_sw_us_treat tr;
+	unsigned none = 0;
+
+	puts("a table that discards untagged frames (#669): VID 7 to 196, tagged passed:");
+	odi_mock_reset();
+	odi_switch_cmd_reset_state();
+	odi_mock.regs[odi_mock_slot(ODI_SW_CLASSIFY_SETUP_OFF)] = 0x1009U;
+	build(e, 15, 4096, 0,  5, 7, 0, 0,   1, 15, 4096, 0,  5, 196, 4);
+	evtocd_decode(e, &t);
+	ok(!evtocd_plan(&t, 0x8100, 0x8100, &u), "VID 7 priority 5 plans");
+	evtocd_plan_oper(&u, &vr);
+	ok(send_rule(&vr, OMCI_DIR_US, 4) == 0, "VID 7 priority 5 -> VID 196, flow 4");
+	bdg_gen_tagged(&vr);
+	ok(send_rule(&vr, OMCI_DIR_BI, 4) == 0, "every other tagged frame, as it comes");
+	for (unsigned i = 0; i < sizeof et / sizeof et[0]; i++) {
+		tr = classify(untagged(et[i]));
+		none += tr.verdict == ODI_SW_US_NONE;
+	}
+	ok(none == sizeof et / sizeof et[0], "untagged IPv4, ARP, IPv6, PPPoE and EAPOL: no row, dropped");
+	tr = classify(ctagged(7, 5));
+	ok(tr.verdict == ODI_SW_US_FWD && tr.c_vid == 196, "tagged 7 priority 5: VID 196");
+	tr = classify(ctagged(30, 0));
+	ok(tr.verdict == ODI_SW_US_FWD && tr.c_act == ODI_SW_CF_CACT_TRANSPARENT, "tagged 30: as it comes");
+	bdg_gen_forward_all(&vr);
+	ok(send_rule(&vr, OMCI_DIR_BI, 4) == 0, "a forward-all in its place,");
+	tr = classify(untagged(0x0800));
+	ok(tr.verdict == ODI_SW_US_FWD, "would take the untagged frames up");
+}
+
 int main(void)
 {
 	isp1_shapes();
 	extvlan_shapes();
+	untagged_discard();
 	printf("%s (%d failures)\n", failures ? "FAILED" : "all ok", failures);
 	return failures != 0;
 }

@@ -424,17 +424,29 @@ omcid. Two ways, tried in this order:
    for untagged frames names an EtherType, it keeps forward-all, and the
    untagged frames of the other EtherTypes pass as they come. The table is applied whole or not at all: one entry the classifier
    cannot carry out, or more than the 34 entries omcid reads in one
-   instance, leaves every frame as it comes, with one exception: a double-tag
+   instance, leaves every frame of its port as it comes, with one exception: a double-tag
    filter on two 0x8100 tags (no S-tag to name, `SVLAN_TPID_8100` off) is left
    out and the rest of the table applied, omcid logging once `ext vlan
    171/<instance> entry <n>: <count> entries left out (a double-tag rule on
    two tags of one kind), the rest applied`. Otherwise omcid logs once
    `ext vlan 171/<instance> entry <n>: OLT rule not applied (<reason>),
-   transparent`; that line is what to report.
+   transparent on Ethernet port <id>`; that line is what to report. An OLT may
+   send one table for the Ethernet port and one for the virtual port (VEIP),
+   which are the same socket on this stick. A row that discards untagged
+   frames is carried out: the router must then tag them, and omcid logs once
+   `untagged frames are discarded, as the OLT says: the router must tag its
+   traffic`. The VLANs to tag with are the ones the table takes, which may not
+   be the VLAN on the fibre. To pass frames as they come instead, set
+   `VLAN_CFG_TYPE` 1 and `VLAN_MANU_MODE` 0. If such a row is all the
+   table of the VEIP holds, the rules of the Ethernet port count. A refused table for the VEIP does
+   not undo the one for the Ethernet port, whose rules then serve both
+   (`VEIP <id> gets the rules of Ethernet port <id>`); with the one for the
+   Ethernet port refused, both are transparent (`docs/SWITCH.md`, "A table
+   each for the UNI and the VEIP").
 
 A table with no entry of either kind (no class 171 at all, or only default
 rules) stays transparent and omcid logs once `OLT rule not applied
-(<reason>), transparent`. `VLAN_EAPOL_UNTAGGED` applies with either way, and
+(<reason>), transparent on Ethernet port <id>`. `VLAN_EAPOL_UNTAGGED` applies with either way, and
 with the class 78 tag below, beside the rule that tags the untagged frames
 ("`VLAN_EAPOL_UNTAGGED`" below). The rules follow class 171 as the OLT changes it
 (Set, Create, Delete). Every rebuild logs them in `/var/log/omcid.log`
@@ -501,6 +513,10 @@ investigates nothing, so a code that goes by the list (0x03, 0x10 and the
 like) forwards everything, as with no class 84; a code that names what
 happens to tagged or untagged frames outright still holds: 0x01 bridges
 untagged frames only, 0x02 and 0x15 tagged frames only.
+The codes that pass all but the listed VIDs, priorities or both are built
+without the list, as the stock firmware does: 0x05, 0x09 and 0x0d forward
+everything, 0x06, 0x0a and 0x0e every tagged frame and no untagged one. The
+listed ones pass too, and `event=vlan_fwdop` says so in the log.
 
 Some lines need a FwdOp other than the OLT's. One (odi-oss #301) filters
 every GEM port with FwdOp 0x10 and the service VID while its 802.1X EAPOL

@@ -1164,8 +1164,9 @@ int ev_rejected_line(unsigned k, char *buf, unsigned size)
 	return 0;
 }
 
-/* A VLAN filter forward operation (class 84 FwdOp) omcid cannot build and
- * replaces (apply_bridge.c, bp_rules()). Once per code for the life of the
+/* A VLAN filter forward operation (class 84 FwdOp) omcid cannot build as it
+ * is, and the code whose rules it builds instead (apply_bridge.c,
+ * fwdop_decode()). Once per code for the life of the
  * process: the rebuild runs after every provisioning burst and would say it
  * again each time. The code is two hex digits, as G.988 prints it. */
 void ev_vlan_fwdop(uint16_t inst, uint8_t code, uint8_t used)

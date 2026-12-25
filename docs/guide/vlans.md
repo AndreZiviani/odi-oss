@@ -315,12 +315,19 @@ Where to read more:
 
 - **A set of OLT rules the stick cannot carry out is, with one exception,
   not applied at all.**
-  With "Let the OLT decide", the OLT's VLAN rules come as one table.
+  With "Let the OLT decide", the OLT's VLAN rules come as one table. Some
+  OLTs send two, one for the Ethernet port and one for a virtual port. Then
+  the one for the Ethernet port counts if the other cannot be carried out.
+  Some tables discard untagged frames: the router then has to tag its traffic
+  with the VLAN those rules expect, or nothing passes. That may not be the
+  VLAN your provider uses on the fibre. The log then says `untagged frames
+  are discarded`.
 
   - *The rule.* If the table has a rule the stick cannot do, the stick
     applies none of it and passes frames as they come, as in transparent
     mode. It writes one line in its log that says
-    `OLT rule not applied (...), transparent`, with the reason.
+    `OLT rule not applied (...), transparent on Ethernet port ...`, with the
+    reason.
   - *What to do.* Until this is fixed for your line, use "The stick tags
     it" or tag in the router. Please report the line with a diagnostics
     bundle.

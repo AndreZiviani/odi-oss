@@ -134,10 +134,12 @@ inject_wait() {
 # sync_send <log>: inject an inert Get of ONU-G (class 256, attribute 1) and
 # wait for its answer: everything injected before it has been handled when it
 # returns. For a batch sent with --inject-file, where the batch has no frame
-# of its own to wait for. Each call uses a transaction id of its own.
+# of its own to wait for. The transaction id changes with each call and starts
+# again after 256 of them, two hex digits: inject_wait counts the answers
+# already in the log.
 SYNC_N=0
 sync_send() {
-	SYNC_N=$((SYNC_N + 1))
+	SYNC_N=$(((SYNC_N + 1) % 256))
 	inject_wait "$1" "$(printf 'ff%02x490a%s%s%s%060d00000028%08d' "$SYNC_N" 0100 0000 8000 0 0)"
 }
 

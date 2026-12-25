@@ -5,6 +5,39 @@ listed here.
 
 ## Unreleased
 
+- VLAN filters from the OLT (class 84): the forward operations that mean "all
+  but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
+  built as "only the listed ones", so the VLANs the OLT meant to pass were
+  dropped. They now forward every tagged frame, and `0x05`, `0x09` and `0x0d`
+  the untagged ones too, as the stock firmware does. The listed VLANs are not
+  kept out; `event=vlan_fwdop` in the log says what each code was built as.
+  Checked under qemu; no diagnostics bundle so far shows an OLT sending them.
+
+- VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 row that
+  discards untagged frames is now carried out. It made the stick refuse the
+  whole table, so the line went transparent and none of the VLAN rules of the
+  OLT was applied. Untagged frames get no rule and are dropped, and the log
+  says so once. **If your line worked because those rules were refused, this
+  update can stop it**: traffic your router sends untagged no longer passes,
+  nor does a VLAN the rules of the OLT discard. Tag with the VLAN those rules
+  take, or set `VLAN_CFG_TYPE` 1 and `VLAN_MANU_MODE` 0 before the update to
+  keep passing frames as they come. When the row is all a table of the VEIP
+  holds, the table of the Ethernet port, or its class 78 tag, counts (with
+  that table refused, both are transparent as before). A row
+  that discards untagged frames of one EtherType is still refused. Checked
+  under qemu, not on a stick with a table from an OLT.
+  Refs #669, Refs #478.
+
+- VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 table
+  the stick cannot carry out no longer cancels the tables of the other ports.
+  An OLT that sends a good table for the Ethernet port and one we refuse for
+  the virtual port (VEIP) left the whole line transparent; now the rules of
+  the Ethernet port are applied, on both, as they share one switch port. With
+  the table of the Ethernet port refused, both are transparent as before. A
+  router set up for the transparent line may need the change described in the
+  entry above. The log line of a refused table names its port. Checked under qemu.
+  Refs #478.
+
 - `omcli ident` says when the stock store holds a hardware version
   (`HW_HWVER`) and `ONU_HW_VERSION` is not set, with the key to set to report
   it. The OLT still sees the device id until the owner sets the key.
