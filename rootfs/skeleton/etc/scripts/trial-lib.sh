@@ -15,11 +15,9 @@
 #
 #     TAG          the name in front of every event line (host-autoneg)
 #     LOCK_OWNER   who lock names when it gives up (host-autoneg.sh)
-#     LOCK_STRICT  set: lock also gives up when the pid file cannot be
-#                  written (host-serdes.sh, as before trial-lib.sh)
 #     STATE        the state file; STATE_KEYS, its keys in file order, each
 #                  KEY (held in the variable of that name) or KEY:VAR
-#     LOCKDIR LOCK_S SLEEP UPTIME KMSG LOG SELF, as their comments there say
+#     LOCKFILE LOCK_S SLEEP UPTIME KMSG LOG SELF, as their comments there say
 #
 # and defines say, die, load (its defaults, then state_load), event_fields
 # (the fields every event line carries after its name), back_to_prev NAME
@@ -72,46 +70,35 @@ state_load() {
 	done < "$STATE"
 }
 
-# ---- the lock: one state change at a time. mkdir is atomic; a holder that
-# died is found by its pid and its lock taken over. lock_try returns 1 when
-# the lock cannot be had within LOCK_S, or cannot be made at all, and 2 when
-# it holds the lock but could not write the pid file; lock exits on 1, and
-# on 2 only with LOCK_STRICT.
+# ---- the lock: one state change at a time, a flock on fd 9 of LOCKFILE,
+# which is never removed. The kernel drops it when the last process holding
+# the descriptor ends, so a killed holder leaves nothing to take over. spawn
+# closes it for the child, and unlock lets go even while a child of a bounded
+# command still has a copy. lock_try returns 1 when the lock cannot be had
+# within LOCK_S, or LOCKFILE cannot be opened; lock then exits.
 
 lock_try() {
+	# The subshell probe: a redirection that fails on exec ends the shell.
+	( : >> "$LOCKFILE" ) 2>/dev/null || return 1
+	exec 9>>"$LOCKFILE"
 	i=0
-	while ! mkdir "$LOCKDIR" 2>/dev/null; do
-		[ -d "$LOCKDIR" ] || [ -d "${LOCKDIR%/*}" ] || return 1
-		p=$(cat "$LOCKDIR/pid" 2>/dev/null)
-		if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then
-			rm -rf "$LOCKDIR" 2>/dev/null && continue
-		fi
-		# A holder killed between its mkdir and its pid write leaves no
-		# pid: after the wait, that lock is stale too. One more mkdir and
-		# no new wait: it can fail for good (/var/run full or read-only).
-		if [ "$i" -ge "$LOCK_S" ]; then
-			[ -z "$p" ] && rm -rf "$LOCKDIR" 2>/dev/null && mkdir "$LOCKDIR" 2>/dev/null && break
-			return 1
-		fi
+	while ! flock -n 9; do
+		[ "$i" -lt "$LOCK_S" ] || { exec 9>&-; return 1; }
 		"$SLEEP" 1
 		i=$((i + 1))
 	done
-	echo $$ > "$LOCKDIR/pid" || return 2
 }
 lock() {
-	lock_try
-	_rc=$?
-	[ "$_rc" = 0 ] && return 0
-	[ "$_rc" = 2 ] && [ -z "${LOCK_STRICT:-}" ] && return 0
-	[ -d "$LOCKDIR" ] || die "cannot make the lock $LOCKDIR"
-	die "busy: another $LOCK_OWNER holds $LOCKDIR"
+	lock_try && return 0
+	[ -f "$LOCKFILE" ] || die "cannot make the lock $LOCKFILE"
+	die "busy: another $LOCK_OWNER holds $LOCKFILE"
 }
-unlock() { rm -rf "$LOCKDIR"; }
+unlock() { flock -u 9; exec 9>&-; }
 
 # spawn VERB ARGS...: this script again, detached, so it outlives the caller
 # (rcS, network.sh, confd). Its output goes to the services log.
 spawn() {
-	setsid sh "$SELF" "$@" < /dev/null >> "$LOG" 2>&1 &
+	setsid sh "$SELF" "$@" < /dev/null >> "$LOG" 2>&1 9>&- &
 }
 
 # ---- the trial
@@ -120,14 +107,12 @@ spawn() {
 # the one running; 1, without the lock, when it is over. For the detached
 # trial run alone, which cannot give up after LOCK_S as lock does: nothing
 # comes after it, so the trial would stay until a reboot. Going back without
-# the lock is no way out either, it could undo a confirm that holds it. A lock
-# without its pid file (/var full) will do, LOCK_STRICT or not: the trial has
-# to end then too. waited is set when LOCK_S alone was not enough.
+# the lock is no way out either, it could undo a confirm that holds it. waited
+# is set when LOCK_S alone was not enough.
 trial_lock() {
 	waited=''
 	while :; do
-		lock_try
-		[ $? = 1 ] || return 0
+		lock_try && return 0
 		waited=1
 		load
 		[ "$phase" = trial ] && [ "$trial_id" = "$1" ] || return 1
@@ -151,9 +136,9 @@ trial_run() {
 		return 0
 	fi
 	if trial_apply; then
-		# An apply that had to wait for the lock starts its window now.
-		# Otherwise the deadline of try stands: the web UI knows a trial
-		# by it, and a new one stops its move to the new address.
+		# An apply that had to wait for the lock starts its window now,
+		# so the deadline moves; trial_id stays, and is what names the
+		# trial. Otherwise the deadline try stored stands.
 		if [ -n "$waited" ]; then
 			up=$(uptime_s)
 			[ -z "$up" ] || trial_deadline=$((up + secs))

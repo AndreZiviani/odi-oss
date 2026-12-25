@@ -66,7 +66,7 @@
 # the revert: apply.sh omci does not signal omcid while it applies, so the
 # trial ends as revert_failed and identity-trial.sh revert is run again.
 # Every wait is bounded; every state change is one rename of the state file,
-# under a mkdir lock.
+# under a flock.
 set -u
 
 # confd starts its children with no environment; export a PATH so that
@@ -81,7 +81,7 @@ SELF=${SELF:-/etc/scripts/identity-trial.sh}
 STATE=${STATE:-/var/run/identity-trial}
 TRIAL=${TRIAL:-/var/run/identity-trial.conf}
 REQ=${REQ:-/var/run/identity-trial.req}
-LOCKDIR=${LOCKDIR:-/var/run/identity-trial.lock}
+LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}
@@ -173,28 +173,20 @@ save() {
 		{ rm -f "$STATE.new.$$"; say "could not install $STATE" >&2; return 1; }
 }
 
-# ---- the lock: one state change at a time. mkdir is atomic; a holder that
-# died is found by its pid and its lock taken over.
+# ---- the lock: one state change at a time, a flock on fd 9 of LOCKFILE,
+# which is never removed, as in trial-lib.sh.
 
 lock() {
+	( : >> "$LOCKFILE" ) 2>/dev/null || die "cannot make the lock $LOCKFILE"
+	exec 9>>"$LOCKFILE"
 	i=0
-	while ! mkdir "$LOCKDIR" 2>/dev/null; do
-		p=$(cat "$LOCKDIR/pid" 2>/dev/null)
-		if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then
-			rm -rf "$LOCKDIR" 2>/dev/null && continue
-		fi
-		# One more mkdir after the wait, as lock_try in trial-lib.sh.
-		if [ "$i" -ge "$LOCK_S" ]; then
-			[ -z "$p" ] && rm -rf "$LOCKDIR" 2>/dev/null && mkdir "$LOCKDIR" 2>/dev/null && break
-			[ -n "$p" ] || die "cannot make the lock $LOCKDIR"
-			die "busy: another identity-trial.sh holds $LOCKDIR"
-		fi
+	while ! flock -n 9; do
+		[ "$i" -lt "$LOCK_S" ] || die "busy: another identity-trial.sh holds $LOCKFILE"
 		"$SLEEP" 1
 		i=$((i + 1))
 	done
-	echo $$ > "$LOCKDIR/pid"
 }
-unlock() { rm -rf "$LOCKDIR"; }
+unlock() { flock -u 9; exec 9>&-; }
 
 # ---- what the line looks like, from omcid
 
@@ -304,7 +296,7 @@ try() {
 	phase=applying
 	watcher=
 	save
-	setsid sh "$SELF" _watch $confirm < /dev/null >> "$LOG" 2>&1 &
+	setsid sh "$SELF" _watch $confirm < /dev/null >> "$LOG" 2>&1 9>&- &
 	watcher=$!
 	event identity_trial "state=start before_onu=$before_onu before_services=$before_services"
 	save

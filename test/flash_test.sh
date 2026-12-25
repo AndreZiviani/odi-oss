@@ -388,6 +388,22 @@ t "held: and CS is left alone"               "same" "$(cmp -s "$T/hcs.xml" "$T/h
 rm -f "$T/hold"
 t "not held: the change is stored"           "LOID=other" "$(hf set LOID other 2>/dev/null)"
 
+# A set killed with SIGKILL leaves its copies behind, on the config partition
+# and in RAM; the next set removes them, and the lock file stays. The mv stub
+# kills the script between its copy and its rename.
+mkdir -p "$T/kill" "$T/kc" "$T/kt"
+printf '#!/bin/sh\nkill -9 "$PPID"\n' > "$T/kill/mv"
+chmod +x "$T/kill/mv"
+cp "$T/rcs.xml" "$T/kc/cs.xml"; cp "$T/rhs.xml" "$T/kc/hs.xml"
+kf() { CS="$T/kc/cs.xml" HS="$T/kc/hs.xml" ODI_CONF="$T/kc/odi.conf" TMPDIR_="$T/kt" FLASH_LOCK="$T/kt/flash-writer.lock" sh $F "$@"; }
+kleft() { find "$T/kc" "$T/kt" -name '*.tmp.*' -o -name '*.new.*' -o -name 'flash.[0-9]*' | wc -l | tr -d ' '; }
+( PATH="$T/kill:$PATH" kf set LAN_IP_ADDR 10.0.0.2 ) >/dev/null 2>&1
+( PATH="$T/kill:$PATH" kf set NTP_SERVER a.example ) >/dev/null 2>&1
+t "a killed set leaves its copy" "yes" "$([ "$(kleft)" -ge 1 ] && echo yes || echo "no: $(kleft)")"
+kf set NTP_SERVER b.example >/dev/null 2>&1
+t "and the next set removes them" "0" "$(kleft)"
+t "but not the lock file" "yes" "$([ -f "$T/kt/flash-writer.lock" ] && echo yes || echo no)"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

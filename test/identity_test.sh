@@ -102,6 +102,25 @@ fresh
 t "a held writer lock fails, nothing written" "1:0" \
 	"$(exec 9>>"$T/tmp/flash-writer.lock"; flock -n 9; LOCK_S=1 id snapshot >/dev/null 2>&1; echo "$?:$([ -e "$SNAP" ] && echo 1 || echo 0)")"
 
+# ---- a run killed with SIGKILL leaves copies of the store behind; the next
+# run that takes the writer lock removes them. The mv stub kills the script
+# between its copy and its rename.
+mkdir -p "$T/kill"
+printf '#!/bin/sh\nkill -9 "$PPID"\n' > "$T/kill/mv"
+chmod +x "$T/kill/mv"
+left() { find "$T/c" "$T/tmp" -name '*.tmp.*' -o -name '*.new.*' -o -name 'identity.[0-9]*' | wc -l | tr -d ' '; }
+fresh; id snapshot >/dev/null
+sedi 's/"LOID" Value="[^"]*"/"LOID" Value="other"/' "$CS"
+( PATH="$T/kill:$PATH" id restore ) >/dev/null 2>&1
+t "a killed restore leaves its copies"       "yes" "$([ "$(left)" -gt 0 ] && echo yes || echo no)"
+id restore >/dev/null 2>&1
+t "and the next restore removes them"        "0" "$(left)"
+rm -f "$SNAP"
+( PATH="$T/kill:$PATH" id snapshot ) >/dev/null 2>&1
+t "a killed snapshot leaves its copy"        "1" "$(left)"
+id snapshot >/dev/null 2>&1
+t "and the next snapshot removes it"         "0" "$(left)"
+
 # ---- restore
 fresh
 id snapshot >/dev/null

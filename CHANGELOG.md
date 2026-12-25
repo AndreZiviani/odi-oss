@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- `flash` and `identity.sh` remove, at their next write, the temporary copies
+  of the config store that a killed run or a power cut left behind. Those on
+  the config partition stayed for good, one more for every such run.
+
+- Comment only, no change in behaviour: `trial-lib.sh` said the web UI knows
+  a trial by its deadline. It goes by `trial_id`; the deadline moves when the
+  apply had to wait for the lock.
+
+- Settings trials (`HOST_SERDES`, `HOST_AUTONEG`, management address, line
+  identity): the lock of a state change is now a `flock`. With the old lock
+  directory, a trial did not expire before a reboot when the directory could
+  not be made, or when a dead holder left it and its pid was reused; and two
+  scripts waiting on a dead holder could both take it.
+
 - Docs: a line that reaches O5 and drops was blamed on the PLOAM password
   alone. A refused password ends it in a fraction of a second; a line that
   stays in O5 for some seconds first may have an OLT that does not accept the

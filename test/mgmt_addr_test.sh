@@ -83,6 +83,8 @@ EOF
 cat > "$T/bin/setsid" <<EOF
 #!/bin/sh
 shift 2
+# fd 9 is the state lock: what is spawned must not have it.
+if (: >&9) 2>/dev/null; then echo "\$*" >> "$T/spawned.fd9"; fi
 echo "\$*" >> "$T/spawned"
 EOF
 # sleep N: N seconds pass. A hook, when present, runs once inside a sleep
@@ -114,7 +116,7 @@ STUB
 chmod +x "$T/bin/"*
 
 export PATH="$T/bin:$PATH"
-export FLASH=$F NETWORK=$N SELF=$S STATE=$T/run/state TRIAL=$T/run/trial LOCKDIR=$T/run/lock
+export FLASH=$F NETWORK=$N SELF=$S STATE=$T/run/state TRIAL=$T/run/trial LOCKFILE=$T/run/lock
 export SAFE_FLAG=$T/run/safe-mode OVERRIDE=$T/lan-ip
 export UPTIME=$T/uptime KMSG=$T/kmsg LOG=$T/services.log SLEEP=$T/bin/sleep TIMEOUT=$T/bin/timeout
 export IFSTATE=$T/if IFCONFIG=$T/bin/ifconfig SYSNET=$T/sys
@@ -327,6 +329,7 @@ t "revert: reported" "event=trial_reverted .*reverted on request" "$(cat "$T/rev
 t "revert: the answer left before anything moved" "^$NEW$" "$(snap br0)"
 _i=0; while ! grep -q '^settle ' "$T/spawned" 2>/dev/null && [ "$_i" -lt 100 ]; do /bin/sleep 0.05; _i=$((_i + 1)); done
 t "revert: the move back is spawned" "^settle trial_reverted reverted on request$" "$(grep '^settle ' "$T/spawned")"
+t "revert: the spawned move back holds no lock descriptor" "^$" "$(cat "$T/spawned.fd9" 2>/dev/null)"
 t "revert: the trial file is gone at once" "^absent$" "$([ -e "$TRIAL" ] && echo present || echo absent)"
 t "revert: state steady, nothing stored" "^steady trial_reverted 192.168.0.1$" "$(st phase) $(st event) $(key LAN_IP_ADDR)"
 t "revert: the event says the move is under way, not done" "reverted on request: moving back to 192\.168\.0\.1 in a second" "$(st message)"
@@ -353,9 +356,9 @@ sh "$S" try LAN_IP_ADDR=10.1.1.1 > /dev/null
 hook "sh '$S' revert > /dev/null 2>&1"
 run_trial
 : > "$T/kmsg"
-mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
+hold_lock "$LOCKFILE"
 LOCK_S=0 sh "$S" settle trial_reverted "reverted on request" > /dev/null; rc=$?
-rm -rf "$LOCKDIR"
+free_lock "$LOCKFILE"
 t "settle without the lock: the move is made" "^0 $OLD none$" "$rc $(iface br0) $(iface br0:4)"
 t "settle without the lock: the outcome is still logged" "event=trial_reverted .*reverted on request: back to .*the state file is busy" "$(cat "$T/kmsg")"
 out=$(sh "$S" revert 2>&1)
@@ -492,35 +495,18 @@ sh "$S" expire "1.1" > /dev/null
 t "an expiry with a stale id does nothing" "^trial$" "$(st phase)"
 sh "$S" revert > /dev/null; sh "$S" settle > /dev/null
 
-# ---- a stale lock, its holder dead, is taken over
+# ---- the lock: a holder that was killed leaves nothing to take over, a live
+# one makes the caller give up, and a lock that cannot be opened is said
 newboot
-mkdir -p "$LOCKDIR"; echo 999999 > "$LOCKDIR/pid"
-out=$(sh "$S" try LAN_IP_ADDR=10.1.1.1 2>&1)
-t "a stale lock is taken over" "trial_started" "$out"
-sh "$S" revert > /dev/null; sh "$S" settle > /dev/null
-mkdir -p "$LOCKDIR"
-out=$(sh "$S" try LAN_IP_ADDR=10.1.1.1 2>&1)
-t "a lock with no pid is stale after the wait" "trial_started" "$out"
-sh "$S" revert > /dev/null; sh "$S" settle > /dev/null
-mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
-out=$(sh "$S" try LAN_IP_ADDR=10.1.1.1 2>&1)
+hold_lock "$LOCKFILE"
+out=$(LOCK_S=2 sh "$S" try LAN_IP_ADDR=10.1.1.1 2>&1)
 t "a lock held by a live process makes the caller give up, bounded" "busy" "$out"
-rm -rf "$LOCKDIR"
-# ---- a lock that can never be made, and a stale one that cannot be removed:
-# the script gives up after LOCK_S. The mkdir stub ends a script that asks
-# for ever.
-mkdir -p "$T/nolock"
-printf '#!/bin/sh\necho x >> "%s/mkdirs"\n[ "$(wc -l < "%s/mkdirs")" -lt 50 ] || kill "$PPID"\nexit 1\n' "$T" "$T" > "$T/nolock/mkdir"
-printf '#!/bin/sh\ncase "$*" in *lock) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$T/nolock/rm"
-chmod +x "$T/nolock/"*
-out=$(PATH="$T/nolock:$PATH" LOCK_S=3 sh "$S" try LAN_IP_ADDR=10.0.0.9 2>&1); rc=$?
+free_lock "$LOCKFILE"
+out=$(sh "$S" try LAN_IP_ADDR=10.1.1.1 2>&1)
+t "a holder killed with SIGKILL leaves the lock free" "trial_started" "$out"
+sh "$S" revert > /dev/null; sh "$S" settle > /dev/null
+out=$(LOCKFILE=$T/no/such/dir/lock LOCK_S=3 sh "$S" try LAN_IP_ADDR=10.0.0.9 2>&1); rc=$?
 t "a lock that cannot be made: the caller is told, bounded" "^1 .*cannot make the lock" "$rc $out"
-t "  after LOCK_S tries and one more" "^[45]$" "$(wc -l < "$T/mkdirs" | tr -d ' ')"
-rm -f "$T/mkdirs"
-mkdir -p "$LOCKDIR"; echo 999999 > "$LOCKDIR/pid"
-out=$(PATH="$T/nolock:$PATH" LOCK_S=3 sh "$S" try LAN_IP_ADDR=10.0.0.9 2>&1); rc=$?
-t "a stale lock that cannot be removed: the caller gives up, bounded" "^1 .*busy" "$rc $out"
-rm -rf "$LOCKDIR"
 
 
 # ---- LAN_ROUTES, the sixth key of the trial (odi.conf, applied by network.sh)
