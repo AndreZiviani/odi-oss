@@ -427,7 +427,7 @@ switch have little to drop. To find that speed, run
 raise the number until the `Retr` column it prints, the packets sent again,
 starts to grow. Loss that stays at a low speed has another cause.
 
-The measurements and the warning are in the `HOST_PAUSE` row of
+The PAUSE measurements and warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
 in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
 
