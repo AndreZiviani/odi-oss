@@ -192,7 +192,7 @@ done
 # omcid could not apply. Said only when there are any.
 sv=$d/pon/omcli_services.txt
 n=$( [ -f "$sv" ] && sed -n 's/^summary .* refused=\([1-9][0-9]*\).*/\1/p' "$sv" | head -n 1)
-[ -z "$n" ] || echo "vlan tables    : $n from the OLT not applied, see syslog.txt  (pon/omcli_services.txt)"
+[ -z "$n" ] || echo "vlan tables    : $n from the OLT not applied, log/omcid.log says why  (pon/omcli_services.txt)"
 if readok syslog.txt; then
 	n=$(grep -c 'event=unknown_me ' "$d/syslog.txt")
 	echo "unknown MEs    : $n first requests logged  (syslog.txt; log/omcid-unknown.txt has the list)"
