@@ -22,7 +22,10 @@ cat > "$W/bin/diag" <<'STUB'
 S=$FAKE_STATE
 while read -r a b c d; do
 	case "$a $b" in
-	"register get") echo "$c $(cat "$S/reg_$(printf %08x $((c)))" 2> /dev/null || echo 0x00000000)" ;;
+	"register get")
+		# FAKE_NOREAD: reads of this address print no word.
+		[ "$c" != "${FAKE_NOREAD:-}" ] || continue
+		echo "$c $(cat "$S/reg_$(printf %08x $((c)))" 2> /dev/null || echo 0x00000000)" ;;
 	"register set")
 		echo "$c $d" >> "$S/log"
 		# FAKE_STUCK: writes of this value to the enable word are lost.
@@ -101,6 +104,13 @@ for sig in INT TERM; do
 	else bad "SIG$sig in window b: status $rc, enabled $(enables) times"; fi
 	if put_back; then ok "and every register is back"; else bad "SIG$sig in window b left the switch changed"; fi
 done
+
+# A register the run changes and cannot read: no start, nothing written.
+export FAKE_NOREAD=0x00017058
+run 0 TERM
+if [ "$rc" = 1 ] && [ ! -f "$W/out/state" ] && [ ! -s "$W/state/log" ] && grep -q 'nothing written' "$W/run.log"; then ok "a run that cannot save the registers does not start"
+else bad "an unreadable register: status $rc"; cat "$W/run.log"; fi
+FAKE_NOREAD=''
 
 # A restore the switch does not take keeps the state file, and says so; the
 # restore command then finishes it.
