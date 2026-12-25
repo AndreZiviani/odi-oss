@@ -105,15 +105,25 @@ t "the rootfs partition holds the rootfs" "ROOTFS-IMAGE-BYTES-LONGER" "$(cat "$T
 # The host link hint: only from the stock firmware (no /etc/odi-build), only
 # for a stock 2.5G mode with no HOST_SERDES, and nothing is written.
 mkdir "$T/conf"
-hint() {   # hint <LAN_SDS_MODE> <odi-build file>: the line offered, if any
+hinttext() {   # hinttext <LAN_SDS_MODE> <odi-build file>: all the output
 	printf '<Value Name="LAN_SDS_MODE" Value="%s"/>\n' "$1" > "$T/conf/lastgood_hs.xml"
 	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
-	    DEV_DIR="$T/dev" ODI_BUILD="$2" STOCK_CONF="$T/conf" "$SH" "$FWU" 1 "$T/good.tar" 2>&1 ) |
+	    DEV_DIR="$T/dev" ODI_BUILD="$2" STOCK_CONF="$T/conf" "$SH" "$FWU" 1 "$T/good.tar" 2>&1 )
+}
+hint() {   # hint <LAN_SDS_MODE> <odi-build file>: the line offered, if any
+	hinttext "$1" "$2" |
 		sed -n 's/^ *echo \(HOST_SERDES=[a-z0-9]*\) >>.*/\1/p'
 }
 t "stock mode 4 offers hisgmii" "HOST_SERDES=hisgmii" "$(hint 4 "$T/none")"
 t "stock mode 6 offers 2500basex" "HOST_SERDES=2500basex" "$(hint 6 "$T/none")"
-for m in 0 1 2 3 5 7; do
+t "mode 4 says a 2500BASE-X port needs the other value" "1" \
+	"$(hinttext 4 "$T/none" | grep -c 'for a port in that mode use 2500basex')"
+t "mode 6 does not" "0" "$(hinttext 6 "$T/none" | grep -c 'for a port in that mode')"
+rm -f "$T/conf/lastgood_hs.xml"
+t "no stock store: nothing is said, and the flash ends well" "0 0" \
+	"$( ( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
+	    DEV_DIR="$T/dev" ODI_BUILD="$T/none" STOCK_CONF="$T/conf" "$SH" "$FWU" 1 "$T/good.tar" > "$T/hint.out" 2>&1; echo $? ) ) $(grep -c hint: "$T/hint.out")"
+for m in 0 1 2 3 5 7 44 ""; do
 	t "stock mode $m says nothing" "" "$(hint "$m" "$T/none")"
 done
 : > "$T/odi-build"

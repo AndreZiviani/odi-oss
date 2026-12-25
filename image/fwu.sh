@@ -568,14 +568,17 @@ if [ ! -f "$ODI_BUILD" ] &&
 	sds=$(sed -n 's/.*Name="LAN_SDS_MODE" Value="\([0-9]*\)".*/\1/p' "$STOCK_CONF/lastgood_hs.xml" 2>/dev/null | sed -n '1p')
 	serdes=
 	case $sds in
-	4) serdes=hisgmii ;;
-	6) serdes=2500basex ;;
+	4) serdes=hisgmii name=HiSGMII ;;
+	6) serdes=2500basex name=2500BASE-X ;;
 	esac
 	if [ -n "$serdes" ]; then
 		echo "fwu: hint: the stock LAN_SDS_MODE is $sds, a 2.5G host link. This image starts"
 		echo "     the host port in Fiber 1G and does not use that value. If your router"
-		echo "     port runs at 2.5G, add this line before the trial boot:"
+		echo "     port runs in $name, add this line before the trial boot (a 1G"
+		echo "     port needs nothing):"
 		echo "       echo HOST_SERDES=$serdes >> $STOCK_CONF/odi.conf"
+		[ "$serdes" = 2500basex ] ||
+			echo "     HiSGMII is not 2500BASE-X: for a port in that mode use 2500basex."
 	fi
 fi
 
