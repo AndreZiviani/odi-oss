@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 table
+  the stick cannot carry out no longer cancels the tables of the other ports.
+  An OLT that sends a good table for the Ethernet port and one we refuse for
+  the virtual port (VEIP) left the whole line transparent; now the rules of
+  the Ethernet port are applied, on both, as they share one switch port. With
+  the table of the Ethernet port refused, both are transparent as before. The
+  log line of a refused table names its port. Checked under qemu.
+  Refs #478.
+
 - Diagnostics bundle: the `LOS / LOF` line of `SUMMARY.txt` says `LIGHT BUT
   NO FRAME SYNC`, for about how long in all since boot and whether it is so
   now, when the stick had light but could not lock to the signal of the OLT

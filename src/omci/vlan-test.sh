@@ -488,6 +488,109 @@ check "an entry with an EtherType filter on tagged frames: the table is not appl
 got=$(grep -c 'ext vlan 171/0001 entry 1: OLT rule not applied (an EtherType filter on tagged frames), transparent' /tmp/omcid-171-ev-bad.log)
 check "and the log names entry and reason, once" "$got" "1"
 
+# dryblock <log>: the descriptors of the last rebuild, as the dry run prints
+# them. The offset is spelled out as three classes: the mawk of the test
+# image (1.3.4 20200120) does not match a {3} interval, so with it only
+# the header lines were compared.
+dryblock() {
+	awk '/\[dry\] (serv|47\/)|^   [0-9a-f][0-9a-f][0-9a-f]  / { cur = cur $0 "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+
+# ---- two tables, one refused -------------------------------------------------
+#
+# A bridge with an Ethernet UNI port (0101) and a VEIP port (0601), each with
+# its class 171 table (odi-oss #478). A refused table decides for its own port
+# only. The two are one switch port, so the rules of one take the frames of the
+# other: the table of the Ethernet port is the one that counts.
+#
+# twoports "<entry>..." "<entry>...": the session with both ports, the entries
+# of instance 1 (the Ethernet UNI) and of instance 2 (the VEIP); "" is no
+# instance for that port.
+twoports() {
+	grep -v '^#' "$FIX/omci-session-isp2.txt" |
+		awk 'substr($0, 7, 6) == "0a00ab" { next } { print }'
+	frame 44 002f 0001 "0010020101010014"
+	if [ -n "$1" ]; then
+		frame 44 00ab 0001 "${UNI_AT:-020101}"
+		frame 48 00ab 0001 "3800810081000000"
+		for e in $1; do set171 0001 "$e"; done
+	fi
+	if [ -n "$2" ]; then
+		frame 44 00ab 0002 "0a0601"
+		frame 48 00ab 0002 "3800810081000000"
+		for e in $2; do set171 0002 "$e"; done
+	fi
+}
+# portrules <log> <ingress>: the rules of the last rebuild that went to that
+# ingress on GEM 657, "<dir> <kind> vid <v> pri <p>", in the order sent.
+portrules() {
+	awk -v ing="$2" '/\] .* gem [0-9]+ rule / { r = $0; sub(/.* rule /, "", r) }
+	     /\[dry\] serv [0-9]+ ingress / && $5 == ing && $7 == 657 { cur = cur $9 " " r "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+# saidof <log>: what the log says of the tables that are not applied.
+saidof() { sed -n 's/^ *\(ext vlan.*not applied.*\)/\1/p' "$1"; }
+
+# The table of the Ethernet port of #478: untagged frames and VLAN 100 to 100,
+# VLAN 103 to 103, no default rule.
+TO103=f800000080338000400f800000090339
+TO100=f800000080320000400f800000090321
+T478="$TO103 $TO100 $ADD100"
+R478="1 ext-vlan vid 100 pri -1
+2 ext-vlan vid 100 pri -1
+1 ext-vlan vid 103 pri -1
+2 ext-vlan vid 103 pri -1
+1 ext-vlan vid -1 pri -1
+2 ext-vlan vid -1 pri -1
+3 tagged vid -1 pri -1"
+twoports "$T478" "" > /tmp/s171-2p0.txt
+run171 2p0 /tmp/s171-2p0.txt
+check "a table on the Ethernet port alone: its rules there" "$(portrules /tmp/omcid-171-2p0.log 0101)" "$R478"
+check "and on the VEIP in front of it" "$(portrules /tmp/omcid-171-2p0.log 0601)" "$R478"
+
+twoports "$T478" "$TRANS410 $TAGGEDET" > /tmp/s171-2pv.txt
+run171 2pv /tmp/s171-2pv.txt
+check "the table of the VEIP refused: the Ethernet port keeps its own" \
+	"$(portrules /tmp/omcid-171-2pv.log 0101)" "$R478"
+check "and the VEIP gets the same, not a forward-all on the same switch port" \
+	"$(portrules /tmp/omcid-171-2pv.log 0601)" "$R478"
+check "the descriptors are those of a VEIP with no table" \
+	"$(dryblock /tmp/omcid-171-2pv.log)" "$(dryblock /tmp/omcid-171-2p0.log)"
+check "one line for the refused table, with its port" "$(saidof /tmp/omcid-171-2pv.log)" \
+"ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), VEIP 0601 gets the rules of Ethernet port 0101"
+
+# The other way round the Ethernet port is transparent, and the VEIP with it.
+twoports "$TRANS410 $TAGGEDET" "$TRANS410" > /tmp/s171-2pu.txt
+run171 2pu /tmp/s171-2pu.txt
+check "the table of the Ethernet port refused: transparent there" \
+	"$(portrules /tmp/omcid-171-2pu.log 0101)" "3 forward-all vid -1 pri -1"
+check "and the table of the VEIP does not decide for it" \
+	"$(portrules /tmp/omcid-171-2pu.log 0601)" "3 forward-all vid -1 pri -1"
+check "a line for each of the two tables, with its port" "$(saidof /tmp/omcid-171-2pu.log)" \
+"ext vlan 171/0001 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on Ethernet port 0101
+ext vlan 171/0002: not applied on VEIP 0601, transparent as Ethernet port 0101 on the same switch port"
+
+# Both refused: a line each. Neither has an entry that is a rule, and what the
+# check of the one shape found is said of the Ethernet port.
+twoports "$TAGGEDET" "$TAGGEDET" > /tmp/s171-2pb.txt
+run171 2pb /tmp/s171-2pb.txt
+check "both tables refused: transparent" "$(portrules /tmp/omcid-171-2pb.log 0101)$(portrules /tmp/omcid-171-2pb.log 0601)" \
+	"3 forward-all vid -1 pri -13 forward-all vid -1 pri -1"
+check "and a line each" "$(saidof /tmp/omcid-171-2pb.log)" \
+"ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on VEIP 0601
+ext vlan: OLT rule not applied (a rule for tagged frames), transparent on Ethernet port 0101"
+
+# Two tables that can both be applied are, as before.
+twoports "$TRANS410 $DEF1" "$TO103 $DEF1" > /tmp/s171-2pg.txt
+run171 2pg /tmp/s171-2pg.txt
+check "two good tables: each port its own" \
+	"$(portrules /tmp/omcid-171-2pg.log 0101 | head -1) / $(portrules /tmp/omcid-171-2pg.log 0601 | head -1)" \
+	"1 ext-vlan vid 410 pri -1 / 1 ext-vlan vid 103 pri -1"
+check "and nothing is said" "$(saidof /tmp/omcid-171-2pg.log)" ""
+
 # A table longer than omcid reads is refused whole, never read in part. New
 # entries go at the head of the list, so the ones a cap leaves out are those
 # written first: here the default discards, written before eleven
@@ -751,16 +854,6 @@ else
 	echo "FAIL  fallback split: mapper separation lost"
 	fail=$((fail + 1))
 fi
-
-# dryblock <log>: the descriptors of the last rebuild, as the dry run prints
-# them. The offset is spelled out as three classes: the mawk of the test
-# image (1.3.4 20200120) does not match a {3} interval, so with it only
-# the header lines were compared.
-dryblock() {
-	awk '/\[dry\] (serv|47\/)|^   [0-9a-f][0-9a-f][0-9a-f]  / { cur = cur $0 "\n" }
-	     /bridge connections rebuilt/ { last = cur; cur = "" }
-	     END { printf "%s", last }' "$1"
-}
 
 # The other rule kinds on the same split mapper, read from the descriptors
 # the dry run prints. fbrules <log>: one line per descriptor of the last

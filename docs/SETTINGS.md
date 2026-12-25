@@ -424,17 +424,23 @@ omcid. Two ways, tried in this order:
    for untagged frames names an EtherType, it keeps forward-all, and the
    untagged frames of the other EtherTypes pass as they come. The table is applied whole or not at all: one entry the classifier
    cannot carry out, or more than the 34 entries omcid reads in one
-   instance, leaves every frame as it comes, with one exception: a double-tag
+   instance, leaves every frame of its port as it comes, with one exception: a double-tag
    filter on two 0x8100 tags (no S-tag to name, `SVLAN_TPID_8100` off) is left
    out and the rest of the table applied, omcid logging once `ext vlan
    171/<instance> entry <n>: <count> entries left out (a double-tag rule on
    two tags of one kind), the rest applied`. Otherwise omcid logs once
    `ext vlan 171/<instance> entry <n>: OLT rule not applied (<reason>),
-   transparent`; that line is what to report.
+   transparent on Ethernet port <id>`; that line is what to report. An OLT may
+   send one table for the Ethernet port and one for the virtual port (VEIP),
+   which are the same socket on this stick. A refused table for the VEIP does
+   not undo the one for the Ethernet port, whose rules then serve both
+   (`VEIP <id> gets the rules of Ethernet port <id>`); with the one for the
+   Ethernet port refused, both are transparent (`docs/SWITCH.md`, "A table
+   each for the UNI and the VEIP").
 
 A table with no entry of either kind (no class 171 at all, or only default
 rules) stays transparent and omcid logs once `OLT rule not applied
-(<reason>), transparent`. `VLAN_EAPOL_UNTAGGED` applies with either way, and
+(<reason>), transparent on Ethernet port <id>`. `VLAN_EAPOL_UNTAGGED` applies with either way, and
 with the class 78 tag below, beside the rule that tags the untagged frames
 ("`VLAN_EAPOL_UNTAGGED`" below). The rules follow class 171 as the OLT changes it
 (Set, Create, Delete). Every rebuild logs them in `/var/log/omcid.log`

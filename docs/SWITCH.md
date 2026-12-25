@@ -1317,9 +1317,11 @@ rows:
   the ordered region, ahead of the second layout, and tags the frames it
   takes.
 
-A table is applied whole: one entry in the refused rows leaves every frame as
-it comes and the log names the entry and the reason once. There are two
-exceptions, left out one by one with the rest of the table applied, the log
+A table is applied whole: one entry in the refused rows leaves every frame of
+the port the table is for as it comes, and the log names the entry, the reason
+and the port once. A refused table decides for its own port only, not for the
+tables of the other ports ([below](#a-table-each-for-the-uni-and-the-veip)).
+There are two exceptions, left out one by one with the rest of the table applied, the log
 saying once how many and the first entry (`N entries left out (<reason>), the
 rest applied`): the entries that leave three tags with `SVLAN_TPID_8100=1`
 ([S-VLAN TPID 0x8100](#s-vlan-tpid-0x8100)), and, without it, a double-tag
@@ -1339,6 +1341,29 @@ rule is written with the lookup and the permit turned on for its ports first
 (never off), the valid bit last, and released valid bit first. A discard
 programmed from the OLT's table, and one split by priority, has not been run
 through an OLT by anyone yet; only the drop on a C-tag has.
+
+#### A table each for the UNI and the VEIP
+
+An OLT can give the Ethernet UNI and the VEIP a bridge port and a class 171
+table each. On the stick both are one switch port (a VEIP fronts the Ethernet
+UNIs, `veip_uni_port_mask()`), so the rows of either match the frames of the
+other: the row and the ACL entry name switch ports, not the OMCI port. When both
+tables can be applied, both are. When one is refused, its port cannot simply
+go transparent beside the other: its forward-all would take the tagged frames
+the other table discards, and, going into the bottom region later, the
+untagged frames of a REST row. So the table of the Ethernet UNI counts
+(`ev_share_port()`, `apply_bridge.c`):
+
+| refused | the Ethernet UNI | the VEIP |
+|---|---|---|
+| the table of the VEIP | its own table | the same rules, as a VEIP with no table of its own has always got |
+| the table of the UNI | transparent | transparent |
+| both | transparent | transparent |
+
+With the same rules the two are one service with both ports in its mask
+(`omcli conn`), so nothing is added to the switch tables. The setting
+`SVLAN_TPID_8100` is one for the whole switch and is not touched by a refused
+table.
 
 #### VLANs of other services
 
