@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: an install from the upgrade page of the stock web UI is not a trial.
+  After a successful write the stock firmware commits the new slot itself, so
+  use the stock shell for the first install (`docs/FLASHING.md`, "The stock web
+  page commits what it writes").
+
 ## v1.23.0 (2026-12-25)
 
 - Releases: confd v1.27.0 and metricsd v1.13.1. When there is no internet or
