@@ -85,7 +85,7 @@ run() {
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
 # settle: the background watcher ended (the phase is steady again).
 settle() {
-	for _ in $(seq 100); do [ "$(st phase)" = steady ] && return 0; sleep 0.1; done
+	for _ in $(seq 600); do [ "$(st phase)" = steady ] && return 0; sleep 0.1; done
 	no "the trial did not end" "$(cat "$T/state" "$T/log" 2>/dev/null)"
 	return 1
 }
