@@ -2067,7 +2067,7 @@ latched bit can be cleared by the read, so read twice.
 | `HOST_FIBER_PARTNER` 0x21c14 | the clause-37 word received from the host: what the router advertises | `0x41a0`: full duplex, both pause bits, acknowledge |
 | `CLASSIFY_LAST_HIT` 0x16000 | the classifier hit among rows 128 and up, row in bits 7:0 | measured: `0x180` with row 128 passing traffic; `0x1ff` (row 255, the default entry) also while a rule below 128 passed traffic, so `0x1ff` alone does not mean that no rule matched |
 | `CLASSIFY_LAST_HIT_LAYOUT1` 0x16004 | the same for the rows below 128, row in the low bits | measured with one row only: `0x05068341` for row 65; 0 for a hit in row 128. Only `0x1ff` in 0x16000 together with 0 here went with dropped frames |
-| `PORT_DROP_REASON` 0x1c098 | what the switch did with a recent frame of a port that it dropped or handed to the CPU | the fields and the values seen are below |
+| `PORT_DROP_REASON` 0x1c098 | what the switch did with a recent frame of a port: dropped, handed to the CPU or neither, and a code | the bits and the values seen are below |
 
 `USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
 forced laser bits. Bit 14 (`LASER_FORCED_OFF`) turned the laser off on a
