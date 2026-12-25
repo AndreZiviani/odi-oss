@@ -305,6 +305,7 @@ test-host:
 	bash test/odi_switch_flows_test.sh
 	bash test/odi_switch_ponq_test.sh
 	bash test/odi_switch_ponq_show_test.sh
+	bash test/odi_switch_classifier_show_test.sh
 	bash test/boot_golden_test.sh
 	python3 test/regnames_kernel_test.py
 	$(MAKE) -s -C src/omci/fuzz replay
@@ -327,7 +328,8 @@ test-diag:
 # (transparent) and checks the bridge rules. voip-test.sh provisions a SIP
 # line the way an OLT does, with OMCI_POTS_PORTS on, and checks that with it
 # off the VoIP classes are still unknown to the OLT. check-test.sh runs
-# omcli check against written /proc/odi_gpon/ponq and cam files.
+# omcli check against written /proc/odi_gpon/ponq, cam and
+# classifier files.
 # One target per suite (test-omci-<suite>) so CI can run them as parallel
 # jobs; test-omci runs them all side by side, as `make test` does (see there).
 # Each suite needs only omcli and omcid (plus its drvtrace build), which

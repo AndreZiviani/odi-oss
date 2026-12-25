@@ -555,6 +555,9 @@ void odi_sw_cf_act_write(uint32_t idx, int is_us, const uint32_t act[3]);
  * are gone, and so are the pattern bits that said so. */
 void odi_sw_cf_reset(void);
 
+/* The template bit of row idx (0..255) as CLASSIFY_PATTERN_SEL holds it. */
+uint32_t odi_sw_cf_row_template(uint32_t idx);
+
 /* The first row that is matched with the second rule layout, from
  * CLASSIFY_SETUP: 256 minus the count in bits 12:5, the count being rows
  * from the top (256 when the register names none). A row past it is not

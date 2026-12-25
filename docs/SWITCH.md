@@ -1124,6 +1124,15 @@ A CF row delete (`odi_sw_cf_del()`) writes an all-zero rule row, VALID
 clear, and an all-zero action row. No capture shows a delete; this is the
 encoding the layout implies and the one the platform sweep uses.
 
+`/proc/odi_gpon/classifier` reads the table back and compares it with the
+rows the driver holds; `omcli check` counts the outcome (docs/TOOLS.md). One
+read per row covers both layouts and both directions: the rule descriptors
+are one storage, and so are the two action ones. Of an invalid row only the
+rule is read, since a delete leaves the mask. Bit 16 of `mask_w0` is not
+compared (above), the template bit of `CLASSIFY_PATTERN_SEL` is. The read
+sends one table command at a time under the lock every rebuild holds, so it
+never sees half a rebuild.
+
 ### Extended VLAN rules
 
 The extended VLAN tagging operation of class 171 reaches the switch as
