@@ -21,6 +21,10 @@ listed here.
   diagnostics bundle holds the output
   (`pon/omcli_services.txt`), and `SUMMARY.txt` names a count above zero.
 
+- OMCI: a software download from the OLT is granted windows of 64 sections at
+  most, as on the stock firmware. The stick granted up to the 256 the OLT may
+  ask for, more than its receive ring holds. The image is still discarded.
+
 - VLAN filters from the OLT (class 84): the forward operations that mean "all
   but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
   built as "only the listed ones", so the VLANs the OLT meant to pass were

@@ -2966,8 +2966,8 @@ void bdgconn_rebuild(void)
 
 /* OMCI_MCAST_VID: the multicast GEM an OLT creates (class 281) and never
  * attaches to a bridge port of TP type 6. Nothing above then builds a rule
- * for it, the switch has no row for its frames and drops them (its
- * classifier has no GEM match: a row compares tags, never the GEM port).
+ * for it, the switch has no row for its frames and drops them (the
+ * classifier rows here compare tags, and none names the GEM port).
  * With the key set, each such class 281 instance gets one downstream-only
  * connection to every UNI-side ingress, matching the key VID alone and
  * forwarding the frames as they come, plus the VLAN row of that VID with the
