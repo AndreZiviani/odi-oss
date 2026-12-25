@@ -404,7 +404,8 @@ effect at once, with no reboot and no interruption.
 Turn it on only when both are true:
 
 - upload is short of the line speed, and
-- flow control is on for that port in the router.
+- flow control is on for the port the stick is plugged into, on the router
+  or on the switch.
 
 Do not turn it on otherwise. A router that obeys PAUSE is held for as long
 as the fibre takes nothing, and some network cards stop sending altogether
