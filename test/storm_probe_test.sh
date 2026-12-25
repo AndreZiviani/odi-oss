@@ -23,7 +23,11 @@ S=$FAKE_STATE
 while read -r a b c d; do
 	case "$a $b" in
 	"register get") echo "$c $(cat "$S/reg_$(printf %08x $((c)))" 2> /dev/null || echo 0x00000000)" ;;
-	"register set") echo "$c $d" >> "$S/log"; echo "$d" > "$S/reg_$(printf %08x $((c)))" ;;
+	"register set")
+		echo "$c $d" >> "$S/log"
+		# FAKE_STUCK: writes of this value to the enable word are lost.
+		[ "$c $d" != "0x00017048 ${FAKE_STUCK:-}" ] || continue
+		echo "$d" > "$S/reg_$(printf %08x $((c)))" ;;
 	"mib dump") for p in 0 2 3; do echo "Port: $p"; done ;;
 	esac
 done
@@ -97,6 +101,18 @@ for sig in INT TERM; do
 	else bad "SIG$sig in window b: status $rc, enabled $(enables) times"; fi
 	if put_back; then ok "and every register is back"; else bad "SIG$sig in window b left the switch changed"; fi
 done
+
+# A restore the switch does not take keeps the state file, and says so; the
+# restore command then finishes it.
+export FAKE_STUCK=0x00000000
+run 0 TERM
+if [ "$rc" = 1 ] && [ -f "$W/out/state" ] && grep -q 'NOT restored' "$W/run.log"; then ok "a failed restore keeps the state file and exits 1"
+else bad "a failed restore: status $rc"; cat "$W/run.log"; fi
+rc=0; sh "$SCRIPT" restore > "$W/run.log" 2>&1 || rc=$?
+if [ "$rc" = 1 ] && [ -f "$W/out/state" ]; then ok "and so does a restore command that fails"; else bad "restore command: status $rc"; fi
+FAKE_STUCK=''
+rc=0; sh "$SCRIPT" restore > "$W/run.log" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && put_back; then ok "and the restore command puts every register back"; else bad "restore command after that: status $rc"; cat "$W/run.log"; fi
 
 # The upstream direction, with senders in the background.
 PORT=3
