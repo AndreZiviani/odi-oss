@@ -190,7 +190,8 @@ The link check tells the cases apart. Read its sentence first.
 | what you see | what it usually means | what to do |
 |---|---|---|
 | Stays in O2 or O3. The link check says the OLT "most likely does not know this serial number" | The serial number is not the one the ISP registered for your line. Or the fibre belongs to another ISP | Check "ONU serial number" under Config > Line against the label of the ISP's box. Then ask the ISP |
-| Reaches O4 or O5 and falls back, again and again. The link check says the OLT "ranges this stick and then drops it again" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Reaches O4 or O5 and falls back at once, after a fraction of a second, again and again. The link check says the OLT "ranges this stick and then drops it again" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Stays in O5 for some seconds, then falls back, again and again. The link check says the same | The OLT does not accept what the stick says it is. On two reported lines it dropped the stick after 3 to 17 seconds: one over the vendor id, one over the software version | Copy the values of the ISP's ONT under [Config > ONU identity](settings.md#tell-the-olt-what-the-stick-is), and turn the identity switch on |
 | Stays in O4 | Rare, and usually not a setting | Take the diagnostics bundle and open an issue |
 | O7. The link check says "The OLT disabled this ONU" | The ISP's equipment switched the stick off. It is the ISP's decision, not a setting | Ask the ISP. The stick's laser stays off until the OLT enables it again |
 

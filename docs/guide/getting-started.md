@@ -415,7 +415,8 @@ What the common results mean:
 | Light fails | no usable light on the fibre | check the connector, that the fibre is in the right port, and that it is clean |
 | Stays in O1 although there is light | the stick may have kept its laser off because it does not know the laser chip | see "Check the laser on the trial" in [FLASHING.md](../FLASHING.md#trial-booting-it) |
 | Stays in O2 or O3 | the OLT does not know this serial number | check the serial number with your ISP |
-| Reaches O5 and drops again, over and over | the OLT refuses the PLOAM password | check the password. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Reaches O5 and drops again at once, over and over | the OLT refuses the PLOAM password | check the password. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Stays in O5 for some seconds, then drops, over and over | the OLT does not accept the vendor id, the software version or another identity value | see [Tell the OLT what the stick is](settings.md#tell-the-olt-what-the-stick-is) |
 | O5, but the OMCI stage does not pass | the OLT does not configure the stick, which some OLTs do only for the identity they expect | fill in the versions under Config > ONU identity ([step 5](#5-enter-the-line-identity)) |
 | O5 and OMCI, but Services does not pass | the OLT has set up no service. The order may not be active yet on the ISP's side | ask the ISP whether the service is active on your line |
 | O5 and services, but no traffic | the VLAN choice does not fit, or the router sends nothing | check [step 6](#6-vlan-basics) and the router's login to the ISP |

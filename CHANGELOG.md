@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: a line that reaches O5 and drops was blamed on the PLOAM password
+  alone. A refused password ends it in a fraction of a second; a line that
+  stays in O5 for some seconds first may have an OLT that does not accept the
+  vendor id or the software version. Refs #589, Refs #559.
+
 - Flashing from the stock firmware: when its `LAN_SDS_MODE` is 4 or 6, a 2.5G
   host link, and `HOST_SERDES` is not set, `fwu.sh` prints the `HOST_SERDES`
   line to add if the router port runs at 2.5G. This image still starts in
