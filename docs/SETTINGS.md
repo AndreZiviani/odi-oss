@@ -433,7 +433,11 @@ omcid. Two ways, tried in this order:
    transparent on Ethernet port <id>`; that line is what to report. An OLT may
    send one table for the Ethernet port and one for the virtual port (VEIP),
    which are the same socket on this stick. A row that discards untagged
-   frames is carried out: the router must then tag them. If it is all the
+   frames is carried out: the router must then tag them, and omcid logs once
+   `untagged frames are discarded, as the OLT says: the router must tag its
+   traffic`. The VLANs to tag with are the ones the table takes, which may not
+   be the VLAN on the fibre. To pass frames as they come instead, set
+   `VLAN_CFG_TYPE` 1 and `VLAN_MANU_MODE` 0. If such a row is all the
    table of the VEIP holds, the rules of the Ethernet port count. A refused table for the VEIP does
    not undo the one for the Ethernet port, whose rules then serve both
    (`VEIP <id> gets the rules of Ethernet port <id>`); with the one for the

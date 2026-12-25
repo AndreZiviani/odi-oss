@@ -845,6 +845,8 @@ struct ev_ctl {
 				  * untagged frames no EtherType entry names */
 	int drop_untagged;       /* that one discards them, so no rule may take
 				  * them up; the two above are set too */
+	uint16_t drop_inst;      /* that entry, for the log (ev_note_untagged()) */
+	uint8_t drop_entry;
 	int skip_tagged;         /* the single-tag default rule discards */
 };
 
@@ -1691,6 +1693,8 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			if (evtocd_discards_untagged(&e)) {
 				ev->ctl.skip_untagged = ev->ctl.untagged_rest = 1;
 				ev->ctl.drop_untagged = 1;
+				ev->ctl.drop_inst = r->inst;
+				ev->ctl.drop_entry = place[i];
 				continue;
 			}
 			if (ev->ndrops >= EV_DROPS_MAX) {
@@ -2069,6 +2073,35 @@ static void ev_note_skip(int ning)
 	said_entry = entry;
 	said_inst = inst;
 	said_why = why;
+}
+
+/* Say that the untagged frames of the router are dropped because the OLT says
+ * so, once, and again only when another entry says it or after a rebuild in
+ * which none did. Not said while a port of the switch still takes them: one
+ * with no table, or whose table tags them. An Ethernet UNI the stick does not
+ * have gets no rule (bdgconn_add()) and does not count. */
+static void ev_note_untagged(const int *ingress, const int *iphost, int ning)
+{
+	static int said_inst = -1, said_entry = -1;
+	int inst = -1, entry = -1;
+
+	for (int g = 0; g < ning; g++) {
+		if (iphost[g] || ingress_switch_port(ingress[g]) < 0)
+			continue;
+		if (!ev_tab[g].active || !ev_tab[g].ctl.drop_untagged) {
+			inst = entry = -1;
+			break;
+		}
+		if (inst < 0) {
+			inst = ev_tab[g].ctl.drop_inst;
+			entry = ev_tab[g].ctl.drop_entry;
+		}
+	}
+	if (inst >= 0 && (inst != said_inst || entry != said_entry))
+		out_fmt("   ext vlan 171/%04x entry %d: untagged frames are discarded, as the OLT says: the router must tag its traffic\n",
+			(long)inst, (long)entry);
+	said_inst = inst;
+	said_entry = entry;
 }
 
 /* ---- an IP host's table, on the host lane
@@ -3187,6 +3220,7 @@ static int bdgconn_plan(void)
 			nev = 0;
 		}
 	}
+	ev_note_untagged(ingress, ingress_iphost, ning);
 	/* The loop above set the first ning entries. */
 	for (int g = 0; g < ning; g++)
 		/* cppcheck-suppress uninitvar */

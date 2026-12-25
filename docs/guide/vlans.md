@@ -319,7 +319,9 @@ Where to read more:
   OLTs send two, one for the Ethernet port and one for a virtual port. Then
   the one for the Ethernet port counts if the other cannot be carried out.
   Some tables discard untagged frames: the router then has to tag its traffic
-  with the VLAN of the service, or nothing passes.
+  with the VLAN those rules expect, or nothing passes. That may not be the
+  VLAN your provider uses on the fibre. The log then says `untagged frames
+  are discarded`.
 
   - *The rule.* If the table has a rule the stick cannot do, the stick
     applies none of it and passes frames as they come, as in transparent

@@ -607,6 +607,8 @@ for p in 7 6 5 4 3 2 1 0; do
 done
 T669="$T669 f8000000f0005000c00f0000000f0002 e8005000e8000000c00f0000000f8003 f8000000e8005000c00f0000000f8002"
 NOUNTAG=f8000000f8000000c00f0000000f0000    # untagged frames discarded, as #478 has it
+# discardof <log>: what the log says of the untagged frames.
+discardof() { sed -n 's/^ *\(ext vlan.*untagged frames are discarded.*\)/\1/p' "$1"; }
 # untagrows <log>: the rules of the last rebuild that take untagged frames up.
 untagrows() { rebuild "$1" 0 | grep -v ' gem 4094 ' | grep -E 'rule (untagged|forward-all|manual-add)|vid -1 pri -1' | grep -v 'rule tagged'; }
 
@@ -618,6 +620,8 @@ check "the #669 table: VID 7 at each priority, and nothing for untagged frames" 
 	"$(portrules /tmp/omcid-171-669.log 0101)" "$R669"
 check "and the same on the VEIP" "$(portrules /tmp/omcid-171-669.log 0601)" "$R669"
 check "and no table is said not to be applied" "$(saidof /tmp/omcid-171-669.log)" ""
+check "the log says the untagged frames are discarded" "$(discardof /tmp/omcid-171-669.log)" \
+"ext vlan 171/0001 entry 2: untagged frames are discarded, as the OLT says: the router must tag its traffic"
 check "the double-tagged rows are left out, once" \
 	"$(grep -c 'ext vlan 171/0001 entry [0-9]*: 8 entries left out (a double-tag' /tmp/omcid-171-669.log)" "1"
 
@@ -705,7 +709,28 @@ run171 478 /tmp/s171-478.txt
 check "the #478 tables: the Ethernet port has its rules" "$(portrules /tmp/omcid-171-478.log 0101)" "$R478"
 check "and the descriptors are those without the table of the VEIP" \
 	"$(dryblock /tmp/omcid-171-478.log)" "$(dryblock /tmp/omcid-171-2p0.log)"
-check "and nothing is said" "$(saidof /tmp/omcid-171-478.log)" ""
+check "and nothing is said" "$(saidof /tmp/omcid-171-478.log)$(discardof /tmp/omcid-171-478.log)" ""
+# A VEIP that discards them beside an Ethernet port with no table, which still
+# passes them: not said.
+twoports "" "$NOUNTAG" > /tmp/s171-nuf.txt
+run171 nuf /tmp/s171-nuf.txt
+check "the untagged discard of the VEIP beside a bridged Ethernet port with no table: that one is transparent" \
+	"$(portrules /tmp/omcid-171-nuf.log 0101) / $(portrules /tmp/omcid-171-nuf.log 0601)" \
+	"3 forward-all vid -1 pri -1 / 3 tagged vid -1 pri -1"
+check "and no discard is said" "$(discardof /tmp/omcid-171-nuf.log)" ""
+# The lines are said once, whatever the number of rebuilds: the table of the
+# VEIP is refused, the one of the Ethernet port discards untagged frames, and
+# the OLT changes the DsMode of the refused one twice.
+twoports "$NOUNTAG" "$TAGGEDET" > /tmp/s171-once1.txt
+frame 48 00ab 0002 "0800010000000000" > /tmp/s171-once2.txt
+frame 48 00ab 0002 "0800020000000000" > /tmp/s171-once3.txt
+run171 once /tmp/s171-once1.txt /tmp/s171-once2.txt /tmp/s171-once3.txt
+check "three rebuilds" "$(grep -c 'bridge connections rebuilt' /tmp/omcid-171-once.log)" "3"
+check "the refused table and the discard are said once each" \
+	"$(saidof /tmp/omcid-171-once.log)
+$(discardof /tmp/omcid-171-once.log)" \
+"ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), VEIP 0601 gets the rules of Ethernet port 0101
+ext vlan 171/0001 entry 0: untagged frames are discarded, as the OLT says: the router must tag its traffic"
 
 # A table longer than omcid reads is refused whole, never read in part. New
 # entries go at the head of the list, so the ones a cap leaves out are those

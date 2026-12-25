@@ -16,8 +16,12 @@ listed here.
 - VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 row that
   discards untagged frames is now carried out. It made the stick refuse the
   whole table, so the line went transparent and none of the VLAN rules of the
-  OLT was applied. Untagged frames get no rule and are dropped: with such an
-  OLT the router must tag its traffic. When the row is all a table of the VEIP
+  OLT was applied. Untagged frames get no rule and are dropped, and the log
+  says so once. **If your line worked because those rules were refused, this
+  update can stop it**: traffic your router sends untagged no longer passes,
+  nor does a VLAN the rules of the OLT discard. Tag with the VLAN those rules
+  take, or set `VLAN_CFG_TYPE` 1 and `VLAN_MANU_MODE` 0 before the update to
+  keep passing frames as they come. When the row is all a table of the VEIP
   holds, the table of the Ethernet port, or its class 78 tag, counts (with
   that table refused, both are transparent as before). A row
   that discards untagged frames of one EtherType is still refused. Checked
@@ -29,8 +33,9 @@ listed here.
   An OLT that sends a good table for the Ethernet port and one we refuse for
   the virtual port (VEIP) left the whole line transparent; now the rules of
   the Ethernet port are applied, on both, as they share one switch port. With
-  the table of the Ethernet port refused, both are transparent as before. The
-  log line of a refused table names its port. Checked under qemu.
+  the table of the Ethernet port refused, both are transparent as before. A
+  router set up for the transparent line may need the change described in the
+  entry above. The log line of a refused table names its port. Checked under qemu.
   Refs #478.
 
 - Diagnostics bundle: the `LOS / LOF` line of `SUMMARY.txt` says `LIGHT BUT
