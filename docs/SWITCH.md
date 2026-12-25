@@ -2067,7 +2067,7 @@ latched bit can be cleared by the read, so read twice.
 | `HOST_FIBER_PARTNER` 0x21c14 | the clause-37 word received from the host: what the router advertises | `0x41a0`: full duplex, both pause bits, acknowledge |
 | `CLASSIFY_LAST_HIT` 0x16000 | the classifier hit among rows 128 and up, row in bits 7:0 | measured: `0x180` with row 128 passing traffic; `0x1ff` (row 255, the default entry) also while a rule below 128 passed traffic, so `0x1ff` alone does not mean that no rule matched |
 | `CLASSIFY_LAST_HIT_LAYOUT1` 0x16004 | the same for the rows below 128, row in the low bits | measured with one row only: `0x05068341` for row 65; 0 for a hit in row 128. Only `0x1ff` in 0x16000 together with 0 here went with dropped frames |
-| `PORT_DROP_REASON` 0x1c098 | why the switch last dropped or trapped a frame of a port | the codes are not listed here |
+| `PORT_DROP_REASON` 0x1c098 | what the switch did with a recent frame of a port: dropped, handed to the CPU or neither, and a code | the bits and the values seen are below |
 
 `USF_SETUP` (0x705014), written under the key word at 0x705018, holds two
 forced laser bits. Bit 14 (`LASER_FORCED_OFF`) turned the laser off on a
@@ -2095,7 +2095,7 @@ idle, after a 50 MB download and after a 25 MB upload.
 | `PONQ_DS_PAGES` 0xf0a100, `SWITCH_PAGES` 0x23100, `PORT_TX_PAGES` 0x2d028 + 4p | peak pages of the downstream buffer (25:13), of the switch buffer (25:16) and of its output port p (25:16) | idle 1, 22 and 12 0 1 12; after the download 501, 615 and 591 on port 0. The peaks hold, a read does not clear them |
 | the queue window from `PONQ_US_PAGES` 0xf02560 on ([Upstream PON queues](#upstream-pon-queues)) | upstream buffer peak, latched flows, rate limits | peak 2 idle, 259 after the download, 6247 after the upload; no flow latched; every rate 0x3ffff |
 | `US_GRANT_IDLE_BYTES` 0x706c00 + 8t | bytes granted to T-CONT t and sent idle, low word first | a read clears them, a boot does not: the first read of a T-CONT can be garbage, only what follows it counts. About 925,000 in 2 s on an idle line |
-| `PORT_DROP_REASON` 0x1c098 | newest drop or trap reason of each port, 10 bits a port, three ports a word | 0x0f7 for the CPU port (the low bits of 0x1c09c) on a healthy line |
+| `PORT_DROP_REASON` 0x1c098 | what happened to a recent frame of each port, 10 bits a port, three ports a word: bit 9 dropped, bit 8 handed to the CPU, bits 7:0 a code, 0 nothing to report | 0x0f7 for the CPU port (the low bits of 0x1c09c) on a healthy line. 0x2ef on the host port while a VLAN rule dropped the frames of the router; 0x1f6 on the PON port for some seconds at boot. 0x186 on the host port of a stick with a management VLAN, whose frames ACL entry 6 hands to the CPU: 0x80 plus the entry is a reading of that one case, not tested. It goes back to 0 while frames are still being dropped, so 0 does not rule a drop out: in the VLAN rule case `dot1dTpPortInDiscards` counted the drops |
 | `US_GEM_EVENTS` 0x706000, `DSK_EVENTS` 0x703000 | event bits of the upstream framer and of the downstream decryption | 0x706000 steady at 0x100 on a healthy line |
 
 The chip count of received OMCI frames and `frames_delivered` can be compared
