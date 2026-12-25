@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `tools/storm-control/storm-probe.sh`: Ctrl-C or a SIGTERM now ends the run
+  after putting the switch back. It put the switch back and went on. In the
+  first window it then set the limit, left it on at the end, and had already
+  deleted the state `restore` needs.
+
 - `omcicli mib get 256` no longer prints the LOID and its password in clear.
   The vendor-shaped dump of ONU-G has its own renderer, which did not mask
   them; both now show `**` for every byte unless `--secrets` is given, as
