@@ -1768,8 +1768,8 @@ running and stored. It also refuses while the port runs a `HOST_SERDES`
 mode other than `fiber1g`, or while `host-serdes.sh` runs a trial or its
 boot watch, and a boot then applies nothing (`host-serdes.sh` below). Exit 1
 on every refusal; the reason is on stderr. Every state change takes a lock
-(`/var/run/host-autoneg.lock`, a directory; a holder that died is found by
-its pid), the host-port lock `host-serdes.sh` takes too, and replaces the
+(`flock` on `/var/run/host-autoneg.lock`, which the kernel drops when its
+holder ends), the host-port lock `host-serdes.sh` takes too, and replaces the
 state file in one rename.
 
 The state file, `/var/run/host-autoneg`, and `status` (the same fields,

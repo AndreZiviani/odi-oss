@@ -16,6 +16,8 @@
 # the log or the kernel log.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+# shellcheck source=test/host-flock.sh
+. test/host-flock.sh
 S=$PWD/rootfs/skeleton/etc/scripts/identity-trial.sh
 T=$(mktemp -d)
 trap 'pkill -f "$T" 2>/dev/null; rm -rf "$T"' EXIT
@@ -75,7 +77,7 @@ omcli_state() {   # omcli_state <onu> <loop>
 }
 run() {
 	env PATH="$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
-	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKDIR="$T/lock" \
+	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
 	    WATCH_S="${WATCH:-2}" POLL_S=1 \
 	    sh "$S" "$@" 2>&1
@@ -281,24 +283,34 @@ t "status: the RAM file is there" "trial_file=present" "$out"
 n "status: no value" "newsecret" "$out"
 settle
 
-# ---- a lock that can never be made, and a stale one that cannot be removed:
-# the script gives up after LOCK_S. The mkdir stub ends a script that asks
-# for ever.
-mkdir -p "$T/nolock"
-printf '#!/bin/sh\necho x >> "%s/mkdirs"\n[ "$(wc -l < "%s/mkdirs")" -lt 50 ] || kill "$PPID"\nexit 1\n' "$T" "$T" > "$T/nolock/mkdir"
-printf '#!/bin/sh\ncase "$*" in *lock) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$T/nolock/rm"
-chmod +x "$T/nolock/"*
+# ---- the lock: a live holder makes the caller give up, a killed one leaves
+# nothing to take over, and a lock that cannot be opened is said
 fresh
-nolock() {
-	PATH="$T/nolock:$PATH" STATE=$T/state TRIAL=$T/trial.conf REQ=$T/req LOCKDIR=$T/lock LOG=$T/log \
-	    KMSG=$T/kmsg UPTIME=$T/uptime LOCK_S=3 SLEEP=: sh "$S" try LOID=x 2>&1
-}
-out=$(nolock); rc=$?
-t "a lock that cannot be made: the caller is told, bounded" "^1 .*cannot make the lock" "$rc $out"
-mkdir -p "$T/lock"; echo 999999 > "$T/lock/pid"; rm -f "$T/mkdirs"
-out=$(nolock); rc=$?
-t "a stale lock that cannot be removed: the caller gives up, bounded" "^1 .*busy" "$rc $out"
-rm -rf "$T/lock"
+echo "identity ok 1" > "$T/next"
+hold_lock "$T/lock"
+out=$(LOCK_S=2 run try LOID=x); rc=$?
+t "a lock held by a live process makes the caller give up, bounded" "^1 .*busy" "$rc $out"
+free_lock "$T/lock"
+out=$(run try LOID=x); rc=$?
+t "a holder killed with SIGKILL leaves the lock free" "^0 .*re-registers" "$rc $out"
+settle
+fresh
+out=$(env PATH="$T/bin:$PATH" SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" \
+	LOCKFILE="$T/no/such/lock" KMSG="$T/kmsg" UPTIME="$T/uptime" FLASH="$T/bin/flash" \
+	OMCLI="$T/bin/omcli" sh "$S" try LOID=x 2>&1); rc=$?
+t "a lock that cannot be made: the caller is told" "^1 .*cannot make the lock" "$rc $out"
+# The lock needs no new directory: where none can be made, a trial still runs.
+fresh
+echo "identity ok 1" > "$T/next"
+mkdir -p "$T/nomkdir"
+printf '#!/bin/sh\nexit 1\n' > "$T/nomkdir/mkdir"
+chmod +x "$T/nomkdir/mkdir"
+out=$(env PATH="$T/nomkdir:$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
+	SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock2" LOCK_S=2 \
+	RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" WATCH_S=2 POLL_S=1 \
+	sh "$S" try LOID=x 2>&1); rc=$?
+t "no directory to be had: the trial starts" "^0 .*re-registers" "$rc $out"
+settle
 
 echo
 echo "$pass passed, $fail failed"

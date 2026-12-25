@@ -150,7 +150,7 @@ chmod +x "$T/bin/mv"
 
 export PATH="$T/bin:$PATH"
 export FLASH=$F SELF=$S DIAG=$T/diag PARAM_DIR=$T/param STATE=$T/run/host-serdes
-export AN_STATE=$T/run/host-autoneg LOCKDIR=$T/run/lock SAFE_FLAG=$T/run/safe-mode SDS_OFF=$T/config/sds.off
+export AN_STATE=$T/run/host-autoneg LOCKFILE=$T/run/lock SAFE_FLAG=$T/run/safe-mode SDS_OFF=$T/config/sds.off
 export UPTIME=$T/uptime KMSG=$T/kmsg LOG=$T/services.log SLEEP=$T/bin/sleep TIMEOUT=$T/bin/timeout
 export ODI_CONF=$T/config/odi.conf CS=$T/config/lastgood.xml HS=$T/config/lastgood_hs.xml TMPDIR_=$T
 export WATCH_S=5 WATCH_MAX_S=40 TRIAL_S=20 KEEP_PID=$T/run/host-serdes.keep
@@ -774,11 +774,10 @@ t "keeper: status says in sync" "link=1.*link_source=serdes_sync" "$(sh "$S" sta
 # A busy lock: the tick is skipped, nothing written.
 echo none > "$T/model"
 : > "$T/sdsset"
-mkdir -p "$LOCKDIR"
-echo $$ > "$LOCKDIR/pid"
+hold_lock "$LOCKFILE"
 LOCK_S=1 KEEP_TICKS=2 sh "$S" keep > /dev/null 2>&1
 t "keeper, lock busy: nothing written, no event" "^serdes_back $" "$(st event) $(cat "$T/sdsset")"
-rm -rf "$LOCKDIR"
+free_lock "$LOCKFILE"
 # Not phase steady (a trial runs): hands off.
 sedi 's/^phase=.*/phase=trial/' "$STATE"
 KEEP_TICKS=3 sh "$S" keep > /dev/null 2>&1
@@ -1348,15 +1347,14 @@ t "status with no state: running unknown, the key read" "setting=fiber1g.*runnin
 
 # ---- the lock
 sh "$S" boot > /dev/null
-mkdir -p "$LOCKDIR"; echo 999999 > "$LOCKDIR/pid"
-out=$(sh "$S" try 2500basex 2>&1)
-t "a stale lock is taken over" "trial_started" "$out"
-sh "$S" revert > /dev/null 2>&1
-mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
-out=$(sh "$S" try 2500basex 2>&1)
+hold_lock "$LOCKFILE"
+out=$(LOCK_S=2 sh "$S" try 2500basex 2>&1)
 t "a lock held by a live process makes the caller give up, bounded" "busy" "$out"
-rm -rf "$LOCKDIR"
-out=$(LOCKDIR=$T/no/such/dir/lock sh "$S" boot 2>&1)
+free_lock "$LOCKFILE"
+out=$(sh "$S" try 2500basex 2>&1)
+t "a holder killed with SIGKILL leaves the lock free" "trial_started" "$out"
+sh "$S" revert > /dev/null 2>&1
+out=$(LOCKFILE=$T/no/such/dir/lock sh "$S" boot 2>&1)
 t "boot with no place for the lock still applies, and says so" "no lock.*SerDes already Fiber 1G" "$(printf '%s' "$out" | tr '\n' ' ')"
 
 echo

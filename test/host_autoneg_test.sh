@@ -85,7 +85,7 @@ EOF
 chmod +x "$T/bin/"*
 
 export PATH="$T/bin:$PATH"
-export FLASH=$F SELF=$S PARAM_DIR=$T/param STATE=$T/run/state LOCKDIR=$T/run/lock
+export FLASH=$F SELF=$S PARAM_DIR=$T/param STATE=$T/run/state LOCKFILE=$T/run/lock
 export SAFE_FLAG=$T/run/safe-mode SERDES_STATE=$T/run/host-serdes
 export UPTIME=$T/uptime KMSG=$T/kmsg LOG=$T/services.log SLEEP=$T/bin/sleep TIMEOUT=$T/bin/timeout
 export BUILD=$T/odi-build
@@ -310,19 +310,28 @@ rm -f "$T/param/host_link"
 t "status: link unknown without the parameter" "link=unknown" "$(sh "$S" status)"
 echo 1 > "$T/param/host_link"
 
-# ---- a stale lock, its holder dead, is taken over
-mkdir -p "$LOCKDIR"; echo 999999 > "$LOCKDIR/pid"
-out=$(sh "$S" try off 2>&1)
-t "a stale lock is taken over" "trial_started" "$out"
-sh "$S" revert > /dev/null
-mkdir -p "$LOCKDIR"
-out=$(sh "$S" try off 2>&1)
-t "a lock with no pid is stale after the wait" "trial_started" "$out"
-sh "$S" revert > /dev/null
-mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
-out=$(sh "$S" try off 2>&1)
+# ---- the lock: a holder that was killed leaves nothing to take over, and a
+# live one makes the caller give up
+newboot 1
+sh "$S" boot > /dev/null
+hold_lock "$LOCKFILE"
+out=$(LOCK_S=2 sh "$S" try off 2>&1)
 t "a lock held by a live process makes the caller give up, bounded" "busy" "$out"
-rm -rf "$LOCKDIR"
+free_lock "$LOCKFILE"
+out=$(sh "$S" try off 2>&1)
+t "a holder killed with SIGKILL leaves the lock free" "trial_started" "$out"
+sh "$S" revert > /dev/null
+# No directory can be made for the lock once try has run: the trial still
+# ends. timeout in the path is a stub, so the run is ended by the mkdir one.
+newboot 1
+sh "$S" boot > /dev/null
+sh "$S" try off > /dev/null
+mkdir -p "$T/nomkdir"
+printf '#!/bin/sh\necho x >> "%s/mkdirs"\n[ "$(wc -l < "%s/mkdirs")" -lt 50 ] || kill "$PPID"\nexit 1\n' "$T" "$T" > "$T/nomkdir/mkdir"
+chmod +x "$T/nomkdir/mkdir"
+PATH="$T/nomkdir:$PATH" sh "$S" trial-run "$(st trial_id)" 20 > /dev/null 2>&1
+t "no new directory to be had: the trial still ends" "^trial_expired on steady$" "$(st event) $(st running) $(st phase)"
+rm -f "$T/mkdirs"
 
 # ---- the lock is busy when the trial runs out: the expiry waits for it. The
 # sleep stub hands the lock back once the uptime reaches $T/free_at, and runs
@@ -334,10 +343,23 @@ echo "\$1 \$(cat "$T/param/host_autoneg") \$(sed -n 's/^trial_deadline=//p' "$T/
 "$T/bin/sleep" "\$@"
 [ -f "$T/free_at" ] || exit 0
 [ "\$(cut -d. -f1 "$T/uptime")" -ge "\$(cat "$T/free_at")" ] || exit 0
-rm -rf "$LOCKDIR" "$T/free_at"
+kill -9 "\$(cat "$T/holder")" 2>/dev/null
+rm -f "$T/free_at"
+# The holder is gone once its lock can be had.
+n=0; while ! flock -n "$LOCKFILE" true && [ \$n -lt 100 ]; do "$REAL_SLEEP" 0.05; n=\$((n + 1)); done
 [ ! -x "$T/atfree" ] || "$T/atfree"
 EOF
 chmod +x "$T/bin/sleep-lock"
+# take: a live process takes the lock, its pid in $T/holder.
+cat > "$T/take" <<EOF
+#!/bin/sh
+exec 9>&-
+rm -f "$T/held"
+sh -c 'exec 9>>"\$1"; flock -n 9 && : > "\$2"; exec "\$3" 300' _ "$LOCKFILE" "$T/held" "$REAL_SLEEP" > /dev/null 2>&1 &
+echo \$! > "$T/holder"
+n=0; while [ ! -f "$T/held" ] && [ \$n -lt 100 ]; do "$REAL_SLEEP" 0.05; n=\$((n + 1)); done
+EOF
+chmod +x "$T/take"
 # busy_trial WHEN FREE: a trial of 20 s whose lock a live process takes in the
 # window (WHEN = window) or before the apply (start), and frees FREE s later.
 busy_trial() {
@@ -347,10 +369,10 @@ busy_trial() {
 	id=$(st trial_id)
 	up=$(cut -d. -f1 "$T/uptime")
 	if [ "$1" = window ]; then
-		printf '#!/bin/sh\nmkdir -p "%s"; echo %s > "%s/pid"\n' "$LOCKDIR" "$$" "$LOCKDIR" > "$T/hook"; chmod +x "$T/hook"
+		cp "$T/take" "$T/hook"
 		up=$((up + 21))
 	else
-		mkdir -p "$LOCKDIR"; echo $$ > "$LOCKDIR/pid"
+		"$T/take"
 	fi
 	echo $((up + $2)) > "$T/free_at"
 	rm -f "$T/slept"
@@ -359,7 +381,7 @@ busy_trial() {
 setkey ""
 busy_trial window 25
 t "lock busy at the expiry: the trial still ends" "^trial_expired on steady 1$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
-t "  and the lock is free after it" "^free$" "$([ -d "$LOCKDIR" ] && echo held || echo free)"
+t "  and the lock is free after it" "^free$" "$(lock_state "$LOCKFILE")"
 
 # The holder was a confirm: the expiry that waited for it changes nothing.
 printf '#!/bin/sh\nsh "%s" confirm > /dev/null 2>&1\n' "$S" > "$T/atfree"; chmod +x "$T/atfree"
@@ -369,12 +391,12 @@ setkey ""
 
 # The confirm is over, and the next holder has the lock already: the expiry
 # ends without it, and leaves it alone.
-printf '#!/bin/sh\nsh "%s" confirm > /dev/null 2>&1\nmkdir -p "%s"; echo %s > "%s/pid"\n' "$S" "$LOCKDIR" "$$" "$LOCKDIR" > "$T/atfree"
+printf '#!/bin/sh\nsh "%s" confirm > /dev/null 2>&1\n"%s"\n' "$S" "$T/take" > "$T/atfree"
 busy_trial window 25
 rm -f "$T/atfree"
 t "trial over while the lock is busy: the expiry ends" "^trial_confirmed off steady 0$" "$(st event) $(st running) $(st phase) $(cat "$T/param/host_autoneg")"
-t "  and the lock is left to its holder" "^$$\$" "$(cat "$LOCKDIR/pid" 2>/dev/null)"
-rm -rf "$LOCKDIR"
+t "  and the lock is left to its holder" "^held$" "$(lock_state "$LOCKFILE")"
+HOLDER=$(cat "$T/holder"); free_lock "$LOCKFILE"
 setkey ""
 
 # A long holder: no number of tries ends the wait.
