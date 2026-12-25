@@ -333,6 +333,19 @@ PATH="$T/nomkdir:$PATH" sh "$S" trial-run "$(st trial_id)" 20 > /dev/null 2>&1
 t "no new directory to be had: the trial still ends" "^trial_expired on steady$" "$(st event) $(st running) $(st phase)"
 rm -f "$T/mkdirs"
 
+# A child of a bounded command that outlives it (a timeout watcher does, for
+# up to a second) has a copy of fd 9: unlock lets the lock go all the same.
+newboot 1
+sh "$S" boot > /dev/null
+printf '#!/bin/sh\n"%s" 30 > /dev/null 2>&1 &\necho $! > "%s/linger"\n' "$REAL_SLEEP" "$T" > "$T/iohook"
+chmod +x "$T/iohook"
+# The first bounded command under the lock is the write of the trial run.
+sh "$S" try off > /dev/null
+sh "$S" trial-run "$(st trial_id)" 20 > /dev/null 2>&1
+t "a child still holds the descriptor" "^alive$" "$(kill -0 "$(cat "$T/linger")" 2>/dev/null && echo alive)"
+t "  and the lock is free all the same" "^free$" "$(lock_state "$LOCKFILE")"
+kill "$(cat "$T/linger")" 2>/dev/null
+
 # ---- the lock is busy when the trial runs out: the expiry waits for it. The
 # sleep stub hands the lock back once the uptime reaches $T/free_at, and runs
 # $T/atfree then, if there is one. $T/slept has each sleep with the port

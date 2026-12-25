@@ -48,6 +48,8 @@ EOF
 cat > "$T/bin/apply" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/apply.log"
+# fd 9 is the state lock: the watcher, and so apply.sh, must not have it.
+if (: >&9) 2>/dev/null; then : > "$T/apply.fd9"; fi
 n=\$(( \$(cat "$T/seq" 2>/dev/null || echo 0) + 1 )); echo \$n > "$T/seq"
 if [ "\$2" = --revert ]; then [ -f "$T/revert-fails" ] && exit 1; set -- identity ok 0
 else [ -f "$T/delay" ] && sleep "\$(cat "$T/delay")"; set -- \$(cat "$T/next"); fi
@@ -56,6 +58,8 @@ printf 'id=1.%s\nstate=done\nchanged=%s\naction=reregister\nresult=%s\nrefusals=
 EOF
 cat > "$T/bin/omcli" <<EOF
 #!/bin/sh
+# A child that outlives the call, with whatever descriptors it was given.
+if [ -f "$T/linger-next" ]; then rm -f "$T/linger-next"; sleep 30 > /dev/null 2>&1 & echo \$! > "$T/linger"; fi
 case \$1 in
 state) cat "$T/omcli-state" ;;
 conn)  cat "$T/omcli-conn" ;;
@@ -281,6 +285,19 @@ out=$(run status)
 t "status: the phase and the file" "phase=applying" "$out"
 t "status: the RAM file is there" "trial_file=present" "$out"
 n "status: no value" "newsecret" "$out"
+settle
+
+# ---- the lock descriptor: the watcher is started without it, and unlock
+# lets go while a child of a bounded command still has a copy
+t "the watcher and apply.sh hold no lock descriptor" "^absent$" "$([ -f "$T/apply.fd9" ] && echo present || echo absent)"
+fresh
+echo "identity ok 1" > "$T/next"
+echo 2 > "$T/delay"
+: > "$T/linger-next"
+run try LOID=x > /dev/null
+t "a child still holds the descriptor" "^alive$" "$(kill -0 "$(cat "$T/linger")" 2>/dev/null && echo alive)"
+t "  and the lock is free all the same" "^free$" "$(lock_state "$T/lock")"
+kill "$(cat "$T/linger")" 2>/dev/null
 settle
 
 # ---- the lock: a live holder makes the caller give up, a killed one leaves

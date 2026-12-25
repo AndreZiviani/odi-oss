@@ -83,6 +83,8 @@ EOF
 cat > "$T/bin/setsid" <<EOF
 #!/bin/sh
 shift 2
+# fd 9 is the state lock: what is spawned must not have it.
+if (: >&9) 2>/dev/null; then echo "\$*" >> "$T/spawned.fd9"; fi
 echo "\$*" >> "$T/spawned"
 EOF
 # sleep N: N seconds pass. A hook, when present, runs once inside a sleep
@@ -327,6 +329,7 @@ t "revert: reported" "event=trial_reverted .*reverted on request" "$(cat "$T/rev
 t "revert: the answer left before anything moved" "^$NEW$" "$(snap br0)"
 _i=0; while ! grep -q '^settle ' "$T/spawned" 2>/dev/null && [ "$_i" -lt 100 ]; do /bin/sleep 0.05; _i=$((_i + 1)); done
 t "revert: the move back is spawned" "^settle trial_reverted reverted on request$" "$(grep '^settle ' "$T/spawned")"
+t "revert: the spawned move back holds no lock descriptor" "^$" "$(cat "$T/spawned.fd9" 2>/dev/null)"
 t "revert: the trial file is gone at once" "^absent$" "$([ -e "$TRIAL" ] && echo present || echo absent)"
 t "revert: state steady, nothing stored" "^steady trial_reverted 192.168.0.1$" "$(st phase) $(st event) $(key LAN_IP_ADDR)"
 t "revert: the event says the move is under way, not done" "reverted on request: moving back to 192\.168\.0\.1 in a second" "$(st message)"
