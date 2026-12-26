@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Docs: why a program with a thread pointer dies on this chip: the core has a
+  store at the `rdhwr` opcode. `docs/KERNEL.md` said the cause was unknown.
+
 ## v1.24.0 (2026-12-25)
 
 - Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256
