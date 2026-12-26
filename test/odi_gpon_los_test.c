@@ -486,6 +486,12 @@ static void test_no_grants_leaves_o7_and_o1_alone(void)
 	odi_gpon_fsm_handle_event(&fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_NO_GRANTS, NULL);
 	CHECK(fsm.state == ODI_GPON_STATE_O7, "the event itself does nothing in O7");
 
+	/* A Deactivate_ONU-ID acts in O4 and O6 too; this event in O5 only. */
+	boot_to_o5(&fsm);
+	odi_gpon_fsm_handle_event(&fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_LOS, NULL);
+	odi_gpon_fsm_handle_event(&fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_NO_GRANTS, NULL);
+	CHECK(fsm.state == ODI_GPON_STATE_O6 && fsm.onu_id == ONU_ID, "the event does nothing in O6");
+
 	boot_to_o5(&fsm);
 	odi_gpon_verb_deactivate(&fsm);
 	odi_gpon_ctr_note_transition(&ctr, ODI_GPON_STATE_O5, ODI_GPON_STATE_O1);

@@ -736,6 +736,16 @@ static void test_no_grants_wait_doubles(void)
 	for (i = 0; i < 31U; i++)
 		(void)gr_tick(O5, 0U, GRANTED);
 	CHECK(gr_seconds_to_loss(2000U) == 30U, "a served O5 brings the first wait back");
+
+	/* Not two half-served ones: the 30 s of grants are of one stay. */
+	gr_rerange();
+	for (i = 0; i < 20U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 60U, "20 s of grants, first stay");
+	gr_rerange();
+	for (i = 0; i < 20U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 120U, "20 s and 20 s in two stays are not 30 s in one");
 }
 
 static void test_one_grant_restarts_the_wait(void)
@@ -796,6 +806,12 @@ static void test_no_grants_only_counts_a_working_o5(void)
 	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
 	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
 	CHECK(gr_seconds_to_loss(100U) == 30U, "a new O5 gets the whole wait");
+
+	/* The sample that finds O5 also covers the time before it. */
+	gr_start();
+	(void)gr_tick(O4, 0U, 0U);
+	odi_gpon_ctr_note_transition(&c, O4, O5);
+	CHECK(gr_seconds_to_loss(100U) == 31U, "the first sample in O5 adds no time");
 }
 
 /* The test hook: a served line looks like one without grants until the next
