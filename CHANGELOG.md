@@ -5,8 +5,9 @@ listed here.
 
 ## Unreleased
 
-- Docs: why a program with a thread pointer dies on this chip: the core has a
-  store at the `rdhwr` opcode. `docs/KERNEL.md` said the cause was unknown.
+- Docs: why a program that reads the thread pointer dies on this chip: by
+  another open implementation's measurements, the core has a store at the
+  `rdhwr` opcode. `docs/KERNEL.md` said the cause had not been investigated.
 
 ## v1.24.0 (2026-12-25)
 
