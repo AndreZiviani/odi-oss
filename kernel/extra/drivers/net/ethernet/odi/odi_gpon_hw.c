@@ -399,7 +399,8 @@ static void hw_apply_eqd(uint32_t eqd_bits)
  * guard 32 bits, no type 1/2 preamble, Extended_Burst_Length 0x29/0x12 gave
  * USF_BURST_HDR_SETUP.LENGTH 0x30 (pre-ranged) and 0x19 (ranged) = count + 4 + 3; the other
  * OLT pre-ranged count gave 0x39. Before any Extended_Burst_Length the
- * length is 0x0c on both.
+ * length is 0x0c on both. Under 12 bytes the delimiter moves up so that it
+ * still ends the burst, with at least one pattern byte ahead of it.
  *
  * Without an Extended_Burst_Length the length is 12 bytes before and after
  * ranging: the 96-bit total overhead G.984.3 9.2.3.20 refers to (G.984.2
@@ -417,17 +418,22 @@ static void hw_apply_eqd(uint32_t eqd_bits)
 static void hw_write_boh(uint32_t len)
 {
 	uint32_t boh_cfg = 0;
+	unsigned int pre = 9U;	/* pattern bytes ahead of the delimiter */
 	unsigned int i;
 
 	if (len > ODI_GPON_HW_BOH_LEN_MAX)
 		len = ODI_GPON_HW_BOH_LEN_MAX;
-	boh_cfg = ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_SET(boh_cfg, 8U);
+	if (len < 4U)
+		len = 4U;
+	if (len < 12U)
+		pre = len - 3U;
+	boh_cfg = ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_SET(boh_cfg, pre - 1U);
 	boh_cfg = ODI_GPON_USF_BURST_HDR_SETUP_LENGTH_SET(boh_cfg, len);
 	odi_reg_write(ODI_GPON_USF_BURST_HDR_SETUP_OFF, boh_cfg);
-	for (i = 0; i < 9U; i++)
+	for (i = 0; i < pre; i++)
 		odi_reg_write(ODI_GPON_USF_BURST_HDR_BYTE(i), odi_gpon_hw.boh_pattern);
 	for (i = 0; i < 3U; i++)
-		odi_reg_write(ODI_GPON_USF_BURST_HDR_BYTE(9U + i), odi_gpon_hw.boh_delimiter[i]);
+		odi_reg_write(ODI_GPON_USF_BURST_HDR_BYTE(pre + i), odi_gpon_hw.boh_delimiter[i]);
 }
 
 /* The burst overhead an Extended_Burst_Length count makes: the fixed bytes

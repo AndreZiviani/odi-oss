@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- kernel: a burst header shorter than 12 bytes now ends with its delimiter.
+  The delimiter was written past the end of such a header. This only matters
+  on an OLT that asks for a very short preamble, and none is known. Headers
+  of 12 bytes or more are written as before.
+
 ## v1.24.0 (2026-12-25)
 
 - Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256
