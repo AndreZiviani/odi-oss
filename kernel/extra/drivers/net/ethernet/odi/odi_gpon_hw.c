@@ -400,7 +400,9 @@ static void hw_apply_eqd(uint32_t eqd_bits)
  * USF_BURST_HDR_SETUP.LENGTH 0x30 (pre-ranged) and 0x19 (ranged) = count + 4 + 3; the other
  * OLT pre-ranged count gave 0x39. Before any Extended_Burst_Length the
  * length is 0x0c on both. Under 12 bytes the delimiter moves up so that it
- * still ends the burst, with at least one pattern byte ahead of it.
+ * still ends the burst, with at least one pattern byte ahead of it. That the
+ * MAC sends only the first LENGTH bytes there is assumed, not measured: no
+ * line of ours asks for so short a header.
  *
  * Without an Extended_Burst_Length the length is 12 bytes before and after
  * ranging: the 96-bit total overhead G.984.3 9.2.3.20 refers to (G.984.2

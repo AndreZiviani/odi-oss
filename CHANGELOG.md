@@ -8,7 +8,8 @@ listed here.
 - kernel: a burst header shorter than 12 bytes now ends with its delimiter.
   The delimiter was written past the end of such a header. This only matters
   on an OLT that asks for a very short preamble, and none is known. Headers
-  of 12 bytes or more are written as before.
+  of 12 bytes or more are written as before. The short case has not been
+  tried on a line.
 
 ## v1.24.0 (2026-12-25)
 
