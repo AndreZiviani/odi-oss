@@ -232,14 +232,14 @@ executing rather than trapping). `/proc/cpuinfo` does not list `ll/sc` among the
 is read with `rdhwr $3,$29` (hardware register 29, `ULR`). On our kernel it
 does not work: a user-mode `rdhwr $3,$29` on 6.18.57 dies with SIGSEGV at the
 instruction itself (`BadVA 00000000`, `epc` the `rdhwr`; measured on a stick,
-2026-10-20) instead of returning a thread pointer. The core
-is why, not our kernel, by another open implementation's measurements: it has
-a store at that opcode, so the instruction writes `$3` to the address in the
-base register, which `rdhwr` encodes as 0, and a kernel gets no reserved
-instruction to emulate. A kernel could still catch it in the page fault path;
-ours does not, because nothing here needs it. So nothing that
-needs `__thread`, C11 `thread_local` or NPTL can run here, since compiled TLS
-access starts with that instruction. The userland is single-threaded or uses
+2026-10-20) instead of returning a thread pointer. The core is why, not our
+kernel, by another open implementation's measurements: it has a store at that
+opcode, so the instruction writes `$3` to the address in the base register,
+which `rdhwr` encodes as 0, and a kernel gets no reserved instruction to
+emulate. A kernel could still catch it in the page fault path; ours does not,
+because nothing here needs it. So nothing that needs `__thread`, C11
+`thread_local` or NPTL can run here, since compiled TLS access starts with that
+instruction. The userland is single-threaded or uses
 processes, and the freestanding tools have no thread library at all.
 
 **The first KiB of the kernel image is an empty exception-vector area, which
