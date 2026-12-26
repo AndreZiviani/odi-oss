@@ -113,7 +113,7 @@ int main(void)
 	{
 		static const char *const gpon_verbs[] = {
 			"gpondrv", "gpondev", "gponsn", "gponpw", "gpondg", "gponkeep", "gponhold",
-			"gponact", "gpondeact", "gponstat",
+			"gponsim", "gponact", "gpondeact", "gponstat",
 		};
 		unsigned int i;
 

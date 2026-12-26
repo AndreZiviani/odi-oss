@@ -11,6 +11,22 @@ listed here.
   of 12 bytes or more are written as before. The short case has not been
   tried on a line.
 
+- Docs: why a program that reads the thread pointer dies on this chip: by
+  another open implementation's measurements, the core has a store at the
+  `rdhwr` opcode. `docs/KERNEL.md` said the cause had not been investigated.
+
+- gpon: an ONU in O5 that the OLT no longer grants upstream time goes back to
+  O2 to be ranged again, after 30 s with the light on and no accepted
+  allocation (`cause=no_grants` on the `event=onu_state` line). The OLT can
+  drop an ONU without the ONU seeing the Deactivate_ONU-ID, and that O5 then
+  lasted until a reboot, a fibre pull or a re-registration by hand. Each time
+  in a row doubles the wait, up to 16 minutes; 30 s of grants in one O5 bring
+  it back to 30 s. O7 is left alone. This is a robustness addition, G.984.3 has
+  no such timer. The test hook `gponsim no_grants` in `/proc/odi_init` makes a
+  served line go through it (`docs/TOOLS.md`, "O5 without grants"). Run on a
+  stick with that hook, twice in a row: O5 left after 31 s and 62 s, O5 again
+  2 to 3 s later with the same provisioning. No OLT was seen to stop granting.
+
 ## v1.24.0 (2026-12-25)
 
 - Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256

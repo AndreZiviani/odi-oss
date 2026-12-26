@@ -2468,7 +2468,31 @@ has the register and field of each, and `test/fixtures/odi_gpon_ctr_counters.txt
 a whole file (`odi_gpon_ctr_status.txt` is the sampler lines of `status`). `ds_bwmap_accepted` is the one to watch for a stuck ONU:
 on ISP2 it runs about 2,070 a second when served, stops when the OLT has
 deregistered the ONU that still says O5, and runs about nine times faster
-when the Alloc-ID table holds rows the OLT never assigned.
+when the Alloc-ID table holds rows the OLT never assigned. The rate is the
+OLT's choice (from about 1,250 to 48,000 a second, averaged over the time in
+O5, on the lines seen so far); only 0 means trouble.
+
+**O5 without grants.** The driver acts on that 0. After 30 s in O5 without
+one accepted allocation, LOS and LOF clear, it does what a Deactivate_ONU-ID
+does: the ONU-ID, the Alloc-IDs and the OMCC port are given up, the ONU goes
+to O2 and the OLT can range it again (`cause=no_grants`, below). Before, such
+an O5 lasted until a reboot, a fibre pull or a re-registration by hand. This
+is a robustness addition: G.984.3 has no timer for it. An OLT that serves an ONU cannot leave it
+without grants for that long, as the ONU answers OMCI and PLOAM, and is
+supervised, only in bursts the OLT grants.
+
+The wait doubles each time in a row (30 s, 60 s, up to 16 minutes), so an OLT
+that ranges the ONU and never serves it is not asked again every half
+minute. It is 30 s again once the OLT has granted for 30 s in one O5. In O2
+the ONU only waits, however long the OLT is away. A second in which the MAC
+does not answer (not clocked) is not counted, and O7 and an ONU stopped with
+`gpondeact` are left alone.
+
+`echo "gponsim no_grants" > /proc/odi_init` is the test hook: in O5 (`-EBUSY`
+in any other state) the driver takes every sample as one without grants until
+the next state change, so a served line goes through the wait, O2 and a new
+ranging. The totals in `counters` stay true. **It takes the line down** for as
+long as the OLT needs to range and provision the ONU again.
 
 In `flows`, one line per flow, in index order, downstream then upstream:
 
@@ -2587,6 +2611,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `popup` | olt | POPUP: O6 back to O5 (directed), or to O4 (broadcast) to be ranged again from the pre-assigned delay |
 | `to1_expired` | timer | O3 or O4 to O2: the OLT did not finish ranging within TO1 (10 s from entering O3) |
 | `to2_expired` | timer | O6 to O1: no POPUP within TO2 (100 ms); the ONU-ID and every Alloc-ID and OMCC row go, and it ranges again once the light is back |
+| `no_grants` | timer | O5 to O2: the light is there but the OLT granted this ONU no upstream time for 30 s, or longer when it happens again ("O5 without grants" above); what the ONU held goes as on `deactivate_onu_id`, and the OLT ranges it again |
 | `los`, `lof` | line | loss of signal, or of framing alone (G.984.3 Table 10-1, "ONU detects LOS or LOF"): O5 to O6 (TO2 starts), O2, O3 or O4 to O1 |
 | `los_cleared` | line | LOS and LOF both clear: O1 to O2, and the OLT ranges the ONU again; also right after `to2_expired` when the light came back inside the O6 window |
 | `gponact`, `gpondeact` | local | this side: the boot activation, a respawn re-provisioning (`omci-respawn-reprovision.sh`), a re-registration omcid makes on SIGHUP (`apply.sh omci`), or a write to `/proc/odi_init` by hand |
@@ -2608,6 +2633,11 @@ Reading an outage:
   some seconds later, every time, the OLT may not accept the identity: check
   the software version first (`OMCI_SW_VER1`, docs/SETTINGS.md, "The OLT
   identity keys").
+- `event=onu_state from=O5 to=O2 ... cause=no_grants side=timer`: the OLT had
+  dropped this ONU without the ONU seeing a Deactivate_ONU-ID, and the stick
+  asked to be ranged again. Once, with the ranging after it, is an outage
+  that ended by itself. Again and again, the waits getting longer, is an OLT
+  that ranges the ONU and does not serve it: ask the ISP.
 - `event=reload changed=identity ...` from omcid, then `cause=gpondeact
   side=local` and, some seconds later, the OLT ranging the ONU again and
   `event=reload_done result=ok`: `apply.sh omci` re-registered the ONU after an

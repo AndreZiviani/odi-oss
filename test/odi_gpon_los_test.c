@@ -22,7 +22,10 @@
  *     first activation;
  *   - LOF alone, LOM alone, the light back inside the TO2 window,
  *     Deactivate_ONU-ID (the same release), and an ONU this side
- *     deactivated (gpondeact), which the line no longer moves.
+ *     deactivated (gpondeact), which the line no longer moves;
+ *   - an O5 the OLT stopped granting, from the counter sampler
+ *     (odi_gpon_ctr.c) to the same release and a new ranging, and never out
+ *     of O7 or a deactivated O1.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +36,7 @@
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_fsm.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_hw.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_isr.c"
+#include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_ctr.c"
 
 static int failures;
 
@@ -412,6 +416,89 @@ static void test_unwatched_line_only_read(void)
 	CHECK(!smp.fed && fsm.state == ODI_GPON_STATE_O5, "an unwatched line feeds nothing in O5 either");
 }
 
+/* n ticks of the 1 s timer of odi_gpon.c, each with that many allocations
+ * accepted: the sample, and the event when the wait ran out. Returns the
+ * tick of the first event, 0 for none.
+ */
+static unsigned int ctr_ticks(struct odi_gpon_fsm *fsm, struct odi_gpon_ctr *ctr,
+			      unsigned int n, uint32_t grants)
+{
+	static uint32_t now;
+	unsigned int i, first = 0;
+
+	for (i = 1; i <= n; i++) {
+		enum odi_gpon_state prev = fsm->state;
+
+		now += 1000U;
+		poke(ODI_GPON_DSF_BWMAP_OK_OFF, grants);
+		odi_gpon_ctr_sample(ctr, now, fsm->state);
+		if (!odi_gpon_ctr_grants_lost(ctr))
+			continue;
+		odi_gpon_fsm_handle_event(fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_NO_GRANTS, NULL);
+		if (fsm->state != prev)
+			odi_gpon_ctr_note_transition(ctr, prev, fsm->state);
+		if (!first)
+			first = i;
+	}
+	return first;
+}
+
+static void test_no_grants_gives_up_and_reranges(void)
+{
+	struct odi_gpon_fsm fsm;
+	struct odi_gpon_ctr ctr;
+
+	odi_gpon_ctr_reset(&ctr);
+	boot_to_o5(&fsm);
+	CHECK(ctr_ticks(&fsm, &ctr, 100U, 2000U) == 0U, "a served O5 stays");
+	check_active(&fsm, ONU_ID, 5U, "served");
+
+	CHECK(ctr_ticks(&fsm, &ctr, 30U, 0U) == 30U, "no grant for 30 s: the ONU-ID is given up");
+	CHECK(fsm.state == ODI_GPON_STATE_O2 && hw_state() == 2U, "no grants: O2, written to the hardware");
+	CHECK(peek(ODI_SW_MAX_FRAME_LEN_1_OFF) == 0U, "no grants: the PON port link is down");
+	CHECK(fsm.deact_directed == 0U, "no grants: not counted as a refusal of the OLT");
+	check_released(&fsm, "after no grants");
+	CHECK(ctr_ticks(&fsm, &ctr, 5000U, 0U) == 0U && fsm.state == ODI_GPON_STATE_O2,
+	      "O2 waits for the OLT, however long");
+
+	range(&fsm, ONU_ID_2, 2U);
+	odi_gpon_ctr_note_transition(&ctr, ODI_GPON_STATE_O4, ODI_GPON_STATE_O5);
+	check_active(&fsm, ONU_ID_2, 2U, "ranged again after no grants");
+	CHECK(ctr_ticks(&fsm, &ctr, 100U, 2000U) == 0U, "served again: O5 stays");
+}
+
+static void test_no_grants_leaves_o7_and_o1_alone(void)
+{
+	struct odi_gpon_fsm fsm;
+	struct odi_gpon_ctr ctr;
+	struct odi_gpon_ploam disable;
+
+	odi_gpon_ctr_reset(&ctr);
+	boot_to_o5(&fsm);
+	(void)ctr_ticks(&fsm, &ctr, 20U, 0U);
+	memset(&disable, 0, sizeof(disable));
+	disable.content[0] = ODI_GPON_DISABLE_SN_DISABLE;
+	memcpy(&disable.content[1], dummy_sn, sizeof(dummy_sn));
+	ploam(&fsm, ODI_GPON_ONU_ID_BROADCAST, ODI_GPON_DS_DISABLE_SERIAL_NUMBER, disable.content);
+	odi_gpon_ctr_note_transition(&ctr, ODI_GPON_STATE_O5, ODI_GPON_STATE_O7);
+	CHECK(ctr_ticks(&fsm, &ctr, 5000U, 0U) == 0U && fsm.state == ODI_GPON_STATE_O7 && hw_state() == 7U,
+	      "Emergency Stop is the OLT's to end");
+	odi_gpon_fsm_handle_event(&fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_NO_GRANTS, NULL);
+	CHECK(fsm.state == ODI_GPON_STATE_O7, "the event itself does nothing in O7");
+
+	/* A Deactivate_ONU-ID acts in O4 and O6 too; this event in O5 only. */
+	boot_to_o5(&fsm);
+	odi_gpon_fsm_handle_event(&fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_LOS, NULL);
+	odi_gpon_fsm_handle_event(&fsm, odi_gpon_hw_ops(), NULL, ODI_GPON_EVENT_NO_GRANTS, NULL);
+	CHECK(fsm.state == ODI_GPON_STATE_O6 && fsm.onu_id == ONU_ID, "the event does nothing in O6");
+
+	boot_to_o5(&fsm);
+	odi_gpon_verb_deactivate(&fsm);
+	odi_gpon_ctr_note_transition(&ctr, ODI_GPON_STATE_O5, ODI_GPON_STATE_O1);
+	CHECK(ctr_ticks(&fsm, &ctr, 5000U, 0U) == 0U && fsm.state == ODI_GPON_STATE_O1,
+	      "an ONU this side deactivated stays in O1");
+}
+
 int main(void)
 {
 	test_fibre_pull_and_return();
@@ -421,6 +508,8 @@ int main(void)
 	test_popup_resumes();
 	test_deactivate_releases_the_same();
 	test_unwatched_line_only_read();
+	test_no_grants_gives_up_and_reranges();
+	test_no_grants_leaves_o7_and_o1_alone();
 
 	if (failures) {
 		fprintf(stderr, "odi_gpon_los_test: %d failure(s)\n", failures);

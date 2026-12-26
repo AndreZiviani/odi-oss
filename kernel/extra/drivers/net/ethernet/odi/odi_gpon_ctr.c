@@ -252,6 +252,44 @@ static void ctr_signal_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 		ctr_signal_evaluate(c);
 }
 
+/* grants: the allocations accepted since the last sample. A first sample in
+ * O5 is not judged: it also holds what was granted while ranging.
+ */
+static void ctr_grants_account(struct odi_gpon_ctr *c, unsigned int state, uint32_t alarms,
+			       uint32_t grants, uint32_t dt)
+{
+	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 ||
+	    (alarms & (ODI_GPON_DSF_ALARM_STATE_LOS_NOW | ODI_GPON_DSF_ALARM_STATE_LOF_NOW))) {
+		c->no_grant_ms = 0U;
+		return;
+	}
+	/* The time a MAC did not answer is in the dt of the sample after it. */
+	if (dt > ODI_GPON_CTR_PERIOD_MS)
+		dt = ODI_GPON_CTR_PERIOD_MS;
+	if (!grants || c->no_grant_sim) {
+		c->no_grant_ms += dt;
+		return;
+	}
+	c->no_grant_ms = 0U;
+	/* Not at the first grant: an OLT that ranges the ONU, grants for a few
+	 * seconds and stops, every time, would keep the wait at its shortest.
+	 */
+	if (c->granted_ms < ODI_GPON_NO_GRANT_MS)
+		c->granted_ms += dt;
+	else
+		c->no_grant_level = 0U;
+}
+
+int odi_gpon_ctr_grants_lost(struct odi_gpon_ctr *c)
+{
+	if (c->no_grant_ms < (ODI_GPON_NO_GRANT_MS << c->no_grant_level))
+		return 0;
+	c->no_grant_ms = 0U;
+	if (c->no_grant_level < ODI_GPON_NO_GRANT_DOUBLINGS)
+		c->no_grant_level++;
+	return 1;
+}
+
 int odi_gpon_ctr_signal_threshold_set(struct odi_gpon_ctr *c, unsigned int signal,
 				      unsigned int exp)
 {
@@ -271,6 +309,7 @@ void odi_gpon_ctr_sample(struct odi_gpon_ctr *c, uint32_t now_ms, unsigned int s
 	uint32_t dt = started ? now_ms - c->last_ms : 0U;
 	uint32_t alarms = odi_reg_read(ODI_GPON_DSF_ALARM_STATE_OFF);
 	unsigned int i, k;
+	uint32_t grants = 0U;
 	uint32_t sf;
 	int locked;
 
@@ -299,14 +338,18 @@ void odi_gpon_ctr_sample(struct odi_gpon_ctr *c, uint32_t now_ms, unsigned int s
 				c->rei_pending += n;
 			if (f->id == ODI_GPON_CTR_DS_BIP_ERR_BITS && state == ODI_GPON_STATE_O5)
 				c->signal_bits += n;
+			if (f->id == ODI_GPON_CTR_DS_BWMAP_ACCEPTED)
+				grants = n;
 		}
 	}
 
 	odi_gpon_ctr_note_alarms(c, alarms, now_ms);
 	if (c->last_state < ODI_GPON_CTR_STATES)
 		c->state_ms[c->last_state] += dt;
-	if (started)
+	if (started) {
 		ctr_signal_account(c, state, dt);
+		ctr_grants_account(c, state, alarms, grants, dt);
+	}
 
 	sf = ODI_GPON_DSF_SUPERFRAME_COUNT_GET(odi_reg_read(ODI_GPON_DSF_SUPERFRAME_OFF));
 	locked = (alarms & ODI_GPON_DSF_ALARM_STATE_FEC_NOW) &&
@@ -364,6 +407,10 @@ void odi_gpon_ctr_note_transition(struct odi_gpon_ctr *c, unsigned int from, uns
 {
 	if (from < ODI_GPON_CTR_STATES && to < ODI_GPON_CTR_STATES)
 		c->transitions[from][to]++;
+	/* A stay in O5 left and entered again between two samples is a new one. */
+	c->no_grant_ms = 0U;
+	c->granted_ms = 0U;
+	c->no_grant_sim = 0;
 }
 
 /* /proc/odi_gpon/status: the live bits, the alarm and state times. */

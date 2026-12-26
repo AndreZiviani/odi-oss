@@ -221,7 +221,9 @@ Things to know:
 **In the log.** Every change of state is one line with the reason. Over
 ssh, `logread | grep event=onu_state` lists them. `cause=to1_expired` again
 and again means the OLT does not take the stick. `cause=deactivate_onu_id`
-right after O5 means the OLT dropped it. The table of causes is in
+right after O5 means the OLT dropped it. `cause=no_grants` means the OLT
+stopped serving the stick without saying so, and the stick asked to be
+registered again; if it keeps coming back, ask the ISP. The table of causes is in
 ["Link and provisioning events"](../TOOLS.md#link-and-provisioning-events).
 
 **When to open an issue.** The serial number and the password are right
