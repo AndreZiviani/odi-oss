@@ -405,7 +405,8 @@ static inline uint32_t ODI_GPON_USF_LASER_MARGIN_OFF_MARGIN_SET(uint32_t reg, ui
 
 /* USF_BURST_HDR_SETUP: 0x705054 -- burst overhead (G.984.3 BOH) LENGTH,
  * and REPEAT_BYTE: which USF_BURST_HDR_BYTE is repeated to stretch the
- * overhead to that length (believed, not measured; we write 8)
+ * overhead to that length (believed, not measured; we write 8, the last
+ * pattern byte, and less for a header under 12 bytes)
  */
 #define ODI_GPON_USF_BURST_HDR_SETUP_OFF	0x705054U
 static inline uint32_t ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_GET(uint32_t reg)
