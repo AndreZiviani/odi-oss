@@ -205,15 +205,15 @@ int odi_gpon_ctr_signal_threshold_set(struct odi_gpon_ctr *c, unsigned int signa
 				      unsigned int exp);
 
 /* 1 when the OLT has granted this ONU nothing for the whole wait: in O5,
- * LOS and LOF clear, DS_BWMAP_ACCEPTED (the allocations for this ONU's own
- * Alloc-IDs, the default one of the OMCC included) at 0 in every sample. The
+ * LOS and LOF clear, DS_BWMAP_ACCEPTED (the allocations for the Alloc-IDs
+ * this ONU holds, the default one of the OMCC included) at 0 in every sample. The
  * caller then gives the ONU-ID up (ODI_GPON_EVENT_NO_GRANTS); the next wait
  * is twice as long. A sample of a MAC that does not answer adds no time, and
  * a sample adds one period at most, however late it is. Lock held.
  *
  * Not in G.984.3, which has the OLT send Deactivate_ONU-ID and gives the ONU
- * no timer in O5: an ONU that missed that message stays in O5 for good,
- * with the light on and no service.
+ * no timer in O5: an ONU that missed that message stays in O5, with the
+ * light on and no service, until something else moves it.
  */
 int odi_gpon_ctr_grants_lost(struct odi_gpon_ctr *c);
 

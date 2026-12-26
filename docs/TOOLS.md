@@ -2469,13 +2469,14 @@ a whole file (`odi_gpon_ctr_status.txt` is the sampler lines of `status`). `ds_b
 on ISP2 it runs about 2,070 a second when served, stops when the OLT has
 deregistered the ONU that still says O5, and runs about nine times faster
 when the Alloc-ID table holds rows the OLT never assigned. The rate is the
-OLT's choice (about 500 a second on another line); only 0 means trouble.
+OLT's choice (from about 1,250 to 48,000 a second, averaged over the time in
+O5, on the lines seen so far); only 0 means trouble.
 
 **O5 without grants.** The driver acts on that 0. After 30 s in O5 without
 one accepted allocation, LOS and LOF clear, it does what a Deactivate_ONU-ID
 does: the ONU-ID, the Alloc-IDs and the OMCC port are given up, the ONU goes
-to O2 and the OLT can range it again (`cause=no_grants`, below). Before, only
-a reboot or a fibre pull ended such an O5. This is a robustness addition:
+to O2 and the OLT can range it again (`cause=no_grants`, below). Before, such
+an O5 lasted until a reboot, a fibre pull or a re-registration by hand. This is a robustness addition:
 G.984.3 has no timer for it. An OLT that serves an ONU cannot leave it
 without grants for that long, as the ONU answers OMCI and PLOAM, and is
 supervised, only in bursts the OLT grants.

@@ -5,10 +5,11 @@
  * GPON MAC block, against ITU-T G.984.3 clause 10 (activation method; see
  * docs/REFERENCES.md for the edition and how to fetch a local copy).
  * Table 10-1 (clause 10.2.4) is this file's own primary source for every
- * state transition below, cited by clause where it matters. Two things
+ * state transition below, cited by clause where it matters. Three things
  * are this driver's own design, not G.984.3 itself: the switch-fabric
  * link-force-up/down calls (this SoC's own switch fabric is outside the
- * GTC/PLOAM layer the standard covers) and the driver-level ACTIVATE/
+ * GTC/PLOAM layer the standard covers), the way out of an O5 the OLT
+ * stopped granting (ODI_GPON_EVENT_NO_GRANTS), and the driver-level ACTIVATE/
  * DEACTIVATE commands (administrative actions, not G.984.3 protocol
  * events -- DEACTIVATE is implemented as exactly what a Deactivate_ONU-ID
  * PLOAM would do, restricted to the same O4/O5/O6 states the standard
