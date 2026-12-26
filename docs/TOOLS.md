@@ -2476,8 +2476,8 @@ O5, on the lines seen so far); only 0 means trouble.
 one accepted allocation, LOS and LOF clear, it does what a Deactivate_ONU-ID
 does: the ONU-ID, the Alloc-IDs and the OMCC port are given up, the ONU goes
 to O2 and the OLT can range it again (`cause=no_grants`, below). Before, such
-an O5 lasted until a reboot, a fibre pull or a re-registration by hand. This is a robustness addition:
-G.984.3 has no timer for it. An OLT that serves an ONU cannot leave it
+an O5 lasted until a reboot, a fibre pull or a re-registration by hand. This
+is a robustness addition: G.984.3 has no timer for it. An OLT that serves an ONU cannot leave it
 without grants for that long, as the ONU answers OMCI and PLOAM, and is
 supervised, only in bursts the OLT grants.
 

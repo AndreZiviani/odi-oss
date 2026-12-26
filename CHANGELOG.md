@@ -13,8 +13,9 @@ listed here.
   in a row doubles the wait, up to 16 minutes; 30 s of grants in one O5 bring
   it back to 30 s. O7 is left alone. This is a robustness addition, G.984.3 has
   no such timer. The test hook `gponsim no_grants` in `/proc/odi_init` makes a
-  served line go through it (`docs/TOOLS.md`, "O5 without grants"). Not yet run
-  on a stick.
+  served line go through it (`docs/TOOLS.md`, "O5 without grants"). Run on a
+  stick with that hook, twice in a row: O5 left after 31 s and 62 s, O5 again
+  2 to 3 s later with the same provisioning. No OLT was seen to stop granting.
 
 ## v1.24.0 (2026-12-25)
 
