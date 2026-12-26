@@ -114,6 +114,12 @@ when TO2 runs out, and back to O2 when the light returns), so the OLT ranges
 the stick again instead of finding it still in O5. `docs/TOOLS.md`, "Link and
 provisioning events"; `test/odi_gpon_los_test.c`.
 
+**An O5 the OLT abandoned is left.** An OLT can drop the stick without the
+stick seeing the message, and it then sat in O5, registered by its own
+account, until a reboot. After 30 s with no upstream time granted it now goes
+back to O2 to be ranged again, waiting longer each time it happens in a row.
+`docs/TOOLS.md`, "O5 without grants"; `test/odi_gpon_ctr_test.c`.
+
 **The GPON tables are cleaned at every boot.** The GEM-port and Alloc-ID
 CAMs, the flow-type words and the downstream multicast filter come up full
 of garbage after a power cut. The boot waits for the MAC reset, clears every

@@ -60,6 +60,10 @@ enum odi_gpon_event {
 	ODI_GPON_EVENT_TO2_EXPIRE,	/* the O6 popup-window timer expired (G.984.3 clause 10.2.1) */
 	ODI_GPON_EVENT_LOS,		/* LOS or LOF detected (odi_gpon_fsm_line_event()) */
 	ODI_GPON_EVENT_LOS_CLEAR,	/* LOS and LOF both clear again */
+	ODI_GPON_EVENT_NO_GRANTS,	/* the OLT stopped granting an ONU in O5
+					 * (odi_gpon_ctr_grants_lost()): a Deactivate_ONU-ID
+					 * taken as sent; O5 only, not a G.984.3 event
+					 */
 };
 
 /* Every side effect the FSM can produce, as calls into this ops table.
@@ -82,7 +86,8 @@ struct odi_gpon_fsm_ops {
 	 * ODI_GPON_ONU_ID_BROADCAST discards the ID held: every state
 	 * change that gives up an assigned ONU-ID writes it (activate,
 	 * Deactivate_ONU-ID, Disable_Serial_Number, TO1 in O4, LOS/LOF in
-	 * O4, TO2), and the leaf releases what was tied to that ID.
+	 * O4, TO2, no grants in O5), and the leaf releases what was tied to
+	 * that ID.
 	 */
 	void (*set_onu_id)(void *ctx, uint8_t onu_id);
 
@@ -251,7 +256,8 @@ void odi_gpon_fsm_handle_event(struct odi_gpon_fsm *fsm, const struct odi_gpon_f
  *   olt    a downstream PLOAM message (Deactivate_ONU-ID, Disable_Serial_
  *          Number, Upstream_Overhead, ...)
  *   timer  TO1 or TO2 expired: the OLT stopped ranging this ONU, or the
- *          POPUP window closed without a POPUP message
+ *          POPUP window closed without a POPUP message; or the wait for a
+ *          grant in O5 ran out
  *   line   loss of signal or of framing (LOS, LOF), or its clearing
  *   local  a driver command from this side (gponact, gpondeact)
  *

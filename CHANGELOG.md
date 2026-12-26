@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- gpon: an ONU in O5 that the OLT no longer grants upstream time goes back to
+  O2 to be ranged again, after 30 s with the light on and no accepted
+  allocation (`cause=no_grants` on the `event=onu_state` line). The OLT can
+  drop an ONU without the ONU seeing the Deactivate_ONU-ID, and only a reboot
+  or a fibre pull ended that O5. Each time in a row doubles the wait, up to 16
+  minutes; 30 s of grants in one O5 bring it back to 30 s. O7 is left alone.
+  This is a robustness addition, G.984.3 has no such timer. The test hook
+  `gponsim no_grants` in `/proc/odi_init` makes a served line go through it
+  (`docs/TOOLS.md`, "O5 without grants"). Not yet run on a stick.
+
 ## v1.24.0 (2026-12-25)
 
 - Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256

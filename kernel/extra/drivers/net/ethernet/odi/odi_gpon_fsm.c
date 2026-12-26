@@ -210,7 +210,8 @@ static void odi_gpon_fsm_do_activate(struct odi_gpon_fsm *fsm, const struct odi_
  * MAC own, see odi_gpon_fsm_do_los()) and
  * Table 10-1's own Deactivate row (defined only from Ranging/Operation/POPUP
  * -- O2/O3/O1/O7 are dashes, a no-op). Shared by the PLOAM handler and
- * the ODI_GPON_EVENT_DEACTIVATE driver command.
+ * the ODI_GPON_EVENT_DEACTIVATE driver command, and in O5 by
+ * ODI_GPON_EVENT_NO_GRANTS.
  */
 static void odi_gpon_fsm_apply_deactivate(struct odi_gpon_fsm *fsm,
 					   const struct odi_gpon_fsm_ops *ops, void *ctx)
@@ -637,6 +638,10 @@ void odi_gpon_fsm_cause(enum odi_gpon_event event, const struct odi_gpon_ploam *
 		out->name = "to2_expired";
 		out->side = "timer";
 		break;
+	case ODI_GPON_EVENT_NO_GRANTS:
+		out->name = "no_grants";
+		out->side = "timer";
+		break;
 	case ODI_GPON_EVENT_LOS:
 		out->name = "los";
 		out->side = "line";
@@ -697,6 +702,13 @@ void odi_gpon_fsm_handle_event(struct odi_gpon_fsm *fsm, const struct odi_gpon_f
 		break;
 	case ODI_GPON_EVENT_LOS_CLEAR:
 		odi_gpon_fsm_do_los_clear(fsm, ops, ctx);
+		break;
+	case ODI_GPON_EVENT_NO_GRANTS:
+		/* The OLT gave this ONU up and the Deactivate_ONU-ID that says
+		 * so was not received: do what it does.
+		 */
+		if (fsm->state == ODI_GPON_STATE_O5)
+			odi_gpon_fsm_apply_deactivate(fsm, ops, ctx);
 		break;
 	case ODI_GPON_EVENT_PLOAM_RX:
 		odi_gpon_fsm_do_ploam_rx(fsm, ops, ctx, msg);

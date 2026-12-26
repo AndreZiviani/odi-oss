@@ -12,7 +12,9 @@
  * per register per sample, so no packed field loses its neighbour's count;
  * the 16-bit and 8-bit field split; saturation; the REI count, gathered in
  * O5 only and clamped; the alarm events and times, including a wrapping
- * millisecond clock; the time per ONU state and the transition counts; and
+ * millisecond clock; the time per ONU state and the transition counts; the
+ * wait for a grant in O5 (what counts as time without one, the doubling, its
+ * cap and its reset); and
  * the /proc/odi_gpon/status and /proc/odi_gpon/counters lines, against
  * test/fixtures/odi_gpon_ctr_status.txt and odi_gpon_ctr_counters.txt
  * (UPDATE=1 rewrites them; metricsd's own tests read the same lines).
@@ -663,6 +665,158 @@ static void test_dark_mac_adds_nothing(void)
 	CHECK(c.alarm_events[0] == 0 && c.alarm_events[1] == 0, "a dark MAC is not a LOS or LOF event");
 }
 
+/* ---- the O5 without grants -------------------------------------------- */
+
+#define GRANTED		2000U	/* allocations accepted in a second */
+
+static uint32_t gr_now;
+
+static void gr_start(void)
+{
+	start();
+	gr_now = 1000U;
+}
+
+/* One tick of the 1 s timer of odi_gpon.c: the sample, then the question. */
+static int gr_tick(unsigned int state, uint32_t alarms, uint32_t grants)
+{
+	gr_now += 1000U;
+	alarm_state = alarms;
+	DSF(ODI_GPON_DSF_BWMAP_OK_OFF) = grants;
+	odi_gpon_ctr_sample(&c, gr_now, state);
+	return odi_gpon_ctr_grants_lost(&c);
+}
+
+/* Seconds in O5 without a grant until the ONU is given up, 0 for not within
+ * max.
+ */
+static unsigned int gr_seconds_to_loss(unsigned int max)
+{
+	unsigned int s;
+
+	for (s = 1; s <= max; s++)
+		if (gr_tick(O5, 0U, 0U))
+			return s;
+	return 0;
+}
+
+/* Given up, ranged again, and the first sample of the new O5, which still
+ * holds the grants of the ranging.
+ */
+static void gr_rerange(void)
+{
+	odi_gpon_ctr_note_transition(&c, O5, O2);
+	(void)gr_tick(O2, 0U, 0U);
+	odi_gpon_ctr_note_transition(&c, O4, O5);
+	CHECK(gr_tick(O5, 0U, 3U) == 0, "the first sample in O5 does not give the ONU up");
+}
+
+static void test_no_grants_wait_doubles(void)
+{
+	static const unsigned int want[] = { 30, 60, 120, 240, 480, 960, 960, 960 };
+	unsigned int i, s;
+	char what[80];
+
+	gr_start();
+	for (i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+		s = gr_seconds_to_loss(2000U);
+		snprintf(what, sizeof(what), "loss %u after %u s, not %u", i + 1U, want[i], s);
+		CHECK(s == want[i], what);
+		CHECK(gr_tick(O5, 0U, 0U) == 0, "one answer per wait");
+		gr_rerange();
+	}
+
+	/* A few seconds of grants after each ranging leave the wait long. */
+	for (i = 0; i < 20U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 960U, "20 s of grants do not shorten the wait");
+	gr_rerange();
+
+	/* A line that is served again does. */
+	for (i = 0; i < 31U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 30U, "a served O5 brings the first wait back");
+}
+
+static void test_one_grant_restarts_the_wait(void)
+{
+	unsigned int i;
+
+	gr_start();
+	for (i = 0; i < 600U; i++)
+		CHECK(gr_tick(O5, 0U, i % 29U == 28U ? 1U : 0U) == 0,
+		      "one allocation in 29 s keeps O5");
+
+	/* Taken by the sample of the REI timer: the 1 s one then reads 0. */
+	gr_start();
+	for (i = 0; i < 600U; i++) {
+		if (i % 10U == 9U) {
+			DSF(ODI_GPON_DSF_BWMAP_OK_OFF) = GRANTED;
+			odi_gpon_ctr_sample(&c, gr_now + 400U, O5);
+		}
+		CHECK(gr_tick(O5, 0U, 0U) == 0, "a grant read by the other sample counts");
+	}
+
+	/* A full counter is a grant, not a missing one. */
+	gr_start();
+	for (i = 0; i < 100U; i++)
+		CHECK(gr_tick(O5, 0U, 0xffffffffU) == 0, "all ones is not zero");
+}
+
+static void test_no_grants_only_counts_a_working_o5(void)
+{
+	static const unsigned int other[] = { O1, O2, O3, O4, ODI_GPON_STATE_O6, ODI_GPON_STATE_O7 };
+	unsigned int i, k;
+
+	for (k = 0; k < sizeof(other) / sizeof(other[0]); k++) {
+		gr_start();
+		for (i = 0; i < 2000U; i++)
+			CHECK(gr_tick(other[k], 0U, 0U) == 0, "outside O5 nothing is given up");
+	}
+
+	gr_start();
+	for (i = 0; i < 100U; i++)
+		CHECK(gr_tick(O5, ODI_GPON_DSF_ALARM_STATE_LOS_NOW, 0U) == 0, "not with LOS");
+	for (i = 0; i < 100U; i++)
+		CHECK(gr_tick(O5, ODI_GPON_DSF_ALARM_STATE_LOF_NOW, 0U) == 0, "not with LOF");
+	CHECK(gr_seconds_to_loss(100U) == 30U, "the whole wait after the alarm");
+
+	/* An hour of a MAC that does not answer adds one period at most. */
+	gr_start();
+	for (i = 0; i < 10U; i++)
+		(void)gr_tick(O5, 0U, 0U);
+	for (i = 0; i < 3600U; i++)
+		CHECK(gr_tick(O5, ODI_GPON_NO_RESPONSE, 0U) == 0, "not while the MAC is silent");
+	CHECK(gr_seconds_to_loss(100U) == 20U, "the silent time is not in the wait");
+
+	/* O5 left and entered again between two samples. */
+	gr_start();
+	for (i = 0; i < 25U; i++)
+		(void)gr_tick(O5, 0U, 0U);
+	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
+	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
+	CHECK(gr_seconds_to_loss(100U) == 30U, "a new O5 gets the whole wait");
+}
+
+/* The test hook: a served line looks like one without grants until the next
+ * transition; the counter total keeps counting.
+ */
+static void test_no_grants_sim(void)
+{
+	unsigned int i;
+
+	gr_start();
+	for (i = 0; i < 40U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	c.no_grant_sim = 1;
+	for (i = 1; i < 30U; i++)
+		CHECK(gr_tick(O5, 0U, GRANTED) == 0, "sim: the wait runs");
+	CHECK(gr_tick(O5, 0U, GRANTED) == 1, "sim: given up after 30 s");
+	CHECK(c.total[ODI_GPON_CTR_DS_BWMAP_ACCEPTED] == 70ULL * GRANTED, "sim: the total is real");
+	odi_gpon_ctr_note_transition(&c, O5, O2);
+	CHECK(c.no_grant_sim == 0, "the transition ends the hook");
+}
+
 int main(int argc, char **argv)
 {
 	test_table();
@@ -679,6 +833,10 @@ int main(int argc, char **argv)
 	test_states();
 	test_fec_total_cw();
 	test_dark_mac_adds_nothing();
+	test_no_grants_wait_doubles();
+	test_one_grant_restarts_the_wait();
+	test_no_grants_only_counts_a_working_o5();
+	test_no_grants_sim();
 	test_show_before_first_sample();
 	test_show_golden(argc > 1 ? argv[1] : "test/fixtures");
 

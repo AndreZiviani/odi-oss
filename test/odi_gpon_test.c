@@ -1366,6 +1366,7 @@ static void test_transition_causes(void)
 	check_cause(ODI_GPON_EVENT_DEACTIVATE, NULL, "deactivate", "local", "deactivate is local");
 	check_cause(ODI_GPON_EVENT_TO1_EXPIRE, NULL, "to1_expired", "timer", "TO1 is a timer");
 	check_cause(ODI_GPON_EVENT_TO2_EXPIRE, NULL, "to2_expired", "timer", "TO2 is a timer");
+	check_cause(ODI_GPON_EVENT_NO_GRANTS, NULL, "no_grants", "timer", "no grants is a timer");
 	check_cause(ODI_GPON_EVENT_LOS, NULL, "los", "line", "LOS is the line");
 	check_cause(ODI_GPON_EVENT_LOS_CLEAR, NULL, "los_cleared", "line", "LOS clear is the line");
 	check_cause(ODI_GPON_EVENT_PLOAM_RX, NULL, "ploam_unknown", "olt",
