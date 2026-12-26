@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: why a program that reads the thread pointer dies on this chip: by
+  another open implementation's measurements, the core has a store at the
+  `rdhwr` opcode. `docs/KERNEL.md` said the cause had not been investigated.
+
 - gpon: an ONU in O5 that the OLT no longer grants upstream time goes back to
   O2 to be ranged again, after 30 s with the light on and no accepted
   allocation (`cause=no_grants` on the `event=onu_state` line). The OLT can
