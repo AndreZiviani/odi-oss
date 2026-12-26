@@ -439,9 +439,10 @@ static void hw_write_boh(uint32_t len)
 /* The burst overhead an Extended_Burst_Length count makes: the fixed bytes
  * plus the type 3 preamble, at most 128 bytes in all (G.984.3 9.2.3.20 note
  * 2, "the maximum length of the entire burst mode overhead is 128 bytes").
- * No lower bound is applied: the count is the OLT's to choose and the
+ * No lower bound is applied here: the count is the OLT's to choose and the
  * standard sets none, only that the OLT makes the total a whole number of
  * bytes; the 12 bytes of the no-message default are not a floor on it.
+ * hw_write_boh() raises a total of 3, the delimiter alone, to 4.
  */
 #define ODI_GPON_HW_BOH_LEN_EXT_MAX	128U
 
