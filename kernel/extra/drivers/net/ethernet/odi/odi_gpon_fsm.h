@@ -5,10 +5,11 @@
  * GPON MAC block, against ITU-T G.984.3 clause 10 (activation method; see
  * docs/REFERENCES.md for the edition and how to fetch a local copy).
  * Table 10-1 (clause 10.2.4) is this file's own primary source for every
- * state transition below, cited by clause where it matters. Two things
+ * state transition below, cited by clause where it matters. Three things
  * are this driver's own design, not G.984.3 itself: the switch-fabric
  * link-force-up/down calls (this SoC's own switch fabric is outside the
- * GTC/PLOAM layer the standard covers) and the driver-level ACTIVATE/
+ * GTC/PLOAM layer the standard covers), the way out of an O5 the OLT
+ * stopped granting (ODI_GPON_EVENT_NO_GRANTS), and the driver-level ACTIVATE/
  * DEACTIVATE commands (administrative actions, not G.984.3 protocol
  * events -- DEACTIVATE is implemented as exactly what a Deactivate_ONU-ID
  * PLOAM would do, restricted to the same O4/O5/O6 states the standard
@@ -60,6 +61,10 @@ enum odi_gpon_event {
 	ODI_GPON_EVENT_TO2_EXPIRE,	/* the O6 popup-window timer expired (G.984.3 clause 10.2.1) */
 	ODI_GPON_EVENT_LOS,		/* LOS or LOF detected (odi_gpon_fsm_line_event()) */
 	ODI_GPON_EVENT_LOS_CLEAR,	/* LOS and LOF both clear again */
+	ODI_GPON_EVENT_NO_GRANTS,	/* the OLT stopped granting an ONU in O5
+					 * (odi_gpon_ctr_grants_lost()): a Deactivate_ONU-ID
+					 * taken as sent; O5 only, not a G.984.3 event
+					 */
 };
 
 /* Every side effect the FSM can produce, as calls into this ops table.
@@ -82,7 +87,8 @@ struct odi_gpon_fsm_ops {
 	 * ODI_GPON_ONU_ID_BROADCAST discards the ID held: every state
 	 * change that gives up an assigned ONU-ID writes it (activate,
 	 * Deactivate_ONU-ID, Disable_Serial_Number, TO1 in O4, LOS/LOF in
-	 * O4, TO2), and the leaf releases what was tied to that ID.
+	 * O4, TO2, no grants in O5), and the leaf releases what was tied to
+	 * that ID.
 	 */
 	void (*set_onu_id)(void *ctx, uint8_t onu_id);
 
@@ -251,7 +257,8 @@ void odi_gpon_fsm_handle_event(struct odi_gpon_fsm *fsm, const struct odi_gpon_f
  *   olt    a downstream PLOAM message (Deactivate_ONU-ID, Disable_Serial_
  *          Number, Upstream_Overhead, ...)
  *   timer  TO1 or TO2 expired: the OLT stopped ranging this ONU, or the
- *          POPUP window closed without a POPUP message
+ *          POPUP window closed without a POPUP message; or the wait for a
+ *          grant in O5 ran out
  *   line   loss of signal or of framing (LOS, LOF), or its clearing
  *   local  a driver command from this side (gponact, gpondeact)
  *
