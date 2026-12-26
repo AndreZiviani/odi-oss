@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- kernel: a burst header shorter than 12 bytes now ends with its delimiter.
+  The delimiter was written past the end of such a header. This only matters
+  on an OLT that asks for a very short preamble, and none is known. Headers
+  of 12 bytes or more are written as before. The short case has not been
+  tried on a line.
+
 - Docs: why a program that reads the thread pointer dies on this chip: by
   another open implementation's measurements, the core has a store at the
   `rdhwr` opcode. `docs/KERNEL.md` said the cause had not been investigated.
