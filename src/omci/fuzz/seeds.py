@@ -124,7 +124,7 @@ def local_seeds():
     fix = TOP / "test" / "fixtures"
     verbs = ["mib", "flows", "caps", "tcont", "check", "conn", "bridge",
              "state", "provision", "voip", "ident", "vlan", "cfgset",
-             "frames", "help"]
+             "frames", "services", "help"]
 
     def frames_of(data):
         return b"".join(local_record(3, data[i:i + REC])

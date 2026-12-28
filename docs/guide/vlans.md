@@ -298,8 +298,8 @@ exact problem, and read the reference first.
 | VLAN forward operation override | `RTK_DEVINFO_SPECVER` | The OLT's VLAN filter drops frames your service needs. For example, the filter lets only the service VLAN through, and the ISP's login frames (802.1X) come on VLAN 0. The override replaces the filter's rule, one filter at a time |
 | 802.1X EAPOL without the service tag (experimental) | `VLAN_EAPOL_UNTAGGED` | The ISP checks the line with 802.1X on untagged frames while the internet is on a VLAN. The login frames then pass untagged and everything else still gets the tag |
 | Multicast VID of a GEM the OLT never bridges (experimental) | `OMCI_MCAST_VID` | The OLT sends the TV stream on a channel that it never connected to the rest, so the stick drops it. You give the VLAN ID of the stream and the stick passes that VLAN to the router, tagged, downstream only |
-| S-VLAN TPID 0x8100 (experimental) | `SVLAN_TPID_8100` | The line stacks two VLAN tags of the same kind, an outer one from the network operator and an inner one from your ISP. Do not set it on any other line: it stops all downstream traffic there. It needs a reboot and has not been run on a real line yet |
-| (no field yet: `flash set` over ssh) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too, carries only that one service, and has not been run on a real line yet. The commands are [below](#two-tags-and-the-olt-adds-neither) |
+| S-VLAN TPID 0x8100 (experimental) | `SVLAN_TPID_8100` | The line stacks two VLAN tags of the same kind, an outer one from the network operator and an inner one from your ISP. Do not set it on any other line: it stops all downstream traffic there. It needs a reboot. One user runs it, together with the next setting |
+| (no field yet: `flash set` over ssh) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too, and carries only that one service. One user runs it with the stick adding both tags; adding only the outer one has not been tried on a real line. The commands are [below](#two-tags-and-the-olt-adds-neither) |
 
 Where to read more:
 
@@ -317,8 +317,10 @@ Where to read more:
 
 This is for a line that works today only when the router adds two VLAN tags,
 for example 1001 outside and 100 inside, both of the normal kind (802.1Q). The
-stick can add the outer one, or both. This is experimental: nobody has run it
-on a real line yet. If your router can add both tags, that is the safer way.
+stick can add the outer one, or both. This is experimental. Adding both works
+at full speed on the one line it was tried on; adding only the outer one has not
+been tried on a real line yet. If your router can add both tags, that is the
+safer way.
 
 Before you start:
 

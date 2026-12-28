@@ -1174,7 +1174,13 @@ omcli uses omcid's own queue and commands:
                                          since omcid started (`mib resets`:
                                          from the OLT, local, from the OLT in
                                          the last 600 s, whether that is a
-                                         loop now, and how many loops), and
+                                         loop now, and how many loops), the
+                                         last request before the last of
+                                         them (`pre-reset`), which identity
+                                         attributes the OLT read (`olt
+                                         read`), the LOID authentication
+                                         status it wrote (`loid status`;
+                                         all three below), and
                                          what /var/log/omcid-unknown.txt
                                          holds this boot: the unknowns of
                                          each kind (`unknowns`), the
@@ -1366,6 +1372,54 @@ line ends are skipped), `--vendor` talks to a stock
 daemon instead, `--id N [-f]` sends a raw command id (`-f` is needed for an
 id that writes, known or not, as for the named command).
 
+#### The end of `omcli state`
+
+```
+pre-reset  : op=get class=256 inst=0 result=success gap_s=2
+olt read   : get=serial,equipment_id upload=serial,vendor_id,hw_version
+loid status: onu_g=none ctc=loid_error
+```
+
+- `pre-reset`: the last request the OLT sent before its last MIB reset, and
+  what omcid answered, kept until the next reset. In a reset loop this is where
+  to look for what the OLT did not like. `op` is named as in the `before=` of
+  `event=mib_reset` (`mtN` for a type without a name); unlike there, a MIB upload
+  Next or a download section counts. `result` is `success`, a refusal named as in
+  `rejected`, `partial` for a Get whose attributes did not fit in one answer, or
+  `none` when the request asked for no answer. A frame omcid dropped without an
+  answer (`rx dropped`: an extended one, a bad CRC) is not shown here.
+  `gap_s` is the seconds from that request to the reset. No contents are kept. `none` means no OLT reset, or no
+  request before it, since omcid started; `?` means omcid resumed after a respawn
+  and has not seen one since.
+- `olt read`: the identity attributes the OLT was given since the last MIB
+  reset (from either side), by a Get (`get=`) and in the MIB upload (`upload=`,
+  which carries most of them whether the OLT looks or not). Names only, never
+  values:
+
+  | name | attributes (class.attribute) |
+  |---|---|
+  | `serial` | ONU-G 256.3, circuit pack 6.3 |
+  | `vendor_id` | ONU-G 256.1, circuit pack 6.5 |
+  | `equipment_id` | ONU2-G 257.1 |
+  | `product_code` | ONU2-G 257.3, the vendor product code |
+  | `hw_version` | ONU-G 256.2 |
+  | `sw_version` | software image 7.1, circuit pack 6.4 |
+  | `omcc_version` | ONU2-G 257.2 |
+  | `loid`, `loid_password` | ONU-G 256.10 and 256.11, LOID authentication 65530.2 and 65530.3 |
+
+  An attribute that did not fit in an answer was not read. `none` is none of
+  them, `?` that omcid resumed after a respawn and does not know what the OLT read
+  before it (`serial,?` is the serial and maybe others). The PLOAM password is not
+  here: no OMCI attribute omcid has carries it. The OLT takes it, and the serial
+  it ranges on, by PLOAM, so `none` does not mean the OLT does not check them.
+- `loid status`: the LOID authentication status the OLT wrote since the last MIB
+  reset, in ONU-G (`onu_g`, attribute 12, the credentials status of G.988 9.1.1)
+  and in the CTC LOID authentication entity 65530 (`ctc`, attribute 4), which use
+  the same values: `undetermined` (0), `success` (1), `loid_error` (2),
+  `password_error` (3), `duplicate_loid` (4), `reserved:N`. `none`: the OLT has not
+  written one. Many OLTs never do, so it does not mean a refused LOID. It is read
+  from the MIB, so it survives an omcid respawn.
+
 #### Installed VLAN rules
 
 `omcli services` emits one space-separated key=value line per occupied service
@@ -1374,7 +1428,7 @@ reads the service table, not the current MIB. It does not read or change the
 switch. Example (synthetic):
 
 ```
-service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=?
+service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=? us_frame=any us_pri=any ds_frame=any ds_pri=any ethertype=any
 summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
 ```
 
@@ -1392,6 +1446,21 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   and `?` means not established by the stored rule. A transparent all-pass
   rule cannot reveal the VLANs or tag count of passing frames. An uninstalled
   provisioned rule never supplies a VID here. A drop row has no output tag.
+- The last five fields are what the rule compares beyond the VID, going up
+  (`us_`) and coming down (`ds_`); `?` stands for a direction the rule does
+  not have, and for a pending rule. `us_frame`/`ds_frame` is the kind of frame:
+  `untagged`; `priority`, one tag with VID 0; `single`, one tag; `double`, an
+  S-tag and a C-tag; `tagged`, one of the two is required and the other not
+  compared; `no_outer` or `no_inner`, that tag must be absent and the other is
+  not compared; `any`, neither is compared, although a VID or a priority the
+  rule names still is. A frame with two 0x8100 tags counts as `single`: the
+  switch does not tell them apart, except coming down with `SVLAN_TPID_8100=1`,
+  where the outer one is taken as the S-tag (`double`).
+- `us_pri`/`ds_pri` is the 802.1p priority compared: 0 to 7, `any`, or
+  `outer:N` when it is the priority of the S-tag. `ethertype` is `any`, the
+  EtherType of the untagged frames the rule takes (`0x8863`), or `other`: the
+  untagged frames whose EtherType no other rule names, the EAPOL rule of
+  `VLAN_EAPOL_UNTAGGED` included.
 - For live upstream flows, `tcont_me` is the T-CONT instance id from the
   programmed QoS state, when available. The rule descriptor does not retain
   source VLAN or GEM CTP ME IDs; those fields are `?`, not guesses from

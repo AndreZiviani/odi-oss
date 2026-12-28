@@ -455,6 +455,24 @@ mlog=/tmp/omcid-rx.log
 reset() {   # reset <tci>: a MIB reset of ONU data, as the OLT sends it
 	$Q cli/build/omcli --inject "$(frame "$1" 4f 0002 0000)" > /dev/null 2>&1
 }
+state_line() {   # state_line <label>: that line of omcli state
+	$Q cli/build/omcli state 2>&1 | grep -a "^$1 *:"
+}
+omcli_upload() { # a whole MIB upload; what it should name
+	: > /tmp/upload.txt
+	frame 0d00 4d 0002 0000 >> /tmp/upload.txt
+	_u=0
+	while [ "$_u" -lt 420 ]; do
+		frame_mask 0d01 4e 0002 0000 "$(printf '%04x' "$_u")" >> /tmp/upload.txt
+		_u=$((_u + 1))
+	done
+	$Q cli/build/omcli --inject-file /tmp/upload.txt > /dev/null 2>&1
+	echo "serial,vendor_id,equipment_id,product_code,hw_version,sw_version,omcc_version,loid,loid_password"
+}
+pre_reset() {    # the pre-reset line without its gap
+	state_line pre-reset | sed 's/ gap_s=[0-9]*$//'
+}
+check "no OLT reset yet: no request before one" "$(state_line pre-reset)" "pre-reset  : none"
 $Q cli/build/omcli --inject "$(frame 0e40 49 0100 0000)" > /dev/null 2>&1
 $Q cli/build/omcli --inject "$(frame 0e41 49 0101 0000)" > /dev/null 2>&1
 # A MIB upload and its first Next: the upload is kept, the Next is not.
@@ -469,6 +487,10 @@ check "each OLT reset says how many came within the window, and what came before
 event=mib_reset side=olt recent=2"
 got=$(grep -c '^event=mib_reset_loop ' "$mlog")
 check "two resets are not a loop yet" "$got" "0"
+# The Next is here, where an upload the OLT broke off shows, and neither the
+# second reset, with no request in between, nor the Get after it takes it away.
+check "omcli state keeps the last request before the reset, over a second one" "$(pre_reset)" \
+      "pre-reset  : op=upload_next class=2 inst=0 result=success"
 reset 0e44
 reset 0e45
 sync_send "$mlog"
@@ -483,6 +505,8 @@ recent=4"
 got=$($Q cli/build/omcli state 2>&1 | grep -a '^mib resets')
 check "omcli state shows the counts and the loop" "$got" \
       "mib resets : olt 4  local 0  olt in last 600 s 4  loop yes  (loops 1)"
+# A request between the last OLT reset and the local one, to tell them apart.
+$Q cli/build/omcli --inject "$(frame 0e48 49 0101 0000)" > /dev/null 2>&1
 # The stock message of -f has no answer, and its queue is not the one of
 # omcli state: the count is read once the reset is in the log.
 $Q cli/build/omcli -f mib reset > /dev/null 2>&1
@@ -490,6 +514,83 @@ need "$mlog" '^event=mib_reset side=local ' 10
 got=$($Q cli/build/omcli state 2>&1 | grep -a '^mib resets')
 check "a local reset is counted apart, and is not part of a loop" "$got" \
       "mib resets : olt 4  local 1  olt in last 600 s 4  loop yes  (loops 1)"
+check "a local reset leaves the request before the last OLT one" "$(pre_reset)" \
+      "pre-reset  : op=get class=256 inst=0 result=success"
+# Which identity attributes the OLT was given since the last reset, by a Get
+# (what was answered, not what was asked for) and by the upload; never values.
+check "olt read: a reset forgets what came before" "$(state_line 'olt read')" \
+      "olt read   : get=none upload=none"
+$Q cli/build/omcli --inject "$(frame_mask 0e60 49 0100 0000 2000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e61 5c 0101 0000 e000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e62 49 002d 0001 ffff)" > /dev/null 2>&1
+sync_send "$mlog"
+# The sync Get asks for the ONU-G vendor id. The equipment ID of 20 bytes
+# leaves room for the version and the product code after it.
+check "olt read: the attributes the Gets named" "$(state_line 'olt read')" \
+      "olt read   : get=serial,vendor_id,equipment_id,product_code,omcc_version upload=none"
+# The LOID of ONU-G (24 bytes) takes the whole answer: its password, asked for
+# in the same Get, did not fit and was not given.
+$Q cli/build/omcli --inject "$(frame_mask 0e63 49 0100 0000 0060)" > /dev/null 2>&1
+sync_send "$mlog"
+got=$(state_line 'olt read' | sed 's/.*omcc_version//')
+check "olt read: an attribute that did not fit was not read" "$got" ",loid upload=none"
+$Q cli/build/omcli --inject "$(frame_mask 0e64 49 fffa 0000 2000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e65 49 0007 0001 8000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e66 49 0100 0000 4000)" > /dev/null 2>&1
+sync_send "$mlog"
+check "olt read: every name" "$(state_line 'olt read' | sed 's/ upload=.*//')" \
+      "olt read   : get=serial,vendor_id,equipment_id,product_code,hw_version,sw_version,omcc_version,loid,loid_password"
+reset 0e67
+upl=$(omcli_upload)
+check "olt read: a whole MIB upload" "$(state_line 'olt read')" \
+      "olt read   : get=none upload=$upl"
+# The LOID authentication status an OLT writes, by its meaning (G.988 9.1.1);
+# the LOID and the password beside it are never shown.
+loid_set() {     # loid_set <tci> <class4> <mask4> <value2>
+	printf '%s480a%s0000%s%s%058d0000002800000000\n' "$1" "$2" "$3" "$4" 0
+}
+check "loid status: none until the OLT writes one" "$(state_line 'loid status')" \
+      "loid status: onu_g=none ctc=none"
+i=0
+for want in undetermined success loid_error password_error duplicate_loid reserved:5; do
+	$Q cli/build/omcli --inject "$(loid_set "0c0$i" 0100 0010 "0$i")" > /dev/null 2>&1
+	sync_send "$mlog"
+	check "loid status: ONU-G credentials status $i" "$(state_line 'loid status')" \
+	      "loid status: onu_g=$want ctc=none"
+	i=$((i + 1))
+done
+$Q cli/build/omcli --inject "$(loid_set 0c10 fffa 1000 01)" > /dev/null 2>&1
+sync_send "$mlog"
+check "loid status: and the one of the CTC entity" "$(state_line 'loid status')" \
+      "loid status: onu_g=reserved:5 ctc=success"
+reset 0c11
+sync_send "$mlog"
+check "loid status: a MIB reset takes it away" "$(state_line 'loid status')" \
+      "loid status: onu_g=none ctc=none"
+# The request before a reset with each kind of answer: refused, a Get that did
+# not fit in one answer, one that asked for no answer, a repeated Create
+# answered from the cache (the first one counts), and the seconds in between.
+after_reset() {  # after_reset <what> <expected>: an OLT reset, then the line
+	reset 0e4f
+	sync_send "$mlog"
+	check "$1" "$(pre_reset)" "pre-reset  : $2"
+}
+$Q cli/build/omcli --inject "$(frame 0e50 49 015f 0001)" > /dev/null 2>&1
+after_reset "a refused request before a reset, with the result" \
+	"op=get class=351 inst=1 result=unknown_me"
+$Q cli/build/omcli --inject "$(frame_mask 0e51 49 0100 0000 fffc)" > /dev/null 2>&1
+after_reset "a Get answered in part" "op=get class=256 inst=0 result=partial"
+$Q cli/build/omcli --inject "$(frame_mask 0e52 08 0100 0000 0200)" > /dev/null 2>&1
+after_reset "a Set that asks for no answer" "op=set class=256 inst=0 result=none"
+$Q cli/build/omcli --inject "$(frame 0e53 44 002d 0777)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame 0e53 44 002d 0777)" > /dev/null 2>&1
+sleep 2
+after_reset "a Create and its retransmission" "op=create class=45 inst=1911 result=success"
+got=$(state_line pre-reset | sed 's/.* gap_s=//')
+check "and the seconds between the request and the reset" \
+      "$([ "$got" -ge 1 ] && [ "$got" -le 20 ] && echo ok || echo "gap_s=$got")" "ok"
+$Q cli/build/omcli --inject "$(frame 0e54 14 0007 0001)" > /dev/null 2>&1
+after_reset "a download section" "op=mt20 class=7 inst=1 result=none"
 [ "$fail" -eq 0 ] || keep_log "$mlog" events-test-loop.log
 omcid_stop "$pid4"
 rm -f /var/config/odi.conf

@@ -69,6 +69,23 @@ listed here.
   whether the line came back. A trial on a dark line takes about 10 minutes to
   end. (`docs/TOOLS.md`)
 
+- `omcli state` shows the LOID authentication status the OLT wrote, if it wrote one
+  (`loid status`: success, wrong LOID, wrong password, duplicate LOID), without the
+  LOID or the password. (`docs/TOOLS.md`)
+
+- `omcli state` names the identity attributes the OLT read since the last MIB reset
+  (`olt read`: serial, vendor ID, equipment ID, product code, versions, LOID and its
+  password), by Get and by MIB upload. Names only, never values. (`docs/TOOLS.md`)
+
+- `omcli state` keeps the last request the OLT sent before its last MIB reset, with
+  the answer it got (`pre-reset`), so a reset loop can be read without the log.
+  Operation, class, instance and result only, never contents. (`docs/TOOLS.md`)
+
+- `omcli services` says what each rule compares beyond the VLAN, in five new
+  fields at the end of the row: `us_frame` and `ds_frame` (untagged, priority
+  tagged, single, double, or any), `us_pri` and `ds_pri` (a priority or any), and
+  `ethertype` (a value, `other` or any). (`docs/TOOLS.md`)
+
 - VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
   wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
   one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the
@@ -78,8 +95,10 @@ listed here.
   line is carried while it is on. When it is not applied, `omcli vlan` says why;
   the rules are then the ones without it, except when the switch refuses the
   rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
-  no rule changes. The rules were checked on a stick, but no traffic has been
-  tried on a line with two tags yet. Set it with `flash set`; the web UI has no field for it. Refs #520. (`docs/SETTINGS.md`)
+  no rule changes. One user runs a line with two tags with the stick adding
+  both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
+  tried with traffic. Set it with `flash set`; the web UI has no field for it.
+  Refs #520. (`docs/SETTINGS.md`)
 
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
   negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a

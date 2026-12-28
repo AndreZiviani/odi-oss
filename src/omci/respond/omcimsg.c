@@ -166,6 +166,14 @@ void send_resp(int fd, uint32_t tid, const uint8_t *req,
 	uint16_t i;
 	uint8_t mt = (uint8_t)OMCI_MT(req[2]);
 
+	ev_request(mt, nl_get16(req + 4), nl_get16(req + 6),
+		   !answer_is_result(mt, clen) ? OMCI_OK :
+		   get_split_only(mt, contents, clen) ? EV_RES_PARTIAL : contents[0]);
+	/* The masks answered, not the ones asked for. */
+	if ((mt == OMCI_MT_GET || mt == OMCI_MT_GET_CURRENT_DATA) && clen >= 3)
+		ev_attrs_read(0, nl_get16(req + 4), nl_get16(contents + 1));
+	else if (mt == OMCI_MT_MIB_UPLOAD_NEXT && clen >= 6)
+		ev_attrs_read(1, nl_get16(contents), nl_get16(contents + 4));
 	/* Counted here, where every answer passes, and only here: a
 	 * retransmission repeats the stored answer without coming back. A
 	 * class omcid has no model for, or a message type it does not
@@ -653,6 +661,7 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 	}
 	/* A software image is thousands of these: counted, not logged. */
 	if (mt == OMCI_MT_DOWNLOAD_SECTION) {
+		ev_rx_msg(mt, cls, inst);
 		sw_handle(fd, tid, f, c);
 		return;
 	}
