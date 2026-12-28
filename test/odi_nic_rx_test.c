@@ -273,6 +273,7 @@ int main(void)
 	arrive(0);
 	CHECK(odi_rx(DEPTH) == 1, "one frame taken");
 	CHECK(delivered == 1 && eth0.stats.rx_packets == 1, "a good frame reaches the stack");
+	CHECK(eth0.stats.rx_bytes == 60, "its bytes are counted without the FCS, as on the way out");
 
 	hooked = delivered = 0;
 	i = arrive(ODI_RXD_BIT24);

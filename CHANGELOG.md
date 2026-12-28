@@ -9,6 +9,10 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- `rx_bytes` of the CPU port devices (`/proc/net/dev`, `ip -s link`) no longer
+  counts the 4 bytes of each frame's checksum, so it compares with `tx_bytes`,
+  which never did.
+
 - A switch ACL rule that could not be deleted (the write timed out twice, never
   seen on a stick) keeps doing what it did. Its action words were cleared and
   every action class turned on while it still matched frames.
