@@ -23,8 +23,11 @@ listed here.
   failed on that router because of a bug in its OpenWrt 25.12 driver, with a
   fix proposed in openwrt/openwrt#28044.) After the host resets its port,
   or a reboot, the link can come up with nothing received from the host, in
-  `hisgmii` too: set the host port down and up. The web UI does not offer the mode yet. The default and the
-  other modes are unchanged. Flashing from the stock firmware with
+  `hisgmii` too: set the host port down and up. On the BPI-R4 that was the
+  same router driver, which sets up its SerDes again right after the link
+  comes up; without that, 18 of 18 mode changes and port resets passed frames
+  (no reboot among them). The web UI does not offer the mode yet. The default
+  and the other modes are unchanged. Flashing from the stock firmware with
   `LAN_SDS_MODE` 7, `fwu.sh` prints the line to add for a router port at 1G
   with auto-negotiation off or no link in Fiber 1G.
 

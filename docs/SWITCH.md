@@ -1985,10 +1985,19 @@ on the stick with the host port left alone. `host-serdes.sh reapply` did not
 clear it in 4 of 4 tries; setting the host port down and up did. Once, in
 HiSGMII, it was cleared from the stick alone, by setting `LANE_RESET` (0x2180c
 bit 6, "Status registers for a link problem" below) for about a second and
-clearing it: frames arrived again with the host port not touched. The host saw
-its link go down and up with it, so that does not tell which side is at
-fault. The cause is not known, and neither the boot watch nor the keeper sees
-it, since both read bit 17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
+clearing it: frames arrived again with the host port not touched.
+
+On that host (a Banana Pi BPI-R4, OpenWrt 25.12, kernel 6.12) the cause was
+the router: its Ethernet driver sets up its SerDes a second time right after
+the link comes up. With that second setup taken out of the driver, 18 of 18
+mode changes and resets of the host port came up with frames passing (13 in
+2.5G, 4 in SGMII, 1 in Fiber 1G), where before a link with no frames came
+within 2 to 4 of them in 2.5G and in 4 of 5 trials in SGMII (#680). No reboot
+of the stick was among the 18. The fix is proposed in
+[openwrt#28044](https://github.com/openwrt/openwrt/pull/28044). Whether another
+host with the same symptom has the same cause is not known.
+Neither the boot watch nor the keeper sees such a link, since both read bit
+17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
 holds a past loss until it is read, so a first read can show it clear on a
 link that works, and a second read showed it set while no frames arrived.
 In the reads of one user on that stick, it was clear again at a read 4 s
