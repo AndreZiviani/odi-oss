@@ -301,6 +301,9 @@ for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
 run keep > /dev/null
 for _ in $(seq 100); do [ "$(st phase)" = storing ] && break; sleep 0.1; done
 out=$(run revert); rc=$?
+# What is to be stored is in no file of its own: on a full /var that one came
+# out short, and the trial read as kept without the keys missing from it.
+t "while storing: no other file with values" "^trial.conf trial.conf.before $" "$(cd "$T" && ls trial.conf* | tr '\n' ' ')"
 t "revert while storing: refused, and why" "^1 .*is being stored" "$rc $out"
 settle
 t "revert while storing: kept" "^kept$" "$(st outcome)"

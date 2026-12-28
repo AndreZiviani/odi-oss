@@ -102,7 +102,6 @@ SELF=${SELF:-/etc/scripts/identity-trial.sh}
 STATE=${STATE:-/var/run/identity-trial}
 TRIAL=${TRIAL:-/var/run/identity-trial.conf}
 BEFORE=${BEFORE:-$TRIAL.before}
-SETS=${SETS:-$TRIAL.sets}
 KEEP=${KEEP:-/etc/config/identity-trial.keep}
 REQ=${REQ:-/var/run/identity-trial.req}
 LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
@@ -419,7 +418,7 @@ finish_revert() {
 	lock_end
 	load
 	phase=reverting trial_deadline='' outcome='' reason=$1 revert_result=''
-	rm -f "$TRIAL" "$BEFORE" "$SETS" "$REQ"
+	rm -f "$TRIAL" "$BEFORE" "$REQ"
 	event identity_trial "state=revert reason=$reason"
 	save
 	unlock
@@ -458,19 +457,18 @@ store_put() {
 		[ "$(store_line "${1%%=*}")" = "$1" ]
 }
 
-# sets_make: what the store has to change, into $SETS, from the RAM file and
-# $BEFORE: LOID_OLD and LOID_PASSWD_OLD follow their key where the store has
-# them, and a value the store has already costs no write.
+# sets_make: what the store has to change, a line for each key, from the RAM
+# file and $BEFORE: LOID_OLD and LOID_PASSWD_OLD follow their key where the
+# store has them, and a value the store has already costs no write. Held in
+# sets and not in a file, which a full /var would cut short: a key missing
+# there would not be stored, and the trial would still read as kept.
 sets_make() {
-	( umask 077; while IFS= read -r a; do
-		printf '%s\n' "$a"
-		k=${a%%=*}
-		case $k in LOID|LOID_PASSWD) ! grep -q "^${k}_OLD=" "$BEFORE" || printf '%s\n' "${k}_OLD=${a#*=}" ;; esac
-	done < "$TRIAL" > "$SETS.all" ) || return 1
-	( umask 077; while IFS= read -r a; do
-		grep -qxF -e "$a" "$BEFORE" || printf '%s\n' "$a"
-	done < "$SETS.all" > "$SETS" ) || return 1
-	rm -f "$SETS.all"
+	while IFS= read -r a; do
+		for k in "${a%%=*}" "${a%%=*}_OLD"; do
+			grep -q "^$k=" "$BEFORE" || continue
+			grep -qxF -e "$k=${a#*=}" "$BEFORE" || printf '%s\n' "$k=${a#*=}"
+		done
+	done < "$TRIAL"
 }
 
 # keep_note: more than one key is more than one rename, and a power cut
@@ -479,35 +477,41 @@ sets_make() {
 # rename: from then on the next boot finishes it (finish_boot). A single key
 # needs no note and no such write.
 keep_note() {
-	[ "$(sed -n '$=' "$SETS")" -gt 1 ] 2>/dev/null || return 0
+	case $sets in *"
+"*) ;; *) return 0 ;; esac
 	rm -f "$KEEP".new.*
-	_note=$(sed 's/^/new /' "$SETS"; sed 's/^/old /' "$BEFORE")
+	_note=$(printf '%s\n' "$sets" | sed 's/^/new /'; sed 's/^/old /' "$BEFORE")
 	( umask 077; printf '%s\n' "$_note" > "$KEEP.new.$$" ) 2>/dev/null &&
 		[ "$(cat "$KEEP.new.$$")" = "$_note" ] && put_in_place "$KEEP" ||
 		{ rm -f "$KEEP.new.$$"; return 1; }
 }
 
-# store_all: $SETS into the store; the first key it refuses goes to bad.
+# store_all: $sets into the store; the first key it refuses goes to bad.
 store_all() {
 	bad=''
 	while IFS= read -r a; do
-		store_put "$a" || { bad=" ${a%%=*}"; return 1; }
-	done < "$SETS"
+		[ -z "$a" ] || store_put "$a" || { bad=" ${a%%=*}"; return 1; }
+	done <<EOF_SETS
+$sets
+EOF_SETS
 }
-# store_undo: the keys of $SETS back to $BEFORE; one that cannot go to mixed.
+# store_undo: the keys of $sets back to $BEFORE; one that cannot go to mixed.
 store_undo() {
 	mixed=''
 	while IFS= read -r a; do
 		k=${a%%=*}
 		old=$(sed -n "/^$k=/p" "$BEFORE")
 		[ "$(store_line "$k")" = "$old" ] || store_put "$old" || mixed="$mixed $k"
-	done < "$SETS"
+	done <<EOF_SETS
+$sets
+EOF_SETS
 }
 # undo_partial PHASE: a watcher killed while it stored left some keys written.
 undo_partial() {
-	[ "${1:-}" = storing ] && [ -f "$SETS" ] && [ -f "$BEFORE" ] || return 0
+	[ "${1:-}" = storing ] && [ -f "$BEFORE" ] || return 0
+	sets=$(cat "$BEFORE")
 	store_undo
-	rm -f "$KEEP" "$SETS"
+	rm -f "$KEEP"
 	[ -z "$mixed" ] || event identity_trial "state=store_mixed new=$(echo $mixed | tr ' ' ',')"
 }
 
@@ -545,7 +549,7 @@ finish_keep() {
 	# A second look, since one flash get that timed out reads as a change.
 	store_same || store_same || { finish_revert store_changed; return; }
 	bad='' mixed=''
-	if sets_make && keep_note; then
+	if sets=$(sets_make) && keep_note; then
 		store_all || store_undo
 	else
 		bad=" config_partition"
@@ -560,7 +564,7 @@ finish_keep() {
 		outcome=store_mixed
 		event identity_trial "state=store_mixed failed=$(echo $bad | tr ' ' ',') new=$(echo $mixed | tr ' ' ',')"
 		save
-		rm -f "$SETS" "$BEFORE"
+		rm -f "$BEFORE"
 		unlock
 		say "the OLT took the new identity but the store refused$bad, and$mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot" >&2
 		return 1
@@ -569,7 +573,7 @@ finish_keep() {
 		outcome=store_failed
 		event identity_trial "state=store_failed failed=$(echo $bad | tr ' ' ',')"
 		save
-		rm -f "$SETS" "$BEFORE"
+		rm -f "$BEFORE"
 		unlock
 		say "the OLT took the new identity but the store refused$bad: the store keeps the identity before the trial, and omcid keeps the trial values until a reboot, which reads the store. Set them by hand" >&2
 		return 1
@@ -578,7 +582,7 @@ finish_keep() {
 	outcome=kept
 	event identity_trial "state=kept after_onu=$after_onu after_services=$after_services"
 	save
-	rm -f "$SETS" "$BEFORE"
+	rm -f "$BEFORE"
 	unlock
 }
 
@@ -713,9 +717,8 @@ ask() {
 finish_boot() {
 	[ -f "$KEEP" ] || return 0
 	load
-	( umask 077
-	  sed -n 's/^new //p' "$KEEP" > "$SETS"
-	  sed -n 's/^old //p' "$KEEP" > "$BEFORE" )
+	sets=$(sed -n 's/^new //p' "$KEEP")
+	( umask 077; sed -n 's/^old //p' "$KEEP" > "$BEFORE" )
 	keys='' bad='' mixed='' foreign=''
 	while IFS= read -r a; do
 		k=${a%%=*}
@@ -724,12 +727,14 @@ finish_boot() {
 		# Not readable now is not changed: the note stays for the next boot.
 		[ -n "$cur" ] || {
 			event identity_trial "state=keep_waits unreadable=$k"
-			rm -f "$SETS" "$BEFORE"
+			rm -f "$BEFORE"
 			save
 			return 1
 		}
 		[ "$cur" = "$a" ] || grep -qxF -e "$cur" "$BEFORE" || foreign="$foreign $k"
-	done < "$SETS"
+	done <<EOF_SETS
+$sets
+EOF_SETS
 	if [ -n "$foreign" ]; then
 		event identity_trial "state=keep_dropped changed=$(echo $foreign | tr ' ' ',')"
 	elif store_all || { store_undo; false; }; then
@@ -742,7 +747,7 @@ finish_boot() {
 		outcome=store_failed
 		event identity_trial "state=store_failed failed=$(echo $bad | tr ' ' ',') at=boot"
 	fi
-	rm -f "$KEEP" "$SETS" "$BEFORE"
+	rm -f "$KEEP" "$BEFORE"
 	save
 }
 
