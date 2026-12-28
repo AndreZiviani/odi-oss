@@ -46,6 +46,9 @@
 #     It is given UP_S (60 s) to come back. What took it down, a fibre pulled
 #     or an OLT that changed its mind, cannot be told from here, and only an
 #     identity seen to work is stored;
+#   - the store no longer holds the identity from before the trial when the
+#     values would be stored: someone saved or restored another one
+#     meanwhile, and that is the one the owner asked for last;
 #   - omcid is restarted during the watch and does not resume: the driver is
 #     then given the stored identity (omci-respawn-reprovision.sh), so the
 #     line no longer says anything about the trial one;
@@ -58,7 +61,8 @@
 # has them, so the LOID rule of docs/SETTINGS.md answers the new values.
 #
 # A reboot during the trial undoes it: the RAM file is gone, and rcS and
-# omcid read the store, which still holds the identity before the trial. An
+# omcid read the store, which still holds the identity before the trial. A
+# copy of that, $BEFORE, is kept beside the RAM file for the comparison. An
 # omcid respawned during the watch that resumes keeps the ONU, and the trial,
 # as they are. The RAM file holds the values themselves (mode 0600, root only, on
 # a tmpfs); the state file and the log hold key names, never values.
@@ -94,6 +98,7 @@ OMCLI=${OMCLI:-omcli}
 SELF=${SELF:-/etc/scripts/identity-trial.sh}
 STATE=${STATE:-/var/run/identity-trial}
 TRIAL=${TRIAL:-/var/run/identity-trial.conf}
+BEFORE=${BEFORE:-$TRIAL.before}
 REQ=${REQ:-/var/run/identity-trial.req}
 LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
@@ -234,6 +239,18 @@ omcid_same() {
 
 # ---- the trial
 
+# stored: the identity the store holds now, a line for each key: KEY=value, or
+# KEY alone when the store has no such key. The two OLD keys count: they
+# decide which LOID is answered (docs/SETTINGS.md).
+stored() {
+	for _k in $KEYS LOID_OLD LOID_PASSWD_OLD; do
+		_v=$("$TIMEOUT" "$IO_S" "$FLASH" get "$_k" 2>/dev/null | sed -n "/^$_k=/p" | sed -n 1p)
+		printf '%s\n' "${_v:-$_k}"
+	done
+}
+# store_same: the store holds what it held when the trial started.
+store_same() { [ "$(stored)" = "$(cat "$BEFORE" 2>/dev/null)" ]; }
+
 # watcher_alive: the background watcher of this trial still runs.
 watcher_alive() { [ -n "$watcher" ] && kill -0 "$watcher" 2>/dev/null; }
 
@@ -317,6 +334,14 @@ try() {
 	for a in "$@"; do
 		case " $keys " in *" ${a%%=*} "*) ;; *) keys="${keys:+$keys,}${a%%=*}" ;; esac
 	done
+	( umask 077; stored > "$BEFORE.new.$$" ) && put_in_place "$BEFORE" ||
+		{ rm -f "$BEFORE.new.$$"; unlock; die "could not write $BEFORE, nothing was tried"; }
+	for a in "$@"; do
+		grep -q "^${a%%=*}=" "$BEFORE" && continue
+		rm -f "$BEFORE"
+		unlock
+		die "the config store has no ${a%%=*} or cannot be read, so the value could not be stored later; nothing was tried"
+	done
 	look_before
 	clear_after
 	started=$(uptime_s)
@@ -326,11 +351,11 @@ try() {
 	watcher=
 	# The state before the values: a trial cut short here is seen, and
 	# reverted, from status.
-	save || { unlock; die "nothing was tried"; }
+	save || { rm -f "$BEFORE"; unlock; die "nothing was tried"; }
 	# The values: RAM only, readable by root alone.
 	( umask 077; for a in "$@"; do printf '%s\n' "$a"; done > "$TRIAL.new.$$" ) &&
 		mv "$TRIAL.new.$$" "$TRIAL" || {
-		rm -f "$TRIAL.new.$$"
+		rm -f "$TRIAL.new.$$" "$BEFORE"
 		phase=steady trial_deadline=''
 		save
 		unlock
@@ -389,7 +414,7 @@ finish_revert() {
 	lock_end
 	load
 	phase=reverting trial_deadline='' outcome='' reason=$1 revert_result=''
-	rm -f "$TRIAL" "$REQ"
+	rm -f "$TRIAL" "$BEFORE" "$REQ"
 	event identity_trial "state=revert reason=$reason"
 	save
 	unlock
@@ -470,6 +495,8 @@ finish_keep() {
 	phase=storing trial_deadline=''
 	save
 	unlock
+	# A second look, since one flash get that timed out reads as a change.
+	store_same || store_same || { finish_revert store_changed; return; }
 	bad='' mixed=''
 	UNDO=$TRIAL.undo
 	( umask 077; : > "$UNDO" ) || bad=" $UNDO"
@@ -491,7 +518,7 @@ finish_keep() {
 			esac
 		done < "$UNDO"
 	fi
-	rm -f "$UNDO"
+	rm -f "$UNDO" "$BEFORE"
 	look
 	lock_end
 	load
@@ -562,7 +589,7 @@ watch() {
 	identity:held)
 		# omcid did not re-register: it runs what it ran, and the
 		# store holds that too. Nothing to undo but the RAM file.
-		rm -f "$TRIAL"
+		rm -f "$TRIAL" "$BEFORE"
 		lock_end
 		load
 		phase=steady trial_deadline=''

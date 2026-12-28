@@ -100,7 +100,7 @@ settle() {
 	return 1
 }
 fresh() {
-	rm -f "$T/state" "$T/trial.conf" "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
+	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
 	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
@@ -331,6 +331,29 @@ echo "none ok 0" > "$T/next"
 run try GPON_SN=ODIT0000ABCD > /dev/null
 settle
 t "nothing changed on a line that is up: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
+
+# ---- 6h. someone saves another identity during the watch: the trial does not
+# write over it, at the end or at keep, and it is the one gone back to.
+for key in GPON_SN LOID_PASSWD; do
+	fresh
+	echo "identity ok 0" > "$T/next"
+	WATCH=60 run try GPON_SN=ODIT0000ABCD > /dev/null
+	for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
+	env PATH="$T/bin:$PATH" "$T/bin/flash" set $key ODIT0000BEEF > /dev/null
+	run keep > /dev/null
+	settle
+	t "another $key saved during the trial: reverted, and why" "^reverted store_changed$" "$(st outcome) $(st reason)"
+	t "another $key saved during the trial: it stands" "^$key=ODIT0000BEEF$" "$(grep "^$key=" "$T/store")"
+	n "another $key saved during the trial: no trial value stored" "ODIT0000ABCD" "$(cat "$T/store")"
+	t "another $key saved during the trial: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+done
+# A key the store does not have could never be stored.
+fresh
+grep -v '^LOID=' "$T/store" > "$T/store.n"
+mv "$T/store.n" "$T/store"
+out=$(run try LOID=x); rc=$?
+t "a key the store does not have: refused" "^1 .*has no LOID" "$rc $out"
+t "a key the store does not have: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
 
 # ---- 7. what try refuses, and the RAM file itself
 fresh

@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: a serial number, password or LOID saved from the web UI or
+  restored while a trial runs is no longer written over by the trial at its
+  end. The trial goes back to the identity saved last, with reason
+  `store_changed`. `try` also refuses a key the config store does not have,
+  which it could never have stored. (`docs/TOOLS.md`)
+
 - Identity trial: when omcid is restarted during the 600 s watch and does not
   resume, the ONU registers with the stored identity, and the trial then
   stored the new one because that line was up. It now goes back, with reason
