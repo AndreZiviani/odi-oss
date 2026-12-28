@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- A LAN port rate or a storm limit follows when the OLT changes the traffic
+  descriptor it uses. It kept the old value before. (`docs/SWITCH.md`)
+
 - The MAC learning limit the OLT set for a LAN port stays when the OLT changes
   the limit of the bridge. The bridge's limit replaced it before.
 

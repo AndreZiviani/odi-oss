@@ -338,6 +338,37 @@ void dot1rl_apply(const struct omci_class *c, uint16_t inst,
 	}
 }
 
+/* A traffic descriptor (class 280) that changed: the UNI rates of class 47
+ * and the limiters of class 298 that name it are sent again. */
+void uni_td_changed(uint16_t td)
+{
+	const struct omci_class *bp = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct omci_class *rl = find_class(OMCI_ME_DOT1_RATE_LIMITER);
+
+	if (!bp || !rl || !td || td == 0xffff)
+		return;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+		int in, out, port;
+
+		if (r && r->classId == OMCI_ME_DOT1_RATE_LIMITER &&
+		    (row_u32(r, rl, 3) == td || row_u32(r, rl, 4) == td ||
+		     row_u32(r, rl, 5) == td))
+			dot1rl_apply(rl, r->inst, r, 0, 1);
+		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
+			continue;
+		in = row_u32(r, bp, 12) == td;
+		out = row_u32(r, bp, 11) == td;
+		if (!in && !out)
+			continue;
+		port = mbpcd_uni_port(r, bp, r->inst);
+		if (port >= 0 && in)
+			mbpcd_uni_rate(r->inst, port, OMCI_UNIRATE_DIR_IN, td);
+		if (port >= 0 && out)
+			mbpcd_uni_rate(r->inst, port, OMCI_UNIRATE_DIR_OUT, td);
+	}
+}
+
 /* OMCI_UNI_LOCK in CFG_ODI_PATH: 1 honours an OLT lock of the Ethernet UNI
  * as the stock firmware does (the host link goes down until the OLT
  * unlocks it); anything else, or absent, ignores it: the lock is still

@@ -1084,6 +1084,24 @@ got=$(grep -o 'set slot 2 mask 1 kind 2 cir 1000 cbs 2000 -> 0' /tmp/omcid2.log 
 check "a later Set allocates the third slot" \
       "$got" "set slot 2 mask 1 kind 2 cir 1000 cbs 2000 -> 0"
 
+# The traffic descriptor itself changes: the limiters that name it follow, and
+# so does the rate of the bridge port that names it. The same Set again moves
+# nothing and sends nothing.
+inject_wait /tmp/omcid2.log "$(printf '0088480a002f000300108003%072d' 0)"
+rates() { grep -cE 'set slot . mask 1|uni port 0 dir . rate' /tmp/omcid2.log; }
+before=$(rates)
+inject_wait /tmp/omcid2.log "$(printf '0089480a01188003c000000007d000020000%060d' 0)"
+got=$(grep -E 'set slot . mask 1|uni port 0 dir . rate' /tmp/omcid2.log |
+      tail -n +$((before + 1)) | sed 's/^ *//' | sort)
+check "a changed traffic descriptor reaches the limiters and the port rate" "$got" \
+"[dry 298/0001] set slot 0 mask 1 kind 0 cir 2000 cbs 2000 -> 0
+[dry 298/0001] set slot 1 mask 1 kind 1 cir 3000 cbs 4000 -> 0
+[dry 298/0001] set slot 2 mask 1 kind 2 cir 2000 cbs 2000 -> 0
+[dry 47/0003] uni port 0 dir 1 rate 1024 kbit/s (td 8003) -> 0"
+before=$(rates)
+inject_wait /tmp/omcid2.log "$(printf '008a480a01188003c000000007d000020000%060d' 0)"
+check "and one Set to the values it has sends nothing" "$(($(rates) - before))" "0"
+
 # The two refusals the handler opens with, both logged and neither programmed.
 for f in 0085440a012a000200020280030000000000000000000000000000000000000000000000000000000000002835c88250 \
          0086440a012a0003009901800300000000000000000000000000000000000000000000000000000000000028f05d5327; do

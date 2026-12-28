@@ -288,6 +288,11 @@ void apply_entity(const struct omci_class *c, uint16_t inst,
 		/* A create sends all three rates, a Set only the ones it moved. */
 		dot1rl_apply(c, inst, r, 0, creating);
 		return;
+	case OMCI_ME_TRAFFIC_DESCRIPTOR:
+		/* The upstream queues that use it: qos_dirty, above. */
+		if (!creating && set_moved(c, r, mask))
+			uni_td_changed(inst);
+		return;
 	case OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA:
 		apply_mbpcd(c, inst, r, mask, creating);
 		return;

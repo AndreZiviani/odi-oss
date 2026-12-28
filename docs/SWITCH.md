@@ -630,7 +630,8 @@ chip:
 
 Commands 59 and 60 are ME 298, the Dot1 rate limiter: three upstream rates a
 bridge (unknown-unicast flood, broadcast, multicast), each the CIR of a
-traffic descriptor. The chip has a storm control block per ingress port, so
+traffic descriptor, sent again when the OLT changes the descriptor (the UNI
+rate of cmd 67 too). The chip has a storm control block per ingress port, so
 no ACL rule is involved: each class has an enable word (one bit a port) and a
 meter-select word (four bits a port), and one of sixteen shared meters does
 the policing. The registers are another open implementation's measurements of
