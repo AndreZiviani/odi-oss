@@ -9,6 +9,10 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Watchdog: the name of the program that missed its check goes with the reset
+  reason whatever compiler builds the driver. No change with the compiler the
+  releases use.
+
 - The boot reads the laser driver id from another page of the module EEPROM and
   selects the old page again. When that fails, the kernel log says so now: the
   router can read wrong values in A2h 128-255 until the next power cycle.
