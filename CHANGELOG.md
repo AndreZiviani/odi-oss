@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Developer tool `session-from-log.py`: `--accept` and `--fill` by TCI now refuse a TCI that names different messages
+  in the log. An OLT reuses its TCIs, so `--accept` skipped the check for printable text for more than the one
+  message looked at.
+
 **Automated dependency bump.**
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
