@@ -598,6 +598,9 @@ check "the DSCP map unpacks three bits per code point, MSB first" \
       "$got" "dscp remap 0 1 2 3 ... 7"
 got=$(grep -c 'dscp remap' /tmp/omcid2.log)
 check "an all-zero map is not programmed at all" "$got" "1"
+inject_wait /tmp/omcid2.log "$(printf '0032480a00ab00010100%076d' 0)"
+got=$(grep -c 'dscp remap 0 0 0 0 ... 0' /tmp/omcid2.log)
+check "unless it replaces another map" "$got" "1"
 
 # ------------------------------------------------------------------- alarms
 #

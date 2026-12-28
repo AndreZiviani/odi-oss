@@ -99,8 +99,8 @@ static void mbpcd_uni_rate(uint16_t inst, int port, uint32_t dir, uint32_t tdPtr
  * different guards:
  *
  *   171  the extended VLAN tagging operation: sent when the attribute is in
- *        the mask and the map is not all zero (the stock stack compares it
- *        against 24 zero bytes and returns).
+ *        the mask and the map is not all zero, or was not before (the stock
+ *        stack compares it against 24 zero bytes and returns).
  *   130  the 802.1p mapper: sent when the attribute is in the mask and the
  *        mapper's UnmarkFrmOpt is 0 (G.988: DSCP to P-bit). No all-zero test.
  *
@@ -635,7 +635,8 @@ void delete_mbpcd(const struct omci_class *c, uint16_t inst)
  * to the driver from here: they are carried in the bridge connection
  * (apply_bridge.c). What goes, straight off a Set, is the DSCP-to-P-bit
  * map, when that attribute is in the mask and not all zero (ISP1's is, so
- * this has never run there). */
+ * this has never run there). An all-zero map is sent only when it takes the
+ * place of another one. */
 void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 			 const struct mib_row *r, uint16_t mask)
 {
@@ -654,7 +655,7 @@ void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 	for (int i = 0; i < 24; i++)
 		if (p[i])
 			any = 1;
-	if (!any)
+	if (!any && !mib_changed(r, c, k))
 		return;
 	dscp_remap_send(p, "171", 171, inst);
 	return;

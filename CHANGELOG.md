@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- An OLT that clears the DSCP-to-priority table of an extended VLAN rule set
+  (all zero) gets it cleared in the switch. The old priorities stayed before.
+  A table that was never set is still left alone.
+
 - When the OLT deletes one of two bridge ports that carry broadcast from the
   fibre, the broadcast stays on, or moves to the GEM port of the one that is
   left. It was switched off before when the other one was a multicast port,
