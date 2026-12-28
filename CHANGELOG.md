@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Upload works on a T-CONT whose queues the OLT never wrote. When the OLT gave
+  a GEM port a queue of another T-CONT and set none of the port's own T-CONT,
+  the port had no upload at all. It now uses the queue of the same priority
+  that the stick created on that T-CONT. A T-CONT that already has a queue is
+  left as it is. (`docs/SWITCH.md`)
+
 **Automated dependency bump.**
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0

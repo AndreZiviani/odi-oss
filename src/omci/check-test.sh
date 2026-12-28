@@ -353,5 +353,56 @@ wait_for /tmp/omcid-check2.log 'us qos' 30 $((n + 1))
 got=$(grep 'gem 140' /tmp/omcid-check2.log | tail -1 | sed 's/^ *//')
 check "and the flow has no queue now" "$got" "[hw] gem 140 has no queue 8001 on tcont 8001"
 omcid_stop "$pid"
+
+# The same provisioning with no Set of any queue, so the store holds no row
+# of one: T-CONT 0x8001 has only the queues the ONU created. GEM 140 goes on
+# the one of the priority named (0x8009, 6). GEM 142 on T-CONT 0x8000 names a
+# queue of T-CONT 0x8002: 0x8000 serves GEM 139, so nothing is added to it.
+: > /tmp/omcid-check3.log
+$Q respond/build/omcid -w 12 -c "$CAPS" -g "$D/status" > /tmp/omcid-check3.log 2>&1 &
+pid=$!
+omcid_up /tmp/omcid-check3.log
+inject_wait /tmp/omcid-check3.log "$(fr 0101 480a01068000 80000405)"
+inject_wait /tmp/omcid-check3.log "$(fr 0102 480a01068001 80000105)"
+inject_wait /tmp/omcid-check3.log "$(fr 0110 440a010c0002 008b8000038000)"
+inject_wait /tmp/omcid-check3.log "$(fr 0111 440a010c0003 008c8001038001)"
+inject_wait /tmp/omcid-check3.log "$(fr 0112 440a010c0004 008e8000038012)"
+settled /tmp/omcid-check3.log
+got=$(grep 'gem 140 us flow' /tmp/omcid-check3.log | tail -1 | sed 's/ flow [0-9]*//; s/^ *//')
+check "no queue Set: the flow goes on the queue the ONU created on its T-CONT" "$got" \
+      "[dry] gem 140 us tcont me 32769 index 1 queue 0 -> 0"
+got=$(grep '^event=us_queue' /tmp/omcid-check3.log | sed 's/^event=//')
+check "of the priority named" "$got" \
+      "us_queue gem=140 ctp=3 tcont=32769 named=32769 used=32777 result=other_tcont"
+got=$(grep 'us priq [0-9]* ordinal [0-9]* tcont 0' /tmp/omcid-check3.log | sed 's/^ *//')
+check "a T-CONT that has a queue gets no other" "$got" \
+      "[dry] us priq 32768 ordinal 0 tcont 0 weight 1 wrr 0 dp 0 cir 0 pir 0 -> 0"
+{
+	printf 'tcont 0 en 1 qmap 0x00000001 block 0+1\ntcont 1 en 1 qmap 0x00000002 block 1+1\n'
+	printf 'queue 0 wfq 0 weight 1 cir 0 pir 262143\nqueue 1 wfq 0 weight 1 cir 0 pir 262143\n'
+	printf 'flow 0 valid 1 gem 139 queue 0 recorded 1\nflow 1 valid 1 gem 140 queue 1 recorded 1\n'
+} > "$D/ponq"
+got=$($Q cli/build/omcli check 2>&1 | grep '^us gem\|^queue' | sed 's/ flow [0-9]*/ flow N/')
+check "and check expects the same" "$got" \
+"queue me 8000 tcont 0 ordinal 0 (queue 0): ok
+queue me 8009 tcont 1 ordinal 0 (queue 1): ok
+us gem 139 (ctp 0002) flow N: ok
+us gem 140 (ctp 0003) flow N: ok
+us gem 142 (ctp 0004): not set up by omcid, skipped"
+# T-CONT 0x8002 has a queue of its own. When the Alloc-ID list changes all
+# are built again, 0x8001 on its stand-in queue last: the driver takes the
+# queues of all three from one pool.
+inject_wait /tmp/omcid-check3.log "$(fr 0113 440a010c0005 008f8002038010)"
+settled /tmp/omcid-check3.log
+printf 'state 5 (O5)\nalloc_ids 3 1029 261 262\n' > "$D/status"
+wait_for /tmp/omcid-check3.log 'us qos (full' 30 1
+got=$(grep '\[dry\] tcont me\|us qos' /tmp/omcid-check3.log | tail -4 |
+      sed 's/^ *//; s/ alloc.*//; s/ (full.*//')
+check "a T-CONT on a stand-in queue is built last" "$got" \
+"[dry] tcont me 8000
+[dry] tcont me 8002
+[dry] tcont me 8001
+[dry] us qos"
+omcid_stop "$pid"
 rm -rf "$D" /var/config/odi.conf
 suite_exit
