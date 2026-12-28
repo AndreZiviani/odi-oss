@@ -25,8 +25,10 @@
 #                                   services
 #     identity-trial.sh revert      end the trial now, back to the stored
 #                                   identity
-#     identity-trial.sh status      the state as key=value lines, with the
-#                                   before and after summary
+#     identity-trial.sh status      the state as key=value lines, for a page:
+#                                   the phase and the seconds left, the
+#                                   outcome and why, the before and after
+#                                   summary. Key names, never values
 #
 # The trial goes back (the RAM file removed, apply.sh omci --revert, so the
 # re-registration guard lets it through and does not count it) when:
@@ -67,8 +69,8 @@
 #
 # A revert asked for during the first apply is handed to the watcher, which
 # takes it once apply.sh omci has returned (at most APPLY_S, on a dark line).
-# Every wait is bounded; every state change is one rename of the state file,
-# under a flock.
+# Every wait is bounded, on the uptime and never on the wall clock; every
+# state change is one rename of the state file, under a flock.
 set -u
 
 # confd starts its children with no environment; export a PATH so that
@@ -85,6 +87,8 @@ TRIAL=${TRIAL:-/var/run/identity-trial.conf}
 REQ=${REQ:-/var/run/identity-trial.req}
 LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
+GPON=${GPON:-/proc/odi_gpon/status}
+SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}
 LOG=${LOG:-/var/log/services.log}
@@ -109,20 +113,19 @@ KEYS="GPON_SN GPON_PLOAM_PASSWD LOID LOID_PASSWD"
 say() { echo "identity-trial: $*"; }
 die() { echo "identity-trial: $*" >&2; exit 1; }
 
-uptime_s() { cut -d. -f1 "$UPTIME" 2>/dev/null; }
+# ---- the state file, the lock, the event line and spawn (trial-lib.sh). The
+# phase is steady, applying, watching or revert_failed; key names only.
+TAG=identity-trial
+LOCK_OWNER=identity-trial.sh
+STATE_KEYS="phase keys watcher started trial_deadline outcome reason result
+	refusals revert_result before_onu before_services before_olt_resets
+	before_loop after_onu after_services after_olt_resets after_loop
+	event:ev event_uptime:ev_up message:ev_msg"
+case $0 in */*) TRIAL_LIB=${TRIAL_LIB:-${0%/*}/trial-lib.sh} ;; *) TRIAL_LIB=${TRIAL_LIB:-./trial-lib.sh} ;; esac
+# shellcheck source=rootfs/skeleton/etc/scripts/trial-lib.sh
+. "$TRIAL_LIB"
 
-# event NAME TEXT: one line to the kernel log (dmesg, the ramlog, and syslog
-# through klogd), at notice, and to stdout. Key names only.
-event() {
-	name=$1
-	shift
-	line="event=$name keys=${keys:-} $*"
-	printf '<5>identity-trial: %s\n' "$line" 2>/dev/null >> "$KMSG"
-	say "$line"
-}
-
-# ---- the state file: phase (steady, applying, watching), the keys, the
-# outcome, and the summary before and after.
+event_fields() { echo "keys=${keys:-}"; }
 
 clear_after() {
 	outcome='' reason='' result='' refusals='' revert_result=''
@@ -130,74 +133,19 @@ clear_after() {
 }
 
 load() {
-	phase=steady keys='' watcher='' started=''
+	phase=steady keys='' watcher='' started='' trial_deadline=''
 	before_onu='' before_services='' before_olt_resets='' before_loop=''
+	ev='' ev_up='' ev_msg=''
 	clear_after
-	[ -f "$STATE" ] || return 0
-	while IFS='=' read -r k v; do
-		case $k in
-		phase) phase=$v ;;
-		keys) keys=$v ;;
-		watcher) watcher=$v ;;
-		started) started=$v ;;
-		outcome) outcome=$v ;;
-		reason) reason=$v ;;
-		result) result=$v ;;
-		refusals) refusals=$v ;;
-		revert_result) revert_result=$v ;;
-		before_onu) before_onu=$v ;;
-		before_services) before_services=$v ;;
-		before_olt_resets) before_olt_resets=$v ;;
-		before_loop) before_loop=$v ;;
-		after_onu) after_onu=$v ;;
-		after_services) after_services=$v ;;
-		after_olt_resets) after_olt_resets=$v ;;
-		after_loop) after_loop=$v ;;
-		esac
-	done < "$STATE"
+	state_load
 }
+save() { state_save; }
 
-print_state() {
-	echo "phase=$phase"
-	echo "keys=$keys"
-	echo "watcher=$watcher"
-	echo "started=$started"
-	echo "outcome=$outcome"
-	echo "reason=$reason"
-	echo "result=$result"
-	echo "refusals=$refusals"
-	echo "revert_result=$revert_result"
-	echo "before_onu=$before_onu"
-	echo "before_services=$before_services"
-	echo "before_olt_resets=$before_olt_resets"
-	echo "before_loop=$before_loop"
-	echo "after_onu=$after_onu"
-	echo "after_services=$after_services"
-	echo "after_olt_resets=$after_olt_resets"
-	echo "after_loop=$after_loop"
+# deadline SECONDS: the uptime this phase ends at, for the seconds left.
+deadline() {
+	trial_deadline=$(uptime_s)
+	[ -z "$trial_deadline" ] || trial_deadline=$((trial_deadline + $1))
 }
-
-save() {
-	print_state > "$STATE.new.$$" ||
-		{ rm -f "$STATE.new.$$"; say "could not write $STATE" >&2; return 1; }
-	mv "$STATE.new.$$" "$STATE" 2>/dev/null ||
-		{ rm -f "$STATE.new.$$"; say "could not install $STATE" >&2; return 1; }
-}
-
-# ---- the lock: one state change at a time, a flock on fd 9 of LOCKFILE,
-# which is never removed, as in trial-lib.sh.
-
-lock() {
-	( : >> "$LOCKFILE" ) 2>/dev/null || die "cannot make the lock $LOCKFILE"
-	exec 9>>"$LOCKFILE"
-	i=0
-	while ! flock -n 9; do
-		[ "$i" -lt "$LOCK_S" ] || die "busy: another identity-trial.sh holds $LOCKFILE"
-		"$SLEEP" 1
-		i=$((i + 1))
-	done
-}
-unlock() { flock -u 9; exec 9>&-; }
 
 # ---- what the line looks like, from omcid
 
@@ -220,6 +168,15 @@ look_after() {
 	look
 	after_onu=$look_onu after_services=$look_services
 	after_olt_resets=$look_olt after_loop=$look_loop
+}
+
+# light: yes, no or unknown, from the downstream LOS bit of the driver.
+light() {
+	case $("$TIMEOUT" "$IO_S" cat "$GPON" 2>/dev/null | sed -n 's/^last_los_ms [0-9]* state \([01]\)$/\1/p' | sed -n 1p) in
+	0) echo yes ;;
+	1) echo no ;;
+	*) echo unknown ;;
+	esac
 }
 
 # reload_read: the reload status of omcid, in one read (omcid replaces the
@@ -293,6 +250,7 @@ try() {
 		fi
 	done
 
+	[ ! -f "$SAFE_FLAG" ] || die "this is a safe-mode boot, with the fibre side off: reboot first"
 	lock
 	load
 	if [ "$phase" != steady ] && watcher_alive; then
@@ -319,9 +277,11 @@ try() {
 		{ rm -f "$TRIAL.new.$$"; unlock; die "could not write $TRIAL"; }
 	rm -f "$REQ"
 	phase=applying
+	deadline "$APPLY_S"
 	watcher=
 	save
-	setsid sh "$SELF" _watch $confirm < /dev/null >> "$LOG" 2>&1 9>&- &
+	# shellcheck disable=SC2086 # empty or --confirm
+	spawn _watch $confirm
 	watcher=$!
 	event identity_trial "state=start before_onu=$before_onu before_services=$before_services"
 	save
@@ -381,7 +341,7 @@ finish_revert() {
 	look_after
 	reason=$_reason revert_result=$_rr
 	if [ "$reverted" = no ]; then
-		phase=revert_failed
+		phase=revert_failed trial_deadline=''
 		outcome=revert_failed
 		event identity_trial "state=revert_failed reason=$reason revert_result=$revert_result after_onu=$after_onu after_services=$after_services"
 		save
@@ -389,7 +349,7 @@ finish_revert() {
 		say "the revert did not end well (apply.sh output above, /var/log/omcid.log): omcid may still run the trial values. identity-trial.sh revert tries again" >&2
 		return 1
 	fi
-	phase=steady
+	phase=steady trial_deadline=''
 	outcome=reverted
 	event identity_trial "state=reverted reason=$reason revert_result=$revert_result after_onu=$after_onu after_services=$after_services"
 	save
@@ -451,7 +411,7 @@ finish_keep() {
 	lock
 	load
 	look_after
-	phase=steady
+	phase=steady trial_deadline=''
 	if [ -n "$mixed" ]; then
 		outcome=store_mixed
 		event identity_trial "state=store_mixed failed=$(echo $bad | tr ' ' ',') new=$(echo $mixed | tr ' ' ',')"
@@ -473,6 +433,15 @@ finish_keep() {
 	event identity_trial "state=kept after_onu=$after_onu after_services=$after_services"
 	save
 	unlock
+}
+
+# seconds_left: until the deadline of this phase, 0 past it, empty with none.
+seconds_left() {
+	_up=$(uptime_s)
+	[ -n "$trial_deadline" ] && [ -n "$_up" ] || return 0
+	_left=$((trial_deadline - _up))
+	[ "$_left" -gt 0 ] || _left=0
+	echo "$_left"
 }
 
 # take_req: a keep or revert asked for during the watch, or nothing.
@@ -510,7 +479,7 @@ watch() {
 		rm -f "$TRIAL"
 		lock
 		load
-		phase=steady
+		phase=steady trial_deadline=''
 		outcome=held
 		event identity_trial "state=held"
 		save
@@ -526,11 +495,14 @@ watch() {
 	lock
 	load
 	phase=watching
+	deadline "$WATCH_S"
 	event identity_trial "state=watching window_s=$WATCH_S"
 	save
 	unlock
+	# The deadline is the uptime; the seconds slept are counted too, so the
+	# window ends even without a readable uptime.
 	waited=0
-	while [ "$waited" -lt "$WATCH_S" ]; do
+	while [ "$waited" -lt "$WATCH_S" ] && [ "$(seconds_left)" != 0 ]; do
 		"$SLEEP" "$POLL_S"
 		waited=$((waited + POLL_S))
 		case $(take_req) in
@@ -573,10 +545,42 @@ ask() {
 status() {
 	load
 	if [ "$phase" != steady ] && ! watcher_alive; then
-		echo "warning=the trial watcher is gone: identity-trial.sh revert or keep"
+		# The watcher may have ended between the two looks.
+		load
 	fi
+	warning=''
+	if ! watcher_alive; then
+		watcher=none
+		[ "$phase" = steady ] || warning="the trial watcher is gone: identity-trial.sh revert or keep"
+	fi
+	echo "phase=$phase"
+	echo "trial_deadline=$trial_deadline"
+	echo "uptime=$(uptime_s)"
+	echo "seconds_left=$(seconds_left)"
+	echo "outcome=$outcome"
+	echo "reason=$reason"
+	echo "result=$result"
+	echo "refusals=$refusals"
+	echo "revert_result=$revert_result"
+	echo "keys=$keys"
+	echo "started=$started"
+	echo "watcher=$watcher"
+	echo "warning=$warning"
 	if [ -f "$TRIAL" ]; then echo "trial_file=present"; else echo "trial_file=absent"; fi
-	print_state
+	echo "light=$(light)"
+	echo "before_onu=$before_onu"
+	echo "before_services=$before_services"
+	echo "before_olt_resets=$before_olt_resets"
+	echo "before_loop=$before_loop"
+	echo "after_onu=$after_onu"
+	echo "after_services=$after_services"
+	echo "after_olt_resets=$after_olt_resets"
+	echo "after_loop=$after_loop"
+	echo "event=$ev"
+	echo "event_uptime=$ev_up"
+	echo "message=$ev_msg"
+	[ -f "$SAFE_FLAG" ] && echo "safe_mode_boot=1" || echo "safe_mode_boot=0"
+	return 0
 }
 
 case "${1:-}" in

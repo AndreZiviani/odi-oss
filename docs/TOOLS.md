@@ -2015,21 +2015,29 @@ when that re-registration ends, on a dark line after up to 10 minutes.
 A reboot undoes a trial: the RAM file is gone and the boot reads the store.
 An omcid respawn reads the RAM file and keeps the trial values.
 
-The state file, `/var/run/identity-trial`, and `status`, one `key=value` per
-line; key names, never values:
+`status` is made for a page: one `key=value` per line, always the same keys,
+empty when there is nothing to say; key names, never the values of the
+identity. Most of it is the state file, `/var/run/identity-trial`. Times are
+uptimes, as in the other trials (`host-serdes.sh`, `mgmt-addr.sh`), so a clock
+set by NTP in the middle changes nothing.
 
 | key | meaning |
 |---|---|
 | `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window) or `revert_failed` (omcid did not take the stored identity back: `identity-trial.sh revert` tries again) |
-| `keys` | the key names of the trial |
-| `watcher`, `started` | the pid of the background watcher of the trial, and the uptime in seconds the trial started at |
+| `trial_deadline`, `uptime`, `seconds_left` | the uptime at which the phase ends, the uptime now, and the difference, never below 0. `applying` ends as soon as omcid is done, so there it is the most it can take; empty in the other phases that have no end to show |
+| `keys` | the key names of the trial, separated by commas |
+| `watcher`, `started` | the pid of the background watcher of the trial, or `none`, and the uptime in seconds the trial started at |
+| `light` | `yes`, `no` or `unknown`: light from the OLT now, the downstream LOS of the driver |
 | `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the stored identity did not reach the driver, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` refused one: the keys already written go back, so the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store) or `store_mixed` (as `store_failed`, but a key could not go back: the store holds a mix, set it by hand before a reboot) |
 | `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked` or `no_answer` (omcid did not finish the reload: it was not running, busy, or restarted) |
 | `result`, `refusals` | the reload result of the trial and the Deactivate_ONU-IDs omcid counted |
 | `revert_result` | the reload result of going back: `ok` (the line is up with the stored identity), `activated` (the driver has it and waits for light), another one such as `timeout` or `no_light` (the driver has it, the line did not come up), or the one that made it `revert_failed` |
 | `before_onu`, `before_services`, `before_olt_resets`, `before_loop` | the ONU state, the services, the OLT MIB resets and whether they were a loop, before the trial |
 | `after_onu`, `after_services`, `after_olt_resets`, `after_loop` | the same when it ended |
-| `trial_file`, `warning` (`status` only) | whether the RAM file exists; a warning when the watcher is gone during a trial |
+| `trial_file` | `present` or `absent`: whether the RAM file exists, that is, whether omcid reads trial values |
+| `warning` | a sentence when the watcher is gone during a trial, else empty |
+| `event`, `event_uptime`, `message` | the last line of the log below, and the uptime it was written at |
+| `safe_mode_boot` | `1` on a safe-mode boot, where `try` is refused: the fibre side is off |
 
 Each step is one line to the kernel log, `identity-trial: event=identity_trial
 keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`.

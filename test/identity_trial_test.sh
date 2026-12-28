@@ -83,6 +83,7 @@ run() {
 	env PATH="$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
 	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
+	    GPON="$T/gpon" SAFE_FLAG="$T/safe-mode" \
 	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 \
 	    sh "$S" "$@" 2>&1
 }
@@ -302,7 +303,33 @@ out=$(run status)
 t "status: the phase and the file" "phase=applying" "$out"
 t "status: the RAM file is there" "trial_file=present" "$out"
 n "status: no value" "newsecret" "$out"
+t "status: the seconds left of the first wait" "seconds_left=620" "$out"
+t "status: the watcher" "watcher=[0-9]+" "$out"
+printf 'state 1\nlast_los_ms 5 state 1\n' > "$T/gpon"
+t "status: no light" "light=no" "$(run status)"
+printf 'state 1\nlast_los_ms 5 state 0\n' > "$T/gpon"
+t "status: light" "light=yes" "$(run status)"
+rm -f "$T/gpon"
+t "status: a driver that does not say" "light=unknown" "$(run status)"
 settle
+# A page reads status line by line: every line KEY=VALUE, every key once, and
+# the same keys in every state, as docs/TOOLS.md lists them.
+out=$(run status)
+t "status: every line is key=value" "^$" "$(printf '%s\n' "$out" | grep -v '^[a-z_]*=')"
+t "status: every key once" "^$" "$(printf '%s\n' "$out" | cut -d= -f1 | sort | uniq -d)"
+t "status: steady, nothing left to wait for, no watcher" "phase=steady.*seconds_left=.outcome=kept.*watcher=none.warning=.trial_file=absent" "$out"
+keys_of() { run status | cut -d= -f1; }
+steady=$(keys_of)
+fresh
+t "status: the same keys before any trial" "^same$" "$([ "$(keys_of)" = "$steady" ] && echo same)"
+section=$(sed -n '/^### `identity-trial.sh`/,/^### `config-reseed.sh`/p' docs/TOOLS.md)
+for k in $steady; do
+	t "status: $k is documented" "^[1-9]" "$(printf '%s\n' "$section" | grep -c "^|[^|]*\`$k\`")"
+done
+: > "$T/safe-mode"
+t "a safe-mode boot: refused" "safe-mode boot" "$(run try LOID=x)"
+t "a safe-mode boot: status says so" "safe_mode_boot=1" "$(run status)"
+rm -f "$T/safe-mode"
 
 # ---- the lock descriptor: the watcher is started without it, and unlock
 # lets go while a child of a bounded command still has a copy

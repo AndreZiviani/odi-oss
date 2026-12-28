@@ -56,6 +56,8 @@ esac
 EOF
 cat > "$T/bin/omcli" <<EOF
 #!/bin/sh
+# An omcid slow to answer: seconds of the clock for each call.
+[ ! -s "$T/omcli-slow" ] || "$T/bin/sleep" "\$(cat "$T/omcli-slow")"
 case \$1 in
 state) cat "$T/omcli-state" 2>/dev/null ;;
 conn)  grep -q ': O5' "$T/omcli-state" 2>/dev/null && printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' ;;
@@ -75,15 +77,14 @@ cat > "$T/bin/pidof" <<EOF
 #!/bin/sh
 p=\$(cat "$T/omcid.pid" 2>/dev/null) && kill -0 "\$p" 2>/dev/null && echo "\$p"
 EOF
-# sleep N: N seconds of the clock, one step at a time so that the model sees
-# each, and a moment of real time for it to look.
+# sleep N: N seconds of the clock, one step at a time. The two processes a
+# step costs are the time the model has to look at it.
 cat > "$T/bin/sleep" <<EOF
 #!/bin/sh
 n=\$1
 while [ "\$n" -gt 0 ]; do
 	read -r c _ < "$T/clock"
-	echo "\$((c + 1)) 0.00" > "$T/clock.\$\$" && mv "$T/clock.\$\$" "$T/clock"
-	"$REAL_SLEEP" 0.01
+	echo "\$((\${c%%.*} + 1)).00 0.00" > "$T/clock.\$\$" && mv "$T/clock.\$\$" "$T/clock"
 	n=\$((n - 1))
 done
 EOF
@@ -113,7 +114,7 @@ def wr(name, text):
 def kv(name):
     return dict(l.split("=", 1) for l in rd(name).splitlines() if "=" in l)
 def clock():
-    return int(rd("clock").split()[0])
+    return int(rd("clock").split(".")[0])
 def config():
     c = {k: v for k, v in kv("store").items() if k in IDS}
     c.update(kv("trial.conf"))
@@ -203,14 +204,14 @@ sto() { sed -n "s/^$1=//p" "$T/store"; }
 fresh() {   # fresh LINE: a stick on OLD, on that line
 	omcid_kill
 	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/status" "$T/confirm" "$T/driver" "$T/keep" \
-	      "$T/sets" "$T/cut-after" "$T/modules.off" "$T/log" "$T/kmsg" "$T/omci.lock"
+	      "$T/sets" "$T/cut-after" "$T/omcli-slow" "$T/modules.off" "$T/log" "$T/kmsg" "$T/omci.lock"
 	printf 'GPON_SN=%s\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\nLOID_PASSWD_OLD=oldpw\n' "$OLD" > "$T/store"
-	echo "1000 0.00" > "$T/clock"
+	echo "1000.00 0.00" > "$T/clock"
 	echo "$1" > "$T/line"
 	omcid_start first
 }
 line() { echo "$1" > "$T/line.new"; mv "$T/line.new" "$T/line"; }
-uptime_now() { cut -d' ' -f1 "$T/clock"; }
+uptime_now() { cut -d. -f1 "$T/clock"; }
 # until_clock N: the clock reaches N, in at most 60 s of real time.
 until_clock() { for _ in $(seq 6000); do [ "$(uptime_now)" -ge "$1" ] && return; "$REAL_SLEEP" 0.01; done; no "the clock did not reach $1"; }
 until_phase() { for _ in $(seq 6000); do [ "$(st phase)" = "$1" ] && return; "$REAL_SLEEP" 0.01; done; no "phase $1 never came" "$(cat "$T/state" "$T/log")"; }
@@ -244,6 +245,13 @@ t "a revert is asked for again for longer ($(dflt REVERT_WAIT_S) s) than that" "
 # ---- 1. no light, from the start to the end
 fresh dark
 run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+# The time left counts down on the uptime, whatever the wall clock says.
+until_clock 1100
+out=$(run status)
+left=$(printf '%s\n' "$out" | sed -n 's/^seconds_left=//p')
+t "status: the deadline is the start and 620 s" "trial_deadline=1620" "$out"
+t "status: the seconds left at 1100 s or a little later" "^1$" "$((${left:-0} <= 520 && ${left:-0} > 300))"
+t "status: no light" "light=no" "$out"
 back "dark" no_light
 t "dark: the line has not come back, and status says so" "^activated O1$" "$(st revert_result) $(st after_onu)"
 
@@ -274,6 +282,24 @@ fresh noreg
 run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
 back "light and no registration" timeout
 t "light and no registration: how the way back went" "^timeout O1$" "$(st revert_result) $(st after_onu)"
+
+# kept NAME: the trial ended with the new identity in the driver and the store.
+kept() {
+	over
+	t "$1: kept" "^steady kept$" "$(st phase) $(st outcome)"
+	t "$1: in the driver and the store" "^$NEW $NEW$" "$(drv GPON_SN) $(sto GPON_SN)"
+	t "$1: no value of the trial left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+}
+
+# ---- 4. the line comes up: 600 s of watch by the uptime, also with an omcid
+# that takes 4 s for each answer
+fresh any
+run try GPON_SN=$NEW > /dev/null
+until_phase watching
+from=$(uptime_now)
+echo 4 > "$T/omcli-slow"
+kept "a good line"
+t "a good line: the watch took 600 s and not much more" "^1$" "$(( $(uptime_now) - from < 640 ))"
 
 echo
 echo "$pass passed, $fail failed"

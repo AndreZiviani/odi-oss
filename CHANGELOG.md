@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: `identity-trial.sh status` can now be read by a web page. It
+  always prints the same keys, in the form of the other trials, with the
+  seconds left (`seconds_left`, `trial_deadline`, `uptime`), whether there is
+  light from the OLT (`light`), the last event and `safe_mode_boot`. The
+  watch after a good registration is measured on the uptime, so it no longer
+  runs longer than its 600 s when omcid answers slowly. `try` is refused in a
+  safe-mode boot, where the fibre side is off. (`docs/TOOLS.md`)
+
 - Identity trial: a trial on a line that stays dark now goes back to the stored
   serial number and password. omcid waits for light for up to 600 s, but the
   trial gave it 170 s and its revert was then refused, so the trial ended as
