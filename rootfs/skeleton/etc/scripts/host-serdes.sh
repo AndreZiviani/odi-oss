@@ -86,8 +86,8 @@
 #                      trial.
 #
 # The PCS auto-negotiation. In 2500basex it is off (the only state seen to
-# link to the 2.5G router port it was measured on), in hisgmii and sgmii on (the stock value, on a PCS that is
-# powered down), whatever HOST_AUTONEG says: host-autoneg.sh applies nothing
+# link to the 2.5G router port it was measured on), in hisgmii and sgmii on (the stock value; the PCS is
+# powered down in hisgmii, not in sgmii), whatever HOST_AUTONEG says: host-autoneg.sh applies nothing
 # and refuses a trial while the port runs one of them, or while a trial or
 # the boot watch here runs. Back in fiber1g the bit goes back to what
 # host-autoneg.sh last ran (its state file; on when it has none).

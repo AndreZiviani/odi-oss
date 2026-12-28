@@ -2032,8 +2032,9 @@ After the sequence, in 2500BASE-X, HiSGMII and SGMII, the port side and the PCS:
 - `odi_switch.host_forced` = `Y`: `PORT_FORCE_ABILITY(0)` = 0x16 (link up,
   full duplex, 1000 Mb/s) and `PORT_FORCE_SELECT(0)` = 0xfff, the values of
   the stock HSGQ firmware (read: 0x180 = 0x198 = 0x16, 0x1b4 = 0xfff). The
-  1000BASE-X PCS reports no link to the port in these modes, so without the
-  force the port has none.
+  1000BASE-X PCS reports no link to the port in 2500BASE-X and HiSGMII, so
+  without the force the port has none; SGMII is forced too, and was not tried
+  without it.
 - `odi_switch.host_autoneg`: `N` in 2500BASE-X (0x21c00 0x1140 becomes
   0x0140; the only setting seen to link to the 2.5G router port it was
   measured on, while another open implementation's measurements linked

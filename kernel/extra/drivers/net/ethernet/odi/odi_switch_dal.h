@@ -152,8 +152,8 @@ void odi_sw_host_autoneg_apply(void);
 /* Whether the host port runs forced, link up, full duplex, 1000 Mbit/s,
  * whatever its SerDes reports: false (the default) leaves the port to its
  * SerDes; true is what the host SerDes modes other than Fiber 1G need
- * (2500BASE-X, HiSGMII and SGMII, HOST_SERDES), where no 1000BASE-X PCS
- * reports a link to the port. The kernel parameter odi_switch.host_forced
+ * (2500BASE-X, HiSGMII and SGMII, HOST_SERDES): in the first two no
+ * 1000BASE-X PCS reports a link to the port. The kernel parameter odi_switch.host_forced
  * (odi_switch.c) sets it; userland drives it from HOST_SERDES
  * (docs/SWITCH.md#host-port-serdes-mode).
  */

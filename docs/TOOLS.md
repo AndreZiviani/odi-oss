@@ -1843,7 +1843,7 @@ interface the web UI is to use (through `/api/hostlink`, as for
 
 `boot` runs from `network.sh`, before the MAC and the bridge: it reads every
 register of the mode and writes nothing when they already hold it, applies
-the whole sequence otherwise, and in 2500BASE-X starts the boot watch,
+the whole sequence otherwise, and in every mode but Fiber 1G starts the boot watch,
 detached. `try` answers at once and switches one second later, detached,
 so the answer leaves before the link changes; the trial reverts by itself
 at the end of its window unless `confirm` (over ssh, so over the link being
@@ -1903,7 +1903,7 @@ klogd), at notice:
 | `trial_started`, `trial_expired`, `trial_reverted`, `trial_confirmed`, `trial_failed` | a trial and how it ended |
 | `revert_unverified` | a trial ended, and the sequence of the mode before it did not read back or its port side could not be written |
 | `reapply_started`, `reapplied`, `reapply_failed` | a reapply, and whether the registers read back after it |
-| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the three, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
+| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the four modes, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
 | `sds_off`, `no_diag` | `/etc/config/sds.off` or no `diag`: nothing written to the host port |
 
 A boot in Fiber 1G logs nothing; its messages (`SerDes already Fiber 1G`,

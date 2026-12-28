@@ -1256,8 +1256,8 @@ not change, so a host port left at 1G has no link until the next boot
 the port back at 2.5G.
 
 **The auto-negotiation.** `host-serdes.sh` sets the PCS auto-negotiation
-bit itself in the other modes (off in `2500basex`, on in `hisgmii` and `sgmii`,
-where the PCS is powered down anyway), through `odi_switch.host_autoneg`,
+bit itself in the other modes (off in `2500basex`, on in `hisgmii`, where
+the PCS is powered down anyway, and in `sgmii`, where it is not), through `odi_switch.host_autoneg`,
 in RAM. `HOST_AUTONEG` keeps its stored value and applies again once the
 port runs Fiber 1G at a boot; while another mode runs, `host-autoneg.sh`
 applies nothing, starts no boot watch of its own (its on/off alternation

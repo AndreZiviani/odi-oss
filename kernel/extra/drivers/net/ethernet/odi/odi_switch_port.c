@@ -165,9 +165,9 @@ bool odi_sw_host_forced;
 
 /* The host port forced the way a stock HSGQ stick runs it, read off one:
  * PORT_FORCE_ABILITY(0) 0x16 (link up, full duplex, 1000 Mbit/s) and
- * PORT_FORCE_SELECT(0) 0xfff (every field forced). In 2500BASE-X,
- * HiSGMII and SGMII the 1000BASE-X PCS reports no link to the port, so without
- * the force the port never has one. The value first, then the select, as the
+ * PORT_FORCE_SELECT(0) 0xfff (every field forced). In 2500BASE-X
+ * and HiSGMII the 1000BASE-X PCS reports no link to the port, so without the
+ * force the port never has one; SGMII, forced too, was not tried without. The value first, then the select, as the
  * admin lock writes them.
  *
  * Forcing saves the two words as they were; leaving the force puts them

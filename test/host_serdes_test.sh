@@ -35,13 +35,13 @@
 # What is checked: the key parsing; the boot in each mode (the write
 # sequence of each, value for value and in order; the default writes
 # nothing to the port side; a bad value, a safe-mode boot, no kernel
-# parameter, sds.off); the boot watch of 2500basex and hisgmii (sync, the fallback to
+# parameter, sds.off); the boot watch of 2500basex, hisgmii and sgmii (sync, the fallback to
 # Fiber 1G, a host that comes up late, no host at all, the watch again
 # once the fallback loses its link); the trial (expiry,
 # confirm, revert, a sequence that does not read back, a state file that
 # cannot be written after the switch, every refusal); the
 # auto-negotiation handed back to host-autoneg.sh in Fiber 1G; the keeper
-# of a 2500basex or hisgmii link (a lost sync re-latched, its limits); reapply;
+# of a 2500basex, hisgmii or sgmii link (a lost sync re-latched, its limits); reapply;
 # status; host-autoneg.sh standing down while a mode other than
 # Fiber 1G runs. The safe-mode count is test/safe_mode_test.sh.
 set -u
