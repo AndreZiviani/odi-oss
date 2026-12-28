@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- The management VLAN probe scripts (`tools/mgmt-vlan/`) no longer report
+  `restored` when the VLAN table row cannot be read back. They say so, keep
+  their state file, and `restore` puts the row back.
+
 - `tools/cve-scan.sh` no longer deletes the content of a `CVE_FEED_DIR` that
   holds something else than the CVE feed.
 

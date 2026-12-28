@@ -240,14 +240,20 @@ restore() {
 	[ -z "$TMPL_OLD" ] || setr $((ACL_TMPL + 8 * TMPL)) "$TMPL_OLD" || bad=1
 	if [ -n "$ROW_OLD" ]; then
 		now=$(tr_ $KIND_VLAN "$VID" 1)
-		if [ "$now" = "$ROW_NEW" ]; then
+		if [ -z "$now" ]; then
+			# Not read is not changed by someone else: the state is kept.
+			say "cannot read VLAN row $VID: not put back"
+			bad=1
+		elif [ "$now" = "$ROW_NEW" ]; then
 			tw $KIND_VLAN "$VID" "$ROW_OLD" || bad=1
 		else
 			# Rewritten by someone else since (a cmd 51): theirs now.
 			say "VLAN row $VID reads $now, not what w3 wrote: left as it is"
 		fi
 	fi
-	[ -z "$DEV" ] || ipr link del "$NETDEV" 2>/dev/null || bad=1
+	# A second restore finds the device gone already.
+	[ -z "$DEV" ] || ! ipr link show "$NETDEV" > /dev/null 2>&1 ||
+		ipr link del "$NETDEV" 2>/dev/null || bad=1
 	if [ -n "$DEBUG_OLD" ]; then
 		timeout "$CAT_S" sh -c 'echo "$1" > "$2"' sh "$DEBUG_OLD" "$DEBUG_P" || bad=1
 	fi
