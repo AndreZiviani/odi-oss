@@ -733,9 +733,13 @@ static void test_no_grants_wait_doubles(void)
 	gr_rerange();
 
 	/* A line that is served again does. */
-	for (i = 0; i < 31U; i++)
+	for (i = 0; i < 29U; i++)
 		(void)gr_tick(O5, 0U, GRANTED);
-	CHECK(gr_seconds_to_loss(2000U) == 30U, "a served O5 brings the first wait back");
+	CHECK(gr_seconds_to_loss(2000U) == 960U, "29 s of grants do not either");
+	gr_rerange();
+	for (i = 0; i < 30U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 30U, "30 s of grants bring the first wait back");
 
 	/* Not two half-served ones: the 30 s of grants are of one stay. */
 	gr_rerange();

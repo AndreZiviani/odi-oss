@@ -276,7 +276,7 @@ static void ctr_grants_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 	 */
 	if (c->granted_ms < ODI_GPON_NO_GRANT_MS)
 		c->granted_ms += dt;
-	else
+	if (c->granted_ms >= ODI_GPON_NO_GRANT_MS)
 		c->no_grant_level = 0U;
 }
 

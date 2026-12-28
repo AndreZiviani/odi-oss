@@ -9,6 +9,9 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- An ONU left in O5 without grants: the wait before the driver gives up is
+  back to 30 s after 30 s of grants, as documented. It took 31 s.
+
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
   belong together. Every pair is checked before anything is written, the keys
   of one file go in with one rename, and when both files change both new ones
