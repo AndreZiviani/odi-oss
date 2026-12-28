@@ -3161,7 +3161,7 @@ grep '^....440a002f0004\|^....440a00540004' "$FIX/omci-session-isp1.txt" |
 outer_run pri 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
 check "the outer VID on GEM ports of priorities 4 and 5, VLAN_MANU_TAG_PRI 0: no unicast rule" \
 	"$(outer_rules pri)" "47/ffff gem 4095 rule forward-all vid -1 pri -1"
-OUT_PRI="no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame passes"
+OUT_PRI="no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame of it passes"
 check "and it is said" "$(outer_said pri | tail -n 1)" "VLAN_MANU_OUTER_VID 1001: $OUT_PRI"
 check "and omcli vlan says it" "$(outer_vlan pri 'outer tag')" "VLAN_MANU_OUTER_VID not applied: $OUT_PRI"
 rm -f /var/config/odi.conf

@@ -416,7 +416,7 @@ else
 fi
 got=$($Q cli/build/omcli vlan 2>&1)
 check "OUTER_VID set, no reload: omcli vlan does not call it applied" \
-	"outer tag   VLAN_MANU_OUTER_VID not applied: the rules in force were not built with it by this omcid (omcli services lists them)
+	"outer tag   VLAN_MANU_OUTER_VID not applied: the rules in force were not built with it (omcli services lists them)
 not applied VLAN_MANU_OUTER_VID (apply.sh omci)" \
 	"$(printf '%s\n' "$got" | grep '^outer tag\|^not applied')"
 outer_n() { grep -c ' rule manual-outer ' "$log" | tr -d ' '; }
@@ -441,6 +441,33 @@ else
 	bad "OUTER_VID cleared: the rules differ from the ones without it"
 	diff /tmp/rl-outer-off.txt /tmp/rl-outer-back.txt | head -10
 fi
+# The driver refuses the rule (cmd 51): the plan alone does not make it applied.
+OUT_REFUSED="no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame of it passes"
+echo 51 > /tmp/omcid-refuse
+outer_reload 1001
+rm -f /tmp/omcid-refuse
+check "OUTER_VID 1001, the driver refuses the rule: omcli vlan says so" \
+	"outer tag   VLAN_MANU_OUTER_VID not applied: $OUT_REFUSED" \
+	"$($Q cli/build/omcli vlan 2>&1 | grep '^outer tag')"
+check_grep "OUTER_VID 1001, the driver refuses the rule: the log says so" \
+	"vlan: VLAN_MANU_OUTER_VID 1001: $OUT_REFUSED" "$log"
+outer_reload ''
+# A respawned omcid takes the rules over and builds none: they are still in the
+# switch, and an edit nobody applied is still told from them.
+outer_reload 1001
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+start_omcid /tmp/rl-outer-resume.log -s 5 -g /tmp/rl-gpon-isp2 -o /tmp/rl-odi_omci
+check_grep "OUTER_VID 1001: a respawned omcid resumes" "snapshot loaded" "$log"
+check "OUTER_VID 1001, respawned: omcli vlan says it is applied" \
+	"outer tag   applied: vid 1001 pri 0, in front of vid 10" \
+	"$($Q cli/build/omcli vlan 2>&1 | grep '^outer tag\|^not applied')"
+check "OUTER_VID 1001, respawned: from the rules it took over, none built" "0" "$(outer_n)"
+printf 'VLAN_MANU_OUTER_VID=1002\n' > "$ODI"
+check "OUTER_VID 1002 edited after the respawn: not applied" \
+	"outer tag   VLAN_MANU_OUTER_VID not applied: the rules in force were not built with it (omcli services lists them)
+not applied VLAN_MANU_OUTER_VID (apply.sh omci)" \
+	"$($Q cli/build/omcli vlan 2>&1 | grep '^outer tag\|^not applied')"
 stop_omcid
 rm -f "$ODI"
 

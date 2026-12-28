@@ -1628,9 +1628,10 @@ int stag8100_now(void)
 	return n > 0 ? pp_stag8100(buf, (unsigned)n) : -1;
 }
 
-/* The VID of VLAN_MANU_OUTER_VID the last rebuild applied (outer_plan()), 0
- * when it applied none; else the VID it was asked for, and why it did not. */
-static int outer_vid, outer_asked, outer_put;   /* outer_put: rules installed */
+/* The VID of VLAN_MANU_OUTER_VID the last rebuild planned (outer_plan()), 0
+ * when it planned none; else the VID it was asked for, and why it did not. */
+static int outer_vid, outer_asked;
+static int outer_ran;            /* a rebuild ran in this omcid */
 static const char *outer_why;
 
 static void ev_note_s8100(int on)
@@ -2912,6 +2913,7 @@ static void serv_commit(void)
 
 static int plan_ning, plan_added;
 static int bdgconn_plan(void);
+static void outer_check(void);
 
 /* ------------------------------------- the VLANs of the OLT, for the management VLAN
  *
@@ -3115,6 +3117,7 @@ void bdgconn_rebuild(void)
 		if (bdgconn_plan() == 0) {
 			out_fmt("   [dry] bridge connections rebuilt: %d ingress x gem = %d\n",
 				(long)plan_ning, (long)plan_added);
+			outer_check();
 			svc_vids_publish();
 		}
 		return;
@@ -3126,6 +3129,7 @@ void bdgconn_rebuild(void)
 	if (rc == 0) {
 		out_fmt("   [hw] bridge connections rebuilt: %d ingress x gem = %d\n",
 			(long)plan_ning, (long)plan_added);
+		outer_check();
 		svc_vids_publish();
 	}
 }
@@ -3342,11 +3346,36 @@ static int other_svc_install(const int *ingress, const int *ingress_iphost, int 
  * is carried: the filters of the others would each pass a router tag up as it
  * is, in rows of the same class as this one. */
 
+/* Whether the switch holds the upstream rule of the manual keys as loaded with
+ * this outer VID. Read from servtab, which has what the driver took and, after
+ * a respawn, what the last omcid left in force. */
+static int outer_in_rules(int vid)
+{
+	const int inner = cfg_manual_vid();
+
+	for (int i = 0; i < SERV_MAX; i++) {
+		const struct omci_vlan_oper *v = &servtab[i].vlan_op;
+
+		if (servtab[i].in_use == 1 && servtab[i].dir == OMCI_DIR_US &&
+		    v->rule_gen == OMCI_VLAN_OPER_EXTVLAN_GEN &&
+		    v->outer_act.tag_op == OMCI_TAGOP_PUSH &&
+		    v->outer_act.set_tag.vid == (uint32_t)vid &&
+		    v->outer_act.set_tag.pri == (uint32_t)vlanCfg.pri &&
+		    (inner < 0 ? v->inner_act.tag_op == OMCI_TAGOP_PASS :
+		     v->inner_act.tag_op == OMCI_TAGOP_PUSH &&
+		     v->inner_act.set_tag.vid == (uint32_t)inner))
+			return 1;
+	}
+	return 0;
+}
+
 const char *outer_not_applied(int vid)
 {
-	if (vid != outer_asked)
-		return "the rules in force were not built with it by this omcid (omcli services lists them)";
-	return outer_why;
+	if ((!outer_ran || vid == outer_vid) && outer_in_rules(vid))
+		return 0;
+	if (vid == outer_asked && outer_why)
+		return outer_why;
+	return "the rules in force were not built with it (omcli services lists them)";
 }
 
 /* Whether a unicast GEM-side port of a bridge with a UNI-side ingress lets the
@@ -3394,7 +3423,8 @@ static int outer_plan(const int *ingress_bridge, const int *iphost, int ning)
 	int vid = cfg_outer_vid(&why), carried = 1;
 	struct evtocd_plan p;
 
-	outer_vid = outer_put = 0;
+	outer_vid = 0;
+	outer_ran = 1;
 	outer_asked = vid;
 	if (vid && !ev_s8100)
 		why = "the switch S-VLAN TPID is not 0x8100 (SVLAN_TPID_8100=1 and a reboot)";
@@ -3444,15 +3474,16 @@ static int outer_plan(const int *ingress_bridge, const int *iphost, int ning)
 	return 1;
 }
 
-/* The rules are planned and none went in: a mapper that sends the priority of
- * the outer tag to no GEM port, or the driver refused them. Nothing is carried then. */
+/* The rules are planned and the switch has none of them, looked at after they
+ * were sent: a mapper that sends the priority of the outer tag to no GEM port,
+ * or the driver refused them. Nothing of the service is carried then. */
 static void outer_check(void)
 {
 	static int said;
-	const int none = outer_vid && !outer_put;
+	const int none = outer_vid && !outer_in_rules(outer_vid);
 
 	if (none) {
-		outer_why = "no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame passes";
+		outer_why = "no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame of it passes";
 		if (!said)
 			out_fmt("   vlan: VLAN_MANU_OUTER_VID %d: %s\n", (long)outer_vid, outer_why);
 	}
@@ -3814,10 +3845,8 @@ static int bdgconn_plan(void)
 					if (o->has_ds)
 						uc_mark(&o->ds, 0);
 					id = bdgconn_add(ingress[g], (uint16_t)port, OMCI_DIR_US, &o->us);
-					if (id >= 0) {
+					if (id >= 0)
 						added++;
-						outer_put |= !ingress_iphost[g];
-					}
 					/* The rule that tags the untagged frames, whose
 					 * upstream row went in: the EAPOL rules follow
 					 * the last one (eapol_at). */
@@ -3854,7 +3883,6 @@ static int bdgconn_plan(void)
 	}
 	added += mcast_vid_install(c47, c281, c268, ingress, ingress_iphost, ning);
 	added += other_svc_install(ingress, ingress_iphost, ning);
-	outer_check();
 	plan_ning = ning;
 	plan_added = added;
 	return 0;
