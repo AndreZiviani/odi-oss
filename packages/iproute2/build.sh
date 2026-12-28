@@ -26,13 +26,13 @@ ROOT=$(cd ../.. && pwd)
 #
 # gcc 16.2.0 compiles all of it. This is the ceiling the toolchain work was
 # supposed to lift, and it lifted.
-VERSION=7.3.0
+VERSION=7.4.0
 URL=https://mirrors.edge.kernel.org/pub/linux/utils/net/iproute2/iproute2-$VERSION.tar.xz
 # The edge mirror answered 404 for this file on 2026-12-15 while the kernel.org
 # CDN served it; the hash below makes any of them safe (see ../fetch.sh).
 ALT_URLS="https://cdn.kernel.org/pub/linux/utils/net/iproute2/iproute2-$VERSION.tar.xz"
 export ALT_URLS
-SHA256=5c1789d290bba048a6135ed1ab81b0402dd0fb528d1f1421765c42b1fc3d6289
+SHA256=4aeec92e1997e8a01ed67dd3677f243dd8c4342f972e82e7cd57dfdad92ec250
 
 # Built against our sysroot, in the uclibc toolchain image (toolchain/images.env);
 # oss-env.sh pulls it on first use and says what to do when it cannot.

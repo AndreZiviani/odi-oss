@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+**Automated dependency bump.**
+- linux 6.18.70 -> 6.18.71
+- iproute2 7.3.0 -> 7.4.0
+
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
   belong together. Every pair is checked before anything is written, the keys
   of one file go in with one rename, and when both files change both new ones
