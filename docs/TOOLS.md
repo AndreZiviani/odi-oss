@@ -1386,8 +1386,9 @@ loid status: onu_g=none ctc=loid_error
   `event=mib_reset` (`mtN` for a type without a name); unlike there, a MIB upload
   Next or a download section counts. `result` is `success`, a refusal named as in
   `rejected`, `partial` for a Get whose attributes did not fit in one answer, or
-  `none` when the request asked for no answer. `gap_s` is the seconds from that
-  request to the reset. No contents are kept. `none` means no OLT reset, or no
+  `none` when the request asked for no answer. A frame omcid dropped without an
+  answer (`rx dropped`: an extended one, a bad CRC) is not shown here.
+  `gap_s` is the seconds from that request to the reset. No contents are kept. `none` means no OLT reset, or no
   request before it, since omcid started; `?` means omcid resumed after a respawn
   and has not seen one since.
 - `olt read`: the identity attributes the OLT was given since the last MIB
