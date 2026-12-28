@@ -9,6 +9,11 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Fix: the switch ran out of rule rows on a line whose VLAN rules the OLT
+  changed many times without a new start (about 90 changes with two services),
+  and the changed service stopped until the OLT started over or the stick was
+  restarted. A changed rule left its old row unused. Those rows are used again. (`docs/SWITCH.md`)
+
 - Multicast: when the OLT puts the multicast stream on a VLAN that no other
   service uses, that VLAN now has its entry in the switch VLAN table. Without
   one the switch may drop the stream. Lines whose multicast rule names VLAN 0,

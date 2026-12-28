@@ -1127,6 +1127,17 @@ takes the tag off: the CF row does that, and a two-way rule of the same VID
 may need the tag. The multicast rule of both captures names VID 0 and has no
 row, as before.
 
+Rows 64 to 254 are shared: the rows placed by order fill up from 64, the
+bottom region (rules for untagged frames and forward-all) down from 254, and
+the EtherType rows take the first free ones of the second layout, from 128. A
+rule that is replaced leaves its old row free and goes in again behind its
+class, so the ordered rows creep up. An insert that would end in the second
+layout takes the nearest free row below instead, and the rows between move
+down by one, copied before they are overwritten, so a rule is never missing
+on the way. The writes of a first provisioning, which leaves no free rows
+between, are not changed (`cf_insert_below()`,
+`test/odi_switch_bdgconn_full_test.c`).
+
 A CF row delete (`odi_sw_cf_del()`) writes an all-zero rule row, VALID
 clear, and an all-zero action row. No capture shows a delete; this is the
 encoding the layout implies and the one the platform sweep uses.
