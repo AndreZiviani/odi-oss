@@ -312,14 +312,14 @@ static void test_together(void)
 	fibre_shut("platform step again");
 }
 
-/* No rule of the owner valid unless it is whole. */
+/* No rule of the owner valid unless it is whole, its action and class word
+ * included. */
 static int no_half(unsigned int o)
 {
 	unsigned int i;
 
 	for (i = owners[o].from; i <= owners[o].to; i++)
-		if (valid(want[i].entry) && (memcmp(acl[want[i].entry].ones, want[i].r.ones, 20) ||
-					     memcmp(acl[want[i].entry].zeros, want[i].r.zeros, 20)))
+		if (valid(want[i].entry) && !in(i))
 			return 0;
 	return 1;
 }

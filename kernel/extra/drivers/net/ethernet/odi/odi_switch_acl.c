@@ -105,10 +105,13 @@ void odi_sw_acl_rule_clear(uint32_t entry)
 	/* The valid bit first, so the rule stops matching before anything
 	 * under it changes; the class word back to its reset value, never
 	 * zero, which would chain the entry to the one before it. The valid
-	 * bit gets a second try. If it stays, so does the zeros plane: without
-	 * it the rule would match other VIDs and protocols too. */
-	if (!acl_table_clear(ODI_SW_TBL_ACL_PATTERN, entry, ODI_SW_MC_RULE_WORDS, 2))
-		(void)acl_table_clear(ODI_SW_TBL_ACL_PATTERN_MASK, entry, ODI_SW_MC_RULE_WORDS, 1);
+	 * bit gets a second try. If it stays, so does the whole rule, which
+	 * then does what it did: without the zeros plane it would match other
+	 * VIDs and protocols too, and the reset class word enables every action
+	 * class. */
+	if (acl_table_clear(ODI_SW_TBL_ACL_PATTERN, entry, ODI_SW_MC_RULE_WORDS, 2))
+		return;
+	(void)acl_table_clear(ODI_SW_TBL_ACL_PATTERN_MASK, entry, ODI_SW_MC_RULE_WORDS, 1);
 	(void)acl_table_clear(ODI_SW_TBL_ACL_ACTIONS, entry, ODI_SW_MC_ACTION_WORDS, 1);
 	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_RESET);
 }

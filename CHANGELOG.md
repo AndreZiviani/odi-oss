@@ -9,6 +9,10 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- A switch ACL rule that could not be deleted (the write timed out twice, never
+  seen on a stick) keeps doing what it did. Its action words were cleared and
+  every action class turned on while it still matched frames.
+
 - `gponhold 0` after `gpondeact` watches the fibre again. With
   `GPON_KEEP_DISABLE=1` and the ONU disabled by the OLT, this pair of commands
   brought the ONU up without the 100 ms check of the light, so a fibre pulled
