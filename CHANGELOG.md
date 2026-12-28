@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Flashing refuses a slot that is armed for a trial boot (`sw_tryactive`): the
+  next boot would have started it, even when the write failed half way. Cancel
+  the trial with `nv setenv sw_tryactive 2`.
+
 - `apply.sh mgmt-vlan` brings the management VLAN device up again when it is
   down and already has its VLAN and address.
 
