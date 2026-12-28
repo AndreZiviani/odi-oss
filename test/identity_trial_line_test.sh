@@ -405,6 +405,15 @@ run boot > /dev/null
 t "changed after the cut: not written over" "^$before$" "$(all)"
 t "changed after the cut: said, and the note is gone" "keep_dropped changed=GPON_SN absent$" "$(st message) $([ -e "$T/keep" ] && echo present || echo absent)"
 
+# the owner put the old identity back whole before that boot (from the stock
+# firmware, or from the web UI with the watcher gone): it stands too
+cut_at 2
+power_cut
+printf '%s\n' $whole_old > "$T/store"
+run boot > /dev/null
+t "the old identity put back after the cut: it stands" "^$whole_old$" "$(all)"
+t "the old identity put back after the cut: said, and the note is gone" "keep_dropped changed=none absent$" "$(st message) $([ -e "$T/keep" ] && echo present || echo absent)"
+
 # the store cannot be read at that boot: the note waits
 cut_at 2
 power_cut

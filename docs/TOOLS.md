@@ -2041,9 +2041,11 @@ in `/etc/config/identity-trial.keep` (mode 0600, the old and the new values)
 and the note is removed after the last key. If the power goes in between, rcS
 finds the note and `boot` writes the rest before anything reads the identity.
 It drops the note when a key holds neither its old nor its new value, since
-another identity was stored after it, and leaves it for the next boot when the
-store cannot be read. The stock firmware does not know the note: booted right
-after such a cut it reads a mix. Without room for the note, or on a read-only
+another identity was stored after it, and when every key holds its old one,
+since the old identity is there whole (nothing was written yet, or someone put
+it back); it leaves it for the next boot when the store cannot be read. The
+stock firmware does not know the note: booted right after such a cut it reads a mix.
+Without room for the note, or on a read-only
 partition, nothing is written (`store_failed`).
 
 `status` is made for a page: one `key=value` per line, always the same keys,
@@ -2072,8 +2074,8 @@ set by NTP in the middle changes nothing.
 
 Each step is one line to the kernel log, `identity-trial: event=identity_trial
 keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`;
-`at=boot` marks one of `boot`, which also has `state=keep_dropped changed=...`
-and `state=keep_waits unreadable=...`.
+`at=boot` marks one of `boot`, which also has `state=keep_dropped
+changed=...` (`none`: the old identity is there whole) and `state=keep_waits unreadable=...`.
 
 ### `config-reseed.sh` -- a missing config store, recreated
 

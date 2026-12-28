@@ -712,15 +712,16 @@ ask() {
 
 # finish_boot: rcS, before anything registers the ONU, when a keep was cut
 # short by a reboot (keep_note). The keys it had not written yet are written
-# now. Every key must hold its old or its new value: with any other one the
-# store was changed since (the stock firmware on the other slot, a store
-# recreated), and the note is dropped.
+# now. Every key must hold its old or its new value, and one of them its new
+# one: otherwise the store was changed since (the stock firmware on the other
+# slot, a store recreated, the old identity put back) or never touched, and
+# the note is dropped, since what is there is one identity whole.
 finish_boot() {
 	[ -f "$KEEP" ] || return 0
 	load
 	sets=$(sed -n 's/^new //p' "$KEEP")
 	( umask 077; sed -n 's/^old //p' "$KEEP" > "$BEFORE" )
-	keys='' bad='' mixed='' foreign=''
+	keys='' bad='' mixed='' foreign='' new=''
 	while IFS= read -r a; do
 		k=${a%%=*}
 		keys="${keys:+$keys,}$k"
@@ -732,12 +733,14 @@ finish_boot() {
 			save
 			return 1
 		}
-		[ "$cur" = "$a" ] || grep -qxF -e "$cur" "$BEFORE" || foreign="$foreign $k"
+		if [ "$cur" = "$a" ]; then new=yes
+		elif ! grep -qxF -e "$cur" "$BEFORE"; then foreign="$foreign $k"
+		fi
 	done <<EOF_SETS
 $sets
 EOF_SETS
-	if [ -n "$foreign" ]; then
-		event identity_trial "state=keep_dropped changed=$(echo $foreign | tr ' ' ',')"
+	if [ -n "$foreign" ] || [ -z "$new" ]; then
+		event identity_trial "state=keep_dropped changed=$(echo ${foreign:-none} | tr ' ' ',')"
 	elif store_all || { store_undo; false; }; then
 		outcome=kept
 		event identity_trial "state=kept at=boot"
