@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `apply.sh ntp`, `syslog`, `igmp` and `dns` also restart a service that is
+  waiting to be started again after it kept stopping. Before, it came up a
+  moment later with the old setting, and the apply said nothing was wrong.
+
 - With `/etc/config/lan-ip` present, a trial of the second address or of the
   static routes no longer records `network:` as the address it goes back to.
 

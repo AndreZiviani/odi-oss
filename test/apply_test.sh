@@ -422,7 +422,12 @@ t "and returns at once" "applying in one second" "$out"
 respawn_run() {
     env PATH="$T/bin:$PATH" APPLY_SCRIPT="$A" APPLY_ACTION=igmp bash -c '
         pidof() { printf "%s\n" "${DAEMON_PIDS:-}"; }
-        pgrep() { printf "%s\n" "${OFF_PIDS:-}"; }
+        pgrep() {
+            case "$2" in
+            */respawn-off.sh) printf "%s\n" "${OFF_PIDS:-}" ;;
+            "/etc/scripts/respawn.sh igmpd ") printf "%s\n" "${WAIT_PIDS:-}" ;;
+            esac
+        }
         kill() {
             if [ "$1" = -0 ]; then return "${KILL_PROBE_RC:-0}"; fi
             printf "signal %s\n" "$*"; return "${KILL_RC:-0}";
@@ -436,6 +441,11 @@ t "disabled apply reports placeholders honestly" "placeholders" "$out"
 out=$(DAEMON_PIDS='3333 4444' OFF_PIDS=1111 respawn_run)
 t "active apply signals every daemon pid separately" "signal 3333.*signal 4444" "$(echo "$out" | tr '\n' ' ')"
 t "active apply leaves placeholders alone" "^0$" "$(echo "$out" | grep -c 'signal 1111')"
+# A daemon that keeps dying is still the waiting respawn.sh, which pidof
+# does not name: it is signalled, or it would start with the old settings.
+out=$(WAIT_PIDS=5555 OFF_PIDS=1111 respawn_run)
+t "a daemon waiting for its respawn is restarted" "signal 5555.*igmpd restarted" "$(echo "$out" | tr '\n' ' ')"
+t "and the placeholders are left alone" "^0$" "$(echo "$out" | grep -c 'signal 1111')"
 out=$(OFF_PIDS=2222 KILL_RC=1 respawn_run); rc=$?
 t "failed placeholder signal fails apply" "^1$" "$rc"
 out=$(OFF_PIDS=2222 KILL_RC=1 KILL_PROBE_RC=1 respawn_run); rc=$?
