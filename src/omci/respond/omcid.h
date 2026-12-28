@@ -436,6 +436,7 @@ int bdgconn_add(int ingress, uint16_t gemPort, uint32_t dir, const struct omci_v
 void gen_no_vlan_filter_rule(struct omci_vlan_oper *vr);
 void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc, int any_pri);
 int manual_any_pri(void);
+int c84_vid_listed(uint16_t bp, int vid);
 extern struct tcont_slot tcont_map[TCONT_MAX];
 void mib_reset_all(void);
 extern uint16_t alarm_snapshot;

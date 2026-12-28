@@ -516,6 +516,24 @@ send "$log" 0101 48 009d 0004 "c00002$(part "$OUTBX" 1)"
 send "$log" 0102 48 009d 0004 "2000$(part "$OUTBX" 2)"
 send "$log" 0103 48 0096 0001 "40000004"                  # outbound proxy -> 4
 send "$log" 0104 48 0088 0001 "10000001"                  # TCP/UDP -> IP host 1
+# No tag on the IP host: the filters on the GEM side of its bridge (1) say what
+# passes. Port 4 is on another bridge, and the filter of port 3 passes all.
+vlan_line() { $Q cli/build/omcli voip 2>&1 | sed -n 's/^  voice vlan//p'; }
+send "$log" 0120 44 002f 0001 "000101040001"
+check "voip: no tag and no filter: untagged" "$(vlan_line)" ": untagged (IP host 0x1)"
+send "$log" 0121 44 002f 0002 "000102030001"
+send "$log" 0122 44 0054 0002 "$(pad 0064a0c80064 24)1003"
+send "$log" 0123 44 002f 0003 "000103050001"
+send "$log" 0124 44 0054 0003 "$(pad 012d 24)0001"
+send "$log" 0125 44 002f 0004 "000204030002"
+send "$log" 0126 44 0054 0004 "$(pad 012c 24)1001"
+check "voip: the VLANs a GEM-side filter of the same bridge lets through" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 (IP host 0x1)"
+for t in "0127 002f 0001" "0128 002f 0002" "0129 002f 0003" "012a 002f 0004" \
+         "012b 0054 0002" "012c 0054 0003" "012d 0054 0004"; do
+	set -- $t
+	send "$log" "$1" 46 "$2" "$3" ""
+done
 send "$log" 0105 44 00ab 0001 ""
 send "$log" 0106 48 00ab 0001 "800003"                    # association: IP host
 send "$log" 0107 48 00ab 0001 "02000001"                  #   of IP host 1

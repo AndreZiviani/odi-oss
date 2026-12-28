@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `omcli voip` said `voice vlan: untagged` when the OLT named the voice VLAN
+  only in a filter on the GEM side of the bridge. It now lists the VLANs those
+  filters let through. Only this display changes. (`docs/TOOLS.md`)
+
 - Upload works on a T-CONT whose queues the OLT never wrote. When the OLT gave
   a GEM port a queue of another T-CONT and set none of the port's own T-CONT,
   the port had no upload at all. It now uses the queue of the same priority

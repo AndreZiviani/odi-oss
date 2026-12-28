@@ -1068,7 +1068,7 @@ static int c84_pri_filter(void)
 
 /* Whether the class 84 filter of GEM-side port `bp` investigates by a list that
  * names `vid`, by the VID or the whole TCI, as bp_rules() reads it. */
-static int c84_vid_listed(uint16_t bp, int vid)
+int c84_vid_listed(uint16_t bp, int vid)
 {
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
