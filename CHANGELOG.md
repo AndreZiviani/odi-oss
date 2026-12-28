@@ -9,6 +9,10 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Identity trial: `try` refuses on a working line while the store holds a serial number, password or LOID that
+  was saved and never applied. A trial that failed went back to that one, and not to the one the line ran.
+  (`docs/TOOLS.md`)
+
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
   belong together. Every pair is checked before anything is written, the keys
   of one file go in with one rename, and when both files change both new ones

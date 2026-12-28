@@ -80,6 +80,9 @@
 #
 # A revert asked for during the first apply is handed to the watcher, which
 # takes it once apply.sh omci has returned (at most APPLY_S, on a dark line).
+# A trial goes back to the stored identity, so none starts on a line that is up
+# while the store holds another one than it runs (saved and never applied, in
+# the dark for one): the way back would take that line down.
 # keep and revert always return at once: with no watcher left (it was killed,
 # or the revert failed) they start one for the end of the trial. A new trial
 # starts only from steady, never over one that did not end.
@@ -211,6 +214,13 @@ light() {
 	esac
 }
 
+# not_running: the identity keys whose stored value omcid does not run, named
+# with commas, or nothing (also when omcid does not say). omcli ident compares.
+not_running() {
+	"$TIMEOUT" "$IO_S" "$OMCLI" ident 2>/dev/null | sed -n 's/^not applied \([^ ]*\) .*/\1/p' |
+		tr ',' '\n' | grep -xE "$(echo "$KEYS LOID_OLD LOID_PASSWD_OLD" | tr ' ' '|')" | tr '\n' ',' | sed 's/,$//'
+}
+
 # reload_read: the reload status of omcid, in one read (omcid replaces the
 # file by rename), into rl_id, rl_state, rl_changed, rl_result, rl_refusals.
 reload_read() {
@@ -330,6 +340,14 @@ try() {
 		unlock
 		die "omcid still applies the last change (on a line without light for up to 10 minutes); nothing was tried. Try again once it is done"
 	fi
+	look_before
+	if [ "$before_onu" = O5 ] && [ "${before_services:-0}" -gt 0 ]; then
+		_nr=$(not_running)
+		if [ -n "$_nr" ]; then
+			unlock
+			die "the store holds another $_nr than this working line runs, and a failed trial would go back to it; nothing was tried. Apply it first (apply.sh omci, or a reboot), or store the one that runs (flash set, or Setup in the web UI)"
+		fi
+	fi
 	keys=
 	for a in "$@"; do
 		case " $keys " in *" ${a%%=*} "*) ;; *) keys="${keys:+$keys,}${a%%=*}" ;; esac
@@ -342,7 +360,6 @@ try() {
 		unlock
 		die "the config store has no ${a%%=*} or cannot be read, so the value could not be stored later; nothing was tried"
 	done
-	look_before
 	clear_after
 	started=$(uptime_s)
 	rm -f "$REQ"

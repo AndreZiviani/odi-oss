@@ -74,6 +74,7 @@ if [ -f "$T/linger-next" ]; then rm -f "$T/linger-next"; sleep 30 > /dev/null 2>
 case \$1 in
 state) cat "$T/omcli-state" ;;
 conn)  cat "$T/omcli-conn" ;;
+ident) cat "$T/omcli-ident" 2>/dev/null ;;
 esac
 EOF
 cat > "$T/bin/timeout" <<'EOF'
@@ -114,7 +115,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
+	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid" "$T/omcli-ident"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -411,6 +412,31 @@ mv "$T/store.n" "$T/store"
 out=$(run try LOID=x); rc=$?
 t "a key the store does not have: refused" "^1 .*has no LOID" "$rc $out"
 t "a key the store does not have: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+
+# ---- 6b. a stored identity the working line does not run: going back would
+# take the line down, so nothing is tried. With the line down there is nothing
+# to lose, and other keys that wait do not count.
+fresh
+echo "identity ok 0" > "$T/next"
+echo "not applied GPON_ONU_MODEL,LOID,LOID_PASSWD (apply.sh omci)" > "$T/omcli-ident"
+out=$(run try GPON_SN=ODIT0000ABCD); rc=$?
+t "stored, not running: refused, the identity keys named" "another LOID,LOID_PASSWD than this working line runs" "$out"
+t "stored, not running: exit 1, no apply, no RAM file" "^1 none none$" \
+	"$rc $([ -f "$T/apply.log" ] && echo apply || echo none) $([ -f "$T/trial.conf" ] && echo file || echo none)"
+t "stored, not running: nothing runs, and the lock is free" "re-registers with the new values" \
+	"$(rm -f "$T/omcli-ident"; run try GPON_SN=ODIT0000ABCD)"
+settle
+fresh
+echo "not applied GPON_ONU_MODEL (apply.sh omci)" > "$T/omcli-ident"
+t "stored, not running: another key that waits is no reason" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
+settle
+fresh
+omcli_state O1 no
+echo "timeout" > "$T/revert-result"
+echo "identity timeout 1" > "$T/next"
+echo "not applied LOID (apply.sh omci)" > "$T/omcli-ident"
+t "stored, not running: a line that is down is tried" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
+settle
 
 # ---- 7. what try refuses, and the RAM file itself
 fresh

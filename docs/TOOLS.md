@@ -2096,7 +2096,11 @@ does not run while there is no light, up to 600 s in all, so the watcher gives
 `--confirm` aside, `try` checks the keys (only the four, `GPON_SN` in the
 shape the driver takes) and refuses while a trial runs or the last one did not
 end (`revert` first), while no omcid runs, or while omcid still applies an
-earlier change (after a revert on a dark line, for up to 10 minutes).
+earlier change (after a revert on a dark line, for up to 10 minutes). It also
+refuses on a working line (O5 with services) while the store holds another
+identity than the line runs, one saved and never applied: a failed trial goes
+back to the stored one, which would take that line down. Apply it first
+(`apply.sh omci`, or a reboot), or store the one that runs again.
 
 An identity key saved or restored by anyone else during the trial (the web UI,
 `flash set`, `flash default cs`, `identity.sh restore`) is not written over:
