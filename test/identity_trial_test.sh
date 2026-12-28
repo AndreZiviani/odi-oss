@@ -438,6 +438,32 @@ echo "not applied LOID (apply.sh omci)" > "$T/omcli-ident"
 t "stored, not running: a line that is down is tried" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
 settle
 
+# After store_failed omcid reads the RAM file over the store, so omcli ident
+# names nothing, and the store still holds the identity from before.
+fresh
+echo "identity ok 0" > "$T/next"
+touch "$T/flash-fails"
+run try GPON_SN=ODIT0000ABCD LOID=newuser > /dev/null
+settle
+t "not stored by the last trial: store_failed" "^store_failed$" "$(st outcome)"
+rm -f "$T/flash-fails" "$T/apply.log"
+out=$(run try GPON_SN=ODIT0000ABCE); rc=$?
+t "not stored by the last trial: another value is refused, the keys named" \
+	"^1 .*could not store the GPON_SN,LOID,LOID_OLD this working line runs" "$rc $out"
+t "not stored by the last trial: no apply, the RAM file as it was" "^none GPON_SN=ODIT0000ABCD LOID=newuser $" \
+	"$([ -f "$T/apply.log" ] && echo apply || echo none) $(tr '\n' ' ' < "$T/trial.conf")"
+echo "none ok 0" > "$T/next"
+t "not stored by the last trial: the same values are taken" "re-registers with the new values" \
+	"$(run try LOID=newuser GPON_SN=ODIT0000ABCD)"
+settle
+t "not stored by the last trial: and stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN=' "$T/store")"
+# Stored by hand instead: nothing is in the way of the next one.
+fresh
+printf 'GPON_SN=ODIT00000001\n' > "$T/trial.conf"
+echo "identity ok 0" > "$T/next"
+t "a RAM file the store agrees with: tried" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
+settle
+
 # ---- 7. what try refuses, and the RAM file itself
 fresh
 t "a serial number the driver would refuse" "four letters or digits and eight hex" "$(run try GPON_SN=ODIT00000G01)"

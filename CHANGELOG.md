@@ -11,6 +11,8 @@ listed here.
 
 - Identity trial: `try` refuses on a working line while the store holds a serial number, password or LOID that
   was saved and never applied. A trial that failed went back to that one, and not to the one the line ran.
+  The same while a trial whose values could not be stored (`store_failed`) is what runs; the same values
+  may be tried again.
   (`docs/TOOLS.md`)
 
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that

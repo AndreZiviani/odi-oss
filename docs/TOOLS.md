@@ -2100,7 +2100,10 @@ earlier change (after a revert on a dark line, for up to 10 minutes). It also
 refuses on a working line (O5 with services) while the store holds another
 identity than the line runs, one saved and never applied: a failed trial goes
 back to the stored one, which would take that line down. Apply it first
-(`apply.sh omci`, or a reboot), or store the one that runs again.
+(`apply.sh omci`, or a reboot), or store the one that runs again. After
+`store_failed` or `store_mixed` the line runs values the store does not have
+either: `try` takes the same values again then, to store them, and no others
+until they are stored.
 
 An identity key saved or restored by anyone else during the trial (the web UI,
 `flash set`, `flash default cs`, `identity.sh restore`) is not written over:

@@ -360,6 +360,18 @@ try() {
 		unlock
 		die "the config store has no ${a%%=*} or cannot be read, so the value could not be stored later; nothing was tried"
 	done
+	# After store_failed or store_mixed the RAM file is still there, and omcid
+	# reads it over the store: omcli ident names nothing then. The same values
+	# again change nothing on the line, and may be stored this time.
+	if [ -f "$TRIAL" ] && [ "$before_onu" = O5 ] && [ "${before_services:-0}" -gt 0 ] &&
+	   [ "$(printf '%s\n' "$@" | sort)" != "$(sort "$TRIAL")" ]; then
+		_nr=$(sets_make | sed 's/=.*//' | tr '\n' ',' | sed 's/,$//')
+		if [ -n "$_nr" ]; then
+			rm -f "$BEFORE"
+			unlock
+			die "the last trial could not store the $_nr this working line runs, and a failed trial would go back to the stored one; nothing was tried. Store what runs first: the values of the last trial again (try, flash set, or Setup in the web UI)"
+		fi
+	fi
 	clear_after
 	started=$(uptime_s)
 	rm -f "$REQ"
