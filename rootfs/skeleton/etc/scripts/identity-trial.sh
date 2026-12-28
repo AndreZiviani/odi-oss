@@ -21,8 +21,7 @@
 #                                   after refused ones (docs/TOOLS.md,
 #                                   "Re-registrations are counted")
 #     identity-trial.sh keep        end the watch now and store the values;
-#                                   only once the ONU is back in O5 with
-#                                   services
+#                                   only while the ONU is in O5 with services
 #     identity-trial.sh revert      end the trial now, back to the stored
 #                                   identity
 #     identity-trial.sh status      the state as key=value lines, for a page:
@@ -42,6 +41,11 @@
 #   - within WATCH_S (600 s, the MIB reset loop window) of a good result, a
 #     MIB reset loop starts on a line that had none before the trial
 #     (omcli state, "mib resets");
+#   - the line is not up, O5 with services, when the values would be stored:
+#     at the end of WATCH_S, at a keep, or when omcid already ran the values.
+#     It is given UP_S (60 s) to come back. What took it down, a fibre pulled
+#     or an OLT that changed its mind, cannot be told from here, and only an
+#     identity seen to work is stored;
 #   - someone says revert.
 #
 # After WATCH_S without any of that (or at keep), the values are written to
@@ -108,6 +112,7 @@ REVERT_S=${REVERT_S:-170}
 REVERT_WAIT_S=${REVERT_WAIT_S:-660}  # asking again for a revert omcid did not take
 WATCH_S=${WATCH_S:-600}   # after a good result, the MIB reset loop window
 POLL_S=${POLL_S:-5}       # how often the watch looks
+UP_S=${UP_S:-60}          # at the end, a line that is down may come back
 IO_S=${IO_S:-5}           # one flash or omcli call
 LOCK_S=${LOCK_S:-10}      # waiting for the lock
 
@@ -176,6 +181,7 @@ look() {
 	look_loop=$(echo "$_st" | sed -n 's/^mib resets : .* loop \([a-z]*\) .*/\1/p' | sed -n 1p)
 	look_services=$("$TIMEOUT" "$IO_S" "$OMCLI" conn 2>/dev/null | grep -c '^SERVID')
 }
+line_up() { look; [ "$look_onu" = O5 ] && [ "${look_services:-0}" -gt 0 ]; }
 look_before() {
 	look
 	before_onu=$look_onu before_services=$look_services
@@ -411,7 +417,8 @@ store_swap() {
 	printf '%s\n' "$_undo" >> "$UNDO"
 }
 
-# finish_keep: the values into the store, then the RAM file away. A key the
+# finish_keep: the values into the store, then the RAM file away, once the line
+# is up with them; one that stays down for UP_S goes back instead. A key the
 # store refuses stops the writes, and the keys already written go back to
 # their stored values: the store holds the identity before the trial or the
 # new one, never a mix of the two that the next boot would register with.
@@ -419,6 +426,16 @@ store_swap() {
 # so: the next reboot reads the store. A key that cannot go back is named
 # (outcome store_mixed).
 finish_keep() {
+	_t=0
+	until line_up; do
+		[ "$(take_req)" != revert ] || { finish_revert asked; return; }
+		if [ "$_t" -ge "$UP_S" ]; then
+			if [ "$(light)" = no ]; then finish_revert no_light; else finish_revert line_down; fi
+			return
+		fi
+		"$SLEEP" "$POLL_S"
+		_t=$((_t + POLL_S))
+	done
 	lock_end
 	load
 	# A revert asked for up to here wins; from here on ask refuses it.
@@ -568,13 +585,16 @@ watch() {
 # read here is the one the request meets. When no watcher runs any more (it
 # was killed, or the revert failed), one is started to end the trial.
 ask() {
+	up=yes
+	[ "$1" != keep ] || line_up || up=no
 	lock
 	load
 	no=''
 	case $1:$phase in
 	*:steady)       no="no trial is running" ;;
 	revert:*)       ;;
-	keep:watching)  ;;
+	keep:watching)
+		[ "$up" = yes ] || no="not now: the ONU is not in O5 with services, and only an identity that works is stored" ;;
 	keep:applying)  no="not yet: the ONU is not back in O5 with services ($phase)" ;;
 	keep:storing)   ;;
 	*)              no="this trial cannot be kept any more ($phase)" ;;

@@ -89,7 +89,7 @@ run() {
 	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
 	    GPON="$T/gpon" SAFE_FLAG="$T/safe-mode" \
-	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 \
+	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
 	    sh "$S" "$@" 2>&1
 }
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
@@ -317,6 +317,20 @@ t "the lock is taken: the trial has not ended yet" "^applying$" "$(st phase)"
 free_lock "$T/lock"
 settle
 t "the lock is free again: reverted" "^reverted refused$" "$(st outcome) $(st reason)"
+
+# ---- 6g. omcid ran these values already and the line is down: nothing shows
+# that they work, so they are not stored.
+fresh
+omcli_state O1 no
+echo "none ok 0" > "$T/next"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "nothing changed on a line that is down: not stored" "^reverted line_down GPON_SN=ODIT00000001$" "$(st outcome) $(st reason) $(grep '^GPON_SN' "$T/store")"
+fresh
+echo "none ok 0" > "$T/next"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "nothing changed on a line that is up: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
 
 # ---- 7. what try refuses, and the RAM file itself
 fresh

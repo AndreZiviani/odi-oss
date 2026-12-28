@@ -301,6 +301,32 @@ echo 4 > "$T/omcli-slow"
 kept "a good line"
 t "a good line: the watch took 600 s and not much more" "^1$" "$(( $(uptime_now) - from < 640 ))"
 
+# ---- 5. the line goes down during the watch, after the OLT took the trial
+# identity: short, and the trial goes on; at the end of the watch, and the
+# identity is not stored
+fresh any
+run try GPON_SN=$NEW > /dev/null
+until_phase watching
+line dark
+until_clock $(( $(uptime_now) + 100 ))
+out=$(run keep); rc=$?
+t "dark in the watch: keep is refused" "^1 .*not in O5 with services" "$rc $out"
+line any
+kept "dark in the watch, and back"
+
+fresh any
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_phase watching
+line dark
+back "dark at the end of the watch" no_light
+
+fresh any
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_phase watching
+line $OLD
+back "the OLT drops the new identity during the watch" line_down
+t "the OLT drops the new identity: the line is up with the old one" "^ok O5 2$" "$(st revert_result) $(st after_onu) $(st after_services)"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

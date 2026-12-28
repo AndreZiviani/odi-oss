@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: the new identity is stored only while the line is up with it.
+  A line that went down during the 600 s watch, a fibre pulled or an OLT that
+  dropped the ONU, was stored all the same at the end or at `keep`. Now it
+  has 60 s to come back, and otherwise the trial goes back with reason
+  `line_down` or `no_light`; `keep` is refused while the line is down.
+  (`docs/TOOLS.md`)
+
 - Identity trial: a trial can no longer be left halfway. A new trial is
   refused while the last one has not ended (after `revert_failed`, or with
   its watcher gone), where it used to start over it and could store the

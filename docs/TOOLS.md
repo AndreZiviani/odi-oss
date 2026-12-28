@@ -2002,7 +2002,11 @@ does not run while there is no light, up to 600 s in all, so the watcher gives
   values are written with `flash set` (LOID and LOID_PASSWD to `LOID_OLD` and
   `LOID_PASSWD_OLD` as well, where the store has them, so the LOID rule of
   `docs/SETTINGS.md` answers the new values) and the RAM file removed; omcid
-  then reads from the store what it already runs, and nothing re-registers;
+  then reads from the store what it already runs, and nothing re-registers.
+  They are stored only while the ONU is in O5 with services: a line that is
+  down then has 60 s to come back, or the trial goes back (`line_down`, or
+  `no_light` without light), whatever took it down. A line that drops and
+  returns before that changes nothing, and `keep` is refused while it is down;
 - `held`: omcid did not re-register (two refused changes in a row); the RAM
   file is removed and nothing else happens. `try --confirm` passes the
   confirmation on.
@@ -2035,7 +2039,7 @@ set by NTP in the middle changes nothing.
 | `watcher`, `started` | the pid of the background watcher of the trial, or `none`, and the uptime in seconds the trial started at |
 | `light` | `yes`, `no` or `unknown`: light from the OLT now, the downstream LOS of the driver |
 | `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the stored identity did not reach the driver, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` refused one: the keys already written go back, so the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store) or `store_mixed` (as `store_failed`, but a key could not go back: the store holds a mix, set it by hand before a reboot) |
-| `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked` or `no_answer` (omcid did not finish the reload: it was not running, busy, or restarted) |
+| `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked`, `line_down` (the line was not in O5 with services when the values would have been stored), `no_light` (the same without light, also a reload result) or `no_answer` (omcid did not finish the reload: it was not running, busy, or restarted) |
 | `result`, `refusals` | the reload result of the trial and the Deactivate_ONU-IDs omcid counted |
 | `revert_result` | the reload result of going back: `ok` (the line is up with the stored identity), `activated` (the driver has it and waits for light), another one such as `timeout` or `no_light` (the driver has it, the line did not come up), or the one that made it `revert_failed` |
 | `before_onu`, `before_services`, `before_olt_resets`, `before_loop` | the ONU state, the services, the OLT MIB resets and whether they were a loop, before the trial |
