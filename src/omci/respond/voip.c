@@ -171,21 +171,24 @@ static int scheme_known(const char *s, int n)
 }
 
 /* The URL without its user:password@ (nothing else is touched); the two
- * halves of what was cut go to the secret list. */
+ * halves of what was cut go to the secret list. A SIP user may hold / and ?
+ * as they are (RFC 3261), so only in a URL with :// do they end the part
+ * where the login can be. */
 static void strip_userinfo(const char *s, char *dst, unsigned max)
 {
-	int start = 0, at = -1, i = 0;
+	int start = 0, at = -1, i = 0, path = 0;
 	unsigned n = 0;
 
 	while (s[i] && s[i] != ':' && s[i] != '@' && s[i] != '/')
 		i++;
 	if (s[i] == ':') {
-		if (s[i + 1] == '/' && s[i + 2] == '/')
+		if (s[i + 1] == '/' && s[i + 2] == '/') {
 			start = i + 3;
-		else if (scheme_known(s, i))
+			path = 1;
+		} else if (scheme_known(s, i))
 			start = i + 1;
 	}
-	for (i = start; s[i] && s[i] != '/' && s[i] != '?'; i++)
+	for (i = start; s[i] && !(path && (s[i] == '/' || s[i] == '?')); i++)
 		if (s[i] == '@') {
 			at = i;
 			break;
