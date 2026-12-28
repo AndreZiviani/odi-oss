@@ -558,7 +558,8 @@ fi
 
 # From the stock firmware only: /etc/odi-build is on every image of ours. The
 # stock LAN_SDS_MODE says which mode that firmware was set to for the host
-# port: 4 is HiSGMII and 6 is 2500BASE-X, both 2.5G. Our image starts in Fiber
+# port: 4 is HiSGMII and 6 is 2500BASE-X, both 2.5G; 7 is SGMII at 1G with no
+# negotiation, at the line rate of Fiber 1G. Our image starts in Fiber
 # 1G and a stick that ran Fiber 1G can hold another value, so this only prints
 # the line the owner may add. Nothing is set.
 ODI_BUILD=${ODI_BUILD:-/etc/odi-build}
@@ -571,7 +572,14 @@ if [ ! -f "$ODI_BUILD" ] &&
 	4) serdes=hisgmii name=HiSGMII ;;
 	6) serdes=2500basex name=2500BASE-X ;;
 	esac
-	if [ -n "$serdes" ]; then
+	if [ "$sds" = 7 ]; then
+		echo "fwu: hint: the stock LAN_SDS_MODE is 7, SGMII with no negotiation (1G). This"
+		echo "     image starts the host port in Fiber 1G and does not use that value. If"
+		echo "     your router port runs at 1G with auto-negotiation off, or has no link in"
+		echo "     Fiber 1G, add this line before the trial boot (a 1G port that"
+		echo "     auto-negotiates needs nothing):"
+		echo "       echo HOST_SERDES=sgmii >> $STOCK_CONF/odi.conf"
+	elif [ -n "$serdes" ]; then
 		echo "fwu: hint: the stock LAN_SDS_MODE is $sds, a 2.5G host link. This image starts"
 		echo "     the host port in Fiber 1G and does not use that value. If your router"
 		echo "     port runs in $name, add this line before the trial boot (a 1G"

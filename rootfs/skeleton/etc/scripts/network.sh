@@ -1075,10 +1075,10 @@ fi
 # device. The stock image sets its mode from a kernel module with no /proc
 # interface here, so host-serdes.sh applies it register for register: the
 # mode HOST_SERDES names, Fiber 1G (the stock "option 1", the mode every
-# DFP-34X-2C2 reports) by default, 2500BASE-X or HiSGMII when set, Fiber 1G
+# DFP-34X-2C2 reports) by default, 2500BASE-X, HiSGMII or SGMII when set, Fiber 1G
 # on a safe-mode boot. Every register is read first, and nothing is written
 # when they already hold the mode; otherwise the whole sequence is applied,
-# in order. It also starts the boot watch of 2500BASE-X. The same sequence
+# in order. It also starts the boot watch of every mode but Fiber 1G. The same sequence
 # is what a trial of another mode runs live (host-serdes.sh, docs/TOOLS.md).
 # /etc/config/sds.off skips all of it. No per-register override: a wrong
 # value here takes the host link away until the next boot.
