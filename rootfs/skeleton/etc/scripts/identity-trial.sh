@@ -506,9 +506,10 @@ store_undo() {
 $sets
 EOF_SETS
 }
-# undo_partial PHASE: a watcher killed while it stored left some keys written.
+# undo_partial: a watcher killed while it stored left some keys written. The
+# phase stays storing until they are back, so a kill here is made good too.
 undo_partial() {
-	[ "${1:-}" = storing ] && [ -f "$BEFORE" ] || return 0
+	[ "$phase" = storing ] && [ -f "$BEFORE" ] || return 0
 	sets=$(cat "$BEFORE")
 	store_undo
 	rm -f "$KEEP"
@@ -699,8 +700,8 @@ ask() {
 		*) echo "$1" > "$REQ" || no="could not write $REQ" ;;
 		esac
 	elif [ -z "$no" ]; then
-		spawn "_$1" "$phase"
-		[ "$1" = keep ] || phase=reverting outcome=''
+		spawn "_$1"
+		case $1:$phase in keep:*|*:storing) ;; *) phase=reverting outcome='' ;; esac
 		watcher=$!
 		save
 	fi
@@ -804,8 +805,8 @@ keep)   ask keep ;;
 revert) ask revert ;;
 status) status ;;
 _watch) shift; watch "$@" ;;
-_keep)  load; undo_partial "${2:-}"; finish_keep ;;
-_revert) load; undo_partial "${2:-}"; finish_revert asked ;;
+_keep)  load; undo_partial; finish_keep ;;
+_revert) load; undo_partial; finish_revert asked ;;
 boot)   finish_boot ;;
 *)      echo "usage: $0 try [--confirm] KEY=VALUE...|keep|revert|status" >&2; exit 1 ;;
 esac

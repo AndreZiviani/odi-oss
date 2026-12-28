@@ -427,6 +427,19 @@ for verb in revert keep; do
 	t "watcher killed while it stored, $verb: nothing left behind" "^$" "$(ls "$T"/trial.conf* "$T/keep" 2>/dev/null)"
 done
 
+# and the watcher that puts it back is killed too: the next revert goes on
+cut_at 3
+echo 4 > "$T/cut-after"
+run revert > /dev/null
+dead "$(st watcher)"
+t "killed again while it goes back: in between" "^1$" "$([ "$(all)" != "$whole_old" ] && [ "$(all)" != "$whole_new" ] && echo 1)"
+rm -f "$T/cut-after"
+run revert > /dev/null
+"$REAL_SLEEP" 0.3
+over
+t "killed again while it goes back, revert: the old identity whole" "^reverted $whole_old$" "$(st outcome) $(all)"
+t "killed again while it goes back, revert: nothing left behind" "^$" "$(ls "$T"/trial.conf* "$T/keep" 2>/dev/null)"
+
 # rcS runs it, after the store is there and before anything reads the identity
 order=$(grep -oE '^	(timeout 20 )?/etc/scripts/(config-reseed.sh run|identity-trial.sh boot|identity.sh snapshot)' \
 	rootfs/skeleton/etc/init.d/rcS | sed 's/.*scripts.//' | tr '\n' ' ')
