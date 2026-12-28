@@ -644,6 +644,27 @@ need /var/log/omcid-unknown.txt '^rejected class=267 op=get ' 10
 check "a split Get is not counted as rejected, an unsupported attribute is" \
       "$(grep '^rejected class=267 ' /var/log/omcid-unknown.txt | sed 's/ first_uptime_s=[0-9]*$//')" \
       "rejected class=267 op=get mt=9 result=attr_failed attrs=0x0001 count=1"
+
+# A respawned omcid that resumes with an alarm standing: the interval starts
+# again, so the alarm is told as over, and the threshold is watched, with no
+# Get, Delete or Synchronize time of the OLT before.
+n=$(note $C24 $U 80)
+eth etherStatsCRCAlignErrors+3
+waitnote $C24 $U 80 $((n + 1))
+send "$(tci)" 49 010b 0001 0200           # answered once the alarm is saved
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+log=/tmp/omcid-pm-resume.log
+: > "$log"
+$Q respond/build/omcid -d -c "$CAPS" -s 5 -g /tmp/pm-gpon -n /tmp/pm-ctr -p /tmp/pm-flows -t /tmp/pm-clk -u /tmp/pm-eth > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+check "resume: the snapshot is loaded" "$(grep -c 'resume: onu state 5, snapshot loaded' "$log")" "1"
+waitnote $C24 $U 00
+check "resume: the standing alarm is told as over, once" "$(note $C24 $U 00)" "1"
+eth etherStatsCRCAlignErrors+3
+waitnote $C24 $U 80
+check "resume: and raised again by a new count" "$(note $C24 $U 80)" "1"
 omcid_stop "$pid"
 
 [ "$fail" -eq 0 ] || keep_log "$log" pm-test.log

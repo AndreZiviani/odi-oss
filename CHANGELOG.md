@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- After a restart of omcid the performance alarms work from the start: one that
+  was raised is told as over, and a new one is raised when its count is
+  reached. Before, an old alarm stayed and new ones were missing until the OLT
+  first read the performance counters.
+
 - omcid read the file of its running settings one byte past the end of its own
   buffer when that file was longer than expected. It now reads no more than
   the buffer holds.

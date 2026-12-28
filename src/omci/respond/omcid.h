@@ -701,6 +701,7 @@ extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
 void pm_delete(uint16_t cls, uint16_t inst);
+void pm_resume(void);
 void pm_mib_reset(void);
 void pm_sync_time(unsigned hh, unsigned mm, unsigned ss);
 void pm_tick(void);
