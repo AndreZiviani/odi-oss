@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+**Automated dependency bump.**
+- linux 6.18.70 -> 6.18.71
+- iproute2 7.3.0 -> 7.4.0
+
+
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
   negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
   host whose SFP port runs at 1G with auto-negotiation off, or that has no
