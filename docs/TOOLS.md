@@ -2056,7 +2056,9 @@ number, and the next boot registers with that mix: `status` is empty then, and
 the keys have to be stored again (web UI, or `identity-trial.sh try`). A
 trial whose keys are all in one file, such as one of the serial number alone
 or of the password alone, is one rename and has no such moment. An error of the
-second rename is undone at once.
+second rename is undone at once; when that fails too, or the old value holds an
+entity such as `&amp;`, which `flash set` does not take, the outcome is
+`store_mixed`.
 
 `status` is made for a page: one `key=value` per line, always the same keys,
 empty when there is nothing to say; key names, never the values of the

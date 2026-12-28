@@ -20,7 +20,9 @@ listed here.
   some keys new and some old. One case is left: a trial of the serial number
   together with the password or the LOID changes two files, and a power cut
   between their two renames leaves one new and one old. A watcher killed while
-  it stored is undone or finished by `revert` or `keep`. (`docs/TOOLS.md`)
+  it stored is undone or finished by `revert` or `keep`. Going back writes only
+  the keys that differ, so an entity the stock firmware wrote (`&amp;`) in a key
+  the trial left alone does not stop it. (`docs/TOOLS.md`)
 
 - Identity trial: a serial number, password or LOID saved from the web UI or
   restored while a trial runs is no longer written over by the trial at its

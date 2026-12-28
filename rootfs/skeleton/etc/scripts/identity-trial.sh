@@ -461,8 +461,11 @@ EOF_LINES
 }
 # store_new: the keys whose value is not the one from before the trial.
 store_new() { stored | grep -vxF -f "$BEFORE" | sed 's/=.*//' | tr '\n' ',' | sed 's/,$//'; }
-# store_back: the identity from before the trial into the store.
-store_back() { store_set "$(cat "$BEFORE")" || store_same; }
+# store_back: the identity from before the trial into the store, the keys that
+# differ alone. flash set takes all of them or none, and refuses an entity such
+# as &amp; in a value the stock firmware wrote: one in a key that still holds it
+# is no reason to leave the others.
+store_back() { store_set "$(stored | grep -vxF -f - "$BEFORE")" || store_same; }
 
 # sets_make: what the store has to change, a line for each key, from the RAM
 # file and $BEFORE: LOID_OLD and LOID_PASSWD_OLD follow their key where the

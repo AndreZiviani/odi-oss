@@ -40,9 +40,11 @@ set) shift
      [ -f "$T/flash-fails" ] && exit 1
      [ -f "$T/flash-slow" ] && sleep "\$(cat "$T/flash-slow")"
      # The sets numbered in flash-breaks write the first pair only and fail,
-     # as when the rename of the second file is refused.
+     # as when the rename of the second file is refused; those in
+     # flash-refuses write nothing.
      c=\$(( \$(cat "$T/flash-count" 2>/dev/null || echo 0) + 1 )); echo \$c > "$T/flash-count"
      breaks=\$(cat "$T/flash-breaks" 2>/dev/null || echo 0)
+     case " \$(cat "$T/flash-refuses" 2>/dev/null) " in *" \$c "*) exit 1 ;; esac
      while [ \$# -gt 0 ]; do
      case " \$breaks " in *" \$c "*) half=1 ;; *) half= ;; esac
      sed "s/^\$1=.*/\$1=\$2/" "\$f" > "\$f.new"; mv "\$f.new" "\$f"; echo "\$1=\$2"
@@ -112,7 +114,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-breaks" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
+	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -233,7 +235,8 @@ n "partial store: no value in the log" "newsecret|ODIT0000ABCD|oldsecret|ODIT000
 # The key that cannot go back is named, and the outcome says the store is mixed.
 fresh
 echo "identity ok 0" > "$T/next"
-echo 1 2 > "$T/flash-breaks"
+echo 1 > "$T/flash-breaks"
+echo 2 > "$T/flash-refuses"
 run try GPON_PLOAM_PASSWD=newsecret GPON_SN=ODIT0000ABCD > /dev/null
 settle
 t "mixed store: store_mixed" "^store_mixed$" "$(st outcome)"
@@ -380,6 +383,26 @@ t "real flash: kept" "^kept$" "$(st outcome)"
 t "real flash: the serial number" 'GPON_SN" Value="ODIT0000ABCD"' "$(cat "$T/hs.xml")"
 t "real flash: the password" 'GPON_PLOAM_PASSWD" Value="a b/c\\d"' "$(cat "$T/cs.xml")"
 t "real flash: LOID and LOID_OLD" "^2$" "$(grep -c 'Value="newuser"' "$T/cs.xml")"
+
+# The second file is refused, and a key the trial does not touch holds an
+# entity, as the stock firmware writes a & or a quote: flash set takes no such
+# value, and the way back of the other keys must not hang on it.
+fresh
+echo "identity ok 0" > "$T/next"
+sed 's/^LOID_PASSWD=.*/LOID_PASSWD=p\&amp;w/' "$T/store" > "$T/store.n" && mv "$T/store.n" "$T/store"
+{ echo '<Config>'; xml | grep -v GPON_SN; echo '</Config>'; } > "$T/cs.xml"
+{ echo '<Config>'; xml | grep GPON_SN; echo '</Config>'; } > "$T/hs.xml"
+cat "$T/cs.xml" "$T/hs.xml" > "$T/xml.was"
+printf '#!/bin/sh\ncase $2 in *hs.xml) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$T/bin/mv"
+chmod +x "$T/bin/mv"
+FLASH=$PWD/rootfs/skeleton/etc/scripts/flash
+export FLASH
+run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+settle
+unset FLASH
+rm -f "$T/bin/mv"
+t "real flash, an entity in another key: the partial store goes back" "^store_failed same$" \
+	"$(st outcome) $(cat "$T/cs.xml" "$T/hs.xml" | cmp -s - "$T/xml.was" && echo same)"
 
 # A key the store does not have could never be stored.
 fresh
