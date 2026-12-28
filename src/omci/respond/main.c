@@ -398,6 +398,7 @@ int main(int argc, char **argv)
 		resumed = snapshot_try_resume(st, &why);
 		reload_started(resumed);
 		snapshot_write_decision(resumed);
+		ev_resumed = resumed;
 		if (resumed)
 			ev_refused = -1;
 		else

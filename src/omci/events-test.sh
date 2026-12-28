@@ -455,6 +455,13 @@ mlog=/tmp/omcid-rx.log
 reset() {   # reset <tci>: a MIB reset of ONU data, as the OLT sends it
 	$Q cli/build/omcli --inject "$(frame "$1" 4f 0002 0000)" > /dev/null 2>&1
 }
+state_line() {   # state_line <label>: that line of omcli state
+	$Q cli/build/omcli state 2>&1 | grep -a "^$1 *:"
+}
+pre_reset() {    # the pre-reset line without its gap
+	state_line pre-reset | sed 's/ gap_s=[0-9]*$//'
+}
+check "no OLT reset yet: no request before one" "$(state_line pre-reset)" "pre-reset  : none"
 $Q cli/build/omcli --inject "$(frame 0e40 49 0100 0000)" > /dev/null 2>&1
 $Q cli/build/omcli --inject "$(frame 0e41 49 0101 0000)" > /dev/null 2>&1
 # A MIB upload and its first Next: the upload is kept, the Next is not.
@@ -469,6 +476,10 @@ check "each OLT reset says how many came within the window, and what came before
 event=mib_reset side=olt recent=2"
 got=$(grep -c '^event=mib_reset_loop ' "$mlog")
 check "two resets are not a loop yet" "$got" "0"
+# The Next is here, where an upload the OLT broke off shows, and neither the
+# second reset, with no request in between, nor the Get after it takes it away.
+check "omcli state keeps the last request before the reset, over a second one" "$(pre_reset)" \
+      "pre-reset  : op=upload_next class=2 inst=0 result=success"
 reset 0e44
 reset 0e45
 sync_send "$mlog"
@@ -490,6 +501,30 @@ need "$mlog" '^event=mib_reset side=local ' 10
 got=$($Q cli/build/omcli state 2>&1 | grep -a '^mib resets')
 check "a local reset is counted apart, and is not part of a loop" "$got" \
       "mib resets : olt 4  local 1  olt in last 600 s 4  loop yes  (loops 1)"
+# The request before a reset with each kind of answer: refused, a Get that did
+# not fit in one answer, one that asked for no answer, a repeated Create
+# answered from the cache (the first one counts), and the seconds in between.
+after_reset() {  # after_reset <what> <expected>: an OLT reset, then the line
+	reset 0e4f
+	sync_send "$mlog"
+	check "$1" "$(pre_reset)" "pre-reset  : $2"
+}
+$Q cli/build/omcli --inject "$(frame 0e50 49 015f 0001)" > /dev/null 2>&1
+after_reset "a refused request before a reset, with the result" \
+	"op=get class=351 inst=1 result=unknown_me"
+$Q cli/build/omcli --inject "$(frame_mask 0e51 49 0100 0000 fffc)" > /dev/null 2>&1
+after_reset "a Get answered in part" "op=get class=256 inst=0 result=partial"
+$Q cli/build/omcli --inject "$(frame_mask 0e52 08 0100 0000 0200)" > /dev/null 2>&1
+after_reset "a Set that asks for no answer" "op=set class=256 inst=0 result=none"
+$Q cli/build/omcli --inject "$(frame 0e53 44 002d 0777)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame 0e53 44 002d 0777)" > /dev/null 2>&1
+sleep 2
+after_reset "a Create and its retransmission" "op=create class=45 inst=1911 result=success"
+got=$(state_line pre-reset | sed 's/.* gap_s=//')
+check "and the seconds between the request and the reset" \
+      "$([ "$got" -ge 1 ] && [ "$got" -le 20 ] && echo ok || echo "gap_s=$got")" "ok"
+$Q cli/build/omcli --inject "$(frame 0e54 14 0007 0001)" > /dev/null 2>&1
+after_reset "a download section" "op=mt20 class=7 inst=1 result=none"
 [ "$fail" -eq 0 ] || keep_log "$mlog" events-test-loop.log
 omcid_stop "$pid4"
 rm -f /var/config/odi.conf

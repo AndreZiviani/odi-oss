@@ -1174,7 +1174,9 @@ omcli uses omcid's own queue and commands:
                                          since omcid started (`mib resets`:
                                          from the OLT, local, from the OLT in
                                          the last 600 s, whether that is a
-                                         loop now, and how many loops), and
+                                         loop now, and how many loops), the
+                                         last request before the last of
+                                         them (`pre-reset`; see below), and
                                          what /var/log/omcid-unknown.txt
                                          holds this boot: the unknowns of
                                          each kind (`unknowns`), the
@@ -1365,6 +1367,23 @@ frame in F, one per line, back to back; blank lines, `#` comments and CR LF
 line ends are skipped), `--vendor` talks to a stock
 daemon instead, `--id N [-f]` sends a raw command id (`-f` is needed for an
 id that writes, known or not, as for the named command).
+
+#### The end of `omcli state`
+
+```
+pre-reset  : op=get class=256 inst=0 result=success gap_s=2
+```
+
+- `pre-reset`: the last request the OLT sent before its last MIB reset, and
+  what omcid answered, kept until the next reset. In a reset loop this is where
+  to look for what the OLT did not like. `op` is named as in the `before=` of
+  `event=mib_reset` (`mtN` for a type without a name); unlike there, a MIB upload
+  Next or a download section counts. `result` is `success`, a refusal named as in
+  `rejected`, `partial` for a Get whose attributes did not fit in one answer, or
+  `none` when the request asked for no answer. `gap_s` is the seconds from that
+  request to the reset. No contents are kept. `none` means no OLT reset, or no
+  request before it, since omcid started; `?` means omcid resumed after a respawn
+  and has not seen one since.
 
 #### Installed VLAN rules
 

@@ -623,6 +623,15 @@ void ev_mib_reset(const char *side);
 /* Every request handled, before its answer: the last few go on the next OLT
  * MIB reset line (before=). Not the upload Nexts or download sections. */
 void ev_rx_msg(uint8_t mt, uint16_t cls, uint16_t inst);
+/* The last request and its answer, for the `pre-reset` line of `omcli state`:
+ * a result code, or no answer asked for, or a Get answered in part because
+ * the rest did not fit. Class, instance and result only, never contents. */
+#define EV_RES_NONE       (-1)
+#define EV_RES_PARTIAL    (-2)
+void ev_request(uint8_t mt, uint16_t cls, uint16_t inst, int result);
+void ev_pre_reset_show(void);
+/* omcid resumed from a snapshot: what came before is not known to it. */
+extern int ev_resumed;
 /* MIB resets since omcid started, the OLT resets within the loop window, and
  * whether they are a loop now (events.c, "mib_reset_loop"). */
 #define MIBLOOP_RESETS    3

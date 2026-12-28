@@ -624,6 +624,7 @@ uint32_t cli_state(void)
 			(long)MIBLOOP_WINDOW_S, (long)recent,
 			loop ? "yes" : "no", (long)loops);
 	}
+	ev_pre_reset_show();
 	{
 		/* What /var/log/omcid-unknown.txt holds for this boot: the
 		 * number of each kind of unknown, then the answers that were

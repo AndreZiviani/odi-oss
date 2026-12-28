@@ -393,6 +393,20 @@ static struct {
 } mib_before[MIB_BEFORE_N];
 static int mib_before_n, mib_before_head;
 
+/* The last request of the OLT that was not a MIB reset, and the one held when
+ * its last MIB reset came, for `omcli state`: with the answer, which before=
+ * does not have, and with the upload Nexts and download sections, since an
+ * upload the OLT breaks off is one reason to start again. A reset right after
+ * a reset keeps the request before both. Not in the snapshot. */
+static struct ev_request {
+	uint8_t have, mt;
+	uint16_t cls, inst;
+	int result;                   /* a result code or EV_RES_* */
+	long at;
+} last_req, pre_reset;
+static long pre_reset_gap;
+int ev_resumed;
+
 static struct {
 	unsigned long olt, local;     /* since omcid started */
 	long at[MIBLOOP_KEEP];        /* the last OLT resets, seconds */
@@ -424,9 +438,53 @@ static const char *mib_before_op(uint8_t mt)
 	}
 }
 
+/* A request and its answer. handle() notes one that may get no answer, with
+ * EV_RES_NONE, and send_resp() every one that does. */
+void ev_request(uint8_t mt, uint16_t cls, uint16_t inst, int result)
+{
+	if (mt == OMCI_MT_MIB_RESET)
+		return;
+	last_req.have = 1;
+	last_req.mt = mt;
+	last_req.cls = cls;
+	last_req.inst = inst;
+	last_req.result = result;
+	last_req.at = ev_now().s;
+}
+
+/* The `pre-reset` line of `omcli state` (show.c). */
+void ev_pre_reset_show(void)
+{
+	const char *name;
+
+	out("pre-reset  : ");
+	if (!pre_reset.have) {
+		/* A resumed omcid holds the MIB of a reset it did not see. */
+		out(ev_resumed ? "?\n" : "none\n");
+		return;
+	}
+	name = mib_before_op(pre_reset.mt);
+	if (name)
+		out_fmt("op=%s", name);
+	else
+		out_fmt("op=mt%d", (long)pre_reset.mt);
+	out_fmt(" class=%d inst=%d result=", (long)pre_reset.cls, (long)pre_reset.inst);
+	name = pre_reset.result == OMCI_OK ? "success" :
+	       pre_reset.result == EV_RES_PARTIAL ? "partial" :
+	       pre_reset.result == EV_RES_NONE ? "none" :
+	       ev_rejected_name((unsigned)pre_reset.result);
+	if (name)
+		out(name);
+	else
+		out_fmt("%d", (long)pre_reset.result);
+	out_fmt(" gap_s=%d\n", pre_reset_gap);
+}
+
 void ev_rx_msg(uint8_t mt, uint16_t cls, uint16_t inst)
 {
-	if (mt == OMCI_MT_MIB_RESET || mt == OMCI_MT_MIB_UPLOAD_NEXT)
+	ev_request(mt, cls, inst, EV_RES_NONE);
+	if (mt == OMCI_MT_MIB_RESET || mt == OMCI_MT_MIB_UPLOAD_NEXT ||
+	    mt == OMCI_MT_DOWNLOAD_SECTION)
 		return;
 	mib_before[mib_before_head].mt = mt;
 	mib_before[mib_before_head].cls = cls;
@@ -559,10 +617,13 @@ void ev_mib_reset(const char *side)
 		ev_before(&e);
 	}
 	ev_emit(&e, EV_SEV_NOTICE);
-	if (olt)
+	if (olt) {
 		mres_olt();
-	else
+		pre_reset = last_req;
+		pre_reset_gap = ev_now().s - last_req.at;
+	} else {
 		mres.local++;
+	}
 	mib_before_n = 0;
 	reset_pending = 1;
 }

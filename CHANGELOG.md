@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `omcli state` keeps the last request the OLT sent before its last MIB reset, with
+  the answer it got (`pre-reset`), so a reset loop can be read without the log.
+  Operation, class, instance and result only, never contents. (`docs/TOOLS.md`)
+
 - `omcli services` says what each rule compares beyond the VLAN, in five new
   fields at the end of the row: `us_frame` and `ds_frame` (untagged, priority
   tagged, single, double, or any), `us_pri` and `ds_pri` (a priority or any), and
