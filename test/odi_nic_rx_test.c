@@ -87,7 +87,8 @@ static _Bool odi_nic_debug;
 static unsigned int odi_rx_log_count;
 #define DRV_NAME "odi_nic"
 #define DMA_FROM_DEVICE 0
-#define pr_info(...) ((void)0)
+static char info[256];	/* the last pr_info() line */
+#define pr_info(...) ((void)snprintf(info, sizeof(info), __VA_ARGS__))
 #define pr_warn_once(...) ((void)0)
 #define dev_alloc_skb(n) calloc(1, sizeof(struct sk_buff))
 #define dev_kfree_skb(s) free(s)
@@ -285,6 +286,18 @@ int main(void)
 	CHECK(eth0.stats.rx_packets == 1, "and not as a received packet");
 	CHECK(skbs[i] == held && desc[i].addr == addr, "the same buffer stays in the ring");
 	CHECK(desc[i].opts1 == ODI_RXD_HANDOFF(0), "and goes back to the hardware");
+
+	/* The debug line shows the frame from its EtherType on, none of the
+	 * two addresses before it. */
+	i = arrive(0);
+	memset(skbs[i]->data + ODI_NIC_RX_OFFSET, 0xee, 12);
+	for (addr = 0; addr < 16; addr++)
+		skbs[i]->data[ODI_NIC_RX_OFFSET + 12 + addr] = (unsigned char)(0x10 + addr);
+	odi_nic_debug = 1;
+	CHECK(odi_rx(DEPTH) == 1, "a frame with the trace on");
+	odi_nic_debug = 0;
+	CHECK(strstr(info, "bytes 12-23 10111213 14151617 18191a1b\n") != NULL,
+	      "the debug line starts after the two addresses");
 
 	for (i = 0; i < DEPTH; i++)
 		free(skbs[i]);

@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- NIC driver: the receive trace of `odi_nic.debug` (off by default) shows bytes
+  12 to 23 of the frame, as its text says. It showed the 12 bytes that start two
+  bytes earlier.
+
 - Two `omcli` (`omcicli`) commands run at the same time each print their own answer. They share one answer file, so
   one could get the output of the other (clear values of a `--secrets` call included), or nothing. A second call now
   waits for the first, up to 5 s.
