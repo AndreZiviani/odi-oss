@@ -48,6 +48,8 @@ static int fake_page_writes;
  * down, fake_stall_reads is how many reads the stall has swallowed.
  */
 static int fake_stall_after_write, fake_stall_left, fake_stall_reads;
+/* This page-select write (1 the first) fails; 0 = none. */
+static int fake_write_fails;
 static int fake_i2c_read_bytes(uint32_t sel, uint32_t addr, uint8_t *out, unsigned int n)
 {
 	(void)sel;
@@ -67,11 +69,20 @@ static int fake_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
 	(void)sel;
 	if (addr != 0x7fU)
 		return -EPERM;
+	if (++fake_page_writes == fake_write_fails)
+		return -ENXIO;
 	fake_a2_page = val;
-	fake_page_writes++;
 	fake_stall_left = fake_stall_after_write;
 	return 0;
 }
+
+/* The log line of a page select that was not put back, kept. */
+static int page_logs;
+#define ODI_BOARD_LOG(...) do { \
+	char line_[300]; \
+	snprintf(line_, sizeof line_, __VA_ARGS__); \
+	page_logs += strstr(line_, "page select not confirmed back at 0 ") != NULL; \
+} while (0)
 
 #define odi_i2c_read_bytes fake_i2c_read_bytes
 #define odi_i2c_write_byte fake_i2c_write_byte
@@ -149,6 +160,8 @@ static void optics_setup(int ldd_id, uint8_t page)
 	fake_a2_page = page;
 	fake_page_writes = 0;
 	fake_stall_after_write = fake_stall_left = fake_stall_reads = 0;
+	fake_write_fails = 0;
+	page_logs = 0;
 }
 
 /* Any laser driver but the GN25L95, or none answering: the I2C pins are
@@ -190,6 +203,12 @@ static void test_optics_page_select(void)
 	optics_setup(0x6a, 0U);
 	CHECK(odi_board_optics() == 0 && odi_board_laser(NULL) == 0, "page 0 at rest: laser verb ok");
 	CHECK(fake_a2_page == 0U && fake_page_writes == 2, "page 0 at rest: selected 2, put back to 0");
+	CHECK(page_logs == 0, "page 0 at rest: nothing to log");
+
+	optics_setup(0x6a, 0U);
+	fake_write_fails = 2;
+	CHECK(odi_board_optics() == 0 && odi_board_laser(NULL) == 0, "the page is not put back: laser on all the same");
+	CHECK(fake_a2_page == 2U && page_logs == 1, "the page is not put back: logged");
 
 	optics_setup(0x6a, 0U);
 	fake_stall_after_write = 3;

@@ -29,7 +29,9 @@ static DEFINE_SPINLOCK(odi_board_gpio_lock);
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef ODI_BOARD_LOG
 #define ODI_BOARD_LOG(fmt, ...) printf("odi_board: " fmt, ##__VA_ARGS__)
+#endif
 #define ODI_BOARD_SLEEP_MS(ms)	((void)(ms))
 #define ODI_BOARD_GPIO_LOCK(f)		((void)(f))
 #define ODI_BOARD_GPIO_UNLOCK(f)	((void)(f))
@@ -97,6 +99,18 @@ static int odi_board_select_page(uint8_t want, uint8_t cur)
 	return rc;
 }
 
+/* Put the page select back. A failure is logged: the host reads A2h 128-255
+ * through the same byte, and would see another page there.
+ */
+static void odi_board_restore_page(int rest, uint8_t cur)
+{
+	int rc = odi_board_select_page((uint8_t)rest, cur);
+
+	if (rc)
+		ODI_BOARD_LOG("laser: A2h page select not confirmed back at %d (error %d); a host may read wrong A2h bytes 128-255\n",
+			      rest, rc);
+}
+
 /* The id byte of the laser driver behind A2h: select page 2 (when it is
  * not already), read byte 0xa0, put the page select back. -1 when any step
  * fails. *rest is the page to put back: taken from the first attempt that
@@ -116,7 +130,7 @@ static int odi_board_ldd_id_once(int *rest)
 	if (odi_board_select_page(ODI_BOARD_LDD_ID_PAGE, page))
 		return -1;
 	rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_ID_OFF, &id, 1);
-	(void)odi_board_select_page((uint8_t)*rest, ODI_BOARD_LDD_ID_PAGE);
+	odi_board_restore_page(*rest, ODI_BOARD_LDD_ID_PAGE);
 	return rc ? -1 : (int)id;
 }
 
@@ -147,7 +161,7 @@ static int odi_board_ldd_id(void)
 		uint8_t cur;
 
 		if (!odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1))
-			(void)odi_board_select_page((uint8_t)rest, cur);
+			odi_board_restore_page(rest, cur);
 	}
 	return -1;
 }
