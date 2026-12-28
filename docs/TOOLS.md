@@ -1374,7 +1374,7 @@ reads the service table, not the current MIB. It does not read or change the
 switch. Example (synthetic):
 
 ```
-service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=?
+service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=? us_frame=any us_pri=any ds_frame=any ds_pri=any ethertype=any
 summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
 ```
 
@@ -1392,6 +1392,19 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   and `?` means not established by the stored rule. A transparent all-pass
   rule cannot reveal the VLANs or tag count of passing frames. An uninstalled
   provisioned rule never supplies a VID here. A drop row has no output tag.
+- The last five fields are what the rule compares beyond the VID, going up
+  (`us_`) and coming down (`ds_`); `?` stands for a direction the rule does
+  not have, and for a pending rule. `us_frame`/`ds_frame` is the kind of frame:
+  `untagged`; `priority`, one tag with VID 0; `single`, one tag; `double`, an
+  S-tag and a C-tag; `tagged`, one of the two is required and the other not
+  compared; `no_outer` or `no_inner`, that tag must be absent and the other is
+  not compared; `any`, neither is compared, although a VID or a priority the
+  rule names still is. A frame with two C-tags counts as `single`: the switch
+  does not tell them apart.
+- `us_pri`/`ds_pri` is the 802.1p priority compared: 0 to 7, `any`, or
+  `outer:N` when it is the priority of the S-tag. `ethertype` is `any`, the
+  EtherType of the untagged frames the rule takes (`0x8863`), or `other`: the
+  untagged frames whose EtherType no other rule of the same table names.
 - For live upstream flows, `tcont_me` is the T-CONT instance id from the
   programmed QoS state, when available. The rule descriptor does not retain
   source VLAN or GEM CTP ME IDs; those fields are `?`, not guesses from

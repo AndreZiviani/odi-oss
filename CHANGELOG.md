@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- `omcli services` says what each rule compares beyond the VLAN, in five new
+  fields at the end of the row: `us_frame` and `ds_frame` (untagged, priority
+  tagged, single, double, or any), `us_pri` and `ds_pri` (a priority or any), and
+  `ethertype` (a value, `other` or any). (`docs/TOOLS.md`)
+
 - VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
   wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
   one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the
