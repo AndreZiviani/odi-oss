@@ -20,6 +20,7 @@ int main(int argc, char **argv)
 
 	apply_hw = argc < 2 || !str_eq(argv[1], "dry");
 	if (argc < 2 || !str_eq(argv[1], "empty")) {
+		ev_refused = 2;
 		r->in_use = 1;
 		r->service_id = 1;
 		r->dir = OMCI_DIR_BI;

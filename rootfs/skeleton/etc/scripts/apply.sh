@@ -241,7 +241,19 @@ mgmt_vlan() {
 # status_get <key>: one value of the status file, empty when absent.
 status_get() { sed -n "s/^$1=//p" "$RELOAD_STATUS" 2>/dev/null | head -n 1; }
 # snap_get <key>: the same from $snap, the file as read once.
-snap_get() { printf '%s\n' "$snap" | sed -n "s/^$1=//p" | head -n 1; }
+# In the shell alone: the wait for the outcome asks twice a second for up to
+# APPLY_WAIT seconds, and each process it starts adds to the bound.
+nl='
+'
+snap_get() {
+	case $nl$snap in
+	*"$nl$1="*)
+		_v=$nl$snap
+		_v=${_v#*"$nl$1="}
+		printf '%s\n' "${_v%%"$nl"*}"
+		;;
+	esac
+}
 
 # run_alive <id> <pids>: 0 when the run <id> (pid.sequence) is of one of
 # the omcid <pids>.

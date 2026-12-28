@@ -92,6 +92,8 @@ take_lock() {
 		sleep 1
 		_i=$((_i + 1))
 	done
+	# What a killed run left behind, as take_lock of flash does.
+	rm -rf "$SNAP".tmp.* "$CS".new.* "$HS".new.* "$ODI_CONF".new.* "$TMPDIR_"/identity.[0-9]*
 }
 
 # xml_has KEY FILE, xml_value KEY FILE: the same patterns as flash, so the

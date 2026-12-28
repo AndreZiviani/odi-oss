@@ -62,7 +62,7 @@
 #
 # Every wait is bounded (flash, network.sh; only the detached trial run waits
 # for the lock until it has it) and every state change is one rename of the
-# state file, under a mkdir lock.
+# state file, under a flock.
 set -u
 
 # confd starts its children with no environment; export a PATH so that
@@ -75,7 +75,7 @@ NETWORK=${NETWORK:-/etc/scripts/network.sh}
 SELF=${SELF:-/etc/scripts/mgmt-addr.sh}
 STATE=${STATE:-/var/run/mgmt-addr}
 TRIAL=${TRIAL:-/var/run/mgmt-addr.trial}
-LOCKDIR=${LOCKDIR:-/var/run/mgmt-addr.lock}
+LOCKFILE=${LOCKFILE:-/var/run/mgmt-addr.lock}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 OVERRIDE=${OVERRIDE:-/etc/config/lan-ip}
 UPTIME=${UPTIME:-/proc/uptime}

@@ -24,19 +24,21 @@
 # (lastgood.xml, lastgood_hs.xml, odi.conf) with every secret value
 # replaced by REDACTED, and under pon/ the GPON and OMCI state: diag (ONU
 # state, alarms, GEM flows, port counters, the PON queue registers that
-# cmd 23 and 25 write, DSF_LOS_SETUP), /proc/odi_gpon/ (status, counters, flows, ploam,
-# cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
+# cmd 23 and 25 write with the buffer peak and the rate limits behind them,
+# DSF_LOS_SETUP, the COUNTER_REGS), /proc/odi_gpon/ (status, counters, flows, ploam,
+# cam, ponq, classifier), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
-# FwdOp override; numbers only), voip (masked), and the MIB
+# FwdOp override; numbers only), services (the installed VLAN rules and the
+# count of refused VLAN tables), voip (masked), and the MIB
 # classes in OMCI_CLASSES), and the last OMCI frames as pon/omci.pcap
 # (omcli frames, masked), and under module/ the optics module on /dev/i2c-0: A0h whole (a0.txt), A2h
 # with the page select as found (a2.txt), and in chip.txt the page select,
 # the laser driver identity (A2h page 2 byte 0xa0, 0x6a for a GN25L95;
 # bytes 0x80 and 0xdc, the UX3320 variant markers) and the UX3320
 # INIT_STATE (page 3 byte 0xf0), with the upper half of every page in
-# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page is the
-# one write the bundle makes anywhere; the page found is put back and read
-# back, and chip.txt records both. MANIFEST.txt lists each step, its exit
+# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page and
+# asking for the FUSE_WORDS are the only writes the bundle makes; the page
+# found is put back and read back, and chip.txt records both. MANIFEST.txt lists each step, its exit
 # status and its size. README.md, at the top, says what the bundle is, what
 # was hidden and which file answers which question; SUMMARY.txt is one
 # screen of facts that diag-summary.sh takes from the files above.
@@ -186,13 +188,35 @@ SHORT_LEN=8
 # (multicast tag strip).
 OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310 329 171 245 248 249 65282"
 GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
+RAMLOG_PREV=${RAMLOG_PREV:-/proc/odi_ramlog_prev}
 # Where rss.txt reads /proc/PID/status from; the test points it at a fixture.
 PROC_DIR=${PROC_DIR:-/proc}
-PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +239 (docs/SWITCH.md)
-PONQ_WORDS=240
+PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +328 (docs/SWITCH.md)
+PONQ_WORDS=329
 # DSF_LOS_SETUP: which loss-of-signal sources count, their polarity, and the live
 # state (bit 8 the optics LOS, bit 10 the clock LOS), read in the same diag run.
 DSF_LOS_SETUP=0x701040
+# Counters and peaks no driver collects, address and words, read last in the
+# diag run of pon/diag.txt (docs/SWITCH.md, "Counters read by the bundle").
+# diag-summary.sh takes its omci frames, downstream and upstream lines from
+# them. The OMCI words stay last: /proc/odi_omci is read right after.
+COUNTER_REGS="0xf0a060 2
+0xf0a100 1
+0x23100 1
+0x2d028 4
+0x1c098 2
+0x706000 1
+0x703000 1
+0x329b8 6"
+# The one-time-programmed words that say whether this chip wants corrections
+# at boot (docs/SWITCH.md, "Chip corrections"). Each is asked for by a write
+# of its number with bit 16 (read) to FUSE_READ_CMD 0x1c, never bit 17 (write),
+# and answered in 0x20. Only the boot steps write 0x1c besides this.
+FUSE_WORDS="0 1 2"
+# The idle bytes in the grants of T-CONT 0 to 16, two words each, low first.
+# A read clears them and nothing else does, not even a boot: the first read
+# can be garbage, so it is dropped, and only the second goes into the bundle.
+IDLE_REGS="0x706c00 34"
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
 I2C_PAGES="2 3 0 4 5 6"
@@ -203,15 +227,29 @@ if [ "$1" = --full ]; then
 	shift
 fi
 out=${1:-/tmp/odi-diag.tar.gz}
+# A bundle killed with SIGKILL runs no trap and leaves its work directory in
+# RAM, with nothing redacted in it yet. A bundle holds a lock on its own
+# directory (fd 8, which its commands inherit) until it and they are gone, so
+# one that can be locked here has no owner and is removed. The pattern is what
+# mktemp makes below: it does not match odi-diag.tar.gz. An empty one is left,
+# it may be of a bundle that has not taken its lock yet.
+c='[A-Za-z0-9]'
+for d in /tmp/odi-diag.$c$c$c$c$c$c; do
+	[ ! -L "$d" ] && [ -d "$d/odi-diag" ] && flock -n "$d" rm -rf "$d"
+done
 work=$(mktemp -d /tmp/odi-diag.XXXXXX) || { echo "diag-bundle: cannot create a work directory in /tmp" >&2; exit 1; }
 b=$work/odi-diag
+exec 8< "$work"
+flock -n 8
 mkdir "$b"
 # restore_page is set while the module section has a page selected that
 # is not the one it found (below): an exit then puts that page back.
 restore_page=
+# The archive while tar writes it: a bundle stopped then leaves no part of it.
+part=
 cleanup() {
 	[ -n "$restore_page" ] && timeout "$STEP_TIMEOUT_S" i2cset -y 0 0x51 0x7f "$restore_page" 2>/dev/null
-	rm -rf "$work"
+	rm -rf "$work" ${part:+"$part"}
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -245,12 +283,16 @@ step() {
 	return "$rc"
 }
 
-# grab NAME FILE: copy one file, or /proc entry, bounded like a command.
+# grab NAME FILE [CMD ARGS...]: copy one file, or /proc entry, through CMD
+# (cat), bounded like a command.
 grab() {
-	if [ -e "$2" ]; then
-		step "$1" cat "$2"
+	gn=$1 gf=$2
+	shift 2
+	[ $# -gt 0 ] || set -- cat
+	if [ -e "$gf" ]; then
+		step "$gn" "$@" "$gf"
 	else
-		manifest - - "$1 (absent: $2)"
+		manifest - - "$gn (absent: $gf)"
 	fi
 }
 
@@ -268,7 +310,18 @@ grab() {
 	echo "rc      bytes  file"
 } > "$b/MANIFEST.txt"
 
-grab ramlog_prev.txt /proc/odi_ramlog_prev
+# The scrub finds whole values, so a line cut in the middle of one would go out
+# with the rest of it. The previous boot ramlog has two: page A ends where it
+# is full, from 3984 bytes on (when page B did not wrap, it has that line
+# whole), and page B begins anywhere once it wrapped. Both are left out. The
+# last line of a page A that is not full is whole, and stays.
+RAMLOG_AWK='/^---- page A: / { a = ($5 >= 3984) }
+	/^---- page B: last / { if (have && !a) print l; print; have = a = 0; skip = ($5 != $7); next }
+	skip { skip = 0; next }
+	have { print l }
+	{ l = $0; have = 1 }
+	END { if (have && !a) print l }'
+grab ramlog_prev.txt "$RAMLOG_PREV" awk "$RAMLOG_AWK"
 step dmesg.txt dmesg
 step syslog.txt logread
 grab odi-build.txt /etc/odi-build
@@ -314,8 +367,9 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 # boot, the record, the boot count), then the words that decide the host link: the PCS
 # control word (HOST_FIBER_CTRL), the port ability the link runs with, the
 # forced-ability pair of port 0, the host SerDes lane's control and
-# in-band negotiation words, and the words the SerDes modes differ in. All
-# read before on a running stick.
+# in-band negotiation words, the words the SerDes modes differ in, and in
+# Fiber 1G the two configuration words of the auto-negotiation and the lane
+# state. All read before on a running stick.
 {
 	echo "# host-serdes.sh status"
 	timeout "$STEP_TIMEOUT_S" sh "$HOST_SERDES_SH" status 2>&1
@@ -324,14 +378,16 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 	echo "# safe-mode.sh status"
 	timeout "$STEP_TIMEOUT_S" sh "$SAFE_MODE_SH" status 2>&1
 	echo "# HOST_FIBER_CTRL 0x21c00, PORT_ABILITY(0) 0x198, PORT_FORCE_SELECT(0) 0x1b4, PORT_FORCE_ABILITY(0) 0x180,"
-	echo "# SDS_CTRL 0x214 (bit 17: the host lane receiver is in sync; bits 4:0 the lane mode, 4 = 1000BASE-X),"
-	echo "# SDS_AN_CTRL 0x21808 (bits 9:8 force in-band negotiation off, one bit per lane; bit 8 = the host lane)"
+	echo "# HOST_SERDES_MODE 0x214 (bit 17: the host lane receiver is in sync; bits 4:0 the lane mode, 4 = 1000BASE-X),"
+	echo "# HOST_LANE_AN_CTRL 0x21808 (bit 8 forces in-band negotiation of the host lane, bit 9 the forced value, 0 = off)"
 	echo "# SerDes pages, one word each, read-only: 0x214 host SerDes mode (bit 17 = in sync), 0x110 host port,"
 	echo "# 0x21500 RX enable, 0x2160x 0x2161x 0x2166x 0x2168x 0x2169x 1.25G page, 0x2170x 0x2171x 0x2176x 3.125G page,"
 	echo "# 0x215bx 0x215e4 analog, 0x21c04 fiber word 2, 0x22e4c"
+	echo "# Fiber 1G: 0x21c10 our config word, 0x21c14 the one received from the router, 0x21a74 lane state"
+	echo "# (0x111 = signal, link and sync; 0x100 = signal only), 0x21a00 symbol errors (low 16 bits)"
 	for a in 0x21c00 0x198 0x1b4 0x180 0x214 0x21808 0x110 0x21500 0x21600 0x2160c 0x21618 0x2166c \
 		0x21680 0x2168c 0x21698 0x21700 0x2170c 0x21718 0x2176c 0x215b4 0x215b8 0x215bc 0x215e4 \
-		0x21c04 0x22e4c; do
+		0x21c04 0x22e4c 0x21c10 0x21c14 0x21a74 0x21a00; do
 		echo "register get $a 1"
 	done | timeout "$STEP_TIMEOUT_S" diag 2>&1
 } > "$b/host-link.txt"
@@ -342,13 +398,24 @@ manifest - "$(size_of "$b/host-link.txt")" host-link.txt
 mkdir "$b/pon"
 # The transceiver reads are the ones the exporter makes on every scrape;
 # SUMMARY.txt takes the optics from them.
-printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" \
-	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
-	"pon get transceiver rx-power" "pon get transceiver tx-power" \
-	"pon get transceiver temperature" "pon get transceiver bias-current" \
-	"pon get transceiver voltage" |
+# 0x16000 and 0x16004 describe the last packet the classifier saw, so they
+# are sampled a few times, spread between the other reads.
+last_cf="register get 0x16000 2"
+idle_read() { echo "register get $IDLE_REGS" | timeout "$STEP_TIMEOUT_S" diag 2>&1; }
+uptime_s() { cut -d' ' -f1 /proc/uptime 2>/dev/null; }
+idle_read > /dev/null
+idle_rc=$?
+idle_from=$(uptime_s)
+printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" "$last_cf" \
+	"mib dump counter port all" "$last_cf" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
+	"pon get transceiver rx-power" "$last_cf" "pon get transceiver tx-power" \
+	"pon get transceiver temperature" "$last_cf" "pon get transceiver bias-current" \
+	"pon get transceiver voltage" "$(for i in $FUSE_WORDS; do
+		echo "register set 0x1c 0x1000$i"
+		echo "register get 0x20 1"
+	done)" "$(echo "$COUNTER_REGS" | sed 's/^/register get /')" |
 	timeout "$STEP_TIMEOUT_S" diag > "$b/pon/diag.txt" 2>&1
-manifest "$?" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
+diag_rc=$?
 grab pon/odi_omci.txt /proc/odi_omci
 
 # The PLOAM ring prints ten bytes of each message body. Withheld always:
@@ -361,7 +428,7 @@ grab pon/odi_omci.txt /proc/odi_omci
 # status; the class and TOL stay.
 # drops (the records around each drop out of O5) has PLOAM types and
 # ONU-IDs only, never a body, so it is copied as it is.
-for f in status counters flows ploam drops cam ponq; do
+for f in status counters flows ploam drops cam ponq classifier; do
 	if [ -e "$GPON_PROC_DIR/$f" ]; then
 		timeout "$STEP_TIMEOUT_S" cat "$GPON_PROC_DIR/$f" > "$work/gpon-$f.raw" 2>&1
 		rc=$?
@@ -393,7 +460,7 @@ done
 # ok once omcid gave the SIP secret list (empty or not).
 sip_list=missing
 if step pon/omcli_state.txt omcli state; then
-	for c in provision flows tcont check conn vlan; do
+	for c in provision flows tcont check conn vlan services; do
 		step "pon/omcli_$c.txt" omcli "$c"
 	done
 	# The phone lines an OLT provisioned, in the view that masks the number,
@@ -684,6 +751,17 @@ module_pages() {
 module_pages > "$b/module/chip.txt" 2>&1 9> /tmp/odi-diag-i2c.lock
 manifest "$?" "$(size_of "$b/module/chip.txt")" module/chip.txt
 
+# The second read of the idle bytes, now that the omcli and module steps have
+# taken some seconds. pon/diag.txt is listed here, whole.
+if [ "$idle_rc" = 0 ]; then
+	echo "# 0x706c00: idle bytes in the grants from uptime $idle_from s to $(uptime_s) s"
+	idle_read
+else
+	echo "# 0x706c00: not read, the read that clears it failed"
+	(exit "$idle_rc")
+fi >> "$b/pon/diag.txt" || diag_rc=$?
+manifest "$diag_rc" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
+
 # /var/log: the tail of each file, newest lines being the ones that matter,
 # within a total budget.
 mkdir "$b/log"
@@ -697,7 +775,12 @@ for f in "$LOG_DIR"/*; do
 	fi
 	n=$LOG_FILE_MAX
 	[ "$n" -gt "$left" ] && n=$left
-	step "$name" tail -c "$n" "$f"
+	if [ "$(size_of "$f")" -gt "$n" ]; then
+		# Without the first line, which the cut left in pieces.
+		step "$name" sh -c 'tail -c "$1" "$2" | sed 1d' sh "$n" "$f"
+	else
+		step "$name" cat "$f"
+	fi
 	left=$((left - $(size_of "$b/$name")))
 done
 
@@ -1207,6 +1290,10 @@ readme() {
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| the host link to the router | host-link.txt |
+	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
+	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |
+	| packets lost downstream | SUMMARY.txt, downstream; pon/diag.txt, the 0x00f0a060 line: dropped, errors |
+	| upload slower than the plan | SUMMARY.txt, upstream; pon/diag.txt, the 0x00706c00 lines: the bytes granted by the OLT and not used, T-CONT 0 to 16, two words each, low word first, counted between the two uptimes on the line above them |
 	| settings | config/ (redacted) |
 	| services and their logs | log/, ps.txt |
 	| memory: which process grew, a full /var | meminfo.txt, rss.txt, df.txt |
@@ -1414,11 +1501,11 @@ rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "
 if [ "$pcap_ok" = 1 ]; then
 	mv "$pcap" "$b/pon/omci.pcap" || fail "cannot add pon/omci.pcap"
 fi
-tar -czf "$out.part" -C "$work" odi-diag || { rm -f "$out.part"; fail "tar failed"; }
-n=$(size_of "$out.part")
+part=$out.part
+tar -czf "$part" -C "$work" odi-diag || fail "tar failed"
+n=$(size_of "$part")
 if [ "${n:-0}" -gt "$BUNDLE_MAX" ]; then
-	rm -f "$out.part"
 	fail "the bundle came to $n bytes, over BUNDLE_MAX ($BUNDLE_MAX)"
 fi
-mv "$out.part" "$out" || fail "cannot write $out"
+mv "$part" "$out" || fail "cannot write $out"
 echo "$out"

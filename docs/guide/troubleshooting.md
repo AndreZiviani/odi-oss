@@ -190,7 +190,8 @@ The link check tells the cases apart. Read its sentence first.
 | what you see | what it usually means | what to do |
 |---|---|---|
 | Stays in O2 or O3. The link check says the OLT "most likely does not know this serial number" | The serial number is not the one the ISP registered for your line. Or the fibre belongs to another ISP | Check "ONU serial number" under Config > Line against the label of the ISP's box. Then ask the ISP |
-| Reaches O4 or O5 and falls back, again and again. The link check says the OLT "ranges this stick and then drops it again" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Reaches O4 or O5 and falls back at once, after a fraction of a second, again and again. The link check says the OLT "ranges this stick and then drops it again" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Stays in O5 for some seconds, then falls back, again and again. The link check says the same | The OLT does not accept what the stick says it is. On two reported lines it dropped the stick after 3 to 17 seconds: one over the vendor id, one over the software version | Copy the values of the ISP's ONT under [Config > ONU identity](settings.md#tell-the-olt-what-the-stick-is), and turn the identity switch on |
 | Stays in O4 | Rare, and usually not a setting | Take the diagnostics bundle and open an issue |
 | O7. The link check says "The OLT disabled this ONU" | The ISP's equipment switched the stick off. It is the ISP's decision, not a setting | Ask the ISP. The stick's laser stays off until the OLT enables it again |
 
@@ -220,7 +221,9 @@ Things to know:
 **In the log.** Every change of state is one line with the reason. Over
 ssh, `logread | grep event=onu_state` lists them. `cause=to1_expired` again
 and again means the OLT does not take the stick. `cause=deactivate_onu_id`
-right after O5 means the OLT dropped it. The table of causes is in
+right after O5 means the OLT dropped it. `cause=no_grants` means the OLT
+stopped serving the stick without saying so, and the stick asked to be
+registered again; if it keeps coming back, ask the ISP. The table of causes is in
 ["Link and provisioning events"](../TOOLS.md#link-and-provisioning-events).
 
 **When to open an issue.** The serial number and the password are right
@@ -403,14 +406,30 @@ effect at once, with no reboot and no interruption.
 Turn it on only when both are true:
 
 - upload is short of the line speed, and
-- flow control is on for that port in the router.
+- flow control is on for the port the stick is plugged into, on the router
+  or on the switch.
 
 Do not turn it on otherwise. A router that obeys PAUSE is held for as long
 as the fibre takes nothing, and some network cards stop sending altogether
 and may reset. A router that does not honour flow control ignores the
 request, so the setting cannot help there.
 
-The measurements and the warning are in the `HOST_PAUSE` row of
+**With a switch in between.** When the stick sits in a switch, flow control
+has to be on for the switch port the stick is in. The stick then stops
+dropping, but the switch has to hold the excess, and one with small buffers
+may drop it instead. The signs, with the setting on: uploads still lose
+packets, and on the Status page, under "Router side of the switch", "PAUSE
+sent" grows while "Frames not forwarded" does not.
+
+**Without PAUSE.** Many routers can limit the upload themselves (a shaper or
+limiter, best with FQ-CoDel). Set it a little below the speed the line holds
+without loss, and the excess waits in the router, so the stick and the
+switch have little to drop. To find that speed, run
+`iperf3 -c <server> -b 100M` (an upload test) on a computer at home, and
+raise the number until the `Retr` column it prints, the packets sent again,
+starts to grow. Loss that stays at a low speed has another cause.
+
+The PAUSE measurements and warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
 in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
 

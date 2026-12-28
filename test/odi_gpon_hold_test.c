@@ -39,6 +39,8 @@ static int fail_next;
 
 static int fake_tx_disable(int disable)
 {
+	if (disable == line)
+		return 0;	/* a repeat, as odi_board_tx_disable() */
 	calls++;
 	if (fail_next) {
 		fail_next = 0;
@@ -64,13 +66,15 @@ static void setup(enum odi_gpon_state state, int keep, struct odi_gpon_fsm *fsm)
 	fsm->onu_id = state >= ODI_GPON_STATE_O4 && state <= ODI_GPON_STATE_O6 ? ONU_ID : 0U;
 }
 
+static uint8_t msg_type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER;
+
 static void disable_sn(struct odi_gpon_fsm *fsm, uint8_t code, const uint8_t *serial)
 {
 	struct odi_gpon_ploam msg;
 
 	memset(&msg, 0, sizeof msg);
 	msg.onu_id = 0xff;
-	msg.type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER;
+	msg.type = msg_type;
 	msg.content[0] = code;
 	if (serial)
 		memcpy(&msg.content[1], serial, 8U);
@@ -128,7 +132,7 @@ static void test_restarts_keep_o7(void)
 	odi_gpon_verb_deactivate(&fsm);
 	CHECK(fsm.state == ODI_GPON_STATE_O7 && fsm.onu_id == 0U, "gpondeact: still O7, no ONU-ID");
 	CHECK(state_reg() == ODI_GPON_STATE_O7, "gpondeact: the state register says O7");
-	CHECK(line == 1 && odi_gpon_hw_tx_disabled(), "gpondeact: the line stays asserted");
+	CHECK(line == 1, "gpondeact: the line stays asserted");
 	CHECK(calls == 0U, "gpondeact: the line is not driven at all");
 
 	odi_gpon_verb_activate(&fsm);
@@ -167,6 +171,48 @@ static void test_olt_enable_releases(void)
 	olt_sends(&fsm, 0xff, sn);
 	CHECK(olt_sends(&fsm, 0x0f, other) == ODI_GPON_HOLD_RELEASED && fsm.state == ODI_GPON_STATE_O2,
 	      "enable-all ends it too");
+
+	/* gponkeep 0 by hand while the disable is held: the hold stays until
+	 * the OLT enables this ONU, and ends then. The next disable is not kept.
+	 */
+	setup(ODI_GPON_STATE_O5, 1, &fsm);
+	olt_sends(&fsm, 0xff, sn);
+	odi_gpon_hw_hold_enable(0);
+	odi_gpon_verb_deactivate(&fsm);
+	odi_gpon_verb_activate(&fsm);
+	CHECK(fsm.state == ODI_GPON_STATE_O7 && odi_gpon_hw_hold_get(), "gponkeep 0 alone does not end a hold");
+	CHECK(olt_sends(&fsm, 0x00, sn) == ODI_GPON_HOLD_RELEASED && !odi_gpon_hw_hold_get(),
+	      "gponkeep 0 during a hold: the OLT enable still ends it");
+	odi_gpon_verb_deactivate(&fsm);
+	CHECK(fsm.state == ODI_GPON_STATE_O1, "and gpondeact goes to O1 again");
+	CHECK(olt_sends(&fsm, 0xff, sn) == ODI_GPON_HOLD_UNCHANGED && !odi_gpon_hw_hold_get(),
+	      "and a later disable starts no hold");
+}
+
+/* The vendor-specific form (type 0x81) starts and ends the hold as the
+ * standard message does, and each ends the hold the other started.
+ */
+static void test_vendor_form(void)
+{
+	static const uint8_t rows[][4] = {	/* disable type, code, enable type, code */
+		{ 0x81, 0x11, 0x81, 0x10 }, { 0x81, 0x11, 0x06, 0x00 }, { 0x06, 0xff, 0x81, 0x0f },
+	};
+	struct odi_gpon_fsm fsm;
+	unsigned int i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		setup(ODI_GPON_STATE_O5, 1, &fsm);
+		msg_type = rows[i][0];
+		CHECK(olt_sends(&fsm, rows[i][1], sn) == ODI_GPON_HOLD_RECORDED && line == 1,
+		      "vendor form: the disable is recorded, laser line high");
+		odi_gpon_verb_deactivate(&fsm);
+		odi_gpon_verb_activate(&fsm);
+		CHECK(fsm.state == ODI_GPON_STATE_O7 && line == 1, "vendor form: a restart keeps O7");
+		msg_type = rows[i][2];
+		CHECK(olt_sends(&fsm, rows[i][3], sn) == ODI_GPON_HOLD_RELEASED &&
+		      fsm.state == ODI_GPON_STATE_O2 && line == 0, "vendor form: the enable ends the hold");
+	}
+	msg_type = ODI_GPON_DS_DISABLE_SERIAL_NUMBER;
 }
 
 /* The boot with the marker: the line goes up when the hold is set, before
@@ -236,6 +282,50 @@ static void test_simulated_disable(void)
 	CHECK(fsm.state == ODI_GPON_STATE_O1 && line == 0, "simulated: from O1 nothing happens (a dash)");
 }
 
+/* The activation state of every write gpondeact makes to the state register,
+ * in order, the ONU-ID write that follows included.
+ */
+static unsigned int state_writes(struct odi_gpon_fsm *fsm, unsigned int *val, unsigned int max)
+{
+	unsigned int i, n = 0;
+
+	odi_mock.log_n = 0;
+	odi_gpon_verb_deactivate(fsm);
+	for (i = 0; i < odi_mock.log_n; i++)
+		if (odi_mock.log[i].kind == 'W' && odi_mock.log[i].addr == ODI_GPON_DSF_ONU_STATE_OFF && n < max)
+			val[n++] = ODI_GPON_DSF_ONU_STATE_ACTIVATION_STATE_GET(odi_mock.log[i].val);
+	return n;
+}
+
+/* Only O5 passes through O6 on the way to rest. From every other state, the
+ * held O7 included, no write carries anything but the rest state.
+ */
+static void test_deactivate_writes(void)
+{
+	struct odi_gpon_fsm fsm;
+	unsigned int s, i, n, val[8] = { 0 };
+
+	for (s = ODI_GPON_STATE_O1; s <= ODI_GPON_STATE_O7; s++) {
+		setup((enum odi_gpon_state)s, 0, &fsm);
+		n = state_writes(&fsm, val, 8U);
+		i = 0;
+		if (s == ODI_GPON_STATE_O5) {
+			CHECK(n > 1U && val[0] == ODI_GPON_STATE_O6, "gpondeact from O5: O6 first");
+			i = 1;
+		}
+		CHECK(n > i, "gpondeact writes the rest state");
+		for (; i < n; i++)
+			CHECK(val[i] == ODI_GPON_STATE_O1, "gpondeact: then only O1");
+	}
+
+	setup(ODI_GPON_STATE_O5, 1, &fsm);
+	olt_sends(&fsm, 0xff, sn);
+	n = state_writes(&fsm, val, 8U);
+	CHECK(n > 0U, "gpondeact in a held O7 writes the state");
+	for (i = 0; i < n; i++)
+		CHECK(val[i] == ODI_GPON_STATE_O7, "gpondeact in a held O7: only O7");
+}
+
 /* No hook (a build without the board): the hold is kept all the same. */
 static void test_no_hook(void)
 {
@@ -254,10 +344,12 @@ int main(void)
 	test_off_is_unchanged();
 	test_restarts_keep_o7();
 	test_olt_enable_releases();
+	test_vendor_form();
 	test_boot_restore();
 	test_local_release();
 	test_simulated_disable();
 	test_no_hook();
+	test_deactivate_writes();
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

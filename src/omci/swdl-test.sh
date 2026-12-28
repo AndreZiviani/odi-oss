@@ -121,6 +121,8 @@ S=/tmp/swdl-accept.txt
 	section 0a32 54 0000 0 0
 	frame 0a33 55 0007 0000 deadbeef0000001f010000
 	getflags 0a34 0000
+	# A window of 256 sections is more than is granted.
+	frame 0a35 53 0007 0000 ff0000001f010000
 } > "$S"
 
 : > "$log"
@@ -143,6 +145,8 @@ check "before: image 1 is valid, not active, not committed" \
       "$(answer "$log" 0a01 | cut -c1-28)" "0a01290a00070001007000000001"
 check "start is accepted, granting the whole window" \
       "$(answer "$log" 0a02 | cut -c1-20)" "0a02330a000700010001"
+check "a window of 256 sections is granted as 64" \
+      "$(answer "$log" 0a35 | cut -c1-20)" "0a35330a00070000003f"
 check "and image 1 reads invalid while it downloads" \
       "$(answer "$log" 0a03 | cut -c1-28)" "0a03290a00070001007000000000"
 check "a whole window is acknowledged by its last section" \

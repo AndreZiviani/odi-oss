@@ -477,6 +477,7 @@ int cfg_set(const char *path, const char *dir, const char *key, const char *valu
 #define CFG_CS "/var/config/lastgood.xml"
 const char *const CFG_CS_PATH = CFG_CS;
 #define CFG_HS "/var/config/lastgood_hs.xml"
+const char *const CFG_HS_PATH = CFG_HS;
 
 struct onu_identity ident;
 struct onu_vlan_cfg vlanCfg;
@@ -887,6 +888,27 @@ void cfg_show_identity(void)
 		out_fmt("prod code   %d%s\n", (long)report.productCode, report.on ? "" : " (not reported)");
 	else
 		out("prod code   (not in the store: the captured default)\n");
+}
+
+/* The hardware version of the stock store, HW_HWVER, one line when it could
+ * serve and ONU_HW_VERSION is not set: printed for the owner to copy, never
+ * loaded into `report`, so nothing answers it to the OLT. RTL960x is what our
+ * own store template holds and names no device. */
+void cfg_show_stock_hw(const char *cs, const char *hs)
+{
+	char v[32];
+	int n;
+
+	if (report.hwVerLen != -1)
+		return;
+	n = cfg_get_either(hs, cs, "HW_HWVER", v, sizeof v);
+	if (n < 1 || n > REPORT_HW_VER_LEN || str_eq(v, "RTL960x"))
+		return;
+	for (int i = 0; i < n; i++)
+		if (v[i] < 0x20 || v[i] > 0x7e)
+			return;
+	out_fmt("stock hw    %s (HW_HWVER of the stock store, not reported: set "
+		"ONU_HW_VERSION to use it)\n", v);
 }
 
 /* ------------------------------------------------ what the OLT is told

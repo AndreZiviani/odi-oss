@@ -139,7 +139,9 @@ log_trim() {
 	{ tail -c "$LOG_KEEP" "$f" > "$cut"; } 2>/dev/null
 	n=$({ wc -c < "$cut"; } 2>/dev/null)
 	if [ "${n:-0}" -eq "$LOG_KEEP" ]; then
-		cat "$cut" > "$f"
+		# Not its first line, which the cut left in pieces: the scrub of
+		# diag-bundle.sh finds whole values only.
+		sed 1d "$cut" > "$f"
 	else
 		: > "$f"
 	fi

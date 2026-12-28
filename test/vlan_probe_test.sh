@@ -78,7 +78,7 @@ run() {
 			echo "ifOutBroadcastPkts                 :                       $(cat "$S/p${p}o")"
 			echo "ifOutMulticastPkts                 :                       0"
 		done ;;
-	"acl-probe show"|"mc-count show") echo "slot=$3 entry=0 counter=0 empty" ;;
+	"mc-count show") echo "slot=$3 entry=0 counter=0 empty" ;;
 	esac
 }
 while read -r line; do echo "RTK.0> $line"; run "$line"; done
@@ -143,7 +143,7 @@ cat > "$W/bin/dmesg" <<'STUB'
 #!/bin/sh
 echo "[   1.000000] odi_nic: up"
 if [ -f "$FAKE_STATE/debug_was_on" ]; then
-	echo "[ 100.000000] odi_nic: rx ring 0 desc[3] opts1=0x36000048 opts2=0x00000000 opts3=0x0010c000 len=64 src_port=0 bytes 12-23 81000fa0 08060001 08000604"
+	echo "[ 100.000000] odi_nic: rx ring desc[3] opts1=0x36000048 opts2=0x00000000 opts3=0x0010c000 len=64 src_port=0 bytes 12-23 81000fa0 08060001 08000604"
 fi
 STUB
 

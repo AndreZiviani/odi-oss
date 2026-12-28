@@ -149,7 +149,7 @@ CATEGORY_ACL = 5
 # packs every port/array item into ONE shared word instead, and getting
 # that wrong does not just mislabel a field, it invents addresses that
 # collide with a different, real, wide register nearby (ODI_SW_CLASSIFY_SETUP_OFF/
-# ACL_PORT_ENABLE/SW_0x015048 were exactly this bug the first time this codebase
+# ACL_PORT_ENABLE/ACL_ACT_EN were exactly this bug the first time this codebase
 # hit it). For the switch-core
 # span (<0x200000) this generator resolves through the SAME corrected
 # model mklist.py already uses (reimplemented here, not imported, to keep

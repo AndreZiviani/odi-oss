@@ -61,7 +61,7 @@
 # The rows are written through the switch table engine with `diag register
 # set`, as odi_switch_table_write() does, one command at a time: the kernel
 # could write a table between two of them (omcid provisioning, a pin). So
-# it refuses to run beside igmpd, an ACL probe, a group counter or the
+# it refuses to run beside igmpd, a group counter or the
 # management VLAN of the image itself (MGMT_VLAN, whose rules hold entries
 # 6 and 7 and template 0; turn the key off first), every
 # row it writes is read back, and the omcid driver calls made during each
@@ -303,8 +303,6 @@ grep -q '^state 5 ' "$PROC/odi_gpon/status" 2>/dev/null ||
 if pidof igmpd > /dev/null 2>&1; then
 	die "igmpd is running: its rules and counters write the same tables; run this with IGMP_SNOOPING unset"
 fi
-printf 'acl-probe show %s\n' 0 1 2 3 4 5 6 7 | dg > "$OUT/probes.out" 2>&1
-[ "$(grep -c ' empty$' "$OUT/probes.out")" = 8 ] || die "an ACL probe is in (diag acl-probe show): remove it first"
 printf 'mc-count show %s\n' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 | dg > "$OUT/mcc.out" 2>&1
 [ "$(grep -c ' empty$' "$OUT/mcc.out")" = 16 ] || die "a group counter is in (diag mc-count show): remove it first"
 [ -d "$SYS/class/net/$PARENT" ] || die "no $PARENT"

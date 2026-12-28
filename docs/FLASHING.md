@@ -362,6 +362,17 @@ Clean up afterward:
 
     rm /tmp/<version>.tar /tmp/fwu.sh /tmp/md5.txt
 
+### The stock web page commits what it writes
+
+Do the first install from the stock shell, as above, not from the upgrade page
+of the stock web UI. The stock page takes the same tarball and runs the same
+`fwu.sh`, but when that succeeds the stock firmware sets `sw_commit` to the
+slot it has just written and reboots. The new image boots committed: there is
+no trial, and an image that does not come up is not replaced by the stock slot
+on the next reset. This is how the `V1.0-220923` stock firmware is built to
+behave; it has not been watched on a stick, and other stock versions were not
+checked.
+
 ## Trial-booting it
 
     nv setenv sw_tryactive <slot>

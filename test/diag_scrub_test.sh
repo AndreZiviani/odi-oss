@@ -449,6 +449,8 @@ extract "$T/hwdef.tar.gz" "$T/hwdef"
 # of eight zero bytes in the dumps.
 mkdir -p "$T/gpon0"
 printf 'state 1 (O1)\nsn 0000000000000000\n' > "$T/gpon0/status"
+W="rule 00010000 80005008 mask 00000000 007fa810 action 00000000 0f240005 88240003 template 0"
+printf 'row 64 ok\nrow 65 differs: expected %s, chip none\nrow 255 ok\nrows_read 256\n' "$W" > "$T/gpon0/classifier"
 A0z=$(fillhex 64 00)$(hex "HSGQ            ")$(fillhex 176 00)
 dumpof "$A0z" > "$T/a0.dump"
 dumpof "$(fillhex 256 ff)" > "$T/a2.dump"
@@ -457,6 +459,8 @@ env CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/p
 	METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/zero.tar.gz" > "$T/run.out" 2>&1
 extract "$T/zero.tar.gz" "$T/zero"
 Z=$T/zero/odi-diag
+cmp -s "$T/gpon0/classifier" "$Z/pon/odi_gpon-classifier.txt" && ok "the classifier rows are copied as they are" ||
+	no "the classifier rows are copied as they are" "$(cat "$Z/pon/odi_gpon-classifier.txt" 2>&1)"
 # Bytes 68-83 of A0h are the module serial, blanked as before; the rest is as read.
 "$real_grep" -v '^4[0-9a-f]: \|^5[0-9a-f]: ' "$T/a0.dump" > "$T/z.ref"
 "$real_grep" -v '^4[0-9a-f]: \|^5[0-9a-f]: ' "$Z/module/a0.txt" > "$T/z.got"
@@ -502,6 +506,54 @@ if [ ! -e "$T/awkfail.tar.gz" ] && "$real_grep" -q 'cannot mask identity values'
 else
 	no "a dump blanking that wrote nothing and exited 0 fails the bundle" "$(tail -n 3 "$T/run.out"; ls "$T"/awkfail* 2>&1)"
 fi
+
+# ------------------------------------------- lines cut in the middle of a value
+# A log over LOG_FILE_MAX is cut at its start, the first page of the previous
+# boot ramlog at its end and the second, once wrapped, at its start. The rest
+# of a MAC or a password there is no value the scrub knows.
+rm -rf "$T/clog"
+mkdir "$T/clog"
+printf 'pad pad\nlogin with %s\nhw ether 0a:1b:2c:3d:4e:ff\nlast line\n' "$PW" > "$T/clog/a.log"
+printf 'whole hw ether 0a:1b:2c:3d:4e:ff\n' > "$T/clog/b.log"
+# ramlog A-TAIL "X of Y" B-HEAD [A-BYTES]
+ramlog() {
+	printf 'this boot: boot=2 slot=0\nprevious boot: boot=1 slot=0 reason=reboot\n---- page A: first %s bytes ----\nearly line\n%s\n---- page B: last %s bytes ----\n%s\nlate line\n' "${4:-3984}" "$1" "$2" "$3" > "$T/ramlog"
+}
+cutrun() { # LOG_FILE_MAX
+	rm -f "$T/cut.tar.gz"
+	env CONFIG_DIR="$T/cfg" LOG_DIR="$T/clog" LOG_FILE_MAX="$1" RAMLOG_PREV="$T/ramlog" GPON_PROC_DIR="$T/gpon0" PROC_DIR="$T/proc" \
+		PATH="$T/bin:$PATH" METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$T/cut.tar.gz" > "$T/run.out" 2>&1
+	extract "$T/cut.tar.gz" "$T/cut"
+	C=$T/cut/odi-diag
+}
+printf '<Config Name="ROOT">\n <Value Name="GPON_SN" Value="%s"/>\n <Value Name="ELAN_MAC_ADDR" Value="%s"/>\n</Config>\n' "$SN" "$MAC" > "$T/cfg/lastgood.xml"
+ramlog "br0: 0a:1b:2c:3d:4" "4080 of 9000" "b:2c:3d:4e:ff pinned"
+cutrun 25
+[ "$(cat "$C/log/a.log")" = "last line" ] && ok "a log cut in the middle of a MAC: the piece is left out" ||
+	no "a log cut in the middle of a MAC: the piece is left out" "$(cat "$C/log/a.log")"
+if "$real_grep" -q '3d:4' "$C/ramlog_prev.txt"; then
+	no "a wrapped ramlog: the MAC pieces at both cuts are left out" "$(cat "$C/ramlog_prev.txt")"
+else
+	ok "a wrapped ramlog: the MAC pieces at both cuts are left out"
+fi
+[ "$("$real_grep" -c 'early line\|late line\|^previous boot\|^---- page' "$C/ramlog_prev.txt")" = 5 ] &&
+	ok "and its other lines stay" || no "and its other lines stay" "$(cat "$C/ramlog_prev.txt")"
+cutrun 43
+"$real_grep" -q '4711' "$C/log/a.log" && no "a log cut in the middle of a password: the piece is left out" "$(cat "$C/log/a.log")" ||
+	ok "a log cut in the middle of a password: the piece is left out"
+ramlog "br0: 0a:1b:2c:3d:4" "300 of 300" "first of page B"
+cutrun 262144
+"$real_grep" -q '^first of page B$' "$C/ramlog_prev.txt" && [ "$(wc -l < "$C/log/a.log" | tr -d ' ')" = 4 ] &&
+	"$real_grep" -qx 'whole hw ether MASKED-4eff' "$C/log/b.log" &&
+	ok "a page B that did not wrap and logs under the limit are whole" ||
+	no "a page B that did not wrap and logs under the limit are whole" "$(cat "$C/ramlog_prev.txt" "$C/log/a.log" "$C/log/b.log")"
+# An early crash with page B unreadable: page A is not full, and its last line
+# is what the boot ended with.
+ramlog "panic line" "0 of 0" none 60
+sed '/^---- page B/,$d' "$T/ramlog" > "$T/ramlog.a" && mv "$T/ramlog.a" "$T/ramlog"
+cutrun 262144
+[ "$(tail -n 1 "$C/ramlog_prev.txt")" = "panic line" ] && ok "a page A that is not full keeps its last line" ||
+	no "a page A that is not full keeps its last line" "$(cat "$C/ramlog_prev.txt")"
 
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"

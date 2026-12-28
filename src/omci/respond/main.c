@@ -398,7 +398,9 @@ int main(int argc, char **argv)
 		resumed = snapshot_try_resume(st, &why);
 		reload_started(resumed);
 		snapshot_write_decision(resumed);
-		if (!resumed)
+		if (resumed)
+			ev_refused = -1;
+		else
 			uni_start();
 		out_fmt("resume: onu state %d, %s\n", (long)st,
 			resumed ? "snapshot loaded, resuming without re-registration"

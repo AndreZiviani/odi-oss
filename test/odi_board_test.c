@@ -144,6 +144,7 @@ static void optics_setup(int ldd_id, uint8_t page)
 	odi_soc_mock_reset();
 	odi_soc_mock.regs[SOC_GPIO_DATA / 4] = 0x00002001U;
 	odi_soc_mock.regs[SOC_GPIO_DIR / 4] = 0x00000004U;
+	odi_board_laser_state = (struct odi_board_laser){ .ldd_id = -1 };	/* a fresh boot */
 	fake_ldd_id = ldd_id;
 	fake_a2_page = page;
 	fake_page_writes = 0;
@@ -263,6 +264,8 @@ static void test_tx_disable(void)
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U, "O7: GPIO 13 high, bit 0 kept");
 	odi_board_laser_get(&l);
 	CHECK(l.emergency_stop && l.laser_on, "O7: recorded, laser verb state kept");
+	odi_mock.log_n = 0;
+	CHECK(odi_board_tx_disable(1) == 0 && odi_mock.log_n == 0, "O7 again: nothing written");
 	CHECK(odi_board_tx_disable(0) == 0, "leaving O7: tx_disable(0) returns 0");
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "leaving O7: GPIO 13 low again");
 	odi_board_laser_get(&l);
@@ -275,6 +278,49 @@ static void test_tx_disable(void)
 	      "refused laser: both calls return 0");
 	CHECK(odi_mock.log_n == 0 && odi_soc_mock.regs[SOC_GPIO_DIR / 4] == 0x00000004U,
 	      "refused laser: GPIO 13 never driven, still an input");
+}
+
+/* The laser verb written a second time by hand: it cannot light a laser
+ * Emergency Stop holds off, and a failed id read then cannot leave a lit
+ * laser that Emergency Stop no longer reaches.
+ */
+static void test_laser_verb_again(void)
+{
+	struct odi_board_laser l;
+
+	optics_setup(0x6a, 0U);
+	(void)odi_board_laser(NULL);
+	(void)odi_board_tx_disable(1);
+	CHECK(odi_board_laser(NULL) == 0 && odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U,
+	      "laser again in O7: the line stays high");
+	(void)odi_board_tx_disable(0);
+	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "and O7 still ends with it low");
+
+	fake_ldd_id = -1;
+	odi_mock.log_n = 0;
+	CHECK(odi_board_laser(NULL) == 0 && odi_mock.log_n == 0, "laser again: returns 0, nothing written");
+	odi_board_laser_get(&l);
+	CHECK(l.laser_on && odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U,
+	      "laser again, no answer from the id byte: still on, and still recorded as on");
+	CHECK(l.ldd_id == 0x6a, "laser again: the id is not read again");
+	(void)odi_board_tx_disable(1);
+	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U, "then O7: the line goes high");
+
+	/* A held O7 (gponhold 1) while the verb had not turned the laser on. */
+	optics_setup(0x55, 0U);
+	(void)odi_board_laser(NULL);
+	(void)odi_board_tx_disable(1);
+	odi_board_laser_get(&l);
+	CHECK(!l.laser_on && !l.emergency_stop, "O7 held, the line not driven: not reported as high");
+	fake_ldd_id = 0x6a;
+	odi_mock.log_n = 0;
+	CHECK(odi_board_laser(NULL) == 0 && odi_mock.log_n == 2 && odi_mock.log[0].addr == 0xb800330cU &&
+	      odi_mock.log[0].val == 0x00002001U && odi_mock.log[1].val == 0x00002004U,
+	      "laser turned on under a held O7: driven high from the first write");
+	odi_board_laser_get(&l);
+	CHECK(l.laser_on && l.emergency_stop, "and now reported");
+	(void)odi_board_tx_disable(0);
+	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "released: low");
 }
 
 /* Pin 27, the SoC SFP slave's on v08: the optics verb leaves it out of
@@ -305,6 +351,7 @@ static int run_unit_checks(void)
 	test_optics_unknown_laser_driver();
 	test_optics_sfp_slave_pin();
 	test_tx_disable();
+	test_laser_verb_again();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

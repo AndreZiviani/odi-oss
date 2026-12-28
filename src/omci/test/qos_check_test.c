@@ -82,7 +82,8 @@ int main(void)
 		"queue 0 wfq 0 weight 1 cir 0 pir 262143\n"
 		"queue 1 wfq 0 weight 1 cir 0 pir 262143\n"
 		"flow 0 valid 1 gem 1562 queue 0 recorded 1\n"
-		"flow 1 valid 1 gem 1563 queue 1 recorded 1\n"))
+		"flow 1 valid 1 gem 1563 queue 1 recorded 1\n") ||
+	    !file("/tmp/classifier", "row 255 ok\nrows_read 256\n"))
 		return 1;
 	apply_hw = 0;
 	aut_rebuild();
@@ -100,14 +101,14 @@ int main(void)
 		put(ctp, 4, 0x8006 + i);
 	}
 	us_qos_rebuild();
-	check("unchanged MIB matches both programmed queues", "5 ok, 0 differ");
+	check("unchanged MIB matches both programmed queues", "6 ok, 0 differ");
 	put(q, 6, 0x80010001);
 	check("pending RelatedPort move is a difference",
 	      "mib t-cont 8001 ordinal 0, programmed t-cont 8000 ordinal 0");
 	check("flow cannot accept the old queue mapping",
 	      "us gem 1562 (ctp 0002) flow 0: differs: mib queue mapping has changed");
 	put(q, 6, 0x80000002);
-	check("priority change without reordering still matches", "5 ok, 0 differ");
+	check("priority change without reordering still matches", "6 ok, 0 differ");
 	put(q2, 6, 0x80000003);
 	check("a higher priority sibling moves the first queue",
 	      "mib t-cont 8000 ordinal 1, programmed t-cont 8000 ordinal 0");
@@ -115,7 +116,7 @@ int main(void)
 	      "mib t-cont 8000 ordinal 0, programmed t-cont 8000 ordinal 1");
 	put(q, 6, 0x80000001);
 	put(q2, 6, 0x80000000);
-	check("restoring the MIB matches without programming", "5 ok, 0 differ");
+	check("restoring the MIB matches without programming", "6 ok, 0 differ");
 	put(q, 7, 0x8001);
 	check("scheduler pointer also changes the queue owner",
 	      "mib t-cont 8001 ordinal 0, programmed t-cont 8000 ordinal 0");

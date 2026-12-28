@@ -97,8 +97,8 @@ enum odi_gpon_ds_ploam_type {
 	ODI_GPON_DS_KEY_SWITCHING_TIME		= 0x13,	/* clause 9.2.3.19 */
 	ODI_GPON_DS_EXT_BURST_LENGTH		= 0x14,	/* clause 9.2.3.20 */
 	ODI_GPON_DS_PON_ID			= 0x15,	/* Annex C.2, optional */
-	/* Vendor-specific variant of Disable_Serial_Number, sent by some
-	 * OLTs; not a G.984.3 message ID.
+	/* Vendor-specific form of Disable_Serial_Number, with codes of its
+	 * own (ODI_GPON_DISABLE_SN_VS_*); not a G.984.3 message ID.
 	 */
 	ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS	= 0x81,
 };
@@ -120,6 +120,13 @@ enum odi_gpon_us_ploam_type {
 #define ODI_GPON_DISABLE_SN_ENABLE		0x00U	/* re-enable this serial number */
 #define ODI_GPON_DISABLE_SN_ENABLE_ALL		0x0fU	/* re-enable every previously-denied ONU; bytes 1-9 irrelevant */
 #define ODI_GPON_DISABLE_SN_DISABLE		0xffU	/* deny this serial number upstream access */
+
+/* content[0] codes of the vendor-specific form, type 0x81, read from the
+ * stock kernel. Same layout, serial number in content[1..8], other codes.
+ */
+#define ODI_GPON_DISABLE_SN_VS_ENABLE_ALT	0x0fU	/* as 0x10: this serial number, not every ONU */
+#define ODI_GPON_DISABLE_SN_VS_ENABLE		0x10U
+#define ODI_GPON_DISABLE_SN_VS_DISABLE		0x11U
 
 /* Assign_Alloc-ID content[2] Alloc-ID type codes (clause 9.2.3.10). */
 #define ODI_GPON_ALLOC_ID_TYPE_GEM		0x01U

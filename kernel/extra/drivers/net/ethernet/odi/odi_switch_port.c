@@ -12,7 +12,11 @@
 #include "odi_switch_reg.h"
 
 /* The three UNI PHY registers cmd 30 reads and writes, named by their
- * indirect PHY address: their fields are not decoded.
+ * indirect PHY address. They are believed to be at 0xa400 + 2 * register,
+ * which makes them the IEEE 802.3 clause 22 registers 0 (control), 4
+ * (advertisement) and 9 (1000BASE-T control); not measured on a stick. Read
+ * that way, the replayed control value 0x3a00 powers the internal PHY down
+ * (bit 11), which carries no traffic here: the host link is the SerDes.
  */
 #define ODI_SW_PHY_ADDR_A400		0xa400U
 #define ODI_SW_PHY_ADDR_A408		0xa408U
@@ -339,7 +343,7 @@ void odi_sw_sa_moved_apply(void)
  * earlier run left: a register that already holds the default is not
  * written. The UNI is switch port 0 (ODI_SW_HOST_PORT).
  */
-/* SVLAN_TPID_CFG (0x0230cc, not a named register in regnames.txt). The low half is the primary S-VLAN TPID (0x88a8
+/* The low word of SVLAN_TPID_CFG (0x0230cc). The low half is the primary S-VLAN TPID (0x88a8
  * on a stick that has not been touched), the high half the second TPID
  * (reads 0x8100, disabled: 0x0230c8 reads 0). Only the primary is written.
  */
@@ -489,7 +493,8 @@ void odi_sw_l2_flood_mask_set(uint32_t type, uint32_t mask)
 #define ODI_SW_UNI_POLICE_PORT_STRIDE	0x400U
 #define ODI_SW_UNI_SHAPE_BASE		0x2d804U
 #define ODI_SW_UNI_SHAPE_PORT0_2ND	0x2d8b8U
-#define ODI_SW_UNI_SHAPE_2ND_MASK	0x3ffffU
+#define ODI_SW_UNI_SHAPE_2ND_MASK	0x7ffffU	/* the rate field, bits 18..0 */
+#define ODI_SW_UNI_SHAPE_2ND_MAX	0x3ffffU	/* what the boot writes there: no limit */
 
 uint32_t odi_sw_l2_aging_ticks_get(void)
 {
@@ -549,12 +554,12 @@ void odi_sw_uni_shape_set(uint32_t port, uint32_t units)
 	odi_reg_write(ODI_SW_UNI_SHAPE_BASE + 4U * port, reg);
 	if (port == ODI_SW_HOST_PORT) {
 		/* Rounded up, so the smallest rate is not 0, and capped at the
-		 * reset value of the field so "none" stays exactly that. */
+		 * value the boot writes, so "none" stays exactly that. */
 		uint32_t half = (units + 1U) / 2U;
 		uint32_t second = odi_reg_read(ODI_SW_UNI_SHAPE_PORT0_2ND);
 
-		if (half > ODI_SW_UNI_SHAPE_2ND_MASK)
-			half = ODI_SW_UNI_SHAPE_2ND_MASK;
+		if (half > ODI_SW_UNI_SHAPE_2ND_MAX)
+			half = ODI_SW_UNI_SHAPE_2ND_MAX;
 		second = (second & ~ODI_SW_UNI_SHAPE_2ND_MASK) | half;
 		odi_reg_write(ODI_SW_UNI_SHAPE_PORT0_2ND, second);
 	}

@@ -10,10 +10,12 @@
 # What is checked: each summary line from its file (image, uptime, slot,
 # with sw_tryactive 2 as no trial, 0 or 1 pending, anything else unknown,
 # identity, ONU state, the last state change and how long ago, the O5
-# drops by cause, LOS and LOF, the alarms set now (a failed or empty
+# drops by cause, LOS and LOF, light without frame sync, the alarms set now (a failed or empty
 # alarm read is unread, never none; SF or SD alone is named), a failed
 # dmesg or logread step reads unread, never 0, the omcli state lines,
-# the optics, the previous boot, a safe-mode boot, the failed steps); a
+# the optics, the OMCI frames and the downstream and upstream buffers from
+# the chip counters (healthy, OLT silent, frames lost in the stick, packets
+# lost, a rate limit, never read), the previous boot, a safe-mode boot, the failed steps); a
 # bundle with none of those files gives "not in bundle" on every line and
 # exits 0; no directory is refused. End to end: the bundle carries both
 # files, listed in MANIFEST.txt, the README says whether the identity is
@@ -129,6 +131,19 @@ has "$out" "rx dropped     : length 0  devid 0  crc 2  (trailer odd, answered: 0
 has "$out" "mib sync       : 184  (pon/omcli_state.txt)" "the MIB data sync"
 has "$out" "unknown MEs    : 2 first requests logged  (syslog.txt; log/omcid-unknown.txt has the list)" "unknown MEs counted"
 has "$out" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA, 3.17 V  (pon/diag.txt)" "the optics"
+grep -q 'alarms sent' "$out" && no "no alarm in the log: the optics line says none" "$(cat "$out")" ||
+	ok "no alarm in the log: the optics line says none"
+cp "$D/syslog.txt" "$T/syslog.keep"
+cat >> "$D/syslog.txt" <<'EOF'
+Jan  1 00:10:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised
+Jan  1 00:20:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=cleared
+Jan  1 00:30:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised
+Jan  1 00:30:00 odi user.notice omcid: event=alarm class=263 inst=32769 alarm=laser_bias state=raised
+EOF
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA, 3.17 V  (pon/diag.txt); alarms sent to the OLT: high_tx_power 2, laser_bias 1  (syslog.txt)" \
+	"the optical alarms sent to the OLT, raised ones counted"
+cp "$T/syslog.keep" "$D/syslog.txt"
 has "$out" "previous boot  : ended by wdt_userland  (ramlog_prev.txt)" "the previous boot reason"
 has "$out" "boot count     : boot=1 short_before=0 limit=5 wdt_before=0 wdt_limit=3 prev=wdt_userland uptime=5  (dmesg.txt)" "the boot count line"
 has "$out" "failed steps   : module/a0.txt (rc 1)  (MANIFEST.txt)" "failed steps: a number other than 0, not a dash"
@@ -141,6 +156,48 @@ sh "$S" "$D" > "$T/s2" 2>&1
 has "$T/s2" "left O5        : 0 in retained log  (dmesg.txt)" "wrapped log: zero only describes retained lines"
 has "$T/s2" "LOS / LOF      : 0 / 0 in retained log  (dmesg.txt)" "wrapped log: alarm counts are limited too"
 cp "$T/dmesg.keep" "$D/dmesg.txt"
+
+# Light but no frame sync, from the alarm times in the status file.
+# ns LOS_NOW LOF_NOW LOS_MS LOF_MS: the summary with those lines.
+cp "$D/pon/odi_gpon-status.txt" "$T/status.keep"
+ns() {
+	{
+		cat "$T/status.keep"
+		printf 'alarm_now los %s\nalarm_now lof %s\nalarm_now lom 0\n' "$1" "$2"
+		printf 'alarm_events los 1\nalarm_events lof 1\nalarm_ms los %s\nalarm_ms lof %s\nalarm_ms lom 0\n' "$3" "$4"
+	} > "$D/pon/odi_gpon-status.txt"
+	sh "$S" "$D" > "$T/s2" 2>&1
+}
+ll="LOS / LOF      : 1 / 1 in retained log  (dmesg.txt)"
+ns 0 1 0 312900
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 312 s in all since boot, and now  (pon/odi_gpon-status.txt)" "no sync: light now, LOF for long"
+ns 0 0 50000 110000
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 60 s in all since boot, not now  (pon/odi_gpon-status.txt)" "no sync: over, the dark time left out"
+ns 1 1 50000 110000
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 60 s in all since boot, not now  (pon/odi_gpon-status.txt)" "no sync: dark now is not no sync now"
+ns 0 1 0 10000
+has "$T/s2" "$ll; LIGHT BUT NO FRAME SYNC for about 10 s in all since boot, and now  (pon/odi_gpon-status.txt)" "no sync: 10 s is said"
+ns 0 1 0 9999
+has "$T/s2" "$ll" "no sync: under 10 s, a boot or an activation under way, is not"
+ns 0 0 0 0
+has "$T/s2" "$ll" "no sync: a healthy line"
+ns 1 1 600000 600100
+has "$T/s2" "$ll" "no sync: a dark fibre"
+ns 0 1 600000 600900
+has "$T/s2" "$ll" "no sync: the light just back after a pull"
+ns 0 0 600000 100
+has "$T/s2" "$ll" "no sync: LOS longer than LOF"
+ns 0 1 0 312900
+printf '1         30  pon/odi_gpon-status.txt\n' >> "$D/MANIFEST.txt"
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "$ll" "no sync: a failed status step says nothing"
+sedi '/odi_gpon-status.txt$/d' "$D/MANIFEST.txt"
+mv "$D/dmesg.txt" "$T/dmesg.away"
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "LOS / LOF      : unread; LIGHT BUT NO FRAME SYNC for about 312 s in all since boot, and now  (pon/odi_gpon-status.txt)" \
+	"no sync: said without a dmesg too"
+mv "$T/dmesg.away" "$D/dmesg.txt"
+cp "$T/status.keep" "$D/pon/odi_gpon-status.txt"
 
 # The trial slot: 0 or 1 pending, a failed or empty read unknown, not none.
 cp "$D/nv.txt" "$T/nv.keep"
@@ -193,8 +250,183 @@ sh "$S" "$D" > "$T/s2" 2>&1
 has "$T/s2" "alarms now     : none  (pon/diag.txt)" "alarms: fewer known alarms, all clear, is still none"
 cp "$T/diag.keep" "$D/pon/diag.txt"
 
+# The host link line. hl RUNNING AUTONEG MODE LANE WORD STATUS: a
+# host-link.txt as diag-bundle.sh writes it, an empty word left out as a
+# failed read leaves it, then the line of the summary.
+hl() {
+	{
+		printf '# host-serdes.sh status\nsetting=%s\nrunning=%s\nautoneg=%s\n' "$1" "$1" "$2"
+		printf '# host-autoneg.sh status\nrunning=on\n'
+		printf 'RTK.0> register get 0x214 1\n'
+		for p in "214 $3" "21a74 $4" "21c14 $5" "21c04 $6"; do
+			# shellcheck disable=SC2086 # address and word
+			set -- $p
+			if [ -n "${2:-}" ]; then
+				printf '\n0x%08x %s \n' "0x$1" "$2"
+			else
+				printf '\n%% register read failed\n'
+			fi
+		done
+	} > "$D/host-link.txt"
+	sh "$S" "$D" > "$T/s2" 2>&1
+}
+good="fiber1g on 0x00260004 0x00000111"
+# shellcheck disable=SC2086 # the four words of $good
+{
+hl $good 0x000041a0 0x00000129
+has "$T/s2" "host link      : router advertises 1G full duplex, pause and asymmetric pause  (host-link.txt, 0x21c14 = 0x000041a0)" \
+	"host link: the word of a good link"
+hl $good 0x000041a0 0x00000109
+has "$T/s2" "host link      : lane in sync, auto-negotiation with the router not complete (0x21c04 = 0x00000109), router word not decoded  (host-link.txt)" \
+	"host link: negotiation not complete, the old word is not decoded"
+hl $good 0x000061a0 0x00000129
+has "$T/s2" "host link      : router advertises 1G full duplex, pause and asymmetric pause, REMOTE FAULT 2  (host-link.txt, 0x21c14 = 0x000061a0)" \
+	"host link: a remote fault"
+hl $good "" 0x00000129
+has "$T/s2" "host link      : unread (no 0x21c04 or 0x21c14 word in host-link.txt)" "host link: a failed word read is unread"
+hl $good 0x000041a0 ""
+has "$T/s2" "host link      : unread (no 0x21c04 or 0x21c14 word in host-link.txt)" "host link: a failed status read is unread"
+}
+hl fiber1g on 0x00260004 "" 0x000041a0 0x00000129
+has "$T/s2" "host link      : unread (no 0x214 or 0x21a74 word in host-link.txt)" "host link: a failed lane read is unread"
+hl fiber1g on 0x00240004 0x00000100 0x000041a0 0x00000129
+has "$T/s2" "host link      : signal from the router, but no link and sync (0x21a74 = 0x00000100)  (host-link.txt)" \
+	"host link: signal only, the old word is not decoded"
+hl fiber1g on 0x00200004 0x00000000 0x000041a0 0x00000129
+has "$T/s2" "host link      : no signal from the router (0x21a74 = 0x00000000)  (host-link.txt)" "host link: no signal"
+hl fiber1g off 0x00260004 0x00000111 0x00000000 0x00000129
+has "$T/s2" "host link      : lane in sync, auto-negotiation is off on the stick, router word not decoded  (host-link.txt)" \
+	"host link: our auto-negotiation off"
+for m in 2500basex hisgmii sgmii; do
+	hl "$m" on 0x00260016 0x00000111 0x000041a0 0x00000129
+	has "$T/s2" "host link      : router words not decoded: the port runs $m, they are only known for fiber1g  (host-link.txt)" \
+		"host link: $m is not decoded"
+done
+hl fiber1g on 0x00260016 0x00000111 0x000041a0 0x00000129
+has "$T/s2" "host link      : the lane is not in Fiber 1G mode (0x214 = 0x00260016), router words not decoded  (host-link.txt)" \
+	"host link: the chip is not in the mode the script names"
+hl unknown on 0x00260004 0x00000111 0x000041a0 0x00000129
+has "$T/s2" "host link      : host SerDes mode not known, router words not decoded  (host-link.txt)" "host link: mode unknown"
+rm -f "$D/host-link.txt"
+
+# The counter lines. hexreg ADDR WORD...: the words as diag prints them.
+hexreg() {
+	a=$(($1)) i=0
+	shift
+	for v; do
+		[ $((i % 4)) = 0 ] && printf '\n0x%08x ' $((a + 4 * i))
+		printf '0x%08x ' "$v"
+		i=$((i + 1))
+	done
+	echo
+}
+# rep N WORD: WORD N times.
+rep() { for _ in $(seq "$1"); do echo "$2"; done; }
+# counters NAME=VALUE...: diag.txt with the words of a healthy stick, but for
+# the values given, and /proc/odi_omci; then the summary into $T/s2.
+counters() {
+	# The values read on a stick after a download and an upload.
+	drop=0 sent=533 recv=531 crc=0 got=531 unreg=0 refused=0 dsdrop=0 dserr=0
+	f0=0x30 f1=0 f2=0 q3=0x3ffff t0=0x3ffff port=0x3ffff over0=0 over2=0
+	local v "$@"
+	{
+		cat "$T/diag.keep"
+		# shellcheck disable=SC2046 # one word each
+		{
+			hexreg 0xf020a8 $(rep 125 0) $(rep 3 0x3ffff) "$q3" $(rep 61 0x3ffff) $(rep 112 0) \
+				0x18670081 0 0x1066 0 0 0 "$over0" 0 "$over2" "$t0" $(rep 16 0x3ffff) "$port"
+			for v in "0 $f0" "1 $f1" "2 $f2"; do
+				echo "RTK.0> register set 0x1c 0x1000${v% *}"
+				[ "${v#* }" = fail ] && { echo "% register write failed"; v="0 0"; }
+				echo "RTK.0> register get 0x20 1"
+				hexreg 0x20 "${v#* }"
+			done
+			hexreg 0xf0a060 "$dsdrop" "$dserr"
+			hexreg 0xf0a100 0x003ea000
+			hexreg 0x23100 0x0267000a
+			hexreg 0x2d028 0x024f0000 0 0x00010000 0x000c0000
+			hexreg 0x329b8 "$drop" "$sent" "$recv" 25584 25488 "$crc"
+		}
+	} > "$D/pon/diag.txt"
+	printf 'registered: type=1 pid=1\nframes_delivered %s\ndropped_unregistered %s\nunicast_fail %s\n' \
+		"$got" "$unreg" "$refused" > "$D/pon/odi_omci.txt"
+	sh "$S" "$D" > "$T/s2" 2>&1
+}
+p="(pon/diag.txt)"
+dspeak="peak 501 pages, switch buffer peak 615, by output port 591 0 1 12"
+counters
+has "$T/s2" "omci frames    : received 531, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "counters, healthy: OMCI"
+has "$T/s2" "downstream     : no drops or errors in the buffer, $dspeak  $p" "counters, healthy: downstream"
+has "$T/s2" "upstream       : no rate limit set, buffer peak 6247 pages, no flow went over its threshold  $p" "counters, healthy: upstream"
+has "$T/s2" "chip fixes     : none asked for  $p" "chip fixes: the words read on a stick want none"
+counters f0=0x31 f1=1
+has "$T/s2" "chip fixes     : none asked for  $p" "chip fixes: two words with bit 0 want none"
+for v in "f0=0x31" "f2=1" "f0=1 f1=1 f2=0xffff"; do
+	# shellcheck disable=SC2086 # one assignment each
+	counters $v
+	has "$T/s2" "chip fixes     : WANTED: this chip asks for corrections this image does not apply  $p" "chip fixes: wanted ($v)"
+done
+for v in "f0=0x10031" "f2=0x10000" "f1=fail"; do
+	counters "$v"
+	has "$T/s2" "chip fixes     : not read  $p" "chip fixes: a busy word or a failed request is not read ($v)"
+done
+counters recv=536
+has "$T/s2" "omci frames    : received 536, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" "OMCI: five frames apart is no loss"
+counters recv=537
+has "$T/s2" "omci frames    : LOST IN THE STICK: received 537, omcid got 531, sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: six frames apart is a loss"
+counters recv=631 unreg=90 refused=10
+has "$T/s2" "omci frames    : received 631, omcid got 531 and missed 100 (stopped or busy), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: frames that came while omcid was down are named, not called lost before the kernel"
+counters recv=637 unreg=90 refused=10
+has "$T/s2" "omci frames    : LOST IN THE STICK: received 637, omcid got 531 and missed 100 (stopped or busy), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: a loss on top of those is one"
+counters recv=540 crc=9
+has "$T/s2" "omci frames    : received 540, omcid got 531, sent 533, dropped 0, CRC errors 9  $p" "OMCI: frames damaged on the fibre are not lost in the stick"
+counters recv=4 got=531
+has "$T/s2" "omci frames    : received 4, omcid got 531: not compared (more came between the two reads, or the chip count was cleared), sent 533, dropped 0, CRC errors 0  $p" \
+	"OMCI: a chip count below ours is not compared"
+counters recv=0 got=0 sent=0
+has "$T/s2" "omci frames    : NONE RECEIVED since boot: the OLT sends none, or they do not reach the stick, sent 0, dropped 0, CRC errors 0  $p" "OMCI: O5 and nothing received"
+counters recv=0 got=0 sent=0 crc=3
+has "$T/s2" "omci frames    : received 0, omcid got 0, sent 0, dropped 0, CRC errors 3  $p" "OMCI: frames with a CRC error are not silence"
+cp "$D/pon/odi_gpon-status.txt" "$T/status.keep"
+printf 'state 5 (O5)\nin_state_s 12\n' > "$D/pon/odi_gpon-status.txt"
+counters recv=0 got=0 sent=0
+has "$T/s2" "omci frames    : none received yet, only 12 s in O5, sent 0, dropped 0, CRC errors 0  $p" "OMCI: nothing received right after O5 is no verdict"
+echo 'state 2 (O2)' > "$D/pon/odi_gpon-status.txt"
+counters recv=0 got=0 sent=0
+has "$T/s2" "omci frames    : none received since boot (ONU state O2, the OLT talks in O5), sent 0, dropped 0, CRC errors 0  $p" \
+	"OMCI: nothing received before O5 is not blamed on the OLT"
+mv "$T/status.keep" "$D/pon/odi_gpon-status.txt"
+counters recv=0xffffffff got=4294967295
+has "$T/s2" "omci frames    : received 4294967295, omcid got 4294967295, sent 533, dropped 0, CRC errors 0  $p" "OMCI: a full 32-bit count"
+counters dsdrop=12
+has "$T/s2" "downstream     : PACKETS LOST in the buffer: 12 dropped, 0 errors, $dspeak  $p" "downstream: drops speak up"
+counters dserr=3
+has "$T/s2" "downstream     : PACKET ERRORS in the buffer: 0 dropped, 3 errors, $dspeak  $p" "downstream: errors speak up"
+counters q3=0x27ffe t0=0x30d3 port=0
+has "$T/s2" "upstream       : RATE LIMIT SET: queue 3 0x00027ffe, T-CONT 0 0x000030d3, port 0x00000000, buffer peak 6247 pages, no flow went over its threshold  $p" \
+	"upstream: the limits of a queue, a T-CONT and the port are named"
+counters over0=0x80000001 over2=1
+has "$T/s2" "upstream       : no rate limit set, buffer peak 6247 pages, went over the threshold: flow 0 31 64  $p" "upstream: the latched flows are named"
+counters
+rm -f "$D/pon/odi_omci.txt"
+sh "$S" "$D" > "$T/s2" 2>&1
+has "$T/s2" "omci frames    : received 531, /proc/odi_omci not in bundle, sent 533, dropped 0, CRC errors 0  $p" "OMCI: nothing to compare with"
+# A bundle from before these reads (240 words of the queue window), and a
+# read that stopped short.
+{ cat "$T/diag.keep"; # shellcheck disable=SC2046
+	hexreg 0xf020a8 $(rep 125 0) $(rep 65 0x3ffff) $(rep 50 0); } > "$D/pon/diag.txt"
+printf '\n0x000329b8 0x00000000 0x00000001 \n%% register read failed\n' >> "$D/pon/diag.txt"
+sh "$S" "$D" > "$T/s2" 2>&1
+for k in "omci frames" downstream upstream "chip fixes"; do
+	has "$T/s2" "$(printf '%-15s: not read  %s' "$k" "$p")" "an older bundle or a failed read: $k not read"
+done
+cp "$T/diag.keep" "$D/pon/diag.txt"
+
 n=$(wc -l < "$out")
-[ "$n" -le 25 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
+[ "$n" -le 29 ] && ok "fits a screen ($n lines)" || no "fits a screen" "$n lines"
 
 echo '[ 5.2] safe-mode: event=safe_mode cause=watchdog short_boots=0' >> "$D/dmesg.txt"
 sh "$S" "$D" > "$out" 2>&1
@@ -225,13 +457,27 @@ has "$T/s3" "CONFIG STORE   : recreated from the image defaults (lastgood_hs.xml
 	"a store config-reseed.sh recreated is named"
 rm -f "$D/config/config-reseeded"
 
+# ------------------------------------------------------ refused VLAN tables
+grep -q '^vlan tables' "$out" && no "no refused line without omcli services" || ok "no refused line without omcli services"
+echo 'summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0' > "$D/pon/omcli_services.txt"
+sh "$S" "$D" > "$T/s4" 2>&1
+grep -q '^vlan tables' "$T/s4" && no "no refused line at refused=0" || ok "no refused line at refused=0"
+echo 'summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=2' > "$D/pon/omcli_services.txt"
+sh "$S" "$D" > "$T/s4" 2>&1
+has "$T/s4" "vlan tables    : 2 from the OLT not applied, log/omcid.log says why  (pon/omcli_services.txt)" \
+	"refused VLAN tables are named"
+rm -f "$D/pon/omcli_services.txt"
+
 # ------------------------------------------------------- an empty bundle
 E=$T/empty
 mkdir "$E"
 sh "$S" "$E" > "$out" 2>&1
 rc=$?
 [ "$rc" = 0 ] && ok "an empty bundle: exit 0" || no "an empty bundle: exit 0" "rc $rc"
-for k in image uptime "onu state" "mib resets" optics "previous boot" "boot count"; do
+for k in "omci frames" downstream upstream "chip fixes"; do
+	has "$out" "$(printf '%-15s: not read  (pon/diag.txt)' "$k")" "empty: $k not read"
+done
+for k in image uptime "onu state" "mib resets" optics "host link" "previous boot" "boot count"; do
 	grep -q "^$k *: .*not in bundle" "$out" && ok "empty: $k says not in bundle" ||
 		no "empty: $k says not in bundle" "$(grep "^$k" "$out")"
 done
@@ -395,12 +641,44 @@ grep -q 'Value="0000:0000:0000"' "$X/config/lastgood.xml" && grep -q 'Value="not
 grep -q 'RGWANIndex" Value="1"' "$X/config/lastgood.xml" && ok "the entry next to MacAddr is untouched" || no "the entry next to MacAddr is untouched"
 grep -q 'not a mac deadbeefcafe 0a1b2c3d4f07' "$X/log/messages" && ok "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" || no "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" "$(cat "$X/log/messages")"
 has "$X/SUMMARY.txt" "boot count     : boot=1 sn=MASKED-5678 pw=REDACTED  (dmesg.txt)" "the summary is scrubbed: serial masked, password redacted"
+[ "$(grep -cx 'register get 0x16000 2' "$T/diag.stdin")" = 4 ] && ok "the diag batch samples the last classifier row four times" ||
+	no "the diag batch samples the last classifier row four times" "$(cat "$T/diag.stdin")"
+for a in 0x21c10 0x21c14 0x21a74 0x21a00; do
+	grep -qx "register get $a 1" "$T/diag.stdin" && ok "the diag batch reads $a" || no "the diag batch reads $a"
+done
+grep -q '^| the classifier row the last packet hit |.*0x1ff alone does not mean that no rule matched' "$X/README.md" &&
+	ok "README: how to read the classifier samples, 0x1ff alone is not a miss" ||
+	no "README: how to read the classifier samples, 0x1ff alone is not a miss" "$(grep 'classifier row' "$X/README.md")"
 grep -qx 'register get 0x701040 1' "$T/diag.stdin" && ok "the diag batch reads DSF_LOS_SETUP (0x701040)" ||
 	no "the diag batch reads DSF_LOS_SETUP (0x701040)" "$(cat "$T/diag.stdin")"
+for c in "0xf020a8 329" "0xf0a060 2" "0xf0a100 1" "0x23100 1" "0x2d028 4" "0x1c098 2" "0x706000 1" "0x703000 1" "0x329b8 6"; do
+	[ "$(grep -cx "register get $c" "$T/diag.stdin")" = 1 ] && ok "the diag batch reads $c" || no "the diag batch reads $c"
+done
+printf 'register set 0x1c 0x1000%s\nregister get 0x20 1\n' 0 1 2 > "$T/fuse.want"
+grep -x -A1 'register set .*' "$T/diag.stdin" | grep -v '^--' | cmp -s - "$T/fuse.want" &&
+	ok "the diag batch asks for the three chip words, each read right after, and writes nothing else" ||
+	no "the diag batch asks for the three chip words, each read right after, and writes nothing else" "$(cat "$T/diag.stdin")"
+[ "$(grep -cx 'register get 0x706c00 34' "$T/diag.stdin")" = 2 ] && ok "the idle bytes are read twice" || no "the idle bytes are read twice"
+# The stub answers every run with the same text: three runs, two kept.
+grep -B1 -x 'gpon get onu-state' "$T/diag.stdin" | grep -qx 'register get 0x706c00 34' && [ "$(grep -c '^Rx Power: ' "$X/pon/diag.txt")" = 2 ] &&
+	grep -q '^# 0x706c00: idle bytes in the grants from uptime ' "$X/pon/diag.txt" &&
+	ok "the first read of the idle bytes is dropped" || no "the first read of the idle bytes is dropped" "$(cat "$X/pon/diag.txt")"
+awk -v n="$(wc -c < "$X/pon/diag.txt")" '$3 == "pon/diag.txt" { k++; if ($1 == 0 && $2 == n) g++ } END { exit !(k == 1 && g == 1) }' "$X/MANIFEST.txt" &&
+	ok "MANIFEST lists pon/diag.txt once, whole" || no "MANIFEST lists pon/diag.txt once, whole" "$(grep diag.txt "$X/MANIFEST.txt")"
 for c in rx-power tx-power temperature bias-current voltage; do
 	grep -qx "pon get transceiver $c" "$T/diag.stdin" && ok "the diag batch reads $c" || no "the diag batch reads $c" "$(cat "$T/diag.stdin")"
 done
 grep -q 'pon get transceiver' "$T/run.out" && no "no error about the diag batch" "$(cat "$T/run.out")" || ok "no error about the diag batch"
+
+# diag missing its answer: the bundle is written, the step listed as failed.
+cp "$T/bin/diag" "$T/diagbin.keep"
+printf '#!/bin/sh\ncat > /dev/null\nexit 1\n' > "$T/bin/diag"
+rm -rf "$T/x" && mkdir "$T/x"
+run_bundle "$T/out.tar.gz" && tar -xzf "$T/out.tar.gz" -C "$T/x" 2>/dev/null
+grep -q '^1 .* pon/diag.txt$' "$X/MANIFEST.txt" && ok "a failing diag is listed as failed" || no "a failing diag is listed as failed" "$(cat "$T/run.out")"
+has "$X/SUMMARY.txt" "omci frames    : not read  (pon/diag.txt)" "and its counters read not read"
+has "$X/pon/diag.txt" "# 0x706c00: not read, the read that clears it failed" "idle bytes nothing cleared are not collected"
+mv "$T/diagbin.keep" "$T/bin/diag"
 
 rm -rf "$T/x"
 mkdir "$T/x"
@@ -651,6 +929,74 @@ rm -rf "$T/x" "$T/full.tar.gz" && mkdir "$T/x"
 run_bundle --full "$T/full.tar.gz" && tar -xzf "$T/full.tar.gz" -C "$T/x" 2>/dev/null
 has "$X/module/a0.txt" "50: 37 38 39 30 39 39 31 32 33 31 5a 51 68 f0 05 c7    7890991231ZQh???" "--full: the date code stays"
 mv "$T/i2cdump.keep" "$T/bin/i2cdump"
+
+# A bundle told to stop while tar writes the archive leaves no part of it.
+printf '#!/bin/sh\necho x > "$2"\necho "$4" > "%s/tarred"\nkill -TERM "$PPID"\nexec sleep 1\n' "$T" > "$T/bin/tar"
+chmod +x "$T/bin/tar"
+run_bundle "$T/term.tar.gz"
+rm -f "$T/bin/tar"
+if [ -s "$T/tarred" ] && [ ! -e "$(cat "$T/tarred")" ] && [ ! -e "$T/term.tar.gz.part" ] && [ ! -e "$T/term.tar.gz" ]; then
+	ok "a bundle stopped by TERM in tar leaves nothing behind"
+else
+	no "a bundle stopped by TERM in tar leaves nothing behind" "$(ls "$T"/term* 2>&1)"
+fi
+
+# The work directory of a bundle that was killed goes at the next start; one
+# in use, a link, another name and an empty one stay. They are in /tmp, where
+# the bundle makes its own. A host without flock (macOS) removes nothing.
+if command -v flock > /dev/null; then
+	left=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	used=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	empty=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	link=$(mktemp -d /tmp/odi-diag.XXXXXX)
+	rmdir "$link"
+	mkdir -p "$left/odi-diag" "$used/odi-diag" "$T/target/odi-diag" "$T/other/odi-diag"
+	echo secret > "$left/odi-diag/lastgood.xml"
+	ln -s "$T/target" "$link"
+	ln -s "$T/other" "$left/odi-diag/link"
+	mkdir -p "/tmp/odi-diag.keep-$$/odi-diag"
+	run_bundle_with_used() {
+		exec 7< "$used"
+		flock -n 7
+		run_bundle "$T/out.tar.gz"
+		exec 7<&-
+	}
+	run_bundle_with_used
+	[ ! -e "$left" ] && ok "a leftover work directory is removed" || no "a leftover work directory is removed" "$left"
+	[ -d "$used/odi-diag" ] && ok "the one of a running bundle stays" || no "the one of a running bundle stays" "$used"
+	[ -L "$link" ] && [ -d "$T/target/odi-diag" ] && [ -d "$T/other/odi-diag" ] &&
+		ok "no link is followed or removed" || no "no link is followed or removed" "$(ls -l "$T")"
+	[ -d "$empty" ] && [ -d "/tmp/odi-diag.keep-$$/odi-diag" ] &&
+		ok "an empty one and another name stay" || no "an empty one and another name stay" "$(ls -d /tmp/odi-diag*)"
+	rm -rf "$used" "$empty" "$link" "/tmp/odi-diag.keep-$$"
+
+	# For real: a bundle killed in a step that hangs, one that runs while
+	# another does, and the next after the kill.
+	cp "$T/bin/logread" "$T/logread.keep"
+	printf '#!/bin/sh\n[ -e "%s/hang" ] || exec echo "syslog line"\necho > "%s/hung"\nexec sleep 4\n' "$T" "$T" > "$T/bin/logread"
+	works() { for w in /tmp/odi-diag.??????; do [ -d "$w/odi-diag" ] && echo "$w"; done; }
+	before=$(works)
+	: > "$T/hang"
+	CONFIG_DIR="$T/cfg" LOG_DIR="$T/log" GPON_PROC_DIR="$T/nogpon" PROC_DIR="$T/proc" PATH="$T/bin:$PATH" \
+		METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=10 sh "$B" "$T/first.tar.gz" > /dev/null 2>&1 &
+	first=$!
+	n=0
+	while [ ! -e "$T/hung" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+	w=$(works | grep -v -x -F "${before:-none}")
+	rm -f "$T/hang"
+	run_bundle "$T/out.tar.gz"
+	[ -n "$w" ] && [ -d "$w/odi-diag" ] && [ -s "$T/out.tar.gz" ] &&
+		ok "a second bundle leaves the running one alone" || no "a second bundle leaves the running one alone" "work: $w"
+	kill -9 "$first" 2>/dev/null
+	wait "$first" 2>/dev/null
+	[ -d "$w/odi-diag" ] && ok "a killed bundle leaves its work directory" || no "a killed bundle leaves its work directory" "work: $w"
+	sleep 5
+	run_bundle "$T/out.tar.gz"
+	[ -n "$w" ] && [ ! -e "$w" ] && ok "and the next one removes it" || no "and the next one removes it" "work: $w"
+	mv "$T/logread.keep" "$T/bin/logread"
+else
+	echo "skip  the leftover work directories: no flock on this host"
+fi
 
 echo
 echo "diag_summary_test: $pass passed, $fail failed"

@@ -228,7 +228,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `MLD_SNOOPING` | MLD (IPv6) snooping (experimental) | `1` makes `igmpd` snoop the host's MLD as it snoops its IGMP, on the same multicast profile: the switch copies (or takes) the host's MLD queries, reports and dones to the CPU and nothing else of ICMPv6, IPv6 groups get a row each (keyed on their 33:33 MAC, the host and the PON as members), the profile's IPv6 access control list rows and its group limit are enforced, and the reports go up tagged as the profile says. With `IGMP_PON_DROP=1` as well, IPv6 multicast from the PON that no group row names is dropped too, one membership interval after snooping starts; the link-scope groups ff02::/16 and the solicited-node groups always flood, both ways, so router advertisements, neighbour discovery and DHCPv6 are never pruned, and they are never snooped or refused. Empty, absent or anything else: MLD is not snooped and IPv6 multicast is flooded as it always was; `igmpd` runs exactly as without the key. Has no effect while `IGMP_SNOOPING` is not `1`. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh igmp`, no reboot | `svc-igmpd.sh` (`igmpd -6`); `docs/TOOLS.md`, `igmpd` | SERVICE RESTART |
 | `GPON_DYING_GASP` | Dying_Gasp on a reboot (experimental) | `1` makes the stick send the GPON Dying_Gasp PLOAM message (G.984.3 clause 9.2.4.3, up to three copies, each given 50 ms to leave) just before an orderly restart, halt or power-off, so the OLT can tell a planned reboot or firmware update from a lost ONU. Sent only when the ONU is ranging or operating (O4 or O5), only from the reboot path and once per reboot; never when the PON drops. The kernel logs `Dying_Gasp sent <n> of 3 times before the restart`, which survives the reboot in `/proc/odi_ramlog_prev`. Empty, absent or anything else: not sent. Default off, because this project cannot see what the OLT does with it: on a reboot in O5 all three copies have been seen to leave (on a stick under test, and in another open implementation's measurements on the same chip), and G.984.3 tells the OLT not to stop allocations on a Dying_Gasp alone, but an OLT that gets one without a restart following may deactivate and re-activate the ONU. Odi-only key, kept in `/etc/config/odi.conf` | rcs-lib.sh, the `gpondg` PON step at boot; the driver's reboot notifier | REBOOT |
 | `GPON_KEEP_DISABLE` | Stay dark when the OLT disables this ONU (experimental) | `1` keeps the ONU in Emergency Stop (O7) once the OLT has disabled it with Disable_Serial_Number (G.984.3), across this stick's own PON restarts and across reboots and power-offs, until the OLT enables it again, as the standard asks ("Keeping the OLT's disable" below). The disable is recorded in the marker file `/etc/config/gpon-hold`; a boot that finds it starts in O7 with the laser off and waits for the enable. Empty, absent or anything else: today's behaviour, the stick leaves O7 on any restart, and no marker is written or read. Default off, because a stick that stays dark when the OLT disabled it cannot be brought back from the fibre side except by the OLT itself, and an OLT that disabled it by mistake is not asked. Odi-only key, kept in `/etc/config/odi.conf` | rcs-lib.sh, the `gponkeep` and `gponhold` PON steps at boot; the driver; `gpon-hold.sh` | REBOOT |
-| `GPON_MCAST_DROP` | Drop all downstream multicast (experimental) | `1` drops every downstream multicast frame the GPON MAC would pass on a multicast GEM flow, joined groups included, so it suits only a line with no IPTV, for example one whose OLT sends an IPTV stream on a multicast GEM port nothing on the host joined (about 45 Mbps measured by a user, all of it flooding out of the host port, with `IGMP_SNOOPING` unable to help because omcid did not start snooping). It clears bit 0 of the GPON multicast filter word `GPON_GEM_DS_MC_CFG` (`0x704080`), which turns the filter table (empty, the boot replay cleans it) from a list of groups to drop into a list of groups to pass. Unicast is untouched; the user's measurement with the same bit cleared by hand showed no unicast change and the host port receiving no multicast. Other bits of the word are kept. `1` drops; empty, absent, `0` or anything else passes everything, the default and the boot value `0x59`. It is independent of `IGMP_SNOOPING` and `IGMP_PON_DROP`: `igmpd` programs the switch core (L2 rows and ACLs) and never writes this word or the filter table. Do not set it on a line that carries IPTV or any multicast you use: nothing will arrive. The only writer of the word is the boot replay inside the first `gponact`; the boot step runs after it, and a boot whose replay did not finish, and a safe-mode boot, leave the word alone (`apply.sh mcast` sets it once the PON is up). A later re-registration, MIB reset or `gpondeact`/`gponact` does not rewrite it. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh mcast`, no reboot | `mcast-drop.sh`: a PON step at boot after `gponact`, and `apply.sh mcast` | LIVE |
+| `GPON_MCAST_DROP` | Drop all downstream multicast (experimental) | `1` drops every downstream multicast frame the GPON MAC would pass on a multicast GEM flow, joined groups included, so it suits only a line with no IPTV, for example one whose OLT sends an IPTV stream on a multicast GEM port nothing on the host joined (about 45 Mbps measured by a user, all of it flooding out of the host port, with `IGMP_SNOOPING` unable to help because omcid did not start snooping). It clears bit 0 of the GPON multicast filter word `DS_MC_MODE` (`0x704080`), which turns the filter table (empty, the boot replay cleans it) from a list of groups to drop into a list of groups to pass. Unicast is untouched; the user's measurement with the same bit cleared by hand showed no unicast change and the host port receiving no multicast. Other bits of the word are kept. `1` drops; empty, absent, `0` or anything else passes everything, the default and the boot value `0x59`. It is independent of `IGMP_SNOOPING` and `IGMP_PON_DROP`: `igmpd` programs the switch core (L2 rows and ACLs) and never writes this word or the filter table. Do not set it on a line that carries IPTV or any multicast you use: nothing will arrive. The only writer of the word is the boot replay inside the first `gponact`; the boot step runs after it, and a boot whose replay did not finish, and a safe-mode boot, leave the word alone (`apply.sh mcast` sets it once the PON is up). A later re-registration, MIB reset or `gpondeact`/`gponact` does not rewrite it. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh mcast`, no reboot | `mcast-drop.sh`: a PON step at boot after `gponact`, and `apply.sh mcast` | LIVE |
 | `SFP_HOST_DDM` | Diagnostics for the router (host-side SFP EEPROM) | the router reads the module's identity (A0h) and its live diagnostics (A2h: temperature, supply voltage, bias current, tx and rx power, the alarm and warning flags, and the TX_DISABLE, TX_FAULT and RX_LOS bits) from the stick, as from any SFP with digital diagnostics, on the board revisions that wire the SoC's own SFP EEPROM emulation to the SFP edge (HSGQ v08 / DFP-34X-2C2 v08, where the stock firmware does the same). `0` turns it off; `1`, empty or absent serve it (the default); any other value serves it and logs `event=bad_value`. On v06 boards the router reads a separate fixed EEPROM with no diagnostics whatever this says: the emulation is not wired there. Left off in a safe-mode boot. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh sfp`, no reboot ("Host-side diagnostics" below) | `sfp-host-ddm.sh`: a PON step at boot, and `apply.sh sfp`; the kernel does the rest (`odi_switch.sfp_mirror`) | LIVE |
 | `OMCI_MCAST_VID` | Multicast VID of a GEM the OLT never bridges (experimental) | A VLAN ID, 2 to 4094 (decimal digits only, no sign, no spaces; leading zeros are allowed, `0210` is 210, up to 7 characters in all), for an OLT that sends IPTV multicast on a GEM port it creates (class 281, a multicast GEM interworking TP) and never attaches to the bridge (no MAC bridge port of TP type 6 points to it). Without a bridge port omcid builds no rule for that GEM, the switch has no row for its frames and drops them. With the key set, and only for a class 281 that no TP type 6 port points to, omcid adds one **downstream-only** rule from that GEM to the UNI: it matches frames tagged with this VID and nothing else, forwards them with the tag unchanged, and adds the VLAN table row of the VID with the UNI and PON ports as members. Nothing is added upstream, the CPU port (the stick itself) is in neither the rule nor the row, and no other VID is affected. VID 1 is refused as well: the switch derives a VLAN row only for VIDs 2 to 4094, so a rule on VID 1 would get no UNI and PON row. Empty or absent (the default) is off and the switch is programmed exactly as before. A value that is not a VID (0, 1, 4095, text, a number past 4094, more than 7 characters) is ignored whole and omcid logs that once. A class 281 the OLT does bridge is left to the rules of its bridge port, and so is a VID that a unicast rule of the line already names (said once). The router must take the stream tagged with this VID, as the stock firmware did with a bridged WAN on it. Odi-only key, kept in `/etc/config/odi.conf` ("`OMCI_MCAST_VID`: a multicast GEM nothing bridges" below). Added for an OLT make seen on one line (#593) | omcid, on SIGHUP (`apply.sh omci`) | LIVE |
 | `HOST_PAUSE` | PAUSE toward the router (experimental) | `1` lets the host port send 802.3x PAUSE frames to the router again, as the stock image does (the port goes back to the negotiated PAUSE; in `HOST_SERDES=hisgmii`, where nothing negotiates it, it is forced on instead, #557, and in `sgmii`, set up the same way, too; not measured there): when the stick cannot drain the upstream as fast as the router sends, the router is told to wait instead of the stick dropping the excess. Measured by a user on an HSGQ v08 in a MikroTik RB5009 at `2500basex` over GPON: with the default, 2,027 port 0 discards in one upload test and about 800 Mbps; with `1`, no discards and about 1,055 Mbps (#546). `0`, empty, absent or any other value (the default) keep PAUSE toward the host off, which is how this image has always run: a host that honours PAUSE can be paused for as long as the stick upstream stops draining (no grants from the OLT, or a stalled PON), and a NIC that stalls its transmit queue may reset (seen on an Intel 10G NIC, [SWITCH.md](SWITCH.md#host-port-pause)). Receiving PAUSE is unchanged either way. Opt-in: set it only when the router honours flow control and upload is short of the line rate with port 0 discards. A safe-mode boot leaves it off. Odi-only key, kept in `/etc/config/odi.conf`. Takes effect with `apply.sh pause`, no reboot, and is written again at every boot after the host SerDes mode, so a mode change (`HOST_SERDES`, `HOST_AUTONEG`) keeps it | `host-pause.sh`: `network.sh` at boot, and `apply.sh pause`; the kernel does the rest (`odi_switch.host_pause`) | LIVE |
@@ -398,7 +398,10 @@ omcid. Two ways, tried in this order:
    its one rule, so frames the router tags do not pass it.
    omcid logs `untagged frames get VLAN <vid> pri <p> from the OLT`.
 2. Any other table: each entry becomes its own rule, with the rule that
-   undoes it downstream as DsMode says. A single VID translated to another
+   undoes it downstream as DsMode says. With DsMode 0 an entry that sets the
+   priority is undone at that priority, and frames of its VLAN at a priority no
+   entry names go by the first entry that sets the VLAN (`docs/SWITCH.md`,
+   "Downstream priorities of a table"). A single VID translated to another
    (C-VID 410 to 1410), one VID split into rows by priority, an S-tag pushed
    or popped, a tag removed or added, untagged frames of one EtherType (IPoE,
    PPPoE, ARP, IPv6, EAPOL) given their own tag, the C-tagged frames of one
@@ -424,17 +427,29 @@ omcid. Two ways, tried in this order:
    for untagged frames names an EtherType, it keeps forward-all, and the
    untagged frames of the other EtherTypes pass as they come. The table is applied whole or not at all: one entry the classifier
    cannot carry out, or more than the 34 entries omcid reads in one
-   instance, leaves every frame as it comes, with one exception: a double-tag
+   instance, leaves every frame of its port as it comes, with one exception: a double-tag
    filter on two 0x8100 tags (no S-tag to name, `SVLAN_TPID_8100` off) is left
    out and the rest of the table applied, omcid logging once `ext vlan
    171/<instance> entry <n>: <count> entries left out (a double-tag rule on
    two tags of one kind), the rest applied`. Otherwise omcid logs once
    `ext vlan 171/<instance> entry <n>: OLT rule not applied (<reason>),
-   transparent`; that line is what to report.
+   transparent on Ethernet port <id>`; that line is what to report. An OLT may
+   send one table for the Ethernet port and one for the virtual port (VEIP),
+   which are the same socket on this stick. A row that discards untagged
+   frames is carried out: the router must then tag them, and omcid logs once
+   `untagged frames are discarded, as the OLT says: the router must tag its
+   traffic`. The VLANs to tag with are the ones the table takes, which may not
+   be the VLAN on the fibre. To pass frames as they come instead, set
+   `VLAN_CFG_TYPE` 1 and `VLAN_MANU_MODE` 0. If such a row is all the
+   table of the VEIP holds, the rules of the Ethernet port count. A refused table for the VEIP does
+   not undo the one for the Ethernet port, whose rules then serve both
+   (`VEIP <id> gets the rules of Ethernet port <id>`); with the one for the
+   Ethernet port refused, both are transparent (`docs/SWITCH.md`, "A table
+   each for the UNI and the VEIP").
 
 A table with no entry of either kind (no class 171 at all, or only default
 rules) stays transparent and omcid logs once `OLT rule not applied
-(<reason>), transparent`. `VLAN_EAPOL_UNTAGGED` applies with either way, and
+(<reason>), transparent on Ethernet port <id>`. `VLAN_EAPOL_UNTAGGED` applies with either way, and
 with the class 78 tag below, beside the rule that tags the untagged frames
 ("`VLAN_EAPOL_UNTAGGED`" below). The rules follow class 171 as the OLT changes it
 (Set, Create, Delete). Every rebuild logs them in `/var/log/omcid.log`
@@ -501,6 +516,10 @@ investigates nothing, so a code that goes by the list (0x03, 0x10 and the
 like) forwards everything, as with no class 84; a code that names what
 happens to tagged or untagged frames outright still holds: 0x01 bridges
 untagged frames only, 0x02 and 0x15 tagged frames only.
+The codes that pass all but the listed VIDs, priorities or both are built
+without the list, as the stock firmware does: 0x05, 0x09 and 0x0d forward
+everything, 0x06, 0x0a and 0x0e every tagged frame and no untagged one. The
+listed ones pass too, and `event=vlan_fwdop` says so in the log.
 
 Some lines need a FwdOp other than the OLT's. One (odi-oss #301) filters
 every GEM port with FwdOp 0x10 and the service VID while its 802.1X EAPOL
@@ -662,8 +681,8 @@ Limits, and what is not known:
   EtherType, and `eapol-down` sends the router **every untagged frame** the
   OLT sends, of any EtherType and on any GEM port, none of which a rule omcid
   builds passes with the key off.
-- A downstream row cannot name the GEM port a frame came on (`docs/SWITCH.md`,
-  "a row cannot be told apart by GEM port"). So `eapol-down` takes untagged
+- The downstream rows of these rules do not name the GEM port a frame came on
+  (`docs/SWITCH.md`, "Downstream queues"). So `eapol-down` takes untagged
   EAPOL from every GEM port of the line, and `eapol-down-vid0` every VID 0
   frame from every GEM port, the multicast one included, apart from what a
   row ahead of it takes.
@@ -739,9 +758,12 @@ cut: a truncated version is a different version to an OLT that whitelists it,
 so the device id is answered instead and `omcli ident` says why. The stock
 store keeps a key of its own, `HW_HWVER` (lastgood_hs.xml; on our sticks one
 of `RTL960x`, `TCG2232` or a 14-character vendor string, depending on which
-firmware wrote the store), which this image does not read. The stock firmware
-answers it as the ONU-G Version when the store holds it, but a value an ISP
-whitelists is better set on purpose than inherited. Copying it by hand is
+firmware wrote the store), which this image never answers to the OLT. The
+stock firmware answers it as the ONU-G Version when the store holds it, but a
+value an ISP whitelists is better set on purpose than inherited. While
+`ONU_HW_VERSION` is not set, `omcli ident` shows it on a `stock hw` line,
+unless it could not be used (too long, not printable) or is `RTL960x`, which
+this image's own store template holds. Copying it by hand is
 `flash set ONU_HW_VERSION "$(flash get HW_HWVER | cut -d= -f2)"`.
 
 `ONU_VENDOR_ID` is odi-only for the same reason. The stock firmware answers
@@ -790,7 +812,8 @@ a rogue ONU, or one an operator has barred. The ONU goes to Emergency Stop
 (O7), shuts its laser off and ignores everything but the OLT's enable.
 G.984.3 (Table 10-1 and the DIS alarm) says it stays there even after
 power-off, until the OLT enables it with Disable_Serial_Number and the enable
-code, or with the broadcast enable. Without this key the stick keeps O7 only
+code, or with the broadcast enable. A vendor-specific form of the message
+(PLOAM type `0x81`) counts the same, for the disable and the enable. Without this key the stick keeps O7 only
 until its own next PON restart or reboot, and then ranges again.
 
 With `GPON_KEEP_DISABLE=1`:
@@ -830,6 +853,8 @@ activated and ranges again. Whether the OLT then lets it in is its decision;
 if it disabled the ONU on purpose it will disable it again. To turn the
 feature off, `flash set GPON_KEEP_DISABLE 0` (the next boot ignores the marker;
 the file stays until `clear`, and counts again if the key is set again).
+`echo "gponkeep 0" > /proc/odi_init` turns it off until the next boot; a disable
+held at that moment stays held, and ends when the OLT enables the ONU.
 
 `/proc/odi_gpon/status` has the line `o7_hold keep <0|1> held <0|1>`: `keep 1`
 is the key as the driver was told at boot, `held 1` is a kept disable in force.
@@ -897,7 +922,7 @@ OLT is told:
 
 | step | `accept` (default) | `reject` |
 |---|---|---|
-| Start software download | success, with the window size the OLT asked for; refused (parameter error) for the image that is active or committed, as G.988 and the stock stack do; the image then reads not valid | not supported |
+| Start software download | success, with the window size the OLT asked for, 64 sections at most; refused (parameter error) for the image that is active or committed, as G.988 and the stock stack do; the image then reads not valid | not supported |
 | Download section | the last section of each window is acknowledged; a window with a section missing is a processing error, so the OLT sends it again; every byte goes through the CRC and is dropped | not supported |
 | End software download | success when the CRC-32 the OLT sends matches the image and the size matches Start; a processing error otherwise; the image then reads valid | not supported |
 | Activate image | success; that image now reads active, the other not. **No reboot** | not supported |
@@ -1104,8 +1129,10 @@ with the fibre unplugged was asked for). See
 The HSGQ XPON stick is the same board as far as this image can see (the
 same U-Boot, environment and flash layout), and its stock firmware runs
 one of these two. Nothing on the board says which stick it is, so the key
-is the only input, and the stock `LAN_SDS_MODE` is not read: a DFP-34X-2C2
-can hold 3 there and run Fiber 1G. Whether the HSGQ board links in Fiber
+is the only input, and the stock `LAN_SDS_MODE` does not choose it: a DFP-34X-2C2
+can hold 3 there and run Fiber 1G. `fwu.sh`, run from the stock firmware,
+only reads it to print a hint: with 4 (HiSGMII) or 6 (2500BASE-X) there and
+no `HOST_SERDES` set, it prints the line to add. Whether the HSGQ board links in Fiber
 1G is untested (the one run without the key changed two things at once,
 against an unknown host), and its reporter has been asked. Until it is
 known, set the key on an HSGQ stick before the first boot of this image:
@@ -1397,7 +1424,7 @@ partition is there, and a missing `confd.auth` means what it means on any
 boot: nobody set a password yet.
 
 The web UI half of all this is confd's, and confd is released apart from
-this image (odi-ui). The pinned confd (v1.26.1; `login=` is read since
+this image (odi-ui). The pinned confd (v1.28.0; `login=` is read since
 v1.20.0) opens `admin` / `admin` only with `login=default`, keeps the saved
 credential with `login=stored`, and with `cause=config` and no usable
 `confd.auth` refuses every web login until a power cycle. **A confd older
@@ -1987,7 +2014,7 @@ kernel itself.
 | per-client ping deadline | one per registered client, e.g. 60 s for omcid (`ODI_WDT_OMCID_DEADLINE_S`) | registration itself, counted from that moment | rcS registers each required client once, by name and deadline, with `echo "<name> <deadline_s>" > /proc/odi_wdt/register` (idempotent: re-registering just updates the deadline AND resets the clock). The client itself pings its own deadline from its own main loop with `echo "<name>" > /proc/odi_wdt/ping` -- omcid does this every 15 s (`src/omci/respond/main.c`, `wdt_ping()`), a quarter of its 60 s deadline. A registered client that never pings at all is caught the same way one that pinged once and then stalled is (fixed 2026-09-28, hardware trial rc4: a client armed only by its own first ping is never checked if that first ping never comes, which is exactly the shape a daemon stuck before it ever pings takes). Because of this, rcS only registers a client under the same conditions that will actually start it (`svc-omcid.sh`'s own `modules.off`/binary-exists gate, mirrored in rcS before the `/proc/odi_wdt/register` write) -- a kernel too old to have `/proc/odi_wdt/register` still degrades to "never checked", silently, same as before |
 | trial guard | 300 s from registration, never pinged | `trial-guard.sh`, on a trial boot, or once when the slot state cannot be read | a client like omcid's, registered as `trial 300` and released (`trial 0`) once the management path is seen working both ways or the slot is committed; unreleased, it resets a trial nobody could reach back to the committed slot (`docs/FLASHING.md`, "The trial guard") |
 | memory floor | `MemAvailable` below 2048 KB (`ODI_WDT_MEM_FLOOR_KB`) for 3 consecutive 5 s checks (`ODI_WDT_MEM_FLOOR_CONSEC`) | always, from boot | sampled by the kernel itself every tick (`si_mem_available()`, `kernel/extra/drivers/net/ethernet/odi/odi_wdt.c`) -- no userland reader to lose along with the memory it would be reporting on. Several consecutive samples, not one, so a single allocation spike does not reset a box that is otherwise fine. This is the same "OOM took the box and nothing came back" case a 20 MB `scp` into an unbounded `/tmp` produced on ISP1 (2026-09-27), now caught kernel-side instead of by a process that OOM can also kill |
-| CPU-port RX | 6 consecutive 5 s checks (`ODI_WDT_CPU_RX_STALL_TICKS`, 30 s) in which the switch offered frames to the CPU port and the NIC took no RX descriptor back | whenever a NIC device is open | the kernel samples it each tick: "offered" is port 3 `ifOutUcastPkts` + `ifOutMulticastPkts` + `ifOutBroadcastPkts` + `ifOutDiscards` + `dot3InPauseFrames` from the switch MIB (delivered, dropped for it, or held back by PAUSE from the CPU MAC, `odi_nic`; this is the internal CPU port, not the host port whose PAUSE v1.3.0 turned off), "taken" is the descriptors the `odi_nic` poll handed back from RX ring 1, the ring host and management frames arrive on; with `odi_nic.omci_ring` on, OMCI frames on the second ring do not count, so they cannot hide a dead ring 1 (`odi_switch.c`, `odi_switch_cpu_rx_sample()`, `odi_nic_rx_taken()`). A check with nothing offered neither counts nor clears, so an idle CPU port never resets; any descriptor taken clears it. This is the case where the kernel, omcid and the switch datapath are all fine and only the stick itself is unreachable -- a flood that tripped the NIC interrupt-storm guard did that on ISP1 (2026-09-29), with no other rule able to see it. Before the reset it logs one line of NIC state (`odi_nic_report()`) |
+| CPU-port RX | 6 consecutive 5 s checks (`ODI_WDT_CPU_RX_STALL_TICKS`, 30 s) in which the switch offered frames to the CPU port and the NIC took no RX descriptor back | whenever a NIC device is open | the kernel samples it each tick: "offered" is port 3 `ifOutUcastPkts` + `ifOutMulticastPkts` + `ifOutBroadcastPkts` + `ifOutDiscards` + `dot3InPauseFrames` from the switch MIB (delivered, dropped for it, or held back by PAUSE from the CPU MAC, `odi_nic`; this is the internal CPU port, not the host port whose PAUSE v1.3.0 turned off), "taken" is the descriptors the `odi_nic` poll handed back (`odi_switch.c`, `odi_switch_cpu_rx_sample()`, `odi_nic_rx_taken()`). A check with nothing offered neither counts nor clears, so an idle CPU port never resets; any descriptor taken clears it. This is the case where the kernel, omcid and the switch datapath are all fine and only the stick itself is unreachable -- a flood that tripped the NIC interrupt-storm guard did that on ISP1 (2026-09-29), with no other rule able to see it. Before the reset it logs one line of NIC state (`odi_nic_report()`) |
 
 Debugging: `cat /proc/odi_wdt/clients` shows one line per registered
 client -- name, deadline, whether the first ping has armed it, and how
@@ -2177,7 +2204,7 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   instead (`drain_bounded()`/`kill_and_reap()`,
   odi-sfp-exporter's `src/syscall.h`) and report the failure as a metric
   (`gpon_omci_up`) rather than going silent. In the metricsd this image
-  pins (v1.13.0) every child (the `diag` batch, the `omcicli` queries,
+  pins (v1.13.1) every child (the `diag` batch, the `omcicli` queries,
   `md5sum`) has one deadline over its whole run, the reads and the wait for
   its exit, and a child still alive after its `SIGKILL` is reaped at a later
   scrape.

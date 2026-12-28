@@ -396,6 +396,10 @@ int mcast_tagstrip(void);
  * have moved. */
 extern int qos_full;
 void bdgconn_rebuild(void);
+/* The class 171 tables the last bdgconn_rebuild() of this process could not
+ * apply, whole tables only. 0 before the first one, -1 (unknown) from a resume
+ * until the next one: the snapshot does not hold it. */
+extern int ev_refused;
 int bdgconn_retry_pending(void);
 void us_qos_rebuild(void);
 /* The upstream state the driver holds as omcid programmed it, one block,
@@ -544,7 +548,7 @@ int iphost_switch_port(uint16_t id);
 void cli_row(const struct mib_row *r, int secrets);
 void v_banner(const struct omci_class *c);
 int vendor_row_exists(const struct omci_class *c);
-int vendor_row(const struct mib_row *r, const struct omci_class *c);
+int vendor_row(const struct mib_row *r, const struct omci_class *c, int secrets);
 uint32_t cli_mib(void);
 uint32_t cli_flows(void);
 uint32_t cli_caps(void);
@@ -660,6 +664,8 @@ void ev_mgmt_vlan(unsigned vid, const char *action);
 extern const char *mgmt_param_dir;
 /* The VID of the management VLAN a service of the OLT holds out, 0 for none. */
 unsigned mgmt_vlan_clash(void);
+/* A measured alarm of the ANI-G the OLT was just told of (alarm.c). */
+void ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up);
 void ev_tick(void);
 
 /* ------------------------------------------- alarms and AVCs (alarm.c)
@@ -1104,9 +1110,11 @@ int cfg_get(const char *path, const char *key, char *out, int max);
 extern const char *cfg_trial_path;
 int cfg_odi_get(const char *path, const char *key, char *out, int max);
 extern const char *const CFG_CS_PATH;
+extern const char *const CFG_HS_PATH;
 void cfg_load_identity(void);
 void cfg_load_identity_from(const char *cs, const char *hs);
 int cfg_set(const char *path, const char *dir, const char *key, const char *value);
 void cfg_show_identity(void);
+void cfg_show_stock_hw(const char *cs, const char *hs);
 
 #endif

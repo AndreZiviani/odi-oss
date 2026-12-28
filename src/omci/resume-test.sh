@@ -105,6 +105,14 @@ for isp in isp1 isp2; do
 	mib_after=$($Q cli/build/omcli mib get all 2>&1 | grep -v '^    SysUpTime ')
 	conn_after=$($Q cli/build/omcli conn 2>&1)
 	flows_after=$($Q cli/build/omcli flows 2>&1)
+	# The count of refused VLAN tables is not in the snapshot: unknown, not 0.
+	refused=$($Q cli/build/omcli services 2>&1 | sed -n 's/^summary .* refused=//p')
+	if [ "$refused" = "?" ]; then
+		echo "ok    $isp: omcli services says refused=? after the resume"
+	else
+		echo "FAIL  $isp: omcli services says refused=$refused after the resume, not ?"
+		fail=$((fail + 1))
+	fi
 
 	# Plain temp files, not <(...): this runs under dash inside the
 	# toolchain image, which has no process substitution.

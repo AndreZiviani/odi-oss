@@ -761,6 +761,28 @@ check "an empty key keeps the device id" \
       "$got / $got2" "hw version  (not in odi.conf: the device id) / 0e1d290a01000000004000$Z14"
 rm -f /var/config/omci-identity.on
 
+# The stock store has a hardware version of its own, HW_HWVER. omcli ident
+# says so while ONU_HW_VERSION is not set, and nothing answers it to the OLT.
+stockhw() {   # stockhw <HW_HWVER> [odi.conf] -> the stock hw line of omcli ident
+	printf '<Config Name="ROOT">\n <Dir Name="HW_MIB_TABLE">\n  <Value Name="HW_HWVER" Value="%s"/>\n </Dir>\n</Config>\n' \
+		"$1" > /tmp/hs-hw.xml
+	$Q cli/build/omcli ident test/cfg_report.xml /tmp/hs-hw.xml "${2:-/tmp/odi-hw-empty.conf}" 2>&1 | grep '^stock hw'
+}
+: > /var/config/omci-identity.on
+got=$(stockhw HWV-1.2)
+got2=$(ask 0e40 0100 0000 4000 | cut -c1-50)
+check "a stock HW_HWVER is named with the key to set, and not reported with the switch on" \
+      "$got / $got2" "stock hw    HWV-1.2 (HW_HWVER of the stock store, not reported: set ONU_HW_VERSION to use it) / 0e40290a01000000004000$Z14"
+rm -f /var/config/omci-identity.on
+check "fourteen characters are named" "$(stockhw ABCDEFGHIJKLMN | cut -c1-27)" "stock hw    ABCDEFGHIJKLMN "
+check "no line for fifteen, the placeholder, an empty or an unprintable one, nor with ONU_HW_VERSION set" \
+      "$(stockhw ABCDEFGHIJKLMNO; stockhw RTL960x; stockhw ''; stockhw "$(printf 'A\001B')"; stockhw HWV-1.2 /tmp/odi-hw.conf; stockhw HWV-1.2 /tmp/odi-hw-long.conf)" ""
+# Without paths it reads the store itself, as on a stick.
+stockhw HWV-9 > /dev/null
+cp /tmp/hs-hw.xml /var/config/lastgood_hs.xml
+check "the store itself, no paths given" "$($Q cli/build/omcli ident 2>&1 | grep -c '^stock hw    HWV-9 ')" "1"
+rm -f /var/config/lastgood_hs.xml
+
 # ONU-G (256) attribute 1, Vendor id, 4 bytes: the serial prefix unless
 # ONU_VENDOR_ID (odi.conf) is set and the switch is on, as the stock stack
 # answers PON_VENDOR_ID there. Exactly four printable characters or nothing.
@@ -1170,6 +1192,17 @@ check "and keeps the operation id readable" \
 out=$($Q cli/build/omcli mib 65530 --secrets 2>&1)
 check "--secrets shows the LOID and the password" \
       "$(echo "$out" | grep -ci -e "$LOIDX" -e "$LPWX")" "2"
+# ONU-G carries the same two as its logical id and password, and has a
+# renderer of its own in the vendor-shaped dump: text, not hex.
+out=$($Q cli/build/omcli mib get 256 --vendor 2>&1)
+check "the vendor-shaped ONU-G dump hides the LOID and the password" \
+      "$(echo "$out" | grep -c -e 'user-one' -e 'pw-current')" "0"
+check "and shows ** for every byte, on the same keys" \
+      "$(echo "$out" | grep -c -e '^LogicalOnuID: \*\{48\}$' -e '^LogicalPassword: \*\{24\}$')" "2"
+check "and keeps the serial number line" "$(echo "$out" | grep -c '^SerialNum: ')" "1"
+out=$($Q cli/build/omcli mib get 256 --vendor --secrets 2>&1)
+check "--secrets shows them there too" \
+      "$(echo "$out" | grep -c -e '^LogicalOnuID: user-one$' -e '^LogicalPassword: pw-current$')" "2"
 omcid_stop "$pid"
 rm -f /var/config/lastgood.xml /var/config/lastgood_hs.xml
 : > /tmp/omcid4.log
@@ -1255,14 +1288,27 @@ untagged vid -1 pri -1 / vid-filter vid 100 pri -1
 vid-filter vid 200 pri -1
 untagged vid -1 pri -1"
 
-# Negative filtering (g) and positive filtering by TCI and MAC address (j)
-# have no bridge rule: built as 0x10, and said once per code.
-check "0x06 (negative filtering): built as 0x10" "$(fwdop 06)" \
-      "vid-filter vid 100 pri -1
-vid-filter vid 200 pri -1"
+# Negative filtering (g), all but the listed VIDs, priorities or both, and
+# positive filtering by TCI and MAC address (j) have no bridge rule. The first
+# passes every tagged frame, with or without the untagged ones; the second is
+# built as 0x10. Each is said once per code.
+check "0x06 (all but the listed VIDs, untagged discarded): built as 0x02" "$(fwdop 06)" \
+      "tagged vid -1 pri -1"
 got=$(grep '^event=vlan_fwdop' /tmp/omcid4.log)
 check "and logged as an event line" "$got" \
-      "event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x10"
+      "event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x02"
+for code in 0a 0e; do
+	check "0x$code (the same by priority or TCI): built as 0x02" "$(fwdop $code)" \
+	      "tagged vid -1 pri -1"
+	check "with its own line (0x$code)" \
+	      "$(grep -c "^event=vlan_fwdop code=0x$code inst=18 result=unsupported built_as=0x02" /tmp/omcid4.log)" "1"
+done
+for code in 05 09 0d; do
+	check "0x$code (all but the listed ones, untagged bridged): built as 0x00" "$(fwdop $code)" \
+	      "forward-all vid -1 pri -1"
+	check "with its own line (0x$code)" \
+	      "$(grep -c "^event=vlan_fwdop code=0x$code inst=18 result=unsupported built_as=0x00" /tmp/omcid4.log)" "1"
+done
 fwdop 04 > /dev/null
 fwdop 06 > /dev/null
 got=$(grep -c '^event=vlan_fwdop code=0x06' /tmp/omcid4.log)
@@ -1347,6 +1393,8 @@ check "0x01, untagged only: no drop" "$(drops 01)" ""
 $Q cli/build/omcli --inject "$(f84 01e4 48 0054 0021 80000064)" > /dev/null 2>&1
 settled /tmp/omcid4.log
 check "0x02, a VID in the list of the router port is not dropped" "$(drops 02)" ""
+check "0x06, where that list says what to keep out: it is dropped" "$(drops 06)" \
+      "gem 1001 rule other-service drop vid 100 pri -1"
 $Q cli/build/omcli --inject "$(f84 01e7 48 0054 0021 8000012c)" > /dev/null 2>&1
 settled /tmp/omcid4.log
 check "the other service moved to VID 300: that one is dropped" "$(drops 02)" \
@@ -1365,6 +1413,9 @@ check "0x03 under the manual tag: the add-tag rule takes untagged frames" "$(fwd
 vid-filter vid 200 pri -1
 manual-add vid 10 pri 0"
 check "0x00 under the manual tag: add-tag for untagged, tagged unchanged" "$(fwdop 00)" \
+      "tagged vid -1 pri -1
+manual-add vid 10 pri 0"
+check "0x05 under the manual tag: the same" "$(fwdop 05)" \
       "tagged vid -1 pri -1
 manual-add vid 10 pri 0"
 $Q cli/build/omcli --inject "$(f84 01f0 48 0054 0012 80000064000a)" > /dev/null 2>&1

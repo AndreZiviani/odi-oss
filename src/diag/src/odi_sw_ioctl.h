@@ -138,46 +138,10 @@ struct odi_sw_mc_send {
 	uint8_t frame[ODI_SW_MC_SEND_MAX];
 };
 
-/* ACL probes, odi_switch_acl_probe.h in the kernel tree: hand-installed
- * rules that count IPv4 frames entering the UNI or the PON port, or copy or
- * take the IGMP entering the UNI to the CPU. SET and DEL belong to the open
- * file that set first, until it closes (which removes them all); GET is
- * open to anyone. */
-struct odi_sw_acl_probe {
-	uint32_t op;            /* ODI_SW_PROBE_SET / _GET / _DEL */
-	uint32_t slot;          /* 0..7, or ODI_SW_PROBE_ALL for a DEL */
-	uint32_t port;          /* 0 the UNI, 2 the PON */
-	uint32_t action;        /* ODI_SW_PROBE_COUNT / _MIRROR / _TRAP */
-	uint32_t bytes;         /* 1: count bytes, 0: frames */
-	uint32_t proto;         /* IPv4 protocol, or ODI_SW_PROBE_ANY */
-	uint32_t dst;           /* IPv4 destination */
-	uint32_t dst_mask;      /* the bits of dst compared */
-	uint32_t in_use;        /* GET: the slot holds a rule */
-	uint32_t entry;         /* its ACL entry */
-	uint32_t counter;       /* its log counter */
-	uint32_t base;          /* the counter when the rule went in */
-	uint32_t now;           /* GET: the counter now */
-	uint32_t cpu_hits;      /* GET: frames the CPU received from this rule */
-	uint32_t cpu_ports;     /* GET: the ports those came in by */
-	uint32_t uni_igmp_other; /* GET: IGMP from the UNI at the CPU, another reason */
-	uint32_t other_reason;  /* GET: the last such reason */
-	uint32_t cpu_bytes;     /* GET: the length of the cpu_hits frames */
-};
-#define ODI_SW_PROBE_SET     1u
-#define ODI_SW_PROBE_GET     2u
-#define ODI_SW_PROBE_DEL     3u
-#define ODI_SW_PROBE_COUNT   1u
-#define ODI_SW_PROBE_MIRROR  2u
-#define ODI_SW_PROBE_TRAP    3u
-#define ODI_SW_PROBE_ANY     0x100u
-#define ODI_SW_PROBE_ALL     0xffffffffu
-#define ODI_SW_PROBE_SLOTS   8u
-
 /* Multicast group counters, odi_switch_mc_count.h in the kernel tree: rules
  * that count the frames or bytes of one destination entering the UNI or the
- * PON port, and nothing else. Held like the probes: SET and DEL belong to the
- * open file that set first, until it closes; GET is open to anyone. The
- * probes and these exclude each other (EBUSY). */
+ * PON port, and nothing else. SET and DEL belong to the
+ * open file that set first, until it closes; GET is open to anyone. */
 struct odi_sw_mc_count {
 	uint32_t op;            /* ODI_SW_MCC_SET / _GET / _DEL */
 	uint32_t slot;          /* 0..15, or ODI_SW_MCC_ALL for a DEL */
@@ -213,7 +177,6 @@ struct odi_sw_mc_count {
 #define ODI_SW_IOC_L2_MC_DEL	0xC01C5309U
 #define ODI_SW_IOC_L2_MODE	0x4008530AU
 #define ODI_SW_IOC_MC_SNOOP	0x8008530BU
-#define ODI_SW_IOC_ACL_PROBE	0xC048530CU
 #define ODI_SW_IOC_MC_ROUTE	0xC058530DU
 #define ODI_SW_IOC_MC_SEND	0x8608530EU
 #define ODI_SW_IOC_MC_COUNT	0xC040530FU

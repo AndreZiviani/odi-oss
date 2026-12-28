@@ -181,6 +181,13 @@ int evtocd_describe(const struct evtocd_entry *e, uint16_t input_tpid,
  * tagged frames no other entry names are discarded. */
 int evtocd_discards_tagged(const struct evtocd_entry *e);
 
+/* Whether an entry discards every untagged frame: the filter names no tag at
+ * all and no EtherType, and the treatment discards. The VID and the TPID of a
+ * tag that is not there are not read. evtocd_drop() does not take it: the ACL
+ * reads a frame with no tag as VID 0. It is carried out by having no rule for
+ * untagged frames, as the discard of all tagged ones is. */
+int evtocd_discards_untagged(const struct evtocd_entry *e);
+
 /* The one shape of class 171 the datapath builds a rule from: `n` entries of
  * one instance, an untagged rule that adds a single tag with a concrete VID
  * (1..4094) and priority (0..7) at TPID 0x8100, and nothing else but default

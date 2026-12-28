@@ -24,12 +24,12 @@ service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_ge
 service id=2 state=live dir=3 kind=forward uni_mask=1 rule_gen=0 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=? pon_outer=? pon_inner=? vlan_me=? gem_ctp_me=?
 service id=4 state=pending dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=? ds_gem=? tcont_me=? outer_action=? inner_action=? wan_outer=? wan_inner=? pon_outer=? pon_inner=? vlan_me=? gem_ctp_me=?
 service id=5 state=live dir=2 kind=forward uni_mask=1 rule_gen=7 us_gem=? ds_gem=20 tcont_me=? outer_action=pop inner_action=pass wan_outer=none wan_inner=tagged pon_outer=81 pon_inner=tagged vlan_me=? gem_ctp_me=?
-summary live=3 pending=1 dry_run=0 rebuild_pending=0
+summary live=3 pending=1 dry_run=0 rebuild_pending=0 refused=2
 ROWS
 diff -u "$tmp/expected" "$tmp/live"
 run dry
-grep -q '^summary live=0 pending=1 dry_run=3 rebuild_pending=0$' "$tmp/dry"
+grep -q '^summary live=0 pending=1 dry_run=3 rebuild_pending=0 refused=2$' "$tmp/dry"
 run empty
-printf '%s\n' 'summary live=0 pending=0 dry_run=0 rebuild_pending=0' > "$tmp/expected"
+printf '%s\n' 'summary live=0 pending=0 dry_run=0 rebuild_pending=0 refused=0' > "$tmp/expected"
 diff -u "$tmp/expected" "$tmp/empty"
 echo 'ok    native omcli services (tagged, transparent, pending, dry-run, empty)'

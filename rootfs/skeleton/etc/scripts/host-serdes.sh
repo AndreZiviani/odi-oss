@@ -109,7 +109,7 @@ DIAG=${DIAG:-/bin/diag}
 PARAM_DIR=${PARAM_DIR:-/sys/module/odi_switch/parameters}
 STATE=${STATE:-/var/run/host-serdes}
 AN_STATE=${AN_STATE:-/var/run/host-autoneg}
-LOCKDIR=${LOCKDIR:-/var/run/host-autoneg.lock}
+LOCKFILE=${LOCKFILE:-/var/run/host-autoneg.lock}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 SDS_OFF=${SDS_OFF:-/etc/config/sds.off}
 UPTIME=${UPTIME:-/proc/uptime}
@@ -135,10 +135,9 @@ die() { echo "host-serdes: $*" >&2; exit 1; }
 
 # The lock, the state file, the event line and the trial run
 # (trial-lib.sh). The lock is the host-port lock, shared with
-# host-autoneg.sh (the directory keeps the name it had before this script).
+# host-autoneg.sh (the file keeps the name it had before this script).
 TAG=host-serdes
 LOCK_OWNER="host-port change"
-LOCK_STRICT=1
 STATE_KEYS="setting running phase fallback fb_linked trial_mode trial_prev trial_id
 	trial_deadline watch_until event:ev event_uptime:ev_up message:ev_msg"
 # Next to this script; ${0%/*} rather than dirname, which would be one more
@@ -217,11 +216,11 @@ sds_rmw() {
 #             PHY_SIDE_SEL, 0x112; SGMII 0x2
 #   SDS_FIB   HOST_FIBER_CTRL 0x21c00 POWER_DOWN bit11: 1 in HiSGMII, 0
 #             else (AUTONEG, bit12, is set after the sequence, below)
-#   SDS_TX    HOST_FIBER_TX 0x22e4c TX_MODE [15:14]: 1 in 2500BASE-X
+#   SDS_TX    PON_FIBER_EXT_TX 0x22e4c TX_MODE [15:14]: 1 in 2500BASE-X
 #             and HiSGMII, 0 at 1G
 #   SDS_ANA   0x215b4, the TX amplitude word: 0x1264 (Fiber 1G and SGMII),
 #             0x1764, 0x1564
-#   SDS_ANF   SDS_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on
+#   SDS_ANF   HOST_LANE_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on
 #             the host lane: 0x100 in HiSGMII and SGMII, 0 else (sds_anf,
 #             below)
 #   SDS_SHP   0x02d8b8 bit 19, the 2.5G override of the second egress
@@ -250,7 +249,7 @@ mode_vars() {
 # 0). The pulse is a sequence, not a state: the word reads 0 after it, and
 # is not compared.
 #
-# SDS_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on the host
+# HOST_LANE_AN_CTRL 0x21808 bit 8, in-band negotiation forced off on the host
 # lane (0x70e0 out of reset, bit 8 clear): set in HiSGMII, as the stock
 # HSGQ kernel does in its LAN SerDes mode 4 (0x70e0 -> 0x71e0). Newer hosts
 # passed frames only with it, the 3.125G page and the receive pulse
@@ -533,7 +532,7 @@ save() { state_save; }
 
 boot() {
 	locked=0
-	if lock_try; then locked=1; else say "no lock ($LOCKDIR); applying anyway, the boot needs the link" >&2; fi
+	if lock_try; then locked=1; else say "no lock ($LOCKFILE); applying anyway, the boot needs the link" >&2; fi
 	load
 	raw=$(key_raw)
 	setting=$(parse "$raw")

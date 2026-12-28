@@ -47,6 +47,9 @@
 
 #define SW_SECTION      31               /* baseline: 32 bytes minus the number */
 #define SW_WIN_MAX      256              /* the window size is one byte, minus one */
+/* The largest window granted, minus one: 64 sections, what the receive ring of
+ * the driver holds and what the stock stack grants. */
+#define SW_WIN_GRANT    0x3f
 #define SW_KEY          "OLT_SW_DOWNLOAD"
 
 /* ------------------------------------------------------------ the flags */
@@ -223,7 +226,7 @@ static void on_start(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	}
 	dl.open = 1;
 	dl.inst = inst;
-	dl.window = f[8];
+	dl.window = f[8] < SW_WIN_GRANT ? f[8] : SW_WIN_GRANT;
 	dl.size = be32(f + 9);
 	dl.bytes = 0;
 	dl.crc = 0;
@@ -235,7 +238,7 @@ static void on_start(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	 * image being downloaded. */
 	swf[inst].valid = 0;
 	sw_flags_save();
-	/* Result, the window size granted (all of it), and zero instances
+	/* Result, the window size granted, and zero instances
 	 * responding -- the shape the stock stack answers. */
 	body[0] = OMCI_OK;
 	body[1] = dl.window;

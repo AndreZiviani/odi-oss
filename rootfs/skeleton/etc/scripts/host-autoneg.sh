@@ -58,7 +58,7 @@
 #
 # Every wait is bounded (sysfs writes and reads, flash; only the detached
 # trial run waits for the lock until it has it) and every state change is one
-# rename of the state file, under a mkdir lock, the host-port lock
+# rename of the state file, under a flock, the host-port lock
 # host-serdes.sh takes too.
 set -u
 
@@ -72,7 +72,7 @@ SELF=${SELF:-/etc/scripts/host-autoneg.sh}
 PARAM_DIR=${PARAM_DIR:-/sys/module/odi_switch/parameters}
 STATE=${STATE:-/var/run/host-autoneg}
 SERDES_STATE=${SERDES_STATE:-/var/run/host-serdes}
-LOCKDIR=${LOCKDIR:-/var/run/host-autoneg.lock}
+LOCKFILE=${LOCKFILE:-/var/run/host-autoneg.lock}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}

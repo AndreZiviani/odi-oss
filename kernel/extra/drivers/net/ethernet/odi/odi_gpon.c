@@ -22,11 +22,8 @@
  *    alarm poll) armed and disarmed reactively: after every call that can
  *    move the FSM (the ISR, gponact/gpondeact, and the timers' own expiry
  *    handlers), this file re-evaluates the current state and arms exactly
- *    the timer(s) that state implies, rather than threading an arm/disarm
- *    call through struct odi_gpon_fsm_ops (whose own start_to1/stop_to1/
- *    etc leaves are deliberate no-ops, odi_gpon_hw.c's own comment --
- *    arming/disarming a real kernel timer is this file's own concern, not
- *    a register leaf).
+ *    the timer(s) that state implies; the FSM itself knows only the
+ *    expiries, as events.
  *    The BER-interval period itself
  *    (frames, from the OLT's own BER_Interval PLOAM) and the REI send
  *    (odi_gpon_hw_send_us_ploam(), the BIP-error-count register read) are
@@ -248,7 +245,6 @@ static uint32_t odi_gpon_now_ms(void)
 	return (uint32_t)jiffies_to_msecs(jiffies - INITIAL_JIFFIES);
 }
 static struct timer_list odi_gpon_ctr_timer;
-#define ODI_GPON_CTR_PERIOD_MS	1000U
 
 /* The per-flow GEM counters (odi_gpon_flow.h): read in the same cycle and
  * under the same lock as the link counters, for the flows OMCI created.
@@ -763,11 +759,19 @@ static const struct odi_switch_flow_ops odi_gpon_flow_ops = {
 static void odi_gpon_ctr_fn(struct timer_list *odi_timer_arg)
 {
 	unsigned long flags;
+	enum odi_gpon_state prev;
 
 	(void)odi_timer_arg;
 	spin_lock_irqsave(&odi_gpon_lock, flags);
 	odi_gpon_ctr_sample_locked();
 	odi_gpon_drop_sample_locked();
+	if (odi_gpon_ctr_grants_lost(&odi_gpon_ctr_inst)) {
+		prev = odi_gpon_fsm_inst.state;
+		odi_gpon_fsm_handle_event(&odi_gpon_fsm_inst, odi_gpon_hw_ops(), NULL,
+					   ODI_GPON_EVENT_NO_GRANTS, NULL);
+		odi_gpon_note_event(prev, ODI_GPON_EVENT_NO_GRANTS, NULL);
+		odi_gpon_timers_sync();
+	}
 	mod_timer(&odi_gpon_ctr_timer, jiffies + msecs_to_jiffies(ODI_GPON_CTR_PERIOD_MS));
 	spin_unlock_irqrestore(&odi_gpon_lock, flags);
 }
@@ -1088,7 +1092,7 @@ static const char *odi_gpon_verb_name(const char *verb)
 {
 	static const char *const names[] = {
 		"gpondrv", "gpondev", "gponsn", "gponpw", "gpondg", "gponkeep",
-		"gponhold", "gponact", "gpondeact", "gponstat",
+		"gponhold", "gponsim", "gponact", "gpondeact", "gponstat",
 	};
 	unsigned int i;
 
@@ -1267,6 +1271,17 @@ int odi_gpon_verb(const char *verb, const char *arg)
 			rc = -EINVAL;
 	} else if (!strcmp(verb, "gponhold")) {
 		rc = odi_gpon_verb_hold(arg);
+	} else if (!strcmp(verb, "gponsim")) {
+		/* TEST HOOK: "gponsim no_grants" has the sampler see no grant
+		 * for the rest of this stay in O5, so the wait runs out as on
+		 * a line the OLT stopped granting. The next transition ends it.
+		 */
+		if (!arg || strcmp(arg, "no_grants"))
+			rc = -EINVAL;
+		else if (odi_gpon_fsm_inst.state != ODI_GPON_STATE_O5)
+			rc = -EBUSY;
+		else
+			odi_gpon_ctr_inst.no_grant_sim = 1;
 	} else if (!strcmp(verb, "gpondeact")) {
 		/* Before the boot gponact has run its replay (none yet, or one
 		 * that failed) there is nothing to tear down, and the teardown
@@ -1822,6 +1837,32 @@ static const struct proc_ops odi_gpon_proc_ponq_fops = {
 	.proc_lseek = seq_lseek, .proc_release = single_release,
 };
 
+/* /proc/odi_gpon/classifier: the classifier rows of the chip against the
+ * ones the driver wrote (odi_switch_classifier_show() has the lines). Reads
+ * the table through the engine every rebuild writes it with, so only when
+ * somebody reads the file. The buffer holds the longest list: seq_file calls
+ * show again, and so reads the whole table again, for one that does not fit.
+ */
+static int odi_gpon_proc_classifier_show(struct seq_file *seq, void *v)
+{
+	(void)v;
+	mutex_lock(&odi_switch_lock);
+	odi_switch_classifier_show(odi_gpon_proc_put, seq);
+	mutex_unlock(&odi_switch_lock);
+	return 0;
+}
+
+static int odi_gpon_proc_classifier_open(struct inode *inode, struct file *file)
+{
+	return single_open_size(file, odi_gpon_proc_classifier_show, NULL,
+				ODI_SWITCH_CLASSIFIER_SHOW_MAX);
+}
+
+static const struct proc_ops odi_gpon_proc_classifier_fops = {
+	.proc_open = odi_gpon_proc_classifier_open, .proc_read = seq_read,
+	.proc_lseek = seq_lseek, .proc_release = single_release,
+};
+
 static int odi_gpon_proc_cam_open(struct inode *inode, struct file *file)
 {
 	return single_open(file, odi_gpon_proc_cam_show, NULL);
@@ -1960,6 +2001,8 @@ static int __init odi_gpon_module_init(void)
 		pr_info("odi_gpon: /proc/odi_gpon/drops not created\n");
 	if (!proc_create("ponq", 0444, odi_gpon_proc_dir, &odi_gpon_proc_ponq_fops))
 		pr_info("odi_gpon: /proc/odi_gpon/ponq not created\n");
+	if (!proc_create("classifier", 0444, odi_gpon_proc_dir, &odi_gpon_proc_classifier_fops))
+		pr_info("odi_gpon: /proc/odi_gpon/classifier not created\n");
 	return 0; /* never fail module_init over odi_gpon_init()'s own result */
 }
 module_init(odi_gpon_module_init);

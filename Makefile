@@ -219,18 +219,20 @@ test-host:
 	bash test/regtrace_compare_test.sh
 	bash test/regtrace_compare_stream_test.sh
 	bash test/odi_nic_hw_test.sh
+	bash test/odi_nic_init_test.sh
 	bash test/odi_nic_raw_tx_test.sh
+	bash test/odi_nic_rx_test.sh
 	bash test/odi_switch_test.sh
 	bash test/odi_switch_mcast_test.sh
-	bash test/odi_switch_acl_probe_test.sh
 	bash test/odi_switch_mgmt_test.sh
 	bash test/odi_switch_mgmt_row_test.sh
 	bash test/odi_switch_mc_count_test.sh
-	bash test/mcast_probe_test.sh
+	bash test/odi_switch_acl_owners_test.sh
 	bash test/count_proof_test.sh
 	bash test/vlan_probe_test.sh
 	bash test/egress_probe_test.sh
 	bash test/dscp_probe_test.sh
+	bash test/storm_probe_test.sh
 	bash test/odi_igmp_rx_test.sh
 	bash test/odi_switch_mmio_bounds_test.sh
 	bash test/odi_switch_tbl_desc_test.sh
@@ -303,6 +305,7 @@ test-host:
 	bash test/odi_switch_flows_test.sh
 	bash test/odi_switch_ponq_test.sh
 	bash test/odi_switch_ponq_show_test.sh
+	bash test/odi_switch_classifier_show_test.sh
 	bash test/boot_golden_test.sh
 	python3 test/regnames_kernel_test.py
 	$(MAKE) -s -C src/omci/fuzz replay
@@ -325,7 +328,8 @@ test-diag:
 # (transparent) and checks the bridge rules. voip-test.sh provisions a SIP
 # line the way an OLT does, with OMCI_POTS_PORTS on, and checks that with it
 # off the VoIP classes are still unknown to the OLT. check-test.sh runs
-# omcli check against written /proc/odi_gpon/ponq and cam files.
+# omcli check against written /proc/odi_gpon/ponq, cam and
+# classifier files.
 # One target per suite (test-omci-<suite>) so CI can run them as parallel
 # jobs; test-omci runs them all side by side, as `make test` does (see there).
 # Each suite needs only omcli and omcid (plus its drvtrace build), which
@@ -398,7 +402,7 @@ test-qemu:
 # tarball, but under bash rules for shellcheck (it is checked with image/).
 DEVICE_SCRIPTS = rootfs/skeleton/etc/init.d/* rootfs/skeleton/etc/scripts/*.sh \
 	rootfs/skeleton/etc/scripts/flash tools/regdump/dump.sh \
-	tools/mcast-probe/mcast-probe.sh tools/mcast-probe/count-proof.sh \
+	tools/mcast-probe/count-proof.sh \
 	tools/mgmt-vlan/vlan-probe.sh tools/mgmt-vlan/egress-probe.sh \
 	tools/storm-control/storm-probe.sh \
 	test/qemu/diag-stub.sh test/qemu/memhog.sh

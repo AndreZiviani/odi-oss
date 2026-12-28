@@ -68,7 +68,7 @@ and the `README.md` inside the bundle lists the same things:
 | `ramlog_prev.txt` | The kernel log of the previous boot, and why that boot ended. |
 | `uptime.txt`, `meminfo.txt`, `rss.txt`, `df.txt`, `ps.txt`, `mounts.txt`, `cmdline.txt` | System state: uptime, memory, memory per process, disk, processes, mounts, kernel command line. |
 | `odi-build.txt`, `version.txt`, `nv.txt`, `odi_wdt_*.txt` | The image version, the boot slots and the environment variables of both copies, the watchdog state. |
-| `host-link.txt` | The link to your router (host port mode). |
+| `host-link.txt` | The link to your router: host port mode, lane state, and in Fiber 1G what the router advertised. |
 | `metrics.txt` | One scrape of the exporter. |
 | `config/` | Copies of the config store: `lastgood.xml`, `lastgood_hs.xml`, `odi.conf`. Secrets are removed (see below). |
 | `pon/` | The GPON and OMCI state: ONU state, alarms, PLOAM, counters, flows, what omcid holds and programmed (`omcli_*.txt`), the MIB classes, and the last OMCI frames (`omci.pcap`). |
@@ -127,7 +127,21 @@ UI never uses `--full`.
 
 1. Open `SUMMARY.txt` first. It gives the image, the uptime, the ONU state
    and when it last changed, how often it left O5 and why, the alarms, the
-   optics, and every step that failed. A fact missing from the bundle reads
+   optics, the host link, and every step that failed. `LIGHT BUT NO FRAME
+   SYNC` on the `LOS / LOF` line means the stick saw light but could not read
+   the signal of the OLT in it. The time adds up every such spell since
+   boot. Check the rx power on the `optics` line first, then attach the
+   bundle to a report. The `host link` line
+   says whether the stick gets a signal from the router and, in Fiber 1G,
+   which duplex and pause the router offered. If it says negotiation is not
+   complete, check the auto-negotiation setting of the router port. It does
+   not say whether traffic passes. `omci frames` says whether management frames of the OLT
+   reach the stick (`NONE RECEIVED` when not) and whether the stick loses what it receives
+   (`LOST IN THE STICK`). `downstream` says `PACKETS LOST` when the stick
+   dropped packets from the fibre, and `upstream` says whether a rate limit is
+   set on the upload. `chip fixes` reads `WANTED` when the chip asks for
+   corrections this firmware does not apply: say so in the report. A line that
+   reads `not read` tells nothing. A fact missing from the bundle reads
    `not in bundle`, and a step that failed reads `unread`. Neither means
    "all clear".
 2. Use the table in `README.md` to find the file for your question.

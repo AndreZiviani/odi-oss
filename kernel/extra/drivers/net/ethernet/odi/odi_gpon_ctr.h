@@ -19,6 +19,10 @@
  * Both feeds go through the same edge and time accounting, so an alarm is
  * resolved to the line poll while it runs and to the second otherwise.
  *
+ * The same sample decides when an O5 the OLT stopped granting is given up
+ * (odi_gpon_ctr_grants_lost()): the accepted allocations clear on read like
+ * the rest, so only the one reader can tell a second without any.
+ *
  * Pure: register access through odi_reg_read()/odi_reg_write(), time and
  * ONU state passed in, so test/odi_gpon_ctr_test.c runs it on the host
  * against a clear-on-read register model.
@@ -105,6 +109,17 @@ enum odi_gpon_ctr_id {
  */
 #define ODI_GPON_SIGNAL_WINDOW_MS	10000U
 
+/* The period of the timer that samples (odi_gpon.c). */
+#define ODI_GPON_CTR_PERIOD_MS	1000U
+
+/* An O5 without one accepted allocation is given up after this long. The
+ * wait doubles with each one given up in a row, five times at most (16
+ * minutes), and is back to this once the OLT has granted for this long in
+ * one stay in O5.
+ */
+#define ODI_GPON_NO_GRANT_MS		30000U
+#define ODI_GPON_NO_GRANT_DOUBLINGS	5U
+
 /* Indexed by enum odi_gpon_state (1-7); 0 is "not started". */
 #define ODI_GPON_CTR_STATES	8U
 
@@ -148,6 +163,14 @@ struct odi_gpon_ctr {
 	uint64_t alarm_ms[ODI_GPON_CTR_ALARMS];	/* time seen set */
 	uint64_t state_ms[ODI_GPON_CTR_STATES];	/* time in each ONU state */
 	uint32_t transitions[ODI_GPON_CTR_STATES][ODI_GPON_CTR_STATES];	/* [from][to] */
+
+	/* The O5 without grants (odi_gpon_ctr_grants_lost()). The first three
+	 * are of this stay in O5: any transition clears them.
+	 */
+	uint32_t no_grant_ms;		/* since the last accepted allocation */
+	uint32_t granted_ms;		/* time with allocations, up to ODI_GPON_NO_GRANT_MS */
+	int no_grant_sim;		/* TEST HOOK (gponsim): take every sample as without any */
+	unsigned int no_grant_level;	/* the wait is ODI_GPON_NO_GRANT_MS << this */
 };
 
 /* The /proc/odi_gpon/counters name of each counter, "ds_bip_err_blocks" and so on. */
@@ -180,6 +203,19 @@ uint32_t odi_gpon_ctr_rei_take(struct odi_gpon_ctr *c);
  */
 int odi_gpon_ctr_signal_threshold_set(struct odi_gpon_ctr *c, unsigned int signal,
 				      unsigned int exp);
+
+/* 1 when the OLT has granted this ONU nothing for the whole wait: in O5,
+ * LOS and LOF clear, DS_BWMAP_ACCEPTED (the allocations for the Alloc-IDs
+ * this ONU holds, the default one of the OMCC included) at 0 in every sample. The
+ * caller then gives the ONU-ID up (ODI_GPON_EVENT_NO_GRANTS); the next wait
+ * is twice as long. A sample of a MAC that does not answer adds no time, and
+ * a sample adds one period at most, however late it is. Lock held.
+ *
+ * Not in G.984.3, which has the OLT send Deactivate_ONU-ID and gives the ONU
+ * no timer in O5: an ONU that missed that message stays in O5, with the
+ * light on and no service, until something else moves it.
+ */
+int odi_gpon_ctr_grants_lost(struct odi_gpon_ctr *c);
 
 /* One ONU state transition, from the driver transition note. */
 void odi_gpon_ctr_note_transition(struct odi_gpon_ctr *c, unsigned int from, unsigned int to);

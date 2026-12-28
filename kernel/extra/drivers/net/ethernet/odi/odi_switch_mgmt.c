@@ -33,15 +33,9 @@
 #define MGMT_EINVAL		(-22)
 
 #define MGMT_FIELD_CTAG		0x09U
-#define MGMT_PORT_SHIFT		10U
-#define MGMT_PORTS_ALL		0x3fU
-#define MGMT_TMPL_BITS		7U
 #define MGMT_VID_BITS		0x0fffU
 #define MGMT_PORT_UNI		0U
 #define MGMT_PORT_PON		2U
-#define MGMT_FWD_SHIFT		9U	/* word 1 bits 10:9, the forwarding decision */
-#define MGMT_FWD_DROP		1U	/* redirect to an empty mask */
-#define MGMT_FWD_TRAP		3U	/* to the CPU, nowhere else */
 
 volatile uint32_t odi_sw_mgmt_vid;
 uint32_t odi_sw_mgmt_clash;
@@ -103,65 +97,17 @@ static void mgmt_template_restore(void)
 	mgmt_tmpl_held = 0;
 }
 
-/* The ACL lookup and the permit for unmatched frames on for `port`, the
- * permit first: with the lookup on and the permit off a port drops every
- * frame. Never turned off here; the platform step and the replay leave
- * both on for the UNI and the PON. */
-static void mgmt_port_on(uint32_t port)
-{
-	uint32_t bit = 1U << port, v;
-
-	v = odi_reg_read(ODI_SW_ACL_DEFAULT_PERMIT_OFF);
-	if (!(v & bit))
-		odi_reg_write(ODI_SW_ACL_DEFAULT_PERMIT_OFF, v | bit);
-	v = odi_reg_read(ODI_SW_MC_ACL_PORT_EN_OFF);
-	if (!(v & bit))
-		odi_reg_write(ODI_SW_MC_ACL_PORT_EN_OFF, v | bit);
-}
-
-/* The rule stops matching (its valid bit first), then goes; the class word
- * back to its reset value, never 0, which would chain the entry to the one
- * before it. */
-static void mgmt_rule_clear(uint32_t entry)
-{
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	static const uint32_t zact[ODI_SW_MC_ACTION_WORDS] = { 0, 0, 0 };
-
-	(void)odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, zero, ODI_SW_MC_RULE_WORDS);
-	(void)odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN_MASK, entry, zero, ODI_SW_MC_RULE_WORDS);
-	(void)odi_switch_table_write(ODI_SW_TBL_ACL_ACTIONS, entry, zact, ODI_SW_MC_ACTION_WORDS);
-	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_RESET);
-}
-
 /* The C-tagged frames of `vid` entering `port`, forwarding decision `fwd`
- * with an empty mask. The valid bit goes in last. */
+ * with an empty mask. */
 static int mgmt_rule_set(uint32_t entry, uint32_t port, uint32_t vid, uint32_t fwd)
 {
-	static const uint32_t zero[ODI_SW_MC_RULE_WORDS] = { 0 };
-	uint32_t ones[ODI_SW_MC_RULE_WORDS] = { 0 }, zeros[ODI_SW_MC_RULE_WORDS] = { 0 };
-	uint32_t act[ODI_SW_MC_ACTION_WORDS] = { 0, 0, 0 };
-	uint32_t pbit = 1U << port;
-	int rc;
+	struct odi_sw_acl_rule r;
 
-	ones[0] = ODI_SW_MC_RULE_VALID;
-	ones[4] = ((vid & MGMT_VID_BITS) << 16) | (pbit << MGMT_PORT_SHIFT) | ODI_SW_MGMT_TEMPLATE;
-	zeros[4] = ((~vid & MGMT_VID_BITS) << 16) |
-		   ((MGMT_PORTS_ALL & ~pbit) << MGMT_PORT_SHIFT) |
-		   (MGMT_TMPL_BITS & ~ODI_SW_MGMT_TEMPLATE);
-	act[1] = fwd << MGMT_FWD_SHIFT;
-
-	mgmt_port_on(port);
-	rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, zero, ODI_SW_MC_RULE_WORDS);
-	if (!rc)
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN_MASK, entry, zeros,
-					    ODI_SW_MC_RULE_WORDS);
-	if (!rc)
-		rc = odi_switch_table_write(ODI_SW_TBL_ACL_ACTIONS, entry, act,
-					    ODI_SW_MC_ACTION_WORDS);
-	if (rc)
-		return rc;
-	odi_reg_write(ODI_SW_ACL_ACT_EN_OFF + 4U * entry, ODI_SW_ACL_ACT_EN_FWD);
-	return odi_switch_table_write(ODI_SW_TBL_ACL_PATTERN, entry, ones, ODI_SW_MC_RULE_WORDS);
+	odi_sw_acl_rule_init(&r, ODI_SW_MGMT_TEMPLATE, 1U << port);
+	odi_sw_acl_rule_slot(&r, 0U, vid, MGMT_VID_BITS);
+	r.act[1] = fwd;
+	odi_sw_acl_port_on(1U << port);
+	return odi_sw_acl_rule_put(entry, &r);
 }
 
 /* The VLAN row of the VID back to what the boot or the provisioning left
@@ -184,8 +130,8 @@ static void mgmt_clear(void)
 {
 	/* The UNI rule first: the frames it takes stop arriving before the
 	 * hooks stop recognising them. */
-	mgmt_rule_clear(ODI_SW_MGMT_ENTRY_UNI);
-	mgmt_rule_clear(ODI_SW_MGMT_ENTRY_PON);
+	odi_sw_acl_rule_clear(ODI_SW_MGMT_ENTRY_UNI);
+	odi_sw_acl_rule_clear(ODI_SW_MGMT_ENTRY_PON);
 	odi_sw_mgmt_vid = 0;
 	mgmt_row_release();
 }
@@ -204,10 +150,10 @@ static int mgmt_install(uint32_t vid)
 		return rc;
 	}
 	mgmt_template_set();
-	rc = mgmt_rule_set(ODI_SW_MGMT_ENTRY_PON, MGMT_PORT_PON, vid, MGMT_FWD_DROP);
+	rc = mgmt_rule_set(ODI_SW_MGMT_ENTRY_PON, MGMT_PORT_PON, vid, ODI_SW_ACL_FWD_REDIRECT);
 	if (!rc) {
 		odi_sw_mgmt_vid = vid;
-		rc = mgmt_rule_set(ODI_SW_MGMT_ENTRY_UNI, MGMT_PORT_UNI, vid, MGMT_FWD_TRAP);
+		rc = mgmt_rule_set(ODI_SW_MGMT_ENTRY_UNI, MGMT_PORT_UNI, vid, ODI_SW_ACL_FWD_TRAP);
 	}
 	if (rc) {
 		mgmt_clear();

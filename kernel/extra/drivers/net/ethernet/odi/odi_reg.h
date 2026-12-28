@@ -4,9 +4,8 @@
  * odi_reg.h -- the /dev/odi_sw ioctl ABI: switch-core register get/set,
  * per-port MIB counter get, the L2 lookup table (row readback, the
  * valid-row walk, L2 multicast add/delete), the snooping lease, the way
- * igmpd sends a taken report up, the ACL probes and the multicast group
- * counters. The replacement
- * for the register-only sockopts the stock kernel answers (RTK_OPT_
+ * igmpd sends a taken report up, and the multicast group counters. The
+ * replacement for the register-only sockopts the stock kernel answers (RTK_OPT_
  * REGISTER, RTK_OPT_ADDRESS_GET/SET, RTK_OPT_STAT_PORT),
  * plus RTK_OPT_TRANSCEIVER (DDM, ODI_SW_IOC_DDM_GET -- odi_ddm.c/odi_i2c.c
  * read it directly over the SoC I2C controller, no vendor call at all).
@@ -47,7 +46,6 @@
 
 #include "odi_ddm.h" /* ODI_DDM_BUF_LEN, for struct odi_sw_ddm below */
 #include "odi_switch_l2.h" /* struct odi_sw_l2_row / _mcast_req, below */
-#include "odi_switch_acl_probe.h" /* struct odi_sw_acl_probe, below */
 #include "odi_switch_mcast.h" /* struct odi_sw_mc_route / _send, below */
 #include "odi_switch_mc_count.h" /* struct odi_sw_mc_count, below */
 
@@ -141,19 +139,10 @@ struct odi_sw_mc_snoop {
  * multicast MAC of 60 bytes or more, or a flow no upstream row queues on.
  */
 
-/* ACL probes (odi_switch_acl_probe.h): the argument is struct
- * odi_sw_acl_probe itself, 72 bytes. SET and DEL are the hold of the open
- * file that made the first SET: its close removes every rule, and another
- * file gets EBUSY until then. GET is open to any file. EBUSY too for a SET
- * while the snooping lease is held, and for the lease while a rule is in.
- */
-
 /* Multicast group counters (odi_switch_mc_count.h): the argument is struct
  * odi_sw_mc_count itself, 64 bytes. SET and DEL are the hold of the open
- * file that made the first SET, like the probes: its close removes every
+ * file that made the first SET: its close removes every
  * rule, and another file gets EBUSY until then. GET is open to any file.
- * EBUSY too for a SET while an ACL probe is in, and for a probe while a
- * counter is.
  */
 
 #define ODI_SW_IOC_REG_GET	0xC0085301U	/* _IOWR('S', 1, struct odi_sw_reg) */
@@ -167,7 +156,7 @@ struct odi_sw_mc_snoop {
 #define ODI_SW_IOC_L2_MC_DEL	0xC01C5309U	/* _IOWR('S', 9, struct odi_sw_l2_mcast) */
 #define ODI_SW_IOC_L2_MODE	0x4008530AU	/* _IOR ('S', 10, struct odi_sw_l2_mode) */
 #define ODI_SW_IOC_MC_SNOOP	0x8008530BU	/* _IOW ('S', 11, struct odi_sw_mc_snoop) */
-#define ODI_SW_IOC_ACL_PROBE	0xC048530CU	/* _IOWR('S', 12, struct odi_sw_acl_probe) */
+/* Request 12 was a set of measuring rules (diag acl-probe); not reused. */
 #define ODI_SW_IOC_MC_ROUTE	0xC058530DU	/* _IOWR('S', 13, struct odi_sw_mc_route) */
 #define ODI_SW_IOC_MC_SEND	0x8608530EU	/* _IOW ('S', 14, struct odi_sw_mc_send) */
 #define ODI_SW_IOC_MC_COUNT	0xC040530FU	/* _IOWR('S', 15, struct odi_sw_mc_count) */

@@ -859,6 +859,33 @@ int main(void)
 		ok(vr.filter.ethertype == OMCI_ETHTYPE_REST, "or says it is for the rest of the untagged frames");
 	}
 
+	/* --------------------- the discard of every untagged frame (#669) --- */
+	{
+		/* As the OLT sent it: the VID and TPID of the tag that is not
+		 * there are not zero. */
+		static const uint8_t row[EVTOCD_ENTRY_LEN] = {
+			0xf8, 0, 0, 0, 0xf0, 0, 0x50, 0, 0xc0, 0x0f, 0, 0, 0, 0x0f, 0, 2 };
+
+		evtocd_decode(row, &t);
+		ok(evtocd_discards_untagged(&t) && !evtocd_discards_tagged(&t),
+		   "#669: the row discards every untagged frame");
+		build(e, 15, 4096, 0,  15, 4096, 0, 0,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(evtocd_discards_untagged(&t), "and so does one with no VID in the filter");
+		build(e, 15, 4096, 0,  15, 4096, 0, 2,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "one that names PPPoE does not");
+		build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  0, 100, 4);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "nor a row that adds a tag");
+		build(e, 15, 4096, 0,  14, 4096, 0, 0,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "nor the single-tag default discard");
+		build(e, 15, 4096, 0,  8, 4096, 0, 0,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "nor the discard of every tagged frame");
+	}
+
 	/* ----------------------------------------- an entry that discards --- */
 	{
 		struct evtocd_drop dr;

@@ -53,8 +53,8 @@ void odi_sw_l2_aging_set(uint32_t age_spd, uint32_t linkdown_ageout);
 
 /* cmd 30: the UNI PHY auto-negotiation registers through the indirect PHY
  * access. _get issues the read commands (each address twice); _set writes
- * the three values back. Their fields are not decoded, so the parameters
- * are named by PHY address.
+ * the three values back. The parameters are named by PHY address;
+ * odi_switch_port.c says which PHY registers they are believed to be.
  */
 void odi_sw_port_autoneg_get(void);
 void odi_sw_port_autoneg_set(uint32_t reg_a408, uint32_t reg_a412, uint32_t reg_a400);
@@ -352,7 +352,7 @@ void odi_sw_ponq_read(struct odi_sw_ponq_regs *r);
 /* cmd 25, downstream side (despite the name): the DS GEM port CAM row and
  * TRAFFIC_CFG of slot idx (odi_switch_gpon_ds_port_write()), the slot
  * record, and the AES bit when an Encrypted_Port-ID for the port came
- * before it. traffic_cfg: FLAGS, 3 for the OMCI/broadcast GEM port, 2 for
+ * before it. traffic_cfg: FLAGS, 3 for a multicast GEM port, 2 for
  * data. Returns 0, or -ETIMEDOUT when the CAM write did not complete; no
  * slot is recorded and no AES bit set then. A slot past
  * ODI_SWITCH_DS_SLOT_COUNT is written but not recorded, and logged as an
@@ -426,9 +426,10 @@ unsigned int odi_switch_gpon_aes_ports(uint16_t *out, unsigned int max);
  *
  * A VLAN table row (one word, by VID): 3..0 member ports, 7..4 the members
  * that send untagged, 8 FID/MSTI, 9 S-VLAN IVL/SVL, 10 IVL/SVL, 17..11
- * extension port mask. The stock default row words (for example 0x0003f8ff)
- * are not decoded beyond the member and untag nibbles our code uses; a later
- * chip of the family uses a different, wider layout.
+ * extension port mask. In that layout the stock default row word
+ * 0x0003f8ff is all four ports members and untagged, FID 0, both IVL/SVL
+ * bits 0 and all seven extension ports. A later chip of the family uses a
+ * different, wider layout.
  */
 struct odi_sw_cf_entry {
 	uint32_t idx;
@@ -490,6 +491,9 @@ struct odi_sw_vlan_override {
 #define ODI_SW_CF_CACT_ADD		1U
 #define ODI_SW_CF_CACT_DEL		2U
 #define ODI_SW_CF_CACT_TRANSPARENT	3U
+/* S-tag action values no row here writes, believed and not measured: 2 adds
+ * an S-tag with the second S-VLAN TPID, 5 one with the TPID the frame came
+ * with. */
 #define ODI_SW_CF_CSACT_NONE		0U
 #define ODI_SW_CF_CSACT_ADD		1U	/* TPID 0x88a8; replaces the S-tag of a frame that has one */
 #define ODI_SW_CF_CSACT_DEL		3U
@@ -498,7 +502,10 @@ struct odi_sw_vlan_override {
 #define ODI_SW_CF_TAG_SRC_ASSIGN	1U	/* the *_VID_ACT / *_PRI_ACT value */
 /* Upstream C-tag priority source (CPRI_ACT, 3 bits): 0 none, 1 the value in
  * C_PRI, 2 the first tag, 3 the second tag, 4 the internal priority, 5 the
- * DSCP map. Only 1 and 5 are written. */
+ * DSCP map. Only 1 and 5 are written. The VID source takes the same codes
+ * up to 3, and 4 is the internal VID. Downstream, both sources also have a
+ * value for a VLAN translation table. All but 1 and 5 are believed values,
+ * not measured, and no rule here relies on them. */
 #define ODI_SW_CF_TAG_SRC_DSCP		5U
 
 /* The last VLAN row the second pass of cmd 51 rewrites; 4095 keeps the
@@ -540,8 +547,6 @@ void odi_sw_cf_del(uint32_t idx, int is_us);
  * the default permit on for those ports first, never off. Returns 0 or the
  * table engine's error, with the entry left invalid. */
 int odi_sw_acl_drop_set(uint32_t entry, uint32_t ports, int vid, int pri);
-/* The rule stops matching, then goes. */
-void odi_sw_acl_drop_del(uint32_t entry);
 /* The three action words of one CF row written alone, the rule and the mask
  * left as they are (a downstream row's priority changed under it). */
 void odi_sw_cf_act_write(uint32_t idx, int is_us, const uint32_t act[3]);
@@ -549,6 +554,9 @@ void odi_sw_cf_act_write(uint32_t idx, int is_us, const uint32_t act[3]);
 /* Forget which rows were last written on the S-tag template: the rows
  * are gone, and so are the pattern bits that said so. */
 void odi_sw_cf_reset(void);
+
+/* The template bit of row idx (0..255) as CLASSIFY_PATTERN_SEL holds it. */
+uint32_t odi_sw_cf_row_template(uint32_t idx);
 
 /* The first row that is matched with the second rule layout, from
  * CLASSIFY_SETUP: 256 minus the count in bits 12:5, the count being rows

@@ -78,6 +78,14 @@ int evtocd_discards_tagged(const struct evtocd_entry *e)
 	       e->f_ethertype == EVTOCD_F_ET_DO_NOT_FILTER;
 }
 
+int evtocd_discards_untagged(const struct evtocd_entry *e)
+{
+	return e->remove_tags == EVTOCD_T_DISCARD_FRAME &&
+	       e->f_out_pri == EVTOCD_F_PRI_IGNORE_OTHER &&
+	       e->f_in_pri == EVTOCD_F_PRI_IGNORE_OTHER &&
+	       e->f_ethertype == EVTOCD_F_ET_DO_NOT_FILTER;
+}
+
 /* ------------------------------------------------ what an entry means ----- */
 
 /* The TPID a treatment word names.
@@ -705,7 +713,7 @@ const char *evtocd_drop(const struct evtocd_entry *e, uint16_t input_tpid,
 	if (e->f_out_pri != EVTOCD_F_PRI_IGNORE_OTHER)
 		return "a discard of two-tagged frames";
 	if (e->f_in_pri == EVTOCD_F_PRI_IGNORE_OTHER)
-		return "a discard of untagged frames, which the ACL cannot tell from VID 0";
+		return "a discard of untagged frames";
 	t.kind = 0;
 	if ((why = filter_tag(e->f_in_pri, e->f_in_vid, &t)) ||
 	    (why = filter_kind(e->f_in_tpid, input_tpid, tpid_kind(input_tpid), 0, &t.kind)))

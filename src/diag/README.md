@@ -6,7 +6,7 @@ and the switch through the interfaces our kernel provides, and nothing else:
 
 | interface | driver | used for |
 |---|---|---|
-| `/dev/odi_sw` ioctls | `odi_reg.c`, `odi_ddm.c`, `odi_switch_l2.c`, `odi_switch_acl_probe.c`, `odi_switch_mc_count.c` | register get/set, MIB counters, DDM, the L2 table, the ACL probes, the multicast group counters |
+| `/dev/odi_sw` ioctls | `odi_reg.c`, `odi_ddm.c`, `odi_switch_l2.c`, `odi_switch_mc_count.c` | register get/set, MIB counters, DDM, the L2 table, the multicast group counters |
 | `/proc/odi_gpon/status` | `odi_gpon.c` | ONU state, the LOS sample |
 | `/proc/odi_gpon/flows` | `odi_gpon.c` | the per-flow GEM counters |
 | odi_omci netlink, `OMCI_FLOWS_CMD` | `odi_omci.c`, `odi_switch_cmd.c` | GEM flows |
@@ -49,17 +49,6 @@ runs keep the stock syntax and output (see [the contract](#the-exporter-contract
     l2-table get index <index>        one L2 table row by number, valid or not, with raw words
     register get <address> <words>    read switch-core registers, four per line
     register set <address> <value>    write one switch-core register
-    acl-probe count <slot> port <port> proto <proto> count the IPv4 frames of a protocol entering port 0 (UNI) or 2 (PON)
-    acl-probe count <slot> port <port> group <group> <length> count the IPv4 frames to an address prefix entering port 0 or 2
-    acl-probe bytes <slot> port <port> proto <proto> the same, counting bytes
-    acl-probe bytes <slot> port <port> group <group> <length> the same, counting bytes
-    acl-probe mirror <slot> igmp      copy the IGMP entering the UNI to the CPU, and count it
-    acl-probe mirror <slot> igmp bytes the same, counting bytes
-    acl-probe trap <slot> igmp        take the IGMP entering the UNI to the CPU instead, and count it
-    acl-probe trap <slot> igmp bytes  the same, counting bytes
-    acl-probe show <slot>             one probe: its rule, what it counted, what reached the CPU
-    acl-probe delete <slot>           remove one probe
-    acl-probe delete all              remove every probe
     mc-count frames <slot> pon mac <high> <low> <length> count the frames to a MAC prefix entering the PON (high: octets 0-1, low: 2-5)
     mc-count frames <slot> uni mac <high> <low> <length> the same, entering the UNI
     mc-count bytes <slot> pon mac <high> <low> <length> the same, counting bytes, entering the PON
@@ -125,22 +114,6 @@ runs keep the stock syntax and output (see [the contract](#the-exporter-contract
   `00:00:00:00:00:1B ... valid no  raw 0x00002000 0x00000000 0x0000001b`.
   `docs/KERNEL.md` ("The L2 table") has the readout behind this.
 
-- `acl-probe` installs one of eight ACL rules (entries 88 to 95) that count
-  the IPv4 frames of a protocol, or to an address prefix (`<group>` in hex,
-  `0xefff4d01` for 239.255.77.1, and a prefix `<length>`), entering the UNI
-  (port 0) or the PON (port 2), in frames or in bytes; or that copy
-  (`mirror`) or take (`trap`) the IGMP entering the UNI to the CPU. Nothing
-  else can be sent to the CPU, and nothing from the PON. A counting rule
-  changes no frame's forwarding. The rules belong to the diag process that
-  installed the first of them and go when it exits, so install and read them
-  from one diag reading stdin; `show` works from any process. Each answer is
-  one line of `key=value` words: `counted` is what the rule counted since it
-  went in, `cpu` the frames the CPU received with the rule's receive
-  reason, `uni_igmp_other` the IGMP from the UNI that reached the CPU by
-  another reason (and `other_reason` the last one). `docs/SWITCH.md`,
-  "Multicast", has what they are for and `tools/mcast-probe/` the script
-  that runs them.
-
 - `mc-count` installs one of sixteen multicast group counters (ACL entries
   48 to 63), the rules igmpd meters its groups with: each counts, in frames
   or in bytes (the FCS included), the frames entering the PON or the UNI to
@@ -149,9 +122,10 @@ runs keep the stock syntax and output (see [the contract](#the-exporter-contract
   is 33:33:00:00:00:01 and `0x3333 0 16` every IPv6 multicast MAC) or to an
   IPv4 address prefix (`ipv4 <address> <length>`). A counter changes no
   frame's forwarding. Slots 2k and 2k+1 share a unit, so a pair is all
-  frames or all bytes. Held like the probes, by the diag that installed the
-  first, and the two exclude each other (while igmpd meters its groups
-  neither goes in). `counted` is what the rule counted since it went in,
+  frames or all bytes. The counters belong to the diag process that
+  installed the first of them and go when it exits, so install and read them
+  from one diag reading stdin; `show` works from any process. None goes in
+  while igmpd meters its groups. `counted` is what the rule counted since it went in,
   64 bits, folded by the kernel on every read. `tools/mcast-probe/count-proof.sh`
   is the script that runs them on a stick.
 
