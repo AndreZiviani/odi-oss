@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: when omcid is restarted during the 600 s watch and does not
+  resume, the ONU registers with the stored identity, and the trial then
+  stored the new one because that line was up. It now goes back, with reason
+  `omcid_restarted`. (`docs/TOOLS.md`)
+
 - Identity trial: the new identity is stored only while the line is up with it.
   A line that went down during the 600 s watch, a fibre pulled or an OLT that
   dropped the ONU, was stored all the same at the end or at `keep`. Now it

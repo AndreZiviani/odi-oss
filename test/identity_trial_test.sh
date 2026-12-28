@@ -77,7 +77,7 @@ exec "$@"
 EOF
 cat > "$T/bin/pidof" <<EOF
 #!/bin/sh
-[ -f "$T/no-omcid" ] || echo 4242
+[ -f "$T/no-omcid" ] || echo 1
 EOF
 chmod +x "$T/bin/"*
 

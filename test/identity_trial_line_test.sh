@@ -327,6 +327,44 @@ line $OLD
 back "the OLT drops the new identity during the watch" line_down
 t "the OLT drops the new identity: the line is up with the old one" "^ok O5 2$" "$(st revert_result) $(st after_onu) $(st after_services)"
 
+# ---- 6. omcid is restarted: in the middle of the registration, while the
+# line registers nobody
+fresh noreg
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_clock 1060
+omcid_kill
+omcid_start reprovision
+back "omcid restarted while it registers" no_answer
+
+# during the watch, without a resume: the driver has the stored identity, the
+# line is up with that one, and nothing of the trial is stored
+fresh any
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_phase watching
+omcid_kill
+omcid_start reprovision
+back "omcid restarted in the watch" omcid_restarted
+
+# with a resume the ONU never left the trial identity
+fresh any
+run try GPON_SN=$NEW > /dev/null
+until_phase watching
+omcid_kill
+omcid_start resumed
+kept "omcid resumed in the watch"
+
+# omcid is gone for a while when the trial is to go back: asked for again
+# until there is one to take it
+fresh noreg
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_clock 1060
+omcid_kill
+until_phase reverting
+until_clock $(( $(uptime_now) + 60 ))
+t "no omcid: still going back" "^reverting$" "$(st phase)"
+omcid_start reprovision
+back "no omcid for a while" no_answer
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

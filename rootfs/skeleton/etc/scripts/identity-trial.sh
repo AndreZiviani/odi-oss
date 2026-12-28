@@ -46,6 +46,9 @@
 #     It is given UP_S (60 s) to come back. What took it down, a fibre pulled
 #     or an OLT that changed its mind, cannot be told from here, and only an
 #     identity seen to work is stored;
+#   - omcid is restarted during the watch and does not resume: the driver is
+#     then given the stored identity (omci-respawn-reprovision.sh), so the
+#     line no longer says anything about the trial one;
 #   - someone says revert.
 #
 # After WATCH_S without any of that (or at keep), the values are written to
@@ -56,8 +59,8 @@
 #
 # A reboot during the trial undoes it: the RAM file is gone, and rcS and
 # omcid read the store, which still holds the identity before the trial. An
-# omcid respawn during the trial reads the RAM file and keeps the trial
-# values. The RAM file holds the values themselves (mode 0600, root only, on
+# omcid respawned during the watch that resumes keeps the ONU, and the trial,
+# as they are. The RAM file holds the values themselves (mode 0600, root only, on
 # a tmpfs); the state file and the log hold key names, never values.
 #
 # What the trial changed shows in status: before and after, the ONU state,
@@ -95,6 +98,7 @@ REQ=${REQ:-/var/run/identity-trial.req}
 LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
 GPON=${GPON:-/proc/odi_gpon/status}
+RESUME_DECISION=${RESUME_DECISION:-/var/run/omcid-resume-decision}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}
@@ -113,6 +117,7 @@ REVERT_WAIT_S=${REVERT_WAIT_S:-660}  # asking again for a revert omcid did not t
 WATCH_S=${WATCH_S:-600}   # after a good result, the MIB reset loop window
 POLL_S=${POLL_S:-5}       # how often the watch looks
 UP_S=${UP_S:-60}          # at the end, a line that is down may come back
+DECISION_S=${DECISION_S:-6}  # a new omcid says whether it resumed
 IO_S=${IO_S:-5}           # one flash or omcli call
 LOCK_S=${LOCK_S:-10}      # waiting for the lock
 
@@ -129,7 +134,7 @@ LOCK_OWNER=identity-trial.sh
 STATE_KEYS="phase keys watcher started trial_deadline outcome reason result
 	refusals revert_result before_onu before_services before_olt_resets
 	before_loop after_onu after_services after_olt_resets after_loop
-	event:ev event_uptime:ev_up message:ev_msg"
+	omcid event:ev event_uptime:ev_up message:ev_msg"
 case $0 in */*) TRIAL_LIB=${TRIAL_LIB:-${0%/*}/trial-lib.sh} ;; *) TRIAL_LIB=${TRIAL_LIB:-./trial-lib.sh} ;; esac
 # shellcheck source=rootfs/skeleton/etc/scripts/trial-lib.sh
 . "$TRIAL_LIB"
@@ -144,7 +149,7 @@ clear_after() {
 load() {
 	phase=steady keys='' watcher='' started='' trial_deadline=''
 	before_onu='' before_services='' before_olt_resets='' before_loop=''
-	ev='' ev_up='' ev_msg=''
+	omcid='' ev='' ev_up='' ev_msg=''
 	clear_after
 	state_load
 }
@@ -209,6 +214,23 @@ reload_read() {
 	rl_result=$(rl_get result) rl_refusals=$(rl_get refusals)
 }
 rl_get() { printf '%s\n' "$_rl" | sed -n "s/^$1=//p" | sed -n 1p; }
+
+# omcid_same: the ONU still runs the trial identity as far as omcid goes: the
+# omcid that registered it runs, or one that resumed from it. No omcid at all
+# is one being respawned, and the line is not up meanwhile.
+omcid_same() {
+	_p=$(pidof omcid 2>/dev/null)
+	[ -n "$_p" ] && [ -n "$omcid" ] && [ "$_p" != "$omcid" ] || return 0
+	# svc-omcid.sh moved the decision of the last one away before it started
+	# this one, which writes its own first thing.
+	_d=0
+	while [ ! -s "$RESUME_DECISION" ] && [ "$_d" -lt "$DECISION_S" ]; do
+		"$SLEEP" 1
+		_d=$((_d + 1))
+	done
+	[ "$(cat "$RESUME_DECISION" 2>/dev/null)" = resumed ] || return 1
+	omcid=$_p
+}
 
 # ---- the trial
 
@@ -436,6 +458,7 @@ finish_keep() {
 		"$SLEEP" "$POLL_S"
 		_t=$((_t + POLL_S))
 	done
+	omcid_same || { finish_revert omcid_restarted; return; }
 	lock_end
 	load
 	# A revert asked for up to here wins; from here on ask refuses it.
@@ -528,7 +551,7 @@ watch() {
 	fi
 	lock_end
 	load
-	result=$rl_result refusals=$rl_refusals
+	result=$rl_result refusals=$rl_refusals omcid=${rl_id%%.*}
 	save
 	unlock
 	res=$result
@@ -572,6 +595,7 @@ watch() {
 		revert) finish_revert asked; return ;;
 		keep)   break ;;
 		esac
+		omcid_same || { finish_revert omcid_restarted; return; }
 		look
 		if [ "$look_loop" = yes ] && [ "$before_loop" = no ]; then
 			finish_revert mib_reset_loop
@@ -672,7 +696,7 @@ keep)   ask keep ;;
 revert) ask revert ;;
 status) status ;;
 _watch) shift; watch "$@" ;;
-_keep)  finish_keep ;;
+_keep)  load; finish_keep ;;
 _revert) finish_revert asked ;;
 *)      echo "usage: $0 try [--confirm] KEY=VALUE...|keep|revert|status" >&2; exit 1 ;;
 esac
