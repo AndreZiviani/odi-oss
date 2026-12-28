@@ -21,12 +21,13 @@
 #                                   after refused ones (docs/TOOLS.md,
 #                                   "Re-registrations are counted")
 #     identity-trial.sh keep        end the watch now and store the values;
-#                                   only once the ONU is back in O5 with
-#                                   services
+#                                   only while the ONU is in O5 with services
 #     identity-trial.sh revert      end the trial now, back to the stored
 #                                   identity
-#     identity-trial.sh status      the state as key=value lines, with the
-#                                   before and after summary
+#     identity-trial.sh status      the state as key=value lines, for a page:
+#                                   the phase and the seconds left, the
+#                                   outcome and why, the before and after
+#                                   summary. Key names, never values
 #
 # The trial goes back (the RAM file removed, apply.sh omci --revert, so the
 # re-registration guard lets it through and does not count it) when:
@@ -34,39 +35,56 @@
 #   - the re-registration does not end with the ONU in O5 and services:
 #     result refused (the OLT deactivated the ONU three times, or disabled
 #     it), timeout (no O5 within the 150 s omcid waits), no_services,
-#     sn_not_applied, pw_not_applied or failed. no_light (still dark at
-#     the 600 s cap) is not among them in practice: the watcher gives
-#     apply.sh only APPLY_S (170 s), so on a dark line it sees the reload
-#     still running and its revert is refused until omcid is done (the
-#     trial then ends as revert_failed);
+#     sn_not_applied, pw_not_applied, failed, or no_light (still dark when
+#     omcid gives up, 600 s after the activation: its wait does not run
+#     while there is no light);
 #   - within WATCH_S (600 s, the MIB reset loop window) of a good result, a
 #     MIB reset loop starts on a line that had none before the trial
 #     (omcli state, "mib resets");
+#   - the line is not up, O5 with services, when the values would be stored:
+#     at the end of WATCH_S, at a keep, or when omcid already ran the values.
+#     It is given UP_S (60 s) to come back. What took it down, a fibre pulled
+#     or an OLT that changed its mind, cannot be told from here, and only an
+#     identity seen to work is stored;
+#   - the store no longer holds the identity from before the trial when the
+#     values would be stored: someone saved or restored another one
+#     meanwhile, and that is the one the owner asked for last;
+#   - omcid is restarted during the watch and does not resume: the driver is
+#     then given the stored identity (omci-respawn-reprovision.sh), so the
+#     line no longer says anything about the trial one;
 #   - someone says revert.
 #
 # After WATCH_S without any of that (or at keep), the values are written to
-# the store with flash set and the RAM file removed: omcid then reads from
+# the store with one flash set and the RAM file removed: omcid then reads from
 # the store what it already runs, and nothing is re-registered. LOID and
 # LOID_PASSWD go to LOID_OLD and LOID_PASSWD_OLD as well, where the store
 # has them, so the LOID rule of docs/SETTINGS.md answers the new values.
 #
 # A reboot during the trial undoes it: the RAM file is gone, and rcS and
-# omcid read the store, which still holds the identity before the trial. An
-# omcid respawn during the trial reads the RAM file and keeps the trial
-# values. The RAM file holds the values themselves (mode 0600, root only, on
+# omcid read the store, which still holds the identity before the trial. A
+# copy of that, $BEFORE, is kept beside the RAM file for the comparison. An
+# omcid respawned during the watch that resumes keeps the ONU, and the trial,
+# as they are. The RAM file holds the values themselves (mode 0600, root only, on
 # a tmpfs); the state file and the log hold key names, never values.
 #
 # What the trial changed shows in status: before and after, the ONU state,
 # the services, the MIB resets from the OLT and whether they were a loop,
 # and after it the reload result and the deactivations omcid counted.
 #
+# Going back is judged by what omcid did, not by whether the line came up:
+# once omcid gave the driver the stored identity the trial is reverted, also
+# on a line that is dark or that no identity brings up (revert_result says
+# how that registration went). omcid takes no reload while it runs one, and
+# none while it is being respawned, so the revert is asked for again until
+# it is taken, for REVERT_WAIT_S at most.
+#
 # A revert asked for during the first apply is handed to the watcher, which
-# takes it once apply.sh omci has returned (at most APPLY_S). A reload still
-# running then, on a dark line up to the 600 s dark cap of omcid, refuses
-# the revert: apply.sh omci does not signal omcid while it applies, so the
-# trial ends as revert_failed and identity-trial.sh revert is run again.
-# Every wait is bounded; every state change is one rename of the state file,
-# under a flock.
+# takes it once apply.sh omci has returned (at most APPLY_S, on a dark line).
+# keep and revert always return at once: with no watcher left (it was killed,
+# or the revert failed) they start one for the end of the trial. A new trial
+# starts only from steady, never over one that did not end.
+# Every wait is bounded, on the uptime and never on the wall clock; every
+# state change is one rename of the state file, under a flock.
 set -u
 
 # confd starts its children with no environment; export a PATH so that
@@ -80,18 +98,31 @@ OMCLI=${OMCLI:-omcli}
 SELF=${SELF:-/etc/scripts/identity-trial.sh}
 STATE=${STATE:-/var/run/identity-trial}
 TRIAL=${TRIAL:-/var/run/identity-trial.conf}
+BEFORE=${BEFORE:-$TRIAL.before}
 REQ=${REQ:-/var/run/identity-trial.req}
 LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
+GPON=${GPON:-/proc/odi_gpon/status}
+RESUME_DECISION=${RESUME_DECISION:-/var/run/omcid-resume-decision}
+SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}
 LOG=${LOG:-/var/log/services.log}
 SLEEP=${SLEEP:-sleep}
 TIMEOUT=${TIMEOUT:-timeout}
 
-APPLY_S=${APPLY_S:-170}   # apply.sh omci: omcid waits 150 s for O5, plus the hold
+# apply.sh omci, the trial: omcid holds the ONU down for 3 s and then waits
+# 150 s for O5, or up to 600 s in the dark (reload.c, RL_DARK_CAP_X). A bound
+# under that sees a reload that still runs, and no revert is taken then.
+APPLY_S=${APPLY_S:-620}
+# apply.sh omci --revert: the plain wait. Past it the line is dark, and the
+# stored identity is in the driver already.
+REVERT_S=${REVERT_S:-170}
+REVERT_WAIT_S=${REVERT_WAIT_S:-660}  # asking again for a revert omcid did not take
 WATCH_S=${WATCH_S:-600}   # after a good result, the MIB reset loop window
 POLL_S=${POLL_S:-5}       # how often the watch looks
+UP_S=${UP_S:-60}          # at the end, a line that is down may come back
+DECISION_S=${DECISION_S:-6}  # a new omcid says whether it resumed
 IO_S=${IO_S:-5}           # one flash or omcli call
 LOCK_S=${LOCK_S:-10}      # waiting for the lock
 
@@ -100,93 +131,53 @@ KEYS="GPON_SN GPON_PLOAM_PASSWD LOID LOID_PASSWD"
 say() { echo "identity-trial: $*"; }
 die() { echo "identity-trial: $*" >&2; exit 1; }
 
-uptime_s() { cut -d. -f1 "$UPTIME" 2>/dev/null; }
+# ---- the state file, the lock, the event line and spawn (trial-lib.sh). The
+# phase is steady, applying, watching, storing (keep writes the store),
+# reverting or revert_failed; key names only.
+TAG=identity-trial
+LOCK_OWNER=identity-trial.sh
+STATE_KEYS="phase keys watcher started trial_deadline outcome reason result
+	refusals revert_result before_onu before_services before_olt_resets
+	before_loop after_onu after_services after_olt_resets after_loop
+	omcid event:ev event_uptime:ev_up message:ev_msg"
+case $0 in */*) TRIAL_LIB=${TRIAL_LIB:-${0%/*}/trial-lib.sh} ;; *) TRIAL_LIB=${TRIAL_LIB:-./trial-lib.sh} ;; esac
+# shellcheck source=rootfs/skeleton/etc/scripts/trial-lib.sh
+. "$TRIAL_LIB"
 
-# event NAME TEXT: one line to the kernel log (dmesg, the ramlog, and syslog
-# through klogd), at notice, and to stdout. Key names only.
-event() {
-	name=$1
-	shift
-	line="event=$name keys=${keys:-} $*"
-	printf '<5>identity-trial: %s\n' "$line" 2>/dev/null >> "$KMSG"
-	say "$line"
-}
-
-# ---- the state file: phase (steady, applying, watching), the keys, the
-# outcome, and the summary before and after.
+event_fields() { echo "keys=${keys:-}"; }
 
 clear_after() {
-	outcome='' reason='' result='' refusals=''
+	outcome='' reason='' result='' refusals='' revert_result=''
 	after_onu='' after_services='' after_olt_resets='' after_loop=''
 }
 
 load() {
-	phase=steady keys='' watcher='' started=''
+	phase=steady keys='' watcher='' started='' trial_deadline=''
 	before_onu='' before_services='' before_olt_resets='' before_loop=''
+	omcid='' ev='' ev_up='' ev_msg=''
 	clear_after
-	[ -f "$STATE" ] || return 0
-	while IFS='=' read -r k v; do
-		case $k in
-		phase) phase=$v ;;
-		keys) keys=$v ;;
-		watcher) watcher=$v ;;
-		started) started=$v ;;
-		outcome) outcome=$v ;;
-		reason) reason=$v ;;
-		result) result=$v ;;
-		refusals) refusals=$v ;;
-		before_onu) before_onu=$v ;;
-		before_services) before_services=$v ;;
-		before_olt_resets) before_olt_resets=$v ;;
-		before_loop) before_loop=$v ;;
-		after_onu) after_onu=$v ;;
-		after_services) after_services=$v ;;
-		after_olt_resets) after_olt_resets=$v ;;
-		after_loop) after_loop=$v ;;
-		esac
-	done < "$STATE"
+	state_load
 }
+save() { state_save; }
 
-print_state() {
-	echo "phase=$phase"
-	echo "keys=$keys"
-	echo "watcher=$watcher"
-	echo "started=$started"
-	echo "outcome=$outcome"
-	echo "reason=$reason"
-	echo "result=$result"
-	echo "refusals=$refusals"
-	echo "before_onu=$before_onu"
-	echo "before_services=$before_services"
-	echo "before_olt_resets=$before_olt_resets"
-	echo "before_loop=$before_loop"
-	echo "after_onu=$after_onu"
-	echo "after_services=$after_services"
-	echo "after_olt_resets=$after_olt_resets"
-	echo "after_loop=$after_loop"
-}
-
-save() {
-	print_state > "$STATE.new.$$" ||
-		{ rm -f "$STATE.new.$$"; say "could not write $STATE" >&2; return 1; }
-	mv "$STATE.new.$$" "$STATE" 2>/dev/null ||
-		{ rm -f "$STATE.new.$$"; say "could not install $STATE" >&2; return 1; }
-}
-
-# ---- the lock: one state change at a time, a flock on fd 9 of LOCKFILE,
-# which is never removed, as in trial-lib.sh.
-
-lock() {
-	( : >> "$LOCKFILE" ) 2>/dev/null || die "cannot make the lock $LOCKFILE"
-	exec 9>>"$LOCKFILE"
-	i=0
-	while ! flock -n 9; do
-		[ "$i" -lt "$LOCK_S" ] || die "busy: another identity-trial.sh holds $LOCKFILE"
+# lock_end: the lock for the process that ends the trial, which cannot give up
+# after LOCK_S as lock does: nothing comes after it, and the stick would stay
+# on a trial identity. Every holder is bounded, and a dead one holds nothing;
+# past 30 tries it goes on without the lock, since going back matters more.
+lock_end() {
+	_n=0
+	until lock_try; do
+		_n=$((_n + 1))
+		[ "$_n" -lt 30 ] || { say "no lock ($LOCKFILE), ending the trial without it" >&2; return 0; }
 		"$SLEEP" 1
-		i=$((i + 1))
 	done
 }
-unlock() { flock -u 9; exec 9>&-; }
+
+# deadline SECONDS: the uptime this phase ends at, for the seconds left.
+deadline() {
+	trial_deadline=$(uptime_s)
+	[ -z "$trial_deadline" ] || trial_deadline=$((trial_deadline + $1))
+}
 
 # ---- what the line looks like, from omcid
 
@@ -200,20 +191,65 @@ look() {
 	look_loop=$(echo "$_st" | sed -n 's/^mib resets : .* loop \([a-z]*\) .*/\1/p' | sed -n 1p)
 	look_services=$("$TIMEOUT" "$IO_S" "$OMCLI" conn 2>/dev/null | grep -c '^SERVID')
 }
+line_up() { look; [ "$look_onu" = O5 ] && [ "${look_services:-0}" -gt 0 ]; }
 look_before() {
 	look
 	before_onu=$look_onu before_services=$look_services
 	before_olt_resets=$look_olt before_loop=$look_loop
 }
-look_after() {
-	look
+look_after() {   # after a look
 	after_onu=$look_onu after_services=$look_services
 	after_olt_resets=$look_olt after_loop=$look_loop
 }
 
-status_get() { sed -n "s/^$1=//p" "$RELOAD_STATUS" 2>/dev/null | sed -n 1p; }
+# light: yes, no or unknown, from the downstream LOS bit of the driver.
+light() {
+	case $("$TIMEOUT" "$IO_S" cat "$GPON" 2>/dev/null | sed -n 's/^last_los_ms [0-9]* state \([01]\)$/\1/p' | sed -n 1p) in
+	0) echo yes ;;
+	1) echo no ;;
+	*) echo unknown ;;
+	esac
+}
+
+# reload_read: the reload status of omcid, in one read (omcid replaces the
+# file by rename), into rl_id, rl_state, rl_changed, rl_result, rl_refusals.
+reload_read() {
+	_rl=$(cat "$RELOAD_STATUS" 2>/dev/null)
+	rl_id=$(rl_get id) rl_state=$(rl_get state) rl_changed=$(rl_get changed)
+	rl_result=$(rl_get result) rl_refusals=$(rl_get refusals)
+}
+rl_get() { printf '%s\n' "$_rl" | sed -n "s/^$1=//p" | sed -n 1p; }
+
+# omcid_same: the ONU still runs the trial identity as far as omcid goes: the
+# omcid that registered it runs, or one that resumed from it. No omcid at all
+# is one being respawned, and the line is not up meanwhile.
+omcid_same() {
+	_p=$(pidof omcid 2>/dev/null)
+	[ -n "$_p" ] && [ -n "$omcid" ] && [ "$_p" != "$omcid" ] || return 0
+	# svc-omcid.sh moved the decision of the last one away before it started
+	# this one, which writes its own first thing.
+	_d=0
+	while [ ! -s "$RESUME_DECISION" ] && [ "$_d" -lt "$DECISION_S" ]; do
+		"$SLEEP" 1
+		_d=$((_d + 1))
+	done
+	[ "$(cat "$RESUME_DECISION" 2>/dev/null)" = resumed ] || return 1
+	omcid=$_p
+}
 
 # ---- the trial
+
+# stored: the identity the store holds now, a line for each key: KEY=value, or
+# KEY alone when the store has no such key. The two OLD keys count: they
+# decide which LOID is answered (docs/SETTINGS.md).
+stored() {
+	for _k in $KEYS LOID_OLD LOID_PASSWD_OLD; do
+		_v=$(store_line "$_k")
+		printf '%s\n' "${_v:-$_k}"
+	done
+}
+# store_same: the store holds what it held when the trial started.
+store_same() { [ "$(stored)" = "$(cat "$BEFORE" 2>/dev/null)" ]; }
 
 # watcher_alive: the background watcher of this trial still runs.
 watcher_alive() { [ -n "$watcher" ] && kill -0 "$watcher" 2>/dev/null; }
@@ -275,28 +311,58 @@ try() {
 		fi
 	done
 
+	[ ! -f "$SAFE_FLAG" ] || die "this is a safe-mode boot, with the fibre side off: reboot first"
 	lock
 	load
-	if [ "$phase" != steady ] && watcher_alive; then
+	if [ "$phase" != steady ]; then
 		unlock
+		watcher_alive || die "the last trial did not end ($phase, keys $keys); identity-trial.sh revert first"
 		die "a trial is already running ($phase, keys $keys); keep or revert it first"
+	fi
+	if [ -z "$(pidof omcid 2>/dev/null)" ]; then
+		unlock
+		die "no omcid is running, so nothing can be tried; init starts it again unless it is turned off"
+	fi
+	# omcid takes one reload at a time; on a dark line one runs for up to
+	# 600 s, the one of the last revert included.
+	reload_read
+	if [ "$rl_state" = running ] && kill -0 "${rl_id%%.*}" 2>/dev/null; then
+		unlock
+		die "omcid still applies the last change (on a line without light for up to 10 minutes); nothing was tried. Try again once it is done"
 	fi
 	keys=
 	for a in "$@"; do
 		case " $keys " in *" ${a%%=*} "*) ;; *) keys="${keys:+$keys,}${a%%=*}" ;; esac
 	done
+	( umask 077; stored > "$BEFORE.new.$$" ) && put_in_place "$BEFORE" ||
+		{ rm -f "$BEFORE.new.$$"; unlock; die "could not write $BEFORE, nothing was tried"; }
+	for a in "$@"; do
+		grep -q "^${a%%=*}=" "$BEFORE" && continue
+		rm -f "$BEFORE"
+		unlock
+		die "the config store has no ${a%%=*} or cannot be read, so the value could not be stored later; nothing was tried"
+	done
 	look_before
 	clear_after
 	started=$(uptime_s)
-	# The values: RAM only, readable by root alone.
-	( umask 077; for a in "$@"; do printf '%s\n' "$a"; done > "$TRIAL.new.$$" ) &&
-		mv "$TRIAL.new.$$" "$TRIAL" ||
-		{ rm -f "$TRIAL.new.$$"; unlock; die "could not write $TRIAL"; }
 	rm -f "$REQ"
 	phase=applying
+	deadline "$APPLY_S"
 	watcher=
-	save
-	setsid sh "$SELF" _watch $confirm < /dev/null >> "$LOG" 2>&1 9>&- &
+	# The state before the values: a trial cut short here is seen, and
+	# reverted, from status.
+	save || { rm -f "$BEFORE"; unlock; die "nothing was tried"; }
+	# The values: RAM only, readable by root alone.
+	( umask 077; for a in "$@"; do printf '%s\n' "$a"; done > "$TRIAL.new.$$" ) &&
+		mv "$TRIAL.new.$$" "$TRIAL" || {
+		rm -f "$TRIAL.new.$$" "$BEFORE"
+		phase=steady trial_deadline=''
+		save
+		unlock
+		die "could not write $TRIAL, nothing was tried"
+	}
+	# shellcheck disable=SC2086 # empty or --confirm
+	spawn _watch $confirm
 	watcher=$!
 	event identity_trial "state=start before_onu=$before_onu before_services=$before_services"
 	save
@@ -304,154 +370,242 @@ try() {
 	say "omcid re-registers with the new values now; the line drops for a while. identity-trial.sh status shows the outcome"
 }
 
+# restore_identity: the stored identity into omcid and the driver, with the RAM
+# file already gone. Judged by the reload omcid ran, whose result goes to
+# revert_result: once the values are in the driver the identity is back,
+# whether or not the line came up with it. Fails when omcid says the driver
+# kept a trial value, when three reloads did not run on the stored values
+# (failed, held, unreadable), or when none was taken within REVERT_WAIT_S.
+restore_identity() {
+	reload_read
+	_seen=$rl_id _tries=0 _t=0
+	while :; do
+		"$APPLY" omci --revert "$REVERT_S"
+		reload_read
+		if [ -n "$rl_id" ] && [ "$rl_id" != "$_seen" ]; then
+			case $rl_state:$rl_result in
+			# Past REVERT_S and still waiting for light.
+			running:activated) revert_result=activated; return 0 ;;
+			running:*) ;;
+			*:ok|*:no_services|*:timeout|*:refused|*:no_light|*:no_serial)
+				revert_result=$rl_result
+				return 0 ;;
+			*:sn_not_applied|*:pw_not_applied)
+				revert_result=$rl_result
+				return 1 ;;
+			*)
+				_seen=$rl_id revert_result=$rl_result
+				_tries=$((_tries + 1))
+				[ "$_tries" -lt 3 ] || return 1 ;;
+			esac
+		fi
+		[ "$_t" -lt "$REVERT_WAIT_S" ] || return 1
+		"$SLEEP" "$POLL_S"
+		_t=$((_t + POLL_S))
+	done
+}
+
 # finish_revert REASON: back to the store. The RAM file goes first, so the
 # reload finds the stored identity; --revert, so the guard lets it through.
-# A reload that fails leaves phase and outcome at revert_failed, not steady:
-# omcid may still run the trial values, and identity-trial.sh revert tries
-# again (no watcher runs any more, so ask() calls this directly).
+# One that could not be done leaves phase and outcome at revert_failed, not
+# steady: omcid may still run the trial values, and identity-trial.sh revert
+# tries again.
 finish_revert() {
-	reason=$1
-	rm -f "$TRIAL"
+	lock_end
+	load
+	phase=reverting trial_deadline='' outcome='' reason=$1 revert_result=''
+	rm -f "$TRIAL" "$BEFORE" "$REQ"
 	event identity_trial "state=revert reason=$reason"
+	save
+	unlock
 	reverted=yes
-	"$APPLY" omci --revert "$APPLY_S" || reverted=no
-	_reason=$reason
-	lock
+	restore_identity || reverted=no
+	_rr=$revert_result
+	look
+	lock_end
 	load
 	look_after
-	reason=$_reason
+	revert_result=$_rr
 	if [ "$reverted" = no ]; then
-		phase=revert_failed
+		phase=revert_failed trial_deadline=''
 		outcome=revert_failed
-		event identity_trial "state=revert_failed reason=$reason after_onu=$after_onu after_services=$after_services"
+		event identity_trial "state=revert_failed reason=$reason revert_result=$revert_result after_onu=$after_onu after_services=$after_services"
 		save
 		unlock
 		say "the revert did not end well (apply.sh output above, /var/log/omcid.log): omcid may still run the trial values. identity-trial.sh revert tries again" >&2
 		return 1
 	fi
-	phase=steady
+	phase=steady trial_deadline=''
 	outcome=reverted
-	event identity_trial "state=reverted reason=$reason after_onu=$after_onu after_services=$after_services"
+	event identity_trial "state=reverted reason=$reason revert_result=$revert_result after_onu=$after_onu after_services=$after_services"
 	save
 	unlock
 }
 
-# store_put KEY VALUE: one flash set, bounded.
-store_put() {
-	"$TIMEOUT" "$IO_S" "$FLASH" set "$1" "$2" > /dev/null 2>&1
+# store_line KEY: KEY=value as the store holds it, or nothing.
+store_line() {
+	"$TIMEOUT" "$IO_S" "$FLASH" get "$1" 2>/dev/null | sed -n "/^$1=/p" | sed -n 1p
 }
-store_has() {
-	"$TIMEOUT" "$IO_S" "$FLASH" get "$1" 2>/dev/null | grep -q "^$1="
+# store_set LINES: the KEY=value lines into the store, all in one flash set,
+# which checks every one of them before it writes. What it refuses, and why,
+# goes to the log: key names, no values.
+store_set() {
+	_lines=$1
+	set --
+	while IFS= read -r a; do
+		case $a in *=*) set -- "$@" "${a%%=*}" "${a#*=}" ;; esac
+	done <<EOF_LINES
+$_lines
+EOF_LINES
+	[ $# -eq 0 ] || "$TIMEOUT" "$IO_S" "$FLASH" set "$@" > /dev/null
 }
+# store_new: the keys whose value is not the one from before the trial.
+store_new() { stored | grep -vxF -f "$BEFORE" | sed 's/=.*//' | tr '\n' ',' | sed 's/,$//'; }
+# store_back: the identity from before the trial into the store, the keys that
+# differ alone. flash set takes all of them or none, and refuses an entity such
+# as &amp; in a value the stock firmware wrote: one in a key that still holds it
+# is no reason to leave the others.
+store_back() { store_set "$(stored | grep -vxF -f - "$BEFORE")" || store_same; }
 
-# store_swap KEY VALUE: VALUE into the store, and what to go back to into
-# $UNDO: KEY=OLD, or KEY alone when the store had no value for KEY (flash set
-# cannot clear a key, so that one cannot go back). Fails, and records
-# nothing, when the store refuses VALUE.
-store_swap() {
-	if store_has "$1"; then
-		_undo="$1=$("$TIMEOUT" "$IO_S" "$FLASH" get "$1" 2>/dev/null | sed -n "s/^$1=//p" | sed -n 1p)"
-	else
-		_undo=$1
-	fi
-	store_put "$1" "$2" || return 1
-	printf '%s\n' "$_undo" >> "$UNDO"
-}
-
-# finish_keep: the values into the store, then the RAM file away. A key the
-# store refuses stops the writes, and the keys already written go back to
-# their stored values: the store holds the identity before the trial or the
-# new one, never a mix of the two that the next boot would register with.
-# The RAM file stays, so omcid keeps answering what the OLT took, and says
-# so: the next reboot reads the store. A key that cannot go back is named
-# (outcome store_mixed).
-finish_keep() {
-	bad='' mixed=''
-	UNDO=$TRIAL.undo
-	( umask 077; : > "$UNDO" ) || bad=" $UNDO"
-	while [ -z "$bad" ] && IFS= read -r a; do
-		k=${a%%=*} v=${a#*=}
-		store_swap "$k" "$v" || { bad=" $k"; break; }
-		case $k in
-		LOID|LOID_PASSWD)
-			if store_has "${k}_OLD"; then
-				store_swap "${k}_OLD" "$v" || { bad=" ${k}_OLD"; break; }
-			fi ;;
-		esac
+# sets_make: what the store has to change, a line for each key, from the RAM
+# file and $BEFORE: LOID_OLD and LOID_PASSWD_OLD follow their key where the
+# store has them, and a value the store has already costs no write. Held in
+# sets and not in a file, which a full /var would cut short: a key missing
+# there would not be stored, and the trial would still read as kept.
+sets_make() {
+	while IFS= read -r a; do
+		for k in "${a%%=*}" "${a%%=*}_OLD"; do
+			grep -q "^$k=" "$BEFORE" || continue
+			grep -qxF -e "$k=${a#*=}" "$BEFORE" || printf '%s\n' "$k=${a#*=}"
+		done
 	done < "$TRIAL"
-	if [ -n "$bad" ]; then
-		while IFS= read -r a; do
-			case $a in
-			*=*) store_put "${a%%=*}" "${a#*=}" || mixed="$mixed ${a%%=*}" ;;
-			*) mixed="$mixed ${a%%=*}" ;;
-			esac
-		done < "$UNDO"
+}
+
+# undo_partial: a watcher killed while it stored may have left the new values
+# there, or its flash set still at it, which the writer lock waits for. The
+# phase stays storing until the old ones are back: revert tries again.
+undo_partial() {
+	[ "$phase" = storing ] && [ -f "$BEFORE" ] || return 0
+	store_back && return 0
+	lock_end
+	load
+	event identity_trial "state=store_mixed new=$(store_new)"
+	save
+	unlock
+	return 1
+}
+
+# finish_keep: the values into the store, then the RAM file away, once the line
+# is up with them; one that stays down for UP_S goes back instead. A flash set
+# that fails leaves the store as it was, but for one case: the serial number
+# and the passwords are in two files, and the second rename can fail after the
+# first. The values from before are put back then, and if that fails too the
+# keys that hold a new value are named (outcome store_mixed). The RAM file
+# stays after a failure, so omcid keeps answering what the OLT took: the next
+# reboot reads the store.
+finish_keep() {
+	_t=0
+	until line_up; do
+		[ "$(take_req)" != revert ] || { finish_revert asked; return; }
+		if [ "$_t" -ge "$UP_S" ]; then
+			if [ "$(light)" = no ]; then finish_revert no_light; else finish_revert line_down; fi
+			return
+		fi
+		"$SLEEP" "$POLL_S"
+		_t=$((_t + POLL_S))
+	done
+	omcid_same || { finish_revert omcid_restarted; return; }
+	lock_end
+	load
+	# A revert asked for up to here wins; from here on ask refuses it.
+	if [ "$(take_req)" = revert ]; then
+		unlock
+		finish_revert asked
+		return
 	fi
-	rm -f "$UNDO"
-	lock
+	phase=storing trial_deadline=''
+	save
+	unlock
+	# A second look, since one flash get that timed out reads as a change.
+	store_same || store_same || { finish_revert store_changed; return; }
+	kept=no mixed=''
+	sets=$(sets_make) && store_set "$sets" && kept=yes
+	# One cut off by the bound may have written, and goes back the same way.
+	[ "$kept" = yes ] || store_same || store_back || mixed=$(store_new)
+	look
+	lock_end
 	load
 	look_after
-	phase=steady
-	if [ -n "$mixed" ]; then
-		outcome=store_mixed
-		event identity_trial "state=store_mixed failed=$(echo $bad | tr ' ' ',') new=$(echo $mixed | tr ' ' ',')"
+	phase=steady trial_deadline=''
+	if [ "$kept" = no ]; then
+		if [ -n "$mixed" ]; then
+			outcome=store_mixed
+			event identity_trial "state=store_mixed new=$mixed"
+			say "the OLT took the new identity but the store refused a part of it, and $mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot" >&2
+		else
+			outcome=store_failed
+			event identity_trial "state=store_failed"
+			say "the OLT took the new identity but the store refused it: the store keeps the identity before the trial, and omcid keeps the trial values until a reboot, which reads the store. Set them by hand" >&2
+		fi
 		save
+		rm -f "$BEFORE"
 		unlock
-		say "the OLT took the new identity but the store refused$bad, and$mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot" >&2
-		return 1
-	fi
-	if [ -n "$bad" ]; then
-		outcome=store_failed
-		event identity_trial "state=store_failed failed=$(echo $bad | tr ' ' ',')"
-		save
-		unlock
-		say "the OLT took the new identity but the store refused$bad: the store keeps the identity before the trial, and omcid keeps the trial values until a reboot, which reads the store. Set them by hand" >&2
 		return 1
 	fi
 	rm -f "$TRIAL"
 	outcome=kept
 	event identity_trial "state=kept after_onu=$after_onu after_services=$after_services"
 	save
+	rm -f "$BEFORE"
 	unlock
 }
 
-# take_req: a keep or revert asked for during the watch, or nothing.
+# seconds_left: until the deadline of this phase, 0 past it, empty with none.
+seconds_left() {
+	_up=$(uptime_s)
+	[ -n "$trial_deadline" ] && [ -n "$_up" ] || return 0
+	_left=$((trial_deadline - _up))
+	[ "$_left" -gt 0 ] || _left=0
+	echo "$_left"
+}
+
+# take_req: a keep or revert asked for during the watch, or nothing. Moved
+# aside before it is read, so one asked for in between is not lost.
 take_req() {
-	r=$(cat "$REQ" 2>/dev/null)
-	rm -f "$REQ"
-	echo "$r"
+	mv "$REQ" "$REQ.taken" 2>/dev/null || return 0
+	cat "$REQ.taken" 2>/dev/null
+	rm -f "$REQ.taken"
 }
 
 # _watch [--confirm]: the background half. Applies, judges, watches, ends.
 watch() {
-	before=$(status_get id)
+	reload_read
+	before=$rl_id
 	"$APPLY" omci ${1:+"$1"} "$APPLY_S"
-	lock
-	load
-	unlock
-	# apply.sh reports one reload; make sure it is a new one.
-	if [ "$(status_get id)" = "$before" ]; then
+	reload_read
+	# apply.sh reports one reload: it has to be a new one, and done. None is
+	# there when omcid was not running, was busy, or died on the way.
+	if [ -z "$rl_id" ] || [ "$rl_id" = "$before" ] || [ "$rl_state" != "done" ]; then
 		finish_revert no_answer
 		return
 	fi
-	res=$(status_get result)
-	changed=$(status_get changed)
-	lock
+	lock_end
 	load
-	result=$res refusals=$(status_get refusals)
+	result=$rl_result refusals=$rl_refusals omcid=${rl_id%%.*}
 	save
 	unlock
-	case $changed:$res in
-	none:ok)
+	res=$result
+	case $rl_changed:$res in
+	none:ok|vlan:ok)
 		finish_keep
 		return ;;
 	identity:held)
 		# omcid did not re-register: it runs what it ran, and the
 		# store holds that too. Nothing to undo but the RAM file.
-		rm -f "$TRIAL"
-		lock
+		rm -f "$TRIAL" "$BEFORE"
+		lock_end
 		load
-		phase=steady
+		phase=steady trial_deadline=''
 		outcome=held
 		event identity_trial "state=held"
 		save
@@ -464,20 +618,24 @@ watch() {
 	esac
 
 	[ "$(take_req)" != revert ] || { finish_revert asked; return; }
-	lock
+	lock_end
 	load
 	phase=watching
+	deadline "$WATCH_S"
 	event identity_trial "state=watching window_s=$WATCH_S"
 	save
 	unlock
+	# The deadline is the uptime; the seconds slept are counted too, so the
+	# window ends even without a readable uptime.
 	waited=0
-	while [ "$waited" -lt "$WATCH_S" ]; do
+	while [ "$waited" -lt "$WATCH_S" ] && [ "$(seconds_left)" != 0 ]; do
 		"$SLEEP" "$POLL_S"
 		waited=$((waited + POLL_S))
 		case $(take_req) in
 		revert) finish_revert asked; return ;;
 		keep)   break ;;
 		esac
+		omcid_same || { finish_revert omcid_restarted; return; }
 		look
 		if [ "$look_loop" = yes ] && [ "$before_loop" = no ]; then
 			finish_revert mib_reset_loop
@@ -487,37 +645,89 @@ watch() {
 	finish_keep
 }
 
-# ask VERB: hand keep or revert to the watcher, or do it here when no
-# watcher runs any more (it was killed, or the stick lost it).
+# ask VERB: hand keep or revert to the watcher, under the lock, so the phase
+# read here is the one the request meets. When no watcher runs any more (it
+# was killed, or the revert failed), one is started to end the trial.
 ask() {
+	up=yes
+	[ "$1" != keep ] || line_up || up=no
 	lock
 	load
-	unlock
-	[ "$phase" != steady ] || die "no trial is running"
-	if watcher_alive; then
-		echo "$1" > "$REQ"
-		if [ "$1" = keep ] && [ "$phase" != watching ]; then
-			rm -f "$REQ"
-			die "not yet: the ONU is not back in O5 with services ($phase)"
-		fi
-		say "$1 handed to the trial (pid $watcher); identity-trial.sh status shows when it is done"
-		return 0
-	fi
-	case $1 in
-	revert) finish_revert asked ;;
-	keep)
-		[ "$phase" = watching ] || die "not yet: the ONU is not back in O5 with services ($phase)"
-		finish_keep ;;
+	no=''
+	case $1:$phase in
+	*:steady)       no="no trial is running" ;;
+	revert:*)       ;;
+	keep:watching)
+		[ "$up" = yes ] || no="not now: the ONU is not in O5 with services, and only an identity that works is stored" ;;
+	keep:applying)  no="not yet: the ONU is not back in O5 with services ($phase)" ;;
+	keep:storing)   ;;
+	*)              no="this trial cannot be kept any more ($phase)" ;;
 	esac
+	if [ -z "$no" ] && watcher_alive; then
+		case $1:$phase in
+		revert:reverting)
+			unlock
+			say "the trial is already going back; identity-trial.sh status shows when it is done"
+			return 0 ;;
+		*:storing) no="the new identity is being stored, which takes seconds; see identity-trial.sh status" ;;
+		*) echo "$1" > "$REQ" || no="could not write $REQ" ;;
+		esac
+	elif [ -z "$no" ]; then
+		spawn "_$1"
+		case $1:$phase in keep:*|*:storing) ;; *) phase=reverting outcome='' ;; esac
+		watcher=$!
+		save
+	fi
+	unlock
+	[ -z "$no" ] || die "$no"
+	say "$1 handed to the trial (pid $watcher); identity-trial.sh status shows when it is done"
 }
 
 status() {
 	load
 	if [ "$phase" != steady ] && ! watcher_alive; then
-		echo "warning=the trial watcher is gone: identity-trial.sh revert or keep"
+		# The watcher may have ended between the two looks.
+		load
 	fi
+	warning=''
+	if [ "$phase" = steady ]; then
+		watcher=none
+	elif ! watcher_alive; then
+		watcher=none
+		case $phase in
+		revert_failed) warning="the stored identity is not back: identity-trial.sh revert tries again" ;;
+		watching) warning="the trial watcher is gone: identity-trial.sh revert or keep" ;;
+		*) warning="the trial watcher is gone: identity-trial.sh revert" ;;
+		esac
+	fi
+	echo "phase=$phase"
+	echo "trial_deadline=$trial_deadline"
+	echo "uptime=$(uptime_s)"
+	echo "seconds_left=$(seconds_left)"
+	echo "outcome=$outcome"
+	echo "reason=$reason"
+	echo "result=$result"
+	echo "refusals=$refusals"
+	echo "revert_result=$revert_result"
+	echo "keys=$keys"
+	echo "started=$started"
+	echo "watcher=$watcher"
+	echo "warning=$warning"
 	if [ -f "$TRIAL" ]; then echo "trial_file=present"; else echo "trial_file=absent"; fi
-	print_state
+	echo "light=$(light)"
+	echo "before_onu=$before_onu"
+	echo "before_services=$before_services"
+	echo "before_olt_resets=$before_olt_resets"
+	echo "before_loop=$before_loop"
+	echo "after_onu=$after_onu"
+	echo "after_services=$after_services"
+	echo "after_olt_resets=$after_olt_resets"
+	echo "after_loop=$after_loop"
+	echo "event=$ev"
+	echo "event_uptime=$ev_up"
+	echo "message=$ev_msg"
+	[ -f "$SAFE_FLAG" ] && echo "safe_mode_boot=1" || echo "safe_mode_boot=0"
+	return 0
 }
 
 case "${1:-}" in
@@ -526,5 +736,7 @@ keep)   ask keep ;;
 revert) ask revert ;;
 status) status ;;
 _watch) shift; watch "$@" ;;
+_keep)  load; undo_partial && finish_keep ;;
+_revert) load; undo_partial && finish_revert asked ;;
 *)      echo "usage: $0 try [--confirm] KEY=VALUE...|keep|revert|status" >&2; exit 1 ;;
 esac

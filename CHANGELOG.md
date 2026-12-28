@@ -9,6 +9,100 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
+  belong together. Every pair is checked before anything is written, the keys
+  of one file go in with one rename, and when both files change both new ones
+  are ready before the first rename. With one pair nothing changes.
+  (`docs/TOOLS.md`)
+
+- Identity trial: values omcid already ran are stored also when a changed VLAN
+  setting was waiting in the store at that moment. The trial went back before,
+  with `ok` as its reason. (`docs/TOOLS.md`)
+
+- Identity trial: the new identity is stored with one `flash set`, not one key
+  at a time, so a refusal, a full partition or a power cut no longer leaves
+  some keys new and some old. One case is left: a trial of the serial number
+  together with the password or the LOID changes two files, and a power cut
+  between their two renames leaves one new and one old. A watcher killed while
+  it stored is undone or finished by `revert` or `keep`. Going back writes only
+  the keys that differ, so an entity the stock firmware wrote (`&amp;`) in a key
+  the trial left alone does not stop it. (`docs/TOOLS.md`)
+
+- Identity trial: a serial number, password or LOID saved from the web UI or
+  restored while a trial runs is no longer written over by the trial at its
+  end. The trial goes back to the identity saved last, with reason
+  `store_changed`. `try` also refuses a key the config store does not have,
+  which it could never have stored. (`docs/TOOLS.md`)
+
+- Identity trial: when omcid is restarted during the 600 s watch and does not
+  resume, the ONU registers with the stored identity, and the trial then
+  stored the new one because that line was up. It now goes back, with reason
+  `omcid_restarted`. (`docs/TOOLS.md`)
+
+- Identity trial: the new identity is stored only while the line is up with it.
+  A line that went down during the 600 s watch, a fibre pulled or an OLT that
+  dropped the ONU, was stored all the same at the end or at `keep`. Now it
+  has 60 s to come back, and otherwise the trial goes back with reason
+  `line_down` or `no_light`; `keep` is refused while the line is down.
+  (`docs/TOOLS.md`)
+
+- Identity trial: a trial can no longer be left halfway. A new trial is
+  refused while the last one has not ended (after `revert_failed`, or with
+  its watcher gone), where it used to start over it and could store the
+  values omcid was still running, never registered. The end of a trial waits
+  for a busy lock instead of giving up on the trial identity. `keep` and
+  `revert` always return at once, with a new watcher when the old one is
+  gone; `status` shows `storing` and `reverting` meanwhile, and a revert asked
+  for while the values are being stored is refused, not lost.
+  (`docs/TOOLS.md`)
+
+- Identity trial: `identity-trial.sh status` can now be read by a web page. It
+  always prints the same keys, in the form of the other trials, with the
+  seconds left (`seconds_left`, `trial_deadline`, `uptime`), whether there is
+  light from the OLT (`light`), the last event and `safe_mode_boot`. The
+  watch after a good registration is measured on the uptime, so it no longer
+  runs longer than its 600 s when omcid answers slowly. `try` is refused in a
+  safe-mode boot, where the fibre side is off. (`docs/TOOLS.md`)
+
+- Identity trial: a trial on a line that stays dark now goes back to the stored
+  serial number and password. omcid waits for light for up to 600 s, but the
+  trial gave it 170 s and its revert was then refused, so the trial ended as
+  `revert_failed` with the driver still on the trial identity. Light but no
+  registration with either identity also read as `revert_failed`; now it is
+  `reverted`, and the new `revert_result` in `identity-trial.sh status` says
+  whether the line came back. A trial on a dark line takes about 10 minutes to
+  end. (`docs/TOOLS.md`)
+
+- `omcli state` shows the LOID authentication status the OLT wrote, if it wrote one
+  (`loid status`: success, wrong LOID, wrong password, duplicate LOID), without the
+  LOID or the password. (`docs/TOOLS.md`)
+
+- `omcli state` names the identity attributes the OLT read since the last MIB reset
+  (`olt read`: serial, vendor ID, equipment ID, product code, versions, LOID and its
+  password), by Get and by MIB upload. Names only, never values. (`docs/TOOLS.md`)
+
+- `omcli state` keeps the last request the OLT sent before its last MIB reset, with
+  the answer it got (`pre-reset`), so a reset loop can be read without the log.
+  Operation, class, instance and result only, never contents. (`docs/TOOLS.md`)
+
+- `omcli services` says what each rule compares beyond the VLAN, in five new
+  fields at the end of the row: `us_frame` and `ds_frame` (untagged, priority
+  tagged, single, double, or any), `us_pri` and `ds_pri` (a priority or any), and
+  `ethertype` (a value, `other` or any). (`docs/TOOLS.md`)
+
+- VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
+  wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
+  one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the
+  router sends (`VLAN_MANU_MODE` 0), or in front of `VLAN_MANU_TAG_VID` on
+  untagged frames (`VLAN_MANU_MODE` 1), and takes off coming down what it added.
+  It needs `SVLAN_TPID_8100=1` and a reboot, and only that one service of the
+  line is carried while it is on. When it is not applied, `omcli vlan` says why;
+  the rules are then the ones without it, except when the switch refuses the
+  rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
+  no rule changes. One user runs a line with two tags with the stick adding
+  both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
+  tried with traffic. Set it with `flash set`; the web UI has no field for it.
+  Refs #520. (`docs/SETTINGS.md`)
 
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
   negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
@@ -28,8 +122,11 @@ listed here.
   failed on that router because of a bug in its OpenWrt 25.12 driver, with a
   fix proposed in openwrt/openwrt#28044.) After the host resets its port,
   or a reboot, the link can come up with nothing received from the host, in
-  `hisgmii` too: set the host port down and up. The web UI does not offer the mode yet. The default and the
-  other modes are unchanged. Flashing from the stock firmware with
+  `hisgmii` too: set the host port down and up. On the BPI-R4 that was the
+  same router driver, which sets up its SerDes again right after the link
+  comes up; without that, 18 of 18 mode changes and port resets passed frames
+  (no reboot among them). The web UI does not offer the mode yet. The default
+  and the other modes are unchanged. Flashing from the stock firmware with
   `LAN_SDS_MODE` 7, `fwu.sh` prints the line to add for a router port at 1G
   with auto-negotiation off or no link in Fiber 1G.
 

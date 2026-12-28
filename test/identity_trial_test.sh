@@ -36,14 +36,25 @@ cat > "$T/bin/flash" <<EOF
 f="$T/store"
 case \$1 in
 get) grep "^\$2=" "\$f" || { echo "GET fail."; exit 1; } ;;
-set) [ -f "$T/flash-fails" ] && exit 1
-     [ "\$2" = "\$(cat "$T/flash-fails-key" 2>/dev/null)" ] && exit 1
-     [ "\$2=\$3" = "\$(cat "$T/flash-fails-pair" 2>/dev/null)" ] && exit 1
-     grep -v "^\$2=" "\$f" > "\$f.new"; echo "\$2=\$3" >> "\$f.new"; mv "\$f.new" "\$f"; echo "\$2=\$3" ;;
+set) shift
+     [ -f "$T/flash-fails" ] && exit 1
+     [ -f "$T/flash-slow" ] && sleep "\$(cat "$T/flash-slow")"
+     # The sets numbered in flash-breaks write the first pair only and fail,
+     # as when the rename of the second file is refused; those in
+     # flash-refuses write nothing.
+     c=\$(( \$(cat "$T/flash-count" 2>/dev/null || echo 0) + 1 )); echo \$c > "$T/flash-count"
+     breaks=\$(cat "$T/flash-breaks" 2>/dev/null || echo 0)
+     case " \$(cat "$T/flash-refuses" 2>/dev/null) " in *" \$c "*) exit 1 ;; esac
+     while [ \$# -gt 0 ]; do
+     case " \$breaks " in *" \$c "*) half=1 ;; *) half= ;; esac
+     sed "s/^\$1=.*/\$1=\$2/" "\$f" > "\$f.new"; mv "\$f.new" "\$f"; echo "\$1=\$2"
+     [ -z "\$half" ] || exit 1
+     shift 2
+     done ;;
 esac
 EOF
 # apply.sh omci [--confirm|--revert] SECONDS: logs its arguments; a revert
-# answers ok, anything else what $T/next says ("changed result refusals",
+# answers ok or what $T/revert-result says, anything else what $T/next says ("changed result refusals",
 # after $T/delay seconds), as a new run in the status file.
 cat > "$T/bin/apply" <<EOF
 #!/bin/sh
@@ -51,7 +62,7 @@ echo "\$*" >> "$T/apply.log"
 # fd 9 is the state lock: the watcher, and so apply.sh, must not have it.
 if (: >&9) 2>/dev/null; then : > "$T/apply.fd9"; fi
 n=\$(( \$(cat "$T/seq" 2>/dev/null || echo 0) + 1 )); echo \$n > "$T/seq"
-if [ "\$2" = --revert ]; then [ -f "$T/revert-fails" ] && exit 1; set -- identity ok 0
+if [ "\$2" = --revert ]; then [ -f "$T/revert-fails" ] && exit 1; set -- identity "\$(cat "$T/revert-result" 2>/dev/null || echo ok)" 0
 else [ -f "$T/delay" ] && sleep "\$(cat "$T/delay")"; set -- \$(cat "$T/next"); fi
 printf 'id=1.%s\nstate=done\nchanged=%s\naction=reregister\nresult=%s\nrefusals=%s\n' \$n "\$1" "\$2" "\$3" > "$T/status"
 [ "\$2" = ok ]
@@ -74,28 +85,36 @@ cat > "$T/bin/setsid" <<'EOF'
 #!/bin/sh
 exec "$@"
 EOF
+cat > "$T/bin/pidof" <<EOF
+#!/bin/sh
+[ -f "$T/no-omcid" ] || echo 1
+EOF
 chmod +x "$T/bin/"*
 
 omcli_state() {   # omcli_state <onu> <loop>
 	printf 'serial     : ODIT00000001\nonu state  : %s\nmib resets : olt 2  local 0  olt in last 600 s 1  loop %s  (loops 0)\n' "$1" "$2" > "$T/omcli-state"
 }
 run() {
-	env PATH="$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
+	env PATH="$T/bin:$PATH" FLASH="${FLASH:-$T/bin/flash}" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
 	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
-	    WATCH_S="${WATCH:-2}" POLL_S=1 \
+	    GPON="$T/gpon" SAFE_FLAG="$T/safe-mode" \
+	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
 	    sh "$S" "$@" 2>&1
 }
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
+# gone: the watcher has ended. It removes its last file after the state it
+# writes, so what is left behind can only be looked at then.
+gone() { for _ in $(seq 100); do kill -0 "$(st watcher)" 2>/dev/null || return 0; "$REAL_SLEEP" 0.05; done; no "the watcher is still there"; }
 # settle: the background watcher ended (the phase is steady again).
 settle() {
-	for _ in $(seq 600); do [ "$(st phase)" = steady ] && return 0; sleep 0.1; done
+	for _ in $(seq 600); do [ "$(st phase)" = steady ] && { gone; return; }; sleep 0.1; done
 	no "the trial did not end" "$(cat "$T/state" "$T/log" 2>/dev/null)"
 	return 1
 }
 fresh() {
-	rm -f "$T/state" "$T/trial.conf" "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails"
+	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
+	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -115,7 +134,7 @@ t "good: the serial is stored" "GPON_SN=ODIT0000ABCD" "$(cat "$T/store")"
 t "good: LOID_OLD follows, as the store has it" "LOID_OLD=newuser" "$(cat "$T/store")"
 n "good: no LOID_PASSWD_OLD made up" "LOID_PASSWD_OLD" "$(cat "$T/store")"
 t "good: the RAM file is gone" "^absent$" "$([ -e "$T/trial.conf" ] && echo present || echo absent)"
-t "good: apply.sh was told once, without a flag" "^omci 170$" "$(cat "$T/apply.log")"
+t "good: apply.sh was told once, without a flag" "^omci 620$" "$(cat "$T/apply.log")"
 t "good: before and after" "^O5 2 O5 2$" "$(st before_onu) $(st before_services) $(st after_onu) $(st after_services)"
 n "good: no value in the state file" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/state")"
 n "good: no value in the log or the kernel log" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/log" "$T/kmsg")"
@@ -182,7 +201,7 @@ echo "identity held 0" > "$T/next"
 run try --confirm GPON_SN=ODIT0000ABCD > /dev/null
 settle
 t "held: outcome" "^held$" "$(st outcome)"
-t "--confirm reaches apply.sh" "^omci --confirm 170$" "$(cat "$T/apply.log")"
+t "--confirm reaches apply.sh" "^omci --confirm 620$" "$(cat "$T/apply.log")"
 t "held: the RAM file is gone, no revert" "^absent 1$" "$([ -e "$T/trial.conf" ] && echo present || echo absent) $(wc -l < "$T/apply.log" | tr -d ' ')"
 
 # ---- 6. the store refuses the keep
@@ -193,40 +212,35 @@ out=$(run try GPON_SN=ODIT0000ABCD)
 settle
 t "store refused: said so, the RAM file stays" "^store_failed present$" "$(st outcome) $([ -e "$T/trial.conf" ] && echo present || echo absent)"
 
-# ---- 6b. the store takes the first key and refuses a later one: the first
-# goes back, so a reboot does not register with a mix of old and new values.
+# ---- 6b. all keys go to the store in one flash set. When that writes a part
+# only, the identity from before is put back, so a reboot does not register
+# with a mix; empty stored values go back too.
 fresh
 echo "identity ok 0" > "$T/next"
-echo GPON_PLOAM_PASSWD > "$T/flash-fails-key"
-run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret LOID=newuser > /dev/null
 settle
-t "partial store: store_failed, the RAM file stays" "^store_failed present$" "$(st outcome) $([ -e "$T/trial.conf" ] && echo present || echo absent)"
-t "partial store: the serial went back" "GPON_SN=ODIT00000001" "$(cat "$T/store")"
-t "partial store: the password was never changed" "GPON_PLOAM_PASSWD=oldsecret" "$(cat "$T/store")"
-t "partial store: no undo file left" "^absent$" "$([ -e "$T/trial.conf.undo" ] && echo present || echo absent)"
-n "partial store: no value in the log" "newsecret|ODIT0000ABCD|oldsecret|ODIT00000001" "$(cat "$T/log" "$T/kmsg")"
+t "four keys: kept, with one flash set" "^kept 1$" "$(st outcome) $(cat "$T/flash-count")"
 
-# Empty stored credentials are values too, including the LOID mirror.
 fresh
 printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=\nLOID=\nLOID_OLD=\nLOID_PASSWD=\n' > "$T/store"
+cp "$T/store" "$T/store.was"
 echo "identity ok 0" > "$T/next"
-echo GPON_SN > "$T/flash-fails-key"
-run try GPON_PLOAM_PASSWD=newsecret LOID=newuser LOID_PASSWD=newpw GPON_SN=ODIT0000ABCD > /dev/null
+echo 1 > "$T/flash-breaks"
+run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret LOID=newuser LOID_PASSWD=newpw > /dev/null
 settle
-t "empty rollback: store_failed, not mixed" "^store_failed$" "$(st outcome)"
-for key in GPON_PLOAM_PASSWD LOID LOID_OLD LOID_PASSWD; do
-	t "empty rollback: $key restored" "^$key=$" "$(grep "^$key=" "$T/store")"
-done
+t "partial store: store_failed, the RAM file stays" "^store_failed present$" "$(st outcome) $([ -e "$T/trial.conf" ] && echo present || echo absent)"
+t "partial store: the store is as it was" "^same$" "$(cmp -s "$T/store" "$T/store.was" && echo same)"
+n "partial store: no value in the log" "newsecret|ODIT0000ABCD|oldsecret|ODIT00000001" "$(cat "$T/log" "$T/kmsg")"
 
 # The key that cannot go back is named, and the outcome says the store is mixed.
 fresh
 echo "identity ok 0" > "$T/next"
-echo GPON_PLOAM_PASSWD > "$T/flash-fails-key"
-echo GPON_SN=ODIT00000001 > "$T/flash-fails-pair"
-run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+echo 1 > "$T/flash-breaks"
+echo 2 > "$T/flash-refuses"
+run try GPON_PLOAM_PASSWD=newsecret GPON_SN=ODIT0000ABCD > /dev/null
 settle
-t "mixed store: store_mixed, the key named" "^store_mixed$" "$(st outcome)"
-t "mixed store: the log names the key" "state=store_mixed failed=GPON_PLOAM_PASSWD new=GPON_SN" "$(cat "$T/kmsg")"
+t "mixed store: store_mixed" "^store_mixed$" "$(st outcome)"
+t "mixed store: the log names the key" "state=store_mixed new=GPON_PLOAM_PASSWD" "$(cat "$T/kmsg")"
 
 # ---- 6c. a revert whose reload fails: not reported as reverted, and a
 # second revert goes through.
@@ -237,12 +251,166 @@ run try GPON_PLOAM_PASSWD=wrong > /dev/null
 for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
 t "revert failed: phase and outcome" "^revert_failed revert_failed refused$" "$(st phase) $(st outcome) $(st reason)"
 t "revert failed: the RAM file is gone" "^absent$" "$([ -e "$T/trial.conf" ] && echo present || echo absent)"
-for _ in $(seq 50); do run status | grep -q '^warning=' && break; sleep 0.1; done
-t "revert failed: status asks for a revert" "warning=the trial watcher is gone" "$(run status)"
+for _ in $(seq 50); do run status | grep -q '^warning=.' && break; sleep 0.1; done
+t "revert failed: status asks for a revert" "warning=the stored identity is not back" "$(run status)"
+out=$(run try GPON_PLOAM_PASSWD=wrong); rc=$?
+t "revert failed: a new trial is refused, omcid may run the last one" "^1 .*did not end .revert_failed" "$rc $out"
+t "revert failed: and keep too" "cannot be kept any more" "$(run keep)"
 rm -f "$T/revert-fails"
 out=$(run revert)
+t "revert again: handed to a new watcher" "revert handed to the trial" "$out"
+settle
 t "revert again: reverted" "^steady reverted asked$" "$(st phase) $(st outcome) $(st reason)"
 t "revert again: through the guard" "omci --revert 170$" "$(tail -n 1 "$T/apply.log")"
+
+# A driver that kept a trial value: nothing to try again, and not reverted.
+fresh
+echo "identity refused 3" > "$T/next"
+echo sn_not_applied > "$T/revert-result"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
+t "the driver kept the trial serial: revert_failed, and why" "^revert_failed refused sn_not_applied$" "$(st outcome) $(st reason) $(st revert_result)"
+t "the driver kept the trial serial: asked once" "^1$" "$(grep -c -- --revert "$T/apply.log")"
+# A reload that did not run on the stored values is asked for again, three
+# times in all.
+fresh
+echo "identity refused 3" > "$T/next"
+echo failed > "$T/revert-result"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
+t "a revert whose reload fails: revert_failed after three" "^revert_failed failed 3$" "$(st outcome) $(st revert_result) $(grep -c -- --revert "$T/apply.log")"
+
+# ---- 6d. the watcher is killed during the watch: status says so, no trial
+# starts over it, and keep and revert still end it.
+for verb in keep revert; do
+	fresh
+	echo "identity ok 0" > "$T/next"
+	WATCH=60 run try GPON_SN=ODIT0000ABCD > /dev/null
+	for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
+	kill -9 "$(st watcher)"
+	sleep 0.2
+	t "watcher killed: status says so" "watcher=none.warning=the trial watcher is gone" "$(run status)"
+	t "watcher killed: a new trial is refused" "did not end .watching" "$(run try GPON_SN=ODIT0000ABCE)"
+	t "watcher killed: $verb is taken" "$verb handed to the trial" "$(run "$verb")"
+	settle
+	case $verb in
+	keep)   t "watcher killed, keep: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")" ;;
+	revert) t "watcher killed, revert: back" "^reverted GPON_SN=ODIT00000001 absent$" "$(st outcome) $(grep '^GPON_SN' "$T/store") $([ -e "$T/trial.conf" ] && echo present || echo absent)" ;;
+	esac
+done
+
+# ---- 6e. a revert once the store is being written: refused, not handed to a
+# watcher that no longer looks.
+fresh
+echo "identity ok 0" > "$T/next"
+echo 2 > "$T/flash-slow"
+WATCH=60 run try GPON_SN=ODIT0000ABCD > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
+run keep > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = storing ] && break; sleep 0.1; done
+out=$(run revert); rc=$?
+# What is to be stored is in no file of its own: on a full /var that one came
+# out short, and the trial read as kept without the keys missing from it.
+t "while storing: no other file with values" "^trial.conf trial.conf.before $" "$(cd "$T" && ls trial.conf* | tr '\n' ' ')"
+t "revert while storing: refused, and why" "^1 .*is being stored" "$rc $out"
+settle
+t "revert while storing: kept" "^kept$" "$(st outcome)"
+
+# ---- 6f. the lock is taken when the trial ends: the watcher waits for it
+# past LOCK_S instead of leaving the trial where it is.
+fresh
+echo "identity refused 3" > "$T/next"
+echo 2 > "$T/delay"
+LOCK_S=1 run try GPON_PLOAM_PASSWD=wrong > /dev/null
+hold_lock "$T/lock"
+sleep 5
+t "the lock is taken: the trial has not ended yet" "^applying$" "$(st phase)"
+free_lock "$T/lock"
+settle
+t "the lock is free again: reverted" "^reverted refused$" "$(st outcome) $(st reason)"
+
+# ---- 6g. omcid ran these values already and the line is down: nothing shows
+# that they work, so they are not stored.
+fresh
+omcli_state O1 no
+echo "none ok 0" > "$T/next"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "nothing changed on a line that is down: not stored" "^reverted line_down GPON_SN=ODIT00000001$" "$(st outcome) $(st reason) $(grep '^GPON_SN' "$T/store")"
+fresh
+echo "none ok 0" > "$T/next"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "nothing changed on a line that is up: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
+
+# omcid took a changed VLAN setting at the same time and the identity is what
+# it ran: as "nothing changed", not a failure called ok.
+fresh
+echo "vlan ok 0" > "$T/next"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "only the VLAN changed for omcid: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
+
+# ---- 6h. someone saves another identity during the watch: the trial does not
+# write over it, at the end or at keep, and it is the one gone back to.
+for key in GPON_SN LOID_PASSWD; do
+	fresh
+	echo "identity ok 0" > "$T/next"
+	WATCH=60 run try GPON_SN=ODIT0000ABCD > /dev/null
+	for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
+	env PATH="$T/bin:$PATH" "$T/bin/flash" set $key ODIT0000BEEF > /dev/null
+	run keep > /dev/null
+	settle
+	t "another $key saved during the trial: reverted, and why" "^reverted store_changed$" "$(st outcome) $(st reason)"
+	t "another $key saved during the trial: it stands" "^$key=ODIT0000BEEF$" "$(grep "^$key=" "$T/store")"
+	n "another $key saved during the trial: no trial value stored" "ODIT0000ABCD" "$(cat "$T/store")"
+	t "another $key saved during the trial: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+done
+# ---- 6i. with the real flash: the serial number in one file, the rest in the
+# other, and values with a space, a slash and a backslash in them.
+fresh
+echo "identity ok 0" > "$T/next"
+xml() { sed 's/\([^=]*\)=\(.*\)/<Value Name="\1" Value="\2"\/>/' "$T/store"; }
+{ echo '<Config>'; xml | grep -v GPON_SN; echo '</Config>'; } > "$T/cs.xml"
+{ echo '<Config>'; xml | grep GPON_SN; echo '</Config>'; } > "$T/hs.xml"
+export CS="$T/cs.xml" HS="$T/hs.xml" TMPDIR_="$T" ODI_CONF="$T/odi.conf" REREG_HOLD="$T/hold"
+FLASH=$PWD/rootfs/skeleton/etc/scripts/flash
+export FLASH
+run try GPON_SN=ODIT0000ABCD 'GPON_PLOAM_PASSWD=a b/c\d' LOID=newuser > /dev/null
+settle
+unset FLASH
+t "real flash: kept" "^kept$" "$(st outcome)"
+t "real flash: the serial number" 'GPON_SN" Value="ODIT0000ABCD"' "$(cat "$T/hs.xml")"
+t "real flash: the password" 'GPON_PLOAM_PASSWD" Value="a b/c\\d"' "$(cat "$T/cs.xml")"
+t "real flash: LOID and LOID_OLD" "^2$" "$(grep -c 'Value="newuser"' "$T/cs.xml")"
+
+# The second file is refused, and a key the trial does not touch holds an
+# entity, as the stock firmware writes a & or a quote: flash set takes no such
+# value, and the way back of the other keys must not hang on it.
+fresh
+echo "identity ok 0" > "$T/next"
+sed 's/^LOID_PASSWD=.*/LOID_PASSWD=p\&amp;w/' "$T/store" > "$T/store.n" && mv "$T/store.n" "$T/store"
+{ echo '<Config>'; xml | grep -v GPON_SN; echo '</Config>'; } > "$T/cs.xml"
+{ echo '<Config>'; xml | grep GPON_SN; echo '</Config>'; } > "$T/hs.xml"
+cat "$T/cs.xml" "$T/hs.xml" > "$T/xml.was"
+printf '#!/bin/sh\ncase $2 in *hs.xml) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$T/bin/mv"
+chmod +x "$T/bin/mv"
+FLASH=$PWD/rootfs/skeleton/etc/scripts/flash
+export FLASH
+run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+settle
+unset FLASH
+rm -f "$T/bin/mv"
+t "real flash, an entity in another key: the partial store goes back" "^store_failed same$" \
+	"$(st outcome) $(cat "$T/cs.xml" "$T/hs.xml" | cmp -s - "$T/xml.was" && echo same)"
+
+# A key the store does not have could never be stored.
+fresh
+grep -v '^LOID=' "$T/store" > "$T/store.n"
+mv "$T/store.n" "$T/store"
+out=$(run try LOID=x); rc=$?
+t "a key the store does not have: refused" "^1 .*has no LOID" "$rc $out"
+t "a key the store does not have: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
 
 # ---- 7. what try refuses, and the RAM file itself
 fresh
@@ -250,6 +418,9 @@ t "a serial number the driver would refuse" "four letters or digits and eight he
 t "a key that is not an identity key" "not an identity key" "$(run try VLAN_MANU_TAG_VID=10)"
 t "not KEY=VALUE" "is not KEY=VALUE" "$(run try GPON_SN)"
 t "nothing asked for" "usage" "$(run try)"
+: > "$T/no-omcid"
+t "no omcid to try it with" "no omcid is running" "$(run try GPON_SN=ODIT0000ABCD)"
+rm -f "$T/no-omcid"
 t "a key given twice" "GPON_SN is given twice" "$(run try GPON_SN=ODIT0000ABCD GPON_SN=ODIT0000ABCE)"
 # 0x123 is text: an odd number of hex digits after 0x is not hex to the
 # driver, and five characters are text it takes.
@@ -285,7 +456,33 @@ out=$(run status)
 t "status: the phase and the file" "phase=applying" "$out"
 t "status: the RAM file is there" "trial_file=present" "$out"
 n "status: no value" "newsecret" "$out"
+t "status: the seconds left of the first wait" "seconds_left=620" "$out"
+t "status: the watcher" "watcher=[0-9]+" "$out"
+printf 'state 1\nlast_los_ms 5 state 1\n' > "$T/gpon"
+t "status: no light" "light=no" "$(run status)"
+printf 'state 1\nlast_los_ms 5 state 0\n' > "$T/gpon"
+t "status: light" "light=yes" "$(run status)"
+rm -f "$T/gpon"
+t "status: a driver that does not say" "light=unknown" "$(run status)"
 settle
+# A page reads status line by line: every line KEY=VALUE, every key once, and
+# the same keys in every state, as docs/TOOLS.md lists them.
+out=$(run status)
+t "status: every line is key=value" "^$" "$(printf '%s\n' "$out" | grep -v '^[a-z_]*=')"
+t "status: every key once" "^$" "$(printf '%s\n' "$out" | cut -d= -f1 | sort | uniq -d)"
+t "status: steady, nothing left to wait for, no watcher" "phase=steady.*seconds_left=.outcome=kept.*watcher=none.warning=.trial_file=absent" "$out"
+keys_of() { run status | cut -d= -f1; }
+steady=$(keys_of)
+fresh
+t "status: the same keys before any trial" "^same$" "$([ "$(keys_of)" = "$steady" ] && echo same)"
+section=$(sed -n '/^### `identity-trial.sh`/,/^### `config-reseed.sh`/p' docs/TOOLS.md)
+for k in $steady; do
+	t "status: $k is documented" "^[1-9]" "$(printf '%s\n' "$section" | grep -c "^|[^|]*\`$k\`")"
+done
+: > "$T/safe-mode"
+t "a safe-mode boot: refused" "safe-mode boot" "$(run try LOID=x)"
+t "a safe-mode boot: status says so" "safe_mode_boot=1" "$(run status)"
+rm -f "$T/safe-mode"
 
 # ---- the lock descriptor: the watcher is started without it, and unlock
 # lets go while a child of a bounded command still has a copy

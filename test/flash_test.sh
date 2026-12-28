@@ -176,6 +176,8 @@ t "OMCI_UNI_LOCK is an odi key too" "OMCI_UNI_LOCK=0" "$(sh $F set OMCI_UNI_LOCK
 t "and reads back from odi.conf, where omcid reads it" "1" "$(grep -c '^OMCI_UNI_LOCK=0$' "$ODI_CONF")"
 t "VLAN_EAPOL_UNTAGGED is an odi key too" "VLAN_EAPOL_UNTAGGED=1" "$(sh $F set VLAN_EAPOL_UNTAGGED 1)"
 t "and reads back from odi.conf, where omcid reads it" "1" "$(grep -c '^VLAN_EAPOL_UNTAGGED=1$' "$ODI_CONF")"
+t "VLAN_MANU_OUTER_VID is an odi key too" "VLAN_MANU_OUTER_VID=1001" "$(sh $F set VLAN_MANU_OUTER_VID 1001)"
+t "and reads back from odi.conf, where omcid reads it" "1" "$(grep -c '^VLAN_MANU_OUTER_VID=1001$' "$ODI_CONF")"
 t "OMCI_MCAST_VID is an odi key too" "OMCI_MCAST_VID=2104" "$(sh $F set OMCI_MCAST_VID 2104)"
 t "and reads back from odi.conf, where omcid reads it" "1" "$(grep -c '^OMCI_MCAST_VID=2104$' "$ODI_CONF")"
 t "OMCI_VEIP is an odi key too" "OMCI_VEIP=0" "$(sh $F set OMCI_VEIP 0)"
@@ -403,6 +405,70 @@ t "a killed set leaves its copy" "yes" "$([ "$(kleft)" -ge 1 ] && echo yes || ec
 kf set NTP_SERVER b.example >/dev/null 2>&1
 t "and the next set removes them" "0" "$(kleft)"
 t "but not the lock file" "yes" "$([ -f "$T/kt/flash-writer.lock" ] && echo yes || echo no)"
+
+# Several keys in one set: all checked before anything is written, and every
+# file built and copied beside its target before the first rename.
+mkdir -p "$T/m" "$T/mt" "$T/mbin"
+mfresh() {
+	rm -rf "$T/m/"* "$T/mt/"* "$T/mbin/"*
+	printf '<Config>\n<Value Name="PW" Value="old"/>\n<Value Name="LOID" Value="lo"/>\n<Value Name="LOID2" Value="l2"/>\n</Config>\n' > "$T/m/cs.xml"
+	printf '<Config>\n<Value Name="SN" Value="sn"/>\n<Value Name="MAC" Value="m"/>\n</Config>\n' > "$T/m/hs.xml"
+	cat "$T/m/cs.xml" "$T/m/hs.xml" > "$T/m.was"
+}
+mf() { PATH="$T/mbin:$PATH" CS="$T/m/cs.xml" HS="$T/m/hs.xml" ODI_CONF="$T/m/odi.conf" TMPDIR_="$T/mt" FLASH_LOCK="$T/mt/flash-writer.lock" MVLOG="$T/mt/mv.log" sh $F "$@"; }
+# msame: the store is as it was, and no copy is left.
+msame() { cat "$T/m/cs.xml" "$T/m/hs.xml" | cmp -s - "$T/m.was" && [ "$(ls "$T/m" | tr '\n' ' ')" = "cs.xml hs.xml " ] && [ -z "$(find "$T/mt" -name 'flash.[0-9]*')" ] && echo same; }
+mshim() { printf '#!/bin/sh\n%s\n' "$2" > "$T/mbin/$1"; chmod +x "$T/mbin/$1"; }
+REAL_CMP=$(command -v cmp); export REAL_CMP
+
+mfresh
+mshim mv 'echo "${2##*/}" >> "$MVLOG"; exec /bin/mv "$@"'
+t "several keys: a line for each, in order" "$(printf 'SN=N/1\nPW=a\\b c\nLOID=')" "$(mf set SN N/1 PW 'a\b c' LOID '')"
+t "several keys: stored"                   "$(printf 'SN=N/1\nPW=a\\b c\nLOID=\nLOID2=l2\nMAC=m')" "$(for k in SN PW LOID LOID2 MAC; do mf get $k; done)"
+t "several keys: one rename for each file" "cs.xml hs.xml " "$(tr '\n' ' ' < "$T/mt/mv.log")"
+mfresh
+mshim mv 'echo "${2##*/}" >> "$MVLOG"; exec /bin/mv "$@"'
+mf set PW 1 LOID 2 LOID2 3 >/dev/null
+t "keys of one file: one rename"           "cs.xml " "$(tr '\n' ' ' < "$T/mt/mv.log")"
+
+# mbad NAME ARGS...: refused, the store untouched
+mbad() { _m=$1; shift; mfresh; mf set "$@" > "$T/m.out" 2>&1; t "several keys, $_m: refused, nothing written" "1 same" "$? $(msame)"; }
+mbad "a value missing"       PW new SN
+mbad "the last key unknown"  PW new SN new NOPE x
+mbad "the last value bad"    PW new SN 'a"b'
+mbad "the last key bad"      PW new 'S.*' x
+mbad "an odi key among them" PW new NTP_SERVER x
+t "and it says why"          "1" "$(grep -c 'NTP_SERVER is kept in odi.conf' "$T/m.out")"
+mfresh
+rm "$T/m/hs.xml"
+t "several keys, the second file missing: refused, the first as it was" "1 PW=old" "$(mf set PW new SN new >/dev/null 2>&1; echo $?) $(mf get PW)"
+sed 's/Name="PW"/Name="LOID"/' "$T/m/cs.xml" > "$T/hcs.xml"
+printf 'streak 2\n' > "$T/hold"
+cp "$T/hcs.xml" "$T/hcs.before"
+t "several keys, the last one held: nothing written" "1 same" \
+  "$(CS="$T/hcs.xml" HS="$T/m/none" sh $F set LOID2 x LOID x >/dev/null 2>&1; echo $?) $(cmp -s "$T/hcs.xml" "$T/hcs.before" && echo same)"
+rm -f "$T/hold"
+
+# mfail NAME TOOL SCRIPT: a step fails for the second file, when the first is
+# ready: nothing is written
+mfail() { mfresh; mshim "$2" "$3"; mf set PW new SN new >/dev/null 2>&1; t "several keys, $1: nothing written" "1 same" "$? $(msame)"; }
+mfail "no room beside the second file"  cp  'case $2 in *hs.xml*) printf x > "$2"; exit 1 ;; esac; exec /bin/cp "$@"'
+mfail "the second copy differs"         cmp 'case $* in *hs.xml*) exit 1 ;; esac; exec "$REAL_CMP" "$@"'
+mfail "the second rewrite comes out short" sed 'case $* in *Value=*hs.xml) [ -e "$MVLOG" ] || { : > "$MVLOG"; "$REAL_SED" "$@" | "$REAL_SED" 1q; exit 0; } ;; esac; exec "$REAL_SED" "$@"'
+mfail "the first rename fails"          mv  'exit 1'
+
+# The one mix there can be: the first file is in place and the second is not.
+mfresh
+mshim mv 'case $2 in *hs.xml) exit 1 ;; esac; exec /bin/mv "$@"'
+out=$(mf set PW new SN new 2>&1); rc=$?
+t "the second rename fails: exit 1, and what is stored is said" "1 1" "$rc $(printf '%s\n' "$out" | grep -c 'cs.xml has its new values: only a part of PW SN is stored')"
+t "the second rename fails: the first file is whole"  "PW=new SN=sn" "$(mf get PW) $(mf get SN)"
+mfresh
+mshim mv 'case $2 in *hs.xml) kill -9 "$PPID"; exit 1 ;; esac; exec /bin/mv "$@"'
+( mf set PW new SN new ) >/dev/null 2>&1
+t "killed between the two renames: each file is whole" "PW=new SN=sn" "$(mf get PW) $(mf get SN)"
+rm -f "$T/mbin/mv"
+t "and the same set again completes it" "$(printf 'PW=new\nSN=new')" "$(mf set PW new SN new)"
 
 echo
 echo "$pass passed, $fail failed"
