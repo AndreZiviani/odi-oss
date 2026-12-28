@@ -143,6 +143,11 @@ cp "$T/hs.xml" "$cfg/lastgood_hs.xml"
 export CS="$cfg/lastgood.xml" HS="$cfg/lastgood_hs.xml" ODI_CONF="$cfg/odi.conf"
 xml_before=$(cksum < "$CS")
 t "an odi key never set reads empty, before odi.conf exists" "NTP_SERVER=" "$(sh $F get NTP_SERVER 2>&1)"
+# A directory in place of the file is one nobody can read, root included.
+mkdir "$ODI_CONF"
+t "an odi.conf that cannot be read is a failed read, not an unset key" "1 GET fail." \
+  "$(out=$(sh $F get DNS_SERVERS 2>&1); echo "$? $out")"
+rmdir "$ODI_CONF"
 t "a name that is no key at all still fails" "GET fail." "$(sh $F get NO_SUCH_KEY 2>&1)"
 sh $F get NO_SUCH_KEY >/dev/null 2>&1; rc=$?
 t "and exits 1"                             "1" "$rc"

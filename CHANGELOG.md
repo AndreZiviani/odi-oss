@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- A read error on `odi.conf` is reported as a failed read, not as an unset
+  value: applying the DNS servers no longer removes them then.
+
 - IGMP snooping: a channel that the OLT grants while its preview runs is no
   longer cut when the preview time ends.
 

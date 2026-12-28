@@ -239,6 +239,12 @@ all)
 get)
 	[ $# -eq 2 ] || usage
 	if is_odi_key "$2"; then
+		# A file that cannot be read is not an unset key: no KEY= line
+		# then, so dns.sh keeps the resolver file it has.
+		if [ -e "$ODI_CONF" ] && ! cat "$ODI_CONF" > /dev/null 2>&1; then
+			echo "GET fail." >&2
+			exit 1
+		fi
 		printf '%s=%s\n' "$2" "$(odi_value_of "$2")"
 		exit 0
 	fi
