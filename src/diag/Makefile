@@ -97,7 +97,7 @@ $(BUILD)/%.o: src/%.S | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/ddm_selftest: $(BUILD)/start.o $(BUILD)/io.o $(BUILD)/ddm.o \
-                       test/ddm_selftest.c | $(BUILD)
+                       test/ddm_selftest.c test/ddm_cases.h | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test/ddm_selftest.c \
 	      $(BUILD)/start.o $(BUILD)/io.o $(BUILD)/ddm.o
 
@@ -261,7 +261,11 @@ ssp-test: image
 
 selftest: image exporter-test exporter-optics-test l2-test transceiver-test ssp-test
 	$(RUN) make IN_CONTAINER=1 $(BUILD)/ddm_selftest
-	@$(RUN) qemu-mips-static $(BUILD)/ddm_selftest
+	@cc -std=c11 -Wall -Isrc -o $(BUILD)/ddm_ref test/ddm_test.c src/ddm.c -lm
+	@$(BUILD)/ddm_ref vectors > $(BUILD)/ddm_ref.out
+	@$(RUN) qemu-mips-static $(BUILD)/ddm_selftest > $(BUILD)/ddm_got.out
+	@diff -u $(BUILD)/ddm_ref.out $(BUILD)/ddm_got.out \
+	  && echo "ddm conversions: the target gives the text of the host on all $$(wc -l < $(BUILD)/ddm_ref.out | tr -d ' ') vectors"
 	$(RUN) make IN_CONTAINER=1 $(BUILD)/fmt_selftest
 	@cc -std=c11 -Wall -Itest -o $(BUILD)/fmt_ref test/fmt_ref.c
 	@$(BUILD)/fmt_ref > $(BUILD)/fmt_ref.out

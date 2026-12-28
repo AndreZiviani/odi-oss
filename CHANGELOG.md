@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Tests: `make selftest` in `src/diag` compares the module values (power,
+  temperature, voltage, bias) the MIPS build prints with those of the host
+  build. It only printed them before, so a wrong one passed.
+
 - After a restart of omcid the performance alarms work from the start: one that
   was raised is told as over, and a new one is raised when its count is
   reached. Before, an old alarm stayed and new ones were missing until the OLT
