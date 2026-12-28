@@ -297,6 +297,18 @@ static int grant_covers(const struct igmp_db *db, const struct igmp_join *q)
 	return 0;
 }
 
+/* The join an entry stands for, as far as it is kept: its sources are not. */
+static void entry_join(const struct igmp_db *db, const struct igmp_entry *e,
+		       struct igmp_join *q)
+{
+	q->group = e->group;
+	q->uni_vid = e->vid;
+	q->has_src = q->exclude = 0;
+	q->srcs = 0;
+	q->nsrc = 0;
+	igmp_policy_ani(&db->pol, q);
+}
+
 /* Whether the policy refuses a group this entry holds: no allowed preview
  * row still covers it, and the lists deny a join of its group on its VLAN.
  * On a rewrite of the policy, a group the lists now make preview-only is
@@ -311,12 +323,7 @@ static int entry_refused(const struct igmp_db *db, const struct igmp_entry *e,
 	const struct igmp_range *row;
 	int v;
 
-	q.group = e->group;
-	q.uni_vid = e->vid;
-	q.has_src = q.exclude = 0;
-	q.srcs = 0;
-	q.nsrc = 0;
-	igmp_policy_ani(&db->pol, &q);
+	entry_join(db, e, &q);
 	if (grant_covers(db, &q))
 		return 0;
 	v = igmp_policy_join(&db->pol, &q, &row);
@@ -695,7 +702,8 @@ int igmp_db_tick(struct igmp_db *db, uint32_t now,
 	db->last_now = now;
 	/* A preview that has run its length is over: the group goes whatever
 	 * the host keeps reporting, and its next join is judged by the repeat
-	 * time and count. */
+	 * time and count. An entry the allowed preview table has granted since
+	 * the preview began stays. */
 	for (int i = 0; i < IGMP_PREVIEW_MAX; i++) {
 		struct igmp_preview *pv = &db->preview[i];
 
@@ -705,7 +713,12 @@ int igmp_db_tick(struct igmp_db *db, uint32_t now,
 		for (int k = 0; k < IGMP_MAX_GROUPS; k++) {
 			struct igmp_entry *e = &db->g[k];
 
+			struct igmp_join q;
+
 			if (!e->in_use || e->fixed || e->group != pv->group)
+				continue;
+			entry_join(db, e, &q);
+			if (grant_covers(db, &q))
 				continue;
 			for (int p = 0; p < IGMP_MAX_PORTS; p++)
 				if (e->ports & ((uint32_t)1 << p))
