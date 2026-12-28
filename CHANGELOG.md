@@ -22,7 +22,9 @@ listed here.
   stick. After the host resets its port, or a reboot, the link can come up
   with nothing received from the host, in `hisgmii` too: set the host port
   down and up. The web UI does not offer the mode yet. The default and the
-  other modes are unchanged.
+  other modes are unchanged. Flashing from the stock firmware with
+  `LAN_SDS_MODE` 7, `fwu.sh` prints the line to add for a router port at 1G
+  with auto-negotiation off or no link in Fiber 1G.
 
 - kernel: a burst header shorter than 12 bytes now ends with its delimiter.
   The delimiter was written past the end of such a header. This only matters
