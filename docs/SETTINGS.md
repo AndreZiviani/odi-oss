@@ -835,9 +835,11 @@ and the classifier rows they become, in the host tests; and on a stick, on a lin
 with one tag, that both modes install their rules (after a live change, when the
 OLT provisions the stick again and after a restart of omcid), that the stick
 still reaches the router untagged with the TPID at 0x8100, and that the rules are
-the same as before once the keys are taken back. The TPID was switched on there
-while running, not by a boot. **Not checked:** traffic with two tags, on any
-line.
+the same as before once the keys are taken back. One user runs mode 1 on the
+#520 line with v1.25.0-beta.1, both tags added by the stick and the TPID set at
+boot: about 500 Mbit/s down and 200 up, and every downstream frame of the
+service forwarded. **Not checked:** traffic in mode 0, where the router sends the
+inner tag.
 
 ### The OLT identity keys, and their switch
 
