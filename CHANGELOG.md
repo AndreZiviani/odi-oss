@@ -18,10 +18,12 @@ listed here.
   removes the other modes, because a host that needs it may have no link in
   Fiber 1G. With `HOST_PAUSE=1` the PAUSE is
   forced on in this mode, as in HiSGMII. Trials passed frames on a DFP-34X-2C3
-  against a Banana Pi BPI-R4; as a boot setting it has not been run on a
-  stick. After the host resets its port, or a reboot, the link can come up
-  with nothing received from the host, in `hisgmii` too: set the host port
-  down and up. The web UI does not offer the mode yet. The default and the
+  against a Banana Pi BPI-R4, saw the router port go off and on, and went back
+  by themselves; as a boot setting it has not been run on a stick. (Fiber 1G
+  failed on that router because of a bug in its OpenWrt 25.12 driver, with a
+  fix proposed in openwrt/openwrt#28044.) After the host resets its port,
+  or a reboot, the link can come up with nothing received from the host, in
+  `hisgmii` too: set the host port down and up. The web UI does not offer the mode yet. The default and the
   other modes are unchanged. Flashing from the stock firmware with
   `LAN_SDS_MODE` 7, `fwu.sh` prints the line to add for a router port at 1G
   with auto-negotiation off or no link in Fiber 1G.

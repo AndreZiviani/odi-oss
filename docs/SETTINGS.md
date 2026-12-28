@@ -1072,10 +1072,16 @@ speaks. `HOST_SERDES` picks another:
   of the shaper clear. This is the mode the stock firmware calls
   `LAN_SDS_MODE` 7 ("SGMII Force"). A DFP-34X-2C3 on its stock firmware
   linked in it to a MediaTek MT7988A host (Banana Pi BPI-R4, OpenWrt) with
-  the port at 1G and auto-negotiation off. The sequence is the one the stock
+  the port at 1G and auto-negotiation off. In Fiber 1G that router dropped the
+  link about a second after it came up, for a bug in its Ethernet driver
+  (OpenWrt 25.12, kernel 6.12; a fix is proposed in
+  [openwrt#28044](https://github.com/openwrt/openwrt/pull/28044)). With the
+  fix it linked in Fiber 1G with auto-negotiation on, so a router with that
+  bug needs the fix, not this mode. The sequence is the one the stock
   firmware writes for that mode, plus 0x21c00 and 0x22e4c set as in
   `fiber1g` (`docs/SWITCH.md`, "Host port SerDes mode"). On this image,
-  trials passed frames on that stick and host. **As a boot setting it has
+  trials passed frames on that stick and host, and one left unconfirmed went
+  back by itself. **As a boot setting it has
   not been run on a stick yet**, so start with a trial. The web UI does not offer it: `host-serdes.sh try sgmii` over ssh,
   then `host-serdes.sh confirm`. The way back is Fiber 1G here too, so a
   host that links in SGMII only does not reach the stick after a fallback
@@ -1177,8 +1183,8 @@ link, and a forced port reads it as up whatever the host does, so in
 another signal: bit 17 of `HOST_SERDES_MODE` (0x214) is set while the SerDes
 is in sync with the host (0x00260016 on a stick that links, 0x00240016 on
 one that does not; 0x00260112 and 0x00240112 in HiSGMII; 0x00260002 on a
-linked stick in SGMII, where the bit was clear in 21 of 21 reads with the
-host port off; a reporter with two DFP-34X-2IY2, on a host that shows
+linked stick in SGMII, where the bit was clear in 23 of 23 reads over 30 s
+with the host port off; a reporter with two DFP-34X-2IY2, on a host that shows
 auto-negotiation on, reads the same linked word). In
 HiSGMII it
 follows the link of the converter side: in #478 (an LL-XS2510 behind an

@@ -345,7 +345,8 @@ clear_key() {
 # the host-port keys that lowered the count are removed, so the boots
 # after this one stay in Fiber 1G with auto-negotiation too. Not
 # HOST_SERDES=sgmii: a host that needs it may have no link in Fiber 1G (two
-# do not, #680), so removing it would leave the stick out of reach for good.
+# had none, #680, one of them for a bug in its driver), so removing it
+# would leave the stick out of reach for good.
 # This boot is Fiber 1G all the same, and the next one runs sgmii again, with
 # the boot watch to fall back when there is no link. Removed too is
 # OMCI_UNI_LOCK=1, so an OLT lock that took the host link away cannot do

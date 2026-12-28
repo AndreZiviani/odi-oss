@@ -1970,9 +1970,11 @@ SGMII (0x22e4c was not read in mode 7 on either stick). The value of the two
 words made no difference in trials on the DFP-34X-2C3 against the same host
 (#680): with the host port left alone, frames passed in 6 of 6 starts with
 the Fiber 1G values (0x1140, 0x031b) and in 2 of 2 with the HiSGMII ones
-(0x1940, 0x431b). With the host port off, bit 17 of 0x214 read clear in 21
-of 21 samples, taken with the HiSGMII values. Not run on a stick: SGMII as a
-boot setting, and its fallback.
+(0x1940, 0x431b). With the host port off for 30 s, bit 17 of 0x214 read
+clear in 23 of 23 samples with the Fiber 1G values, and in 21 of 21 with the
+HiSGMII ones. With the port on again it read set at once and the stick
+answered pings, and the trial went back to HiSGMII by itself after 120 s.
+Not run on a stick: SGMII as a boot setting, and its fallback.
 
 **A link with no frames.** On that stick and host the lane can come up with
 bit 17 of 0x214 set, the host receiving from the stick, and no frame
@@ -1980,9 +1982,13 @@ received from the host (the RX counters of the port stand still). It was seen
 in SGMII and in HiSGMII, after the host reset its port or a reboot (1 of 7
 resets of the host port in HiSGMII at 2.5G), and in none of 13 changes made
 on the stick with the host port left alone. `host-serdes.sh reapply` did not
-clear it in 4 of 4 tries; setting the host port down and up did. The cause is
-not known, and neither the boot watch nor the keeper sees it, since both read
-bit 17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
+clear it in 4 of 4 tries; setting the host port down and up did. Once, in
+HiSGMII, it was cleared from the stick alone, by setting `LANE_RESET` (0x2180c
+bit 6, "Status registers for a link problem" below) for about a second and
+clearing it: frames arrived again with the host port not touched. The host saw
+its link go down and up with it, so that does not tell which side is at
+fault. The cause is not known, and neither the boot watch nor the keeper sees
+it, since both read bit 17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
 holds a past loss until it is read, so a first read can show it clear on a
 link that works, and a second read showed it set while no frames arrived.
 In the reads of one user on that stick, it was clear again at a read 4 s
@@ -2125,8 +2131,9 @@ every ONU on it.
 
 `LANE_RESET`, bit 6 of `HOST_LANE_RESET` (0x2180c), holds the lane digital
 logic in reset while set; setting and clearing it on a Fiber 1G stick
-brought the link down and back. It has not been tried on a silent link, and
-it is not something to run from a diagnosis.
+brought the link down and back. On a link with no frames in HiSGMII it brought
+the frames back, tried once ("A link with no frames" above). The firmware does
+not use it, and it is not something to run from a diagnosis.
 
 ### Counters read by the bundle
 
