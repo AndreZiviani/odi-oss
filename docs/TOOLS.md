@@ -1989,7 +1989,6 @@ Nothing persists across a reboot: the state and the trial file are in
     /etc/scripts/identity-trial.sh keep                           store the values now (once back in O5 with services)
     /etc/scripts/identity-trial.sh revert                         end the trial now, back to the stored identity
     /etc/scripts/identity-trial.sh status                         the state, key=value
-    /etc/scripts/identity-trial.sh boot                           rcS only: finish the storing a reboot cut short
 
 A wrong serial number or PLOAM password leaves the line down until someone
 changes it back, so `try` stores nothing. It writes the values to
@@ -2049,18 +2048,15 @@ leaves the ONU, and the trial, as they are; one that does not resume registers
 the ONU with the stored identity (`docs/BOOT.md`, "Respawn re-provisioning"),
 so the trial goes back.
 
-The store takes one key at a time, so a change of more than one is first noted
-in `/etc/config/identity-trial.keep` (mode 0600, the old and the new values)
-and the note is removed after the last key. If the power goes in between, rcS
-finds the note and `boot` writes the rest before anything reads the identity.
-It drops the note when it is empty or names a key that is not of the identity,
-when a key holds neither its old nor its new value, since another identity was
-stored after it, and when every key holds its old one, since the old identity
-is there whole (nothing was written yet, or someone put it back); it leaves it
-for the next boot when the store cannot be read or took neither the new values
-nor the old ones back. The stock firmware does not know the note: booted right
-after such a cut it reads a mix. Without room for the note, or on a read-only
-partition, nothing is written (`store_failed`).
+The values are stored with one `flash set`, which writes all of them or none,
+but for one case: the serial number is in another file than the password and
+the LOID, and the two files are renamed one right after the other. A power cut
+between those two renames leaves the new password or LOID with the old serial
+number, and the next boot registers with that mix: `status` is empty then, and
+the keys have to be stored again (web UI, or `identity-trial.sh try`). A
+trial whose keys are all in one file, such as one of the serial number alone
+or of the password alone, is one rename and has no such moment. An error of the
+second rename is undone at once.
 
 `status` is made for a page: one `key=value` per line, always the same keys,
 empty when there is nothing to say; key names, never the values of the
@@ -2075,7 +2071,7 @@ set by NTP in the middle changes nothing.
 | `keys` | the key names of the trial, separated by commas |
 | `watcher`, `started` | the pid of the background watcher of the trial, or `none`, and the uptime in seconds the trial started at |
 | `light` | `yes`, `no` or `unknown`: light from the OLT now, the downstream LOS of the driver |
-| `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the stored identity did not reach the driver, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` refused one: the keys already written go back, so the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store) or `store_mixed` (as `store_failed`, but a key could not go back: the store holds a mix, set it by hand before a reboot, which tries to store the new values once more) |
+| `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the stored identity did not reach the driver, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` did not store them: the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store; the reason is in `/var/log/services.log`) or `store_mixed` (only one of the two files was written and it could not be put back: the store holds a mix, set it by hand before a reboot) |
 | `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked`, `line_down` (the line was not in O5 with services when the values would have been stored), `no_light` (the same without light, also a reload result), `omcid_restarted` (omcid was restarted during the watch and did not resume), `store_changed` (another identity was saved during the trial) or `no_answer` (omcid did not finish the reload: it was not running, busy, or restarted) |
 | `result`, `refusals` | the reload result of the trial and the Deactivate_ONU-IDs omcid counted |
 | `revert_result` | the reload result of going back: `ok` (the line is up with the stored identity), `activated` (the driver has it and waits for light), another one such as `timeout` or `no_light` (the driver has it, the line did not come up), or the one that made it `revert_failed` |
@@ -2088,8 +2084,10 @@ set by NTP in the middle changes nothing.
 
 Each step is one line to the kernel log, `identity-trial: event=identity_trial
 keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`;
-`at=boot` marks one of `boot`, which also has `state=keep_dropped
-changed=...` (`none`: the old identity is there whole) and `state=keep_waits unreadable=...`.
+`store_mixed` names the keys that hold a new value (`new=...`). It is also
+logged when the watcher was killed while it stored and `revert` cannot put the
+stored identity back; the phase stays `storing` then, and `revert` can be
+repeated.
 
 ### `config-reseed.sh` -- a missing config store, recreated
 

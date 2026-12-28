@@ -127,14 +127,6 @@ else
 	/etc/scripts/safe-mode.sh no-config || echo "rcS: safe-mode.sh no-config failed" >&2
 fi
 
-# ---- an identity being stored when the power went (docs/TOOLS.md,
-# "identity-trial.sh"): the note on the config partition says which keys, and
-# the rest of them is written now, before anything reads the identity.
-# Nothing runs without a note. Bounded; a note not dealt with stays.
-if [ -f /etc/config/identity-trial.keep ] && config_mounted; then
-	timeout 20 /etc/scripts/identity-trial.sh boot || echo "rcS: identity-trial.sh boot failed" >&2
-fi
-
 # ---- the identity snapshot (docs/SETTINGS.md, "The identity snapshot"): the
 # first boot of an image with identity.sh copies the provisioning identity to
 # /etc/config/identity.orig, and every later boot finds it there and writes

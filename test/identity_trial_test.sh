@@ -36,11 +36,19 @@ cat > "$T/bin/flash" <<EOF
 f="$T/store"
 case \$1 in
 get) grep "^\$2=" "\$f" || { echo "GET fail."; exit 1; } ;;
-set) [ -f "$T/flash-fails" ] && exit 1
+set) shift
+     [ -f "$T/flash-fails" ] && exit 1
      [ -f "$T/flash-slow" ] && sleep "\$(cat "$T/flash-slow")"
-     [ "\$2" = "\$(cat "$T/flash-fails-key" 2>/dev/null)" ] && exit 1
-     [ "\$2=\$3" = "\$(cat "$T/flash-fails-pair" 2>/dev/null)" ] && exit 1
-     grep -v "^\$2=" "\$f" > "\$f.new"; echo "\$2=\$3" >> "\$f.new"; mv "\$f.new" "\$f"; echo "\$2=\$3" ;;
+     # The sets numbered in flash-breaks write the first pair only and fail,
+     # as when the rename of the second file is refused.
+     c=\$(( \$(cat "$T/flash-count" 2>/dev/null || echo 0) + 1 )); echo \$c > "$T/flash-count"
+     breaks=\$(cat "$T/flash-breaks" 2>/dev/null || echo 0)
+     while [ \$# -gt 0 ]; do
+     case " \$breaks " in *" \$c "*) half=1 ;; *) half= ;; esac
+     sed "s/^\$1=.*/\$1=\$2/" "\$f" > "\$f.new"; mv "\$f.new" "\$f"; echo "\$1=\$2"
+     [ -z "\$half" ] || exit 1
+     shift 2
+     done ;;
 esac
 EOF
 # apply.sh omci [--confirm|--revert] SECONDS: logs its arguments; a revert
@@ -85,11 +93,11 @@ omcli_state() {   # omcli_state <onu> <loop>
 	printf 'serial     : ODIT00000001\nonu state  : %s\nmib resets : olt 2  local 0  olt in last 600 s 1  loop %s  (loops 0)\n' "$1" "$2" > "$T/omcli-state"
 }
 run() {
-	env PATH="$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
+	env PATH="$T/bin:$PATH" FLASH="${FLASH:-$T/bin/flash}" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
 	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
 	    GPON="$T/gpon" SAFE_FLAG="$T/safe-mode" \
-	    WATCH_S="${WATCH:-2}" KEEP="${KEEP:-$T/keep}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
+	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
 	    sh "$S" "$@" 2>&1
 }
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
@@ -103,8 +111,8 @@ settle() {
 	return 1
 }
 fresh() {
-	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/keep" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
+	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
+	      "$T/flash-breaks" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -202,40 +210,34 @@ out=$(run try GPON_SN=ODIT0000ABCD)
 settle
 t "store refused: said so, the RAM file stays" "^store_failed present$" "$(st outcome) $([ -e "$T/trial.conf" ] && echo present || echo absent)"
 
-# ---- 6b. the store takes the first key and refuses a later one: the first
-# goes back, so a reboot does not register with a mix of old and new values.
+# ---- 6b. all keys go to the store in one flash set. When that writes a part
+# only, the identity from before is put back, so a reboot does not register
+# with a mix; empty stored values go back too.
 fresh
 echo "identity ok 0" > "$T/next"
-echo GPON_PLOAM_PASSWD > "$T/flash-fails-key"
-run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret LOID=newuser > /dev/null
 settle
-t "partial store: store_failed, the RAM file stays" "^store_failed present$" "$(st outcome) $([ -e "$T/trial.conf" ] && echo present || echo absent)"
-t "partial store: the serial went back" "GPON_SN=ODIT00000001" "$(cat "$T/store")"
-t "partial store: the password was never changed" "GPON_PLOAM_PASSWD=oldsecret" "$(cat "$T/store")"
-t "partial store: no undo file left" "^absent$" "$([ -e "$T/trial.conf.undo" ] && echo present || echo absent)"
-n "partial store: no value in the log" "newsecret|ODIT0000ABCD|oldsecret|ODIT00000001" "$(cat "$T/log" "$T/kmsg")"
+t "four keys: kept, with one flash set" "^kept 1$" "$(st outcome) $(cat "$T/flash-count")"
 
-# Empty stored credentials are values too, including the LOID mirror.
 fresh
 printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=\nLOID=\nLOID_OLD=\nLOID_PASSWD=\n' > "$T/store"
+cp "$T/store" "$T/store.was"
 echo "identity ok 0" > "$T/next"
-echo GPON_SN > "$T/flash-fails-key"
-run try GPON_PLOAM_PASSWD=newsecret LOID=newuser LOID_PASSWD=newpw GPON_SN=ODIT0000ABCD > /dev/null
+echo 1 > "$T/flash-breaks"
+run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret LOID=newuser LOID_PASSWD=newpw > /dev/null
 settle
-t "empty rollback: store_failed, not mixed" "^store_failed$" "$(st outcome)"
-for key in GPON_PLOAM_PASSWD LOID LOID_OLD LOID_PASSWD; do
-	t "empty rollback: $key restored" "^$key=$" "$(grep "^$key=" "$T/store")"
-done
+t "partial store: store_failed, the RAM file stays" "^store_failed present$" "$(st outcome) $([ -e "$T/trial.conf" ] && echo present || echo absent)"
+t "partial store: the store is as it was" "^same$" "$(cmp -s "$T/store" "$T/store.was" && echo same)"
+n "partial store: no value in the log" "newsecret|ODIT0000ABCD|oldsecret|ODIT00000001" "$(cat "$T/log" "$T/kmsg")"
 
 # The key that cannot go back is named, and the outcome says the store is mixed.
 fresh
 echo "identity ok 0" > "$T/next"
-echo GPON_PLOAM_PASSWD > "$T/flash-fails-key"
-echo GPON_SN=ODIT00000001 > "$T/flash-fails-pair"
-run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+echo 1 2 > "$T/flash-breaks"
+run try GPON_PLOAM_PASSWD=newsecret GPON_SN=ODIT0000ABCD > /dev/null
 settle
-t "mixed store: store_mixed, the key named" "^store_mixed$" "$(st outcome)"
-t "mixed store: the log names the key" "state=store_mixed failed=GPON_PLOAM_PASSWD new=GPON_SN" "$(cat "$T/kmsg")"
+t "mixed store: store_mixed" "^store_mixed$" "$(st outcome)"
+t "mixed store: the log names the key" "state=store_mixed new=GPON_PLOAM_PASSWD" "$(cat "$T/kmsg")"
 
 # ---- 6c. a revert whose reload fails: not reported as reverted, and a
 # second revert goes through.
@@ -361,19 +363,23 @@ for key in GPON_SN LOID_PASSWD; do
 	n "another $key saved during the trial: no trial value stored" "ODIT0000ABCD" "$(cat "$T/store")"
 	t "another $key saved during the trial: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
 done
-# ---- 6i. the change of more than one key is noted on the config partition
-# first: with no room for the note nothing is written.
+# ---- 6i. with the real flash: the serial number in one file, the rest in the
+# other, and values with a space, a slash and a backslash in them.
 fresh
 echo "identity ok 0" > "$T/next"
-KEEP=$T/no-such-dir/keep run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+xml() { sed 's/\([^=]*\)=\(.*\)/<Value Name="\1" Value="\2"\/>/' "$T/store"; }
+{ echo '<Config>'; xml | grep -v GPON_SN; echo '</Config>'; } > "$T/cs.xml"
+{ echo '<Config>'; xml | grep GPON_SN; echo '</Config>'; } > "$T/hs.xml"
+export CS="$T/cs.xml" HS="$T/hs.xml" TMPDIR_="$T" ODI_CONF="$T/odi.conf" REREG_HOLD="$T/hold"
+FLASH=$PWD/rootfs/skeleton/etc/scripts/flash
+export FLASH
+run try GPON_SN=ODIT0000ABCD 'GPON_PLOAM_PASSWD=a b/c\d' LOID=newuser > /dev/null
 settle
-t "no room for the note: the store is as it was" "^store_failed ODIT00000001 oldsecret$" \
-	"$(st outcome) $(sed -n 's/^GPON_SN=//p;s/^GPON_PLOAM_PASSWD=//p' "$T/store" | tr '\n' ' ' | sed 's/ $//')"
-fresh
-echo "identity ok 0" > "$T/next"
-KEEP=$T/no-such-dir/keep run try GPON_SN=ODIT0000ABCD > /dev/null
-settle
-t "a single key needs no note" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
+unset FLASH
+t "real flash: kept" "^kept$" "$(st outcome)"
+t "real flash: the serial number" 'GPON_SN" Value="ODIT0000ABCD"' "$(cat "$T/hs.xml")"
+t "real flash: the password" 'GPON_PLOAM_PASSWD" Value="a b/c\\d"' "$(cat "$T/cs.xml")"
+t "real flash: LOID and LOID_OLD" "^2$" "$(grep -c 'Value="newuser"' "$T/cs.xml")"
 
 # A key the store does not have could never be stored.
 fresh

@@ -24,7 +24,6 @@
 #                                   only while the ONU is in O5 with services
 #     identity-trial.sh revert      end the trial now, back to the stored
 #                                   identity
-#     identity-trial.sh boot        rcS: finish a keep a reboot cut short
 #     identity-trial.sh status      the state as key=value lines, for a page:
 #                                   the phase and the seconds left, the
 #                                   outcome and why, the before and after
@@ -56,9 +55,7 @@
 #   - someone says revert.
 #
 # After WATCH_S without any of that (or at keep), the values are written to
-# the store with flash set and the RAM file removed (a change of more than one
-# key is noted on the config partition while it is written, so a power cut
-# between two of them is finished by the next boot): omcid then reads from
+# the store with one flash set and the RAM file removed: omcid then reads from
 # the store what it already runs, and nothing is re-registered. LOID and
 # LOID_PASSWD go to LOID_OLD and LOID_PASSWD_OLD as well, where the store
 # has them, so the LOID rule of docs/SETTINGS.md answers the new values.
@@ -102,7 +99,6 @@ SELF=${SELF:-/etc/scripts/identity-trial.sh}
 STATE=${STATE:-/var/run/identity-trial}
 TRIAL=${TRIAL:-/var/run/identity-trial.conf}
 BEFORE=${BEFORE:-$TRIAL.before}
-KEEP=${KEEP:-/etc/config/identity-trial.keep}
 REQ=${REQ:-/var/run/identity-trial.req}
 LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
@@ -450,12 +446,23 @@ finish_revert() {
 store_line() {
 	"$TIMEOUT" "$IO_S" "$FLASH" get "$1" 2>/dev/null | sed -n "/^$1=/p" | sed -n 1p
 }
-# store_put KEY=VALUE: into the store, bounded. Judged by what the store holds
-# after a flash set that failed: one cut off by the bound may have written.
-store_put() {
-	"$TIMEOUT" "$IO_S" "$FLASH" set "${1%%=*}" "${1#*=}" > /dev/null 2>&1 ||
-		[ "$(store_line "${1%%=*}")" = "$1" ]
+# store_set LINES: the KEY=value lines into the store, all in one flash set,
+# which checks every one of them before it writes. What it refuses, and why,
+# goes to the log: key names, no values.
+store_set() {
+	_lines=$1
+	set --
+	while IFS= read -r a; do
+		case $a in *=*) set -- "$@" "${a%%=*}" "${a#*=}" ;; esac
+	done <<EOF_LINES
+$_lines
+EOF_LINES
+	[ $# -eq 0 ] || "$TIMEOUT" "$IO_S" "$FLASH" set "$@" > /dev/null
 }
+# store_new: the keys whose value is not the one from before the trial.
+store_new() { stored | grep -vxF -f "$BEFORE" | sed 's/=.*//' | tr '\n' ',' | sed 's/,$//'; }
+# store_back: the identity from before the trial into the store.
+store_back() { store_set "$(cat "$BEFORE")" || store_same; }
 
 # sets_make: what the store has to change, a line for each key, from the RAM
 # file and $BEFORE: LOID_OLD and LOID_PASSWD_OLD follow their key where the
@@ -471,60 +478,28 @@ sets_make() {
 	done < "$TRIAL"
 }
 
-# keep_note: more than one key is more than one rename, and a power cut
-# between two leaves the store with an identity that is neither the old nor
-# the new one. So the change is noted on the config partition first, in one
-# rename: from then on the next boot finishes it (finish_boot). A single key
-# needs no note and no such write. A store left mixed, since it refused the
-# way back too, keeps the note: the next boot tries once more.
-keep_note() {
-	case $sets in *"
-"*) ;; *) return 0 ;; esac
-	rm -f "$KEEP".new.*
-	_note=$(printf '%s\n' "$sets" | sed 's/^/new /'; sed 's/^/old /' "$BEFORE")
-	( umask 077; printf '%s\n' "$_note" > "$KEEP.new.$$" ) 2>/dev/null &&
-		[ "$(cat "$KEEP.new.$$")" = "$_note" ] && put_in_place "$KEEP" ||
-		{ rm -f "$KEEP.new.$$"; return 1; }
-}
-
-# store_all: $sets into the store; the first key it refuses goes to bad.
-store_all() {
-	bad=''
-	while IFS= read -r a; do
-		[ -z "$a" ] || store_put "$a" || { bad=" ${a%%=*}"; return 1; }
-	done <<EOF_SETS
-$sets
-EOF_SETS
-}
-# store_undo: the keys of $sets back to $BEFORE; one that cannot go to mixed.
-store_undo() {
-	mixed=''
-	while IFS= read -r a; do
-		k=${a%%=*}
-		old=$(sed -n "/^$k=/p" "$BEFORE")
-		[ "$(store_line "$k")" = "$old" ] || store_put "$old" || mixed="$mixed $k"
-	done <<EOF_SETS
-$sets
-EOF_SETS
-}
-# undo_partial: a watcher killed while it stored left some keys written. The
-# phase stays storing until they are back, so a kill here is made good too.
+# undo_partial: a watcher killed while it stored may have left the new values
+# there, or its flash set still at it, which the writer lock waits for. The
+# phase stays storing until the old ones are back: revert tries again.
 undo_partial() {
 	[ "$phase" = storing ] && [ -f "$BEFORE" ] || return 0
-	sets=$(cat "$BEFORE")
-	store_undo
-	[ -n "$mixed" ] || rm -f "$KEEP"
-	[ -z "$mixed" ] || event identity_trial "state=store_mixed new=$(echo $mixed | tr ' ' ',')"
+	store_back && return 0
+	lock_end
+	load
+	event identity_trial "state=store_mixed new=$(store_new)"
+	save
+	unlock
+	return 1
 }
 
 # finish_keep: the values into the store, then the RAM file away, once the line
-# is up with them; one that stays down for UP_S goes back instead. A key the
-# store refuses stops the writes, and the keys already written go back to
-# their stored values: the store holds the identity before the trial or the
-# new one, never a mix of the two that the next boot would register with.
-# The RAM file stays, so omcid keeps answering what the OLT took, and says
-# so: the next reboot reads the store. A key that cannot go back is named
-# (outcome store_mixed).
+# is up with them; one that stays down for UP_S goes back instead. A flash set
+# that fails leaves the store as it was, but for one case: the serial number
+# and the passwords are in two files, and the second rename can fail after the
+# first. The values from before are put back then, and if that fails too the
+# keys that hold a new value are named (outcome store_mixed). The RAM file
+# stays after a failure, so omcid keeps answering what the OLT took: the next
+# reboot reads the store.
 finish_keep() {
 	_t=0
 	until line_up; do
@@ -550,34 +525,28 @@ finish_keep() {
 	unlock
 	# A second look, since one flash get that timed out reads as a change.
 	store_same || store_same || { finish_revert store_changed; return; }
-	bad='' mixed=''
-	if sets=$(sets_make) && keep_note; then
-		store_all || store_undo
-	else
-		bad=" config_partition"
-	fi
-	[ -n "$mixed" ] || rm -f "$KEEP"
+	kept=no mixed=''
+	sets=$(sets_make) && store_set "$sets" && kept=yes
+	# One cut off by the bound may have written, and goes back the same way.
+	[ "$kept" = yes ] || store_same || store_back || mixed=$(store_new)
 	look
 	lock_end
 	load
 	look_after
 	phase=steady trial_deadline=''
-	if [ -n "$mixed" ]; then
-		outcome=store_mixed
-		event identity_trial "state=store_mixed failed=$(echo $bad | tr ' ' ',') new=$(echo $mixed | tr ' ' ',')"
+	if [ "$kept" = no ]; then
+		if [ -n "$mixed" ]; then
+			outcome=store_mixed
+			event identity_trial "state=store_mixed new=$mixed"
+			say "the OLT took the new identity but the store refused a part of it, and $mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot" >&2
+		else
+			outcome=store_failed
+			event identity_trial "state=store_failed"
+			say "the OLT took the new identity but the store refused it: the store keeps the identity before the trial, and omcid keeps the trial values until a reboot, which reads the store. Set them by hand" >&2
+		fi
 		save
 		rm -f "$BEFORE"
 		unlock
-		say "the OLT took the new identity but the store refused$bad, and$mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot, which stores the new ones if it can" >&2
-		return 1
-	fi
-	if [ -n "$bad" ]; then
-		outcome=store_failed
-		event identity_trial "state=store_failed failed=$(echo $bad | tr ' ' ',')"
-		save
-		rm -f "$BEFORE"
-		unlock
-		say "the OLT took the new identity but the store refused$bad: the store keeps the identity before the trial, and omcid keeps the trial values until a reboot, which reads the store. Set them by hand" >&2
 		return 1
 	fi
 	rm -f "$TRIAL"
@@ -711,57 +680,6 @@ ask() {
 	say "$1 handed to the trial (pid $watcher); identity-trial.sh status shows when it is done"
 }
 
-# finish_boot: rcS, before anything registers the ONU, when a keep was cut
-# short by a reboot (keep_note). The keys it had not written yet are written
-# now. Every key must hold its old or its new value, and one of them its new
-# one: otherwise the store was changed since (the stock firmware on the other
-# slot, a store recreated, the old identity put back) or never touched, and
-# the note is dropped, since what is there is one identity whole.
-finish_boot() {
-	[ -f "$KEEP" ] || return 0
-	load
-	sets=$(sed -n 's/^new //p' "$KEEP")
-	( umask 077; sed -n 's/^old //p' "$KEEP" > "$BEFORE" )
-	keys='' bad='' mixed='' foreign='' new=''
-	while IFS= read -r a; do
-		k=${a%%=*}
-		# Only a key of the identity is ever written from a note.
-		case " $KEYS LOID_OLD LOID_PASSWD_OLD " in
-		*" $k "*) ;;
-		*) foreign="$foreign ${k:-empty}"; continue ;;
-		esac
-		keys="${keys:+$keys,}$k"
-		cur=$(store_line "$k")
-		# Not readable now is not changed: the note stays for the next boot.
-		[ -n "$cur" ] || {
-			event identity_trial "state=keep_waits unreadable=$k"
-			rm -f "$BEFORE"
-			save
-			return 1
-		}
-		if [ "$cur" = "$a" ]; then new=yes
-		elif ! grep -qxF -e "$cur" "$BEFORE"; then foreign="$foreign $k"
-		fi
-	done <<EOF_SETS
-$sets
-EOF_SETS
-	if [ -n "$foreign" ] || [ -z "$new" ]; then
-		event identity_trial "state=keep_dropped changed=$(echo ${foreign:-none} | tr ' ' ',')"
-	elif store_all || { store_undo; false; }; then
-		outcome=kept
-		event identity_trial "state=kept at=boot"
-	elif [ -n "$mixed" ]; then
-		outcome=store_mixed
-		event identity_trial "state=store_mixed failed=$(echo $bad | tr ' ' ',') new=$(echo $mixed | tr ' ' ',') at=boot"
-	else
-		outcome=store_failed
-		event identity_trial "state=store_failed failed=$(echo $bad | tr ' ' ',') at=boot"
-	fi
-	[ -n "$mixed" ] || rm -f "$KEEP"
-	rm -f "$BEFORE"
-	save
-}
-
 status() {
 	load
 	if [ "$phase" != steady ] && ! watcher_alive; then
@@ -815,8 +733,7 @@ keep)   ask keep ;;
 revert) ask revert ;;
 status) status ;;
 _watch) shift; watch "$@" ;;
-_keep)  load; undo_partial; finish_keep ;;
-_revert) load; undo_partial; finish_revert asked ;;
-boot)   finish_boot ;;
+_keep)  load; undo_partial && finish_keep ;;
+_revert) load; undo_partial && finish_revert asked ;;
 *)      echo "usage: $0 try [--confirm] KEY=VALUE...|keep|revert|status" >&2; exit 1 ;;
 esac
