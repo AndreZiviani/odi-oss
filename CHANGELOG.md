@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- After a restart of omcid the OLT can still take off a storm or rate limit it
+  had set before. The OLT got a success and the limit stayed in the switch.
+
 - Tests: `make selftest` in `src/diag` compares the module values (power,
   temperature, voltage, bias) the MIPS build prints with those of the host
   build. It only printed them before, so a wrong one passed.

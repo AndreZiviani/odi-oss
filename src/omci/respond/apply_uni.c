@@ -193,6 +193,14 @@ static struct {
 	uint32_t kind;
 } dot1rl[OMCI_DOT1RL_SLOTS];
 
+/* The slots the driver holds, for the snapshot: a delete after a resume has
+ * to name the slot its set used. */
+void *uni_rl_state(uint32_t *len)
+{
+	*len = (uint32_t)sizeof dot1rl;
+	return dot1rl;
+}
+
 /* A slot already holding this (portMask, kind), else, when setting, the
  * first free one. -1 is "no such slot" on a delete and "table full" on a
  * set; both are refused, as in the stock stack. */
