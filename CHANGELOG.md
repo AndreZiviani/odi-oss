@@ -11,8 +11,9 @@ listed here.
   router sends (`VLAN_MANU_MODE` 0), or in front of `VLAN_MANU_TAG_VID` on
   untagged frames (`VLAN_MANU_MODE` 1), and takes off coming down what it added.
   It needs `SVLAN_TPID_8100=1` and a reboot, and only that one service of the
-  line is carried while it is on. When it cannot be applied, the log and
-  `omcli vlan` say why and the rules are the ones without it. With the key unset
+  line is carried while it is on. When it is not applied, `omcli vlan` says why;
+  the rules are then the ones without it, except when the switch refuses the
+  rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
   no rule changes. Tested on the host only, not yet tried on such a line. Set it with
   `flash set`; the web UI has no field for it. Refs #520. (`docs/SETTINGS.md`)
 

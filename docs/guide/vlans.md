@@ -299,7 +299,7 @@ exact problem, and read the reference first.
 | 802.1X EAPOL without the service tag (experimental) | `VLAN_EAPOL_UNTAGGED` | The ISP checks the line with 802.1X on untagged frames while the internet is on a VLAN. The login frames then pass untagged and everything else still gets the tag |
 | Multicast VID of a GEM the OLT never bridges (experimental) | `OMCI_MCAST_VID` | The OLT sends the TV stream on a channel that it never connected to the rest, so the stick drops it. You give the VLAN ID of the stream and the stick passes that VLAN to the router, tagged, downstream only |
 | S-VLAN TPID 0x8100 (experimental) | `SVLAN_TPID_8100` | The line stacks two VLAN tags of the same kind, an outer one from the network operator and an inner one from your ISP. Do not set it on any other line: it stops all downstream traffic there. It needs a reboot and has not been run on a real line yet |
-| (no field yet: `flash set` over ssh) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too, carries only that one service, and has not been run on a real line yet |
+| (no field yet: `flash set` over ssh) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too, carries only that one service, and has not been run on a real line yet. The commands are [below](#two-tags-and-the-olt-adds-neither) |
 
 Where to read more:
 
@@ -312,6 +312,53 @@ Where to read more:
 - `SVLAN_TPID_8100`: its row in
   ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads),
   and ["S-VLAN TPID 0x8100"](../SWITCH.md#s-vlan-tpid-0x8100) in SWITCH.md.
+
+### Two tags, and the OLT adds neither
+
+This is for a line that works today only when the router adds two VLAN tags,
+for example 1001 outside and 100 inside, both of the normal kind (802.1Q). The
+stick can add the outer one, or both. This is experimental: nobody has run it
+on a real line yet. If your router can add both tags, that is the safer way.
+
+Before you start:
+
+- **All other services of the line stop** while it is on, for example IPTV or
+  voice on a VLAN of their own.
+- It needs a reboot of the stick, and the internet drops during it.
+- You still reach the web UI and ssh from the router side on the stick's
+  untagged address, not inside VLAN 100. If the router sends only VLAN 100,
+  give its port to the stick an untagged address too, or you lock yourself
+  out.
+
+On the stick, over ssh, with your own numbers. If **the router sends VLAN 100**
+and the stick adds 1001:
+
+    /etc/scripts/flash set VLAN_CFG_TYPE 1
+    /etc/scripts/flash set VLAN_MANU_MODE 0
+    /etc/scripts/flash set VLAN_MANU_TAG_PRI 0
+    /etc/scripts/flash set VLAN_MANU_OUTER_VID 1001
+    /etc/scripts/flash set SVLAN_TPID_8100 1
+    reboot
+
+If **the router sends no tag** and the stick adds both:
+
+    /etc/scripts/flash set VLAN_CFG_TYPE 1
+    /etc/scripts/flash set VLAN_MANU_MODE 1
+    /etc/scripts/flash set VLAN_MANU_TAG_VID 100
+    /etc/scripts/flash set VLAN_MANU_TAG_PRI 0
+    /etc/scripts/flash set VLAN_MANU_OUTER_VID 1001
+    /etc/scripts/flash set SVLAN_TPID_8100 1
+    reboot
+
+Then change the router to match. Once the stick is in O5, `omcli vlan` prints a
+line that starts with `outer tag`: `applied`, or `not applied` and the reason.
+
+To go back to a router that adds both tags:
+
+    /etc/scripts/flash set VLAN_MANU_OUTER_VID ''
+    /etc/scripts/flash set SVLAN_TPID_8100 ''
+    /etc/scripts/flash set VLAN_MANU_MODE 0
+    reboot
 
 ## Limits you may meet
 
