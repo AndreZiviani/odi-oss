@@ -720,7 +720,7 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 			 * only when the bridge has exactly one, as in
 			 * the stock stack. */
 			const struct omci_class *bp = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
-			int port = -1, n = 0;
+			int port = -1, n = 0, lim = -1;
 
 			for (int i = 0; bp && i < MIB_ROWS; i++) {
 				if (!mib[i].used || mib[i].classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
@@ -731,15 +731,20 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 				    != MBPCD_TP_PPTP_ETH_UNI)
 					continue;
 				n++;
+				/* The limit of the port comes first. */
+				lim = mbpcd_learn_limit(&mib[i], bp);
 				port = uni_switch_port((uint16_t)
 					row_u32(&mib[i], bp, 4),
 					OMCI_UNI_SLOT_PPTP);
 			}
-			if (n == 1 && port >= 0) {
-				uint32_t lim = row_u32(r, c, kk);
+			if (n == 1 && lim < 0) {
+				out_fmt("   [45/%04x] no mac learn limit\n",
+					(long)inst);
+			} else if (n == 1 && port >= 0) {
 				int rc2 = apply_hw
 					? omci_setMacLearnLimit(
-						(uint32_t)port, lim) : 0;
+						(uint32_t)port,
+						(uint32_t)lim) : 0;
 
 				out_fmt("   [%s 45/%04x] mac learn "
 					"limit port %d = %d -> %d\n",

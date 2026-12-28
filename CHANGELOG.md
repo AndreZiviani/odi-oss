@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- The MAC learning limit the OLT set for a LAN port stays when the OLT changes
+  the limit of the bridge. The bridge's limit replaced it before.
+
 - An OLT that clears the DSCP-to-priority table of an extended VLAN rule set
   (all zero) gets it cleared in the switch. The old priorities stayed before.
   A table that was never set is still left alone.

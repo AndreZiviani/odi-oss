@@ -1122,6 +1122,13 @@ check "and setting it again to the same value sends nothing" "$got" "1"
 got=$(grep -o '\[dry 45/0002\] mac learn limit port 0 = 9 -> 0' /tmp/omcid2.log | head -1)
 check "a changed MacLearningDepth sets the single UNI's limit" \
       "$got" "[dry 45/0002] mac learn limit port 0 = 9 -> 0"
+# The port gets a limit of its own (class 47 attribute 13), which a later
+# change of the limit of the bridge leaves alone.
+inject_wait /tmp/omcid2.log "$(printf '0093480a002f0003000804%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0094480a002d000200800c%074d' 0)"
+got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -1)
+check "and a port with its own limit keeps it" \
+      "$got" "mac learn limit port 0 = 4 -> 0"
 
 # --------------------------------------------------- respawn: reclaiming 0x800
 #
