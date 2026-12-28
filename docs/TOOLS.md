@@ -1458,7 +1458,8 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
 - `us_pri`/`ds_pri` is the 802.1p priority compared: 0 to 7, `any`, or
   `outer:N` when it is the priority of the S-tag. `ethertype` is `any`, the
   EtherType of the untagged frames the rule takes (`0x8863`), or `other`: the
-  untagged frames whose EtherType no other rule of the same table names.
+  untagged frames whose EtherType no other rule names, the EAPOL rule of
+  `VLAN_EAPOL_UNTAGGED` included.
 - For live upstream flows, `tcont_me` is the T-CONT instance id from the
   programmed QoS state, when available. The rule descriptor does not retain
   source VLAN or GEM CTP ME IDs; those fields are `?`, not guesses from
