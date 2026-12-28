@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- `tools/cve-scan.sh` no longer deletes the content of a `CVE_FEED_DIR` that
+  holds something else than the CVE feed.
+
 - `apply.sh ntp`, `syslog`, `igmp` and `dns` also restart a service that is
   waiting to be started again after it kept stopping. Before, it came up a
   moment later with the old setting, and the apply said nothing was wrong.

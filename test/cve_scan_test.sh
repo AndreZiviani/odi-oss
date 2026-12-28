@@ -120,6 +120,10 @@ bash tools/cve-scan.sh "$T/none.json" > "$T/out" 2>&1; rc=$?
 ok "a missing SBOM fails" [ "$rc" = 1 ]
 CVE_FEED_URL=$T/nowhere CVE_FEED_DIR=$T/cache2/vulns.git bash tools/cve-scan.sh "$T/sbom.json" > "$T/out" 2>&1; rc=$?
 ok "a feed that cannot be fetched fails the scan" [ "$rc" = 1 ]
+mkdir -p "$T/mine" && echo keep > "$T/mine/file"
+CVE_FEED_DIR=$T/mine bash tools/cve-scan.sh "$T/sbom.json" > "$T/out" 2>&1; rc=$?
+ok "a CVE_FEED_DIR that holds other files fails the scan and keeps them" \
+	sh -c "[ $rc = 1 ] && [ \"\$(cat '$T/mine/file')\" = keep ]"
 rm "$T/nvd/"*.json
 bash tools/cve-scan.sh "$T/sbom.json" > "$T/out" 2>&1; rc=$?
 ok "an NVD that does not answer fails the scan" [ "$rc" = 1 ]
