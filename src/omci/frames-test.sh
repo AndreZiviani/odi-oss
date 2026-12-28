@@ -60,7 +60,9 @@ printf 'state 5 (O5)\nonu_id 1\nsn 4f44495400000001\nalloc_ids 0\n' > /tmp/frame
 
 log=/tmp/omcid-frames.log
 : > "$log"
-$Q respond/build/omcid -d -g /tmp/frames-gpon > "$log" 2>&1 &
+MACX=02aabbccddee
+printf '02:aa:bb:cc:dd:ee\n' > /tmp/frames-mac
+$Q respond/build/omcid -d -g /tmp/frames-gpon -m /tmp/frames-mac > "$log" 2>&1 &
 pid=$!
 omcid_up "$log"
 
@@ -163,6 +165,20 @@ check "masked: header and result stay, the table contents do not" \
       "$(printf '%s' "$masked" | cut -c1-18):$(printf '%s' "$masked" | cut -c23-80)" \
       "$(printf '%s' "$full" | cut -c1-18):eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
+# --------------------------- MAC bridge configuration data: the bridge MAC
+# Attribute 1 is the bridge MAC, and attribute 3, the designated root, holds
+# it after two bytes of priority. The entity comes with a service profile (45).
+# A Get of both (mask a000).
+send "$log" 0013 44 002d 0001 ""
+send "$log" 0012 49 002e 0001 a000
+full=$(frames --full | line '->' 0012290a)
+masked=$(frames | line '->' 0012290a)
+check "--full: the bridge MAC, alone and in the designated root" \
+      "$(printf '%s' "$full" | grep -o "$MACX" | grep -c .)" "2"
+check "masked: neither attribute carries it" \
+      "$(printf '%s' "$masked" | cut -c17-54)" \
+      "00a000eeeeeeeeeeeeeeeeeeeeeeeeeeee0000"
+
 # ------------------------------------------------------ MIB upload next
 send "$log" 0006 4d 0002 0000 ""                         # MIB upload
 n=$(frames --full | line '->' 00062d0a | cut -c17-20)
@@ -183,6 +199,10 @@ check "masked: no upload-next answer carries it" "$onug_masked" "0"
 # The circuit packs carry the same serial number (attribute 3).
 check "masked: no frame at all carries it" \
       "$(frames | grep -c 4f44495400000001)" "0"
+check "--full: an upload-next answer carries the bridge MAC too" \
+      "$(frames --full | grep -- '^-> ....2e0a00020000' | grep -c "$MACX" | sed 's/^[1-9][0-9]*$/yes/')" "yes"
+check "masked: no frame at all carries the bridge MAC" \
+      "$(frames | grep -c "$MACX")" "0"
 
 # ------------------------------------------- a frame that is not baseline
 raw=$(frame 0007 49 0100 0000 a000 | sed 's/^\(......\)0a/\10b/')

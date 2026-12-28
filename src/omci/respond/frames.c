@@ -144,6 +144,7 @@ static const struct { uint16_t cls; uint8_t k; } ident_attr[] = {
 	{ OMCI_ME_ONU_G, 3 },                    /* serial number */
 	{ OMCI_ME_CIRCUIT_PACK, 3 },             /* serial number */
 	{ OMCI_ME_MAC_BRIDGE_CFG_DATA, 1 },      /* bridge MAC address */
+	{ OMCI_ME_MAC_BRIDGE_CFG_DATA, 3 },      /* designated root: holds it */
 	{ OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA, 10 }, /* port MAC address */
 	/* Not the stick's own: the bridge table of a port, the MACs the
 	 * switch learned on it (the router's among them). The bundle leaves
