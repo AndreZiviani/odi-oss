@@ -1976,6 +1976,7 @@ Nothing persists across a reboot: the state and the trial file are in
     /etc/scripts/identity-trial.sh keep                           store the values now (once back in O5 with services)
     /etc/scripts/identity-trial.sh revert                         end the trial now, back to the stored identity
     /etc/scripts/identity-trial.sh status                         the state, key=value
+    /etc/scripts/identity-trial.sh boot                           rcS only: finish the storing a reboot cut short
 
 A wrong serial number or PLOAM password leaves the line down until someone
 changes it back, so `try` stores nothing. It writes the values to
@@ -2028,11 +2029,22 @@ re-registration ends, on a dark line after up to 10 minutes; one asked for
 while the values are being stored is refused. If the watcher was killed, or the
 revert failed, `revert` (or `keep`, during the watch) starts a new one that
 ends the trial.
+
 A reboot, a watchdog reset or a power cut undoes a trial: the RAM file is gone
 and the boot reads the store. An omcid respawned during the watch that resumes
 leaves the ONU, and the trial, as they are; one that does not resume registers
 the ONU with the stored identity (`docs/BOOT.md`, "Respawn re-provisioning"),
 so the trial goes back.
+
+The store takes one key at a time, so a change of more than one is first noted
+in `/etc/config/identity-trial.keep` (mode 0600, the old and the new values)
+and the note is removed after the last key. If the power goes in between, rcS
+finds the note and `boot` writes the rest before anything reads the identity.
+It drops the note when a key holds neither its old nor its new value, since
+another identity was stored after it, and leaves it for the next boot when the
+store cannot be read. The stock firmware does not know the note: booted right
+after such a cut it reads a mix. Without room for the note, or on a read-only
+partition, nothing is written (`store_failed`).
 
 `status` is made for a page: one `key=value` per line, always the same keys,
 empty when there is nothing to say; key names, never the values of the
@@ -2059,7 +2071,9 @@ set by NTP in the middle changes nothing.
 | `safe_mode_boot` | `1` on a safe-mode boot, where `try` is refused: the fibre side is off |
 
 Each step is one line to the kernel log, `identity-trial: event=identity_trial
-keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`.
+keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`;
+`at=boot` marks one of `boot`, which also has `state=keep_dropped changed=...`
+and `state=keep_waits unreadable=...`.
 
 ### `config-reseed.sh` -- a missing config store, recreated
 

@@ -2077,6 +2077,7 @@ applies to every later image.
 | `boot-count`, `boot-wdt`, `safe-mode` | not switches: the boot counters and the safe-mode record ("Recovery: the safe mode" above), written by `safe-mode.sh`; removing the record is the acknowledgement | -- |
 | `config-reseeded` | not a switch: the record of a store `config-reseed.sh` recreated at boot (`docs/FLASHING.md`, "An erased config partition"); `config-reseed.sh ack` removes it | -- |
 | `identity.orig` | not a switch: the identity snapshot ("The identity snapshot" above), written once by `identity.sh`; `identity.sh replace --yes` rewrites it | -- |
+| `identity-trial.keep` | not a switch: there only while an identity trial stores more than one key; the next boot finishes it (`docs/TOOLS.md`, "identity-trial.sh") | -- |
 | `optics.off` | skip the `laser` PON step (the I2C steps still run): **the laser stays off, no service** | REBOOT |
 | `modules.off` | skip the platform init and omcid: **no OMCI, no service**; `apply.sh omci` refuses | REBOOT |
 | `breadcrumbs.on` | development: boot crumbs, `trial-diag.txt` and a heartbeat, on flash | REBOOT |

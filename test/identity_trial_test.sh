@@ -89,7 +89,7 @@ run() {
 	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
 	    GPON="$T/gpon" SAFE_FLAG="$T/safe-mode" \
-	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
+	    WATCH_S="${WATCH:-2}" KEEP="${KEEP:-$T/keep}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
 	    sh "$S" "$@" 2>&1
 }
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
@@ -100,7 +100,7 @@ settle() {
 	return 1
 }
 fresh() {
-	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
+	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/keep" "$T/apply.log" "$T/delay" "$T/flash-fails" \
 	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
@@ -347,6 +347,20 @@ for key in GPON_SN LOID_PASSWD; do
 	n "another $key saved during the trial: no trial value stored" "ODIT0000ABCD" "$(cat "$T/store")"
 	t "another $key saved during the trial: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
 done
+# ---- 6i. the change of more than one key is noted on the config partition
+# first: with no room for the note nothing is written.
+fresh
+echo "identity ok 0" > "$T/next"
+KEEP=$T/no-such-dir/keep run try GPON_SN=ODIT0000ABCD GPON_PLOAM_PASSWD=newsecret > /dev/null
+settle
+t "no room for the note: the store is as it was" "^store_failed ODIT00000001 oldsecret$" \
+	"$(st outcome) $(sed -n 's/^GPON_SN=//p;s/^GPON_PLOAM_PASSWD=//p' "$T/store" | tr '\n' ' ' | sed 's/ $//')"
+fresh
+echo "identity ok 0" > "$T/next"
+KEEP=$T/no-such-dir/keep run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "a single key needs no note" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
+
 # A key the store does not have could never be stored.
 fresh
 grep -v '^LOID=' "$T/store" > "$T/store.n"

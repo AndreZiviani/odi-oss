@@ -154,6 +154,9 @@ reset: a trial that never answered still says how far it got
    the config partition is still unusable: then every boot is a safe-mode
    boot until it is back
    (`docs/SETTINGS.md` has it whole).
+   Then, only when `/etc/config/identity-trial.keep` is there,
+   `identity-trial.sh boot`: the power went while a new identity was being
+   stored, and the keys still missing are written (`docs/TOOLS.md`).
    Then `identity.sh snapshot` (`docs/SETTINGS.md`, "The identity
    snapshot"): on the first boot of an image that has it, a copy of the
    provisioning identity to `/etc/config/identity.orig`; on every later

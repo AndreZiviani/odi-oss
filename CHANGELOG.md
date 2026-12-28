@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: a power cut while the new identity is being stored no longer
+  leaves the config store with some keys new and some old, which the next
+  boot registered with. A change of more than one key is noted in
+  `/etc/config/identity-trial.keep` first, and rcS finishes it at the next
+  boot. A `flash set` that ran out of time is judged by what the store
+  holds, and a watcher killed while it stored is undone or finished by
+  `revert` or `keep`. (`docs/TOOLS.md`, `docs/BOOT.md`)
+
 - Identity trial: a serial number, password or LOID saved from the web UI or
   restored while a trial runs is no longer written over by the trial at its
   end. The trial goes back to the identity saved last, with reason

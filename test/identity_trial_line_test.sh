@@ -365,6 +365,82 @@ t "no omcid: still going back" "^reverting$" "$(st phase)"
 omcid_start reprovision
 back "no omcid for a while" no_answer
 
+# ---- 7. a power cut while the values are being stored: whatever the number
+# of keys written by then, the next boot has the old identity whole or the
+# new one whole
+power_cut() {   # what a reboot leaves: the store and the note
+	omcid_kill
+	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/status" "$T/confirm" "$T/driver" "$T/cut-after" "$T/omci.lock"
+}
+dead() { for _ in $(seq 600); do kill -0 "$1" 2>/dev/null || return 0; "$REAL_SLEEP" 0.05; done; no "watcher $1 is still there"; }
+whole_new="GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret LOID=newuser LOID_OLD=newuser LOID_PASSWD=newpw LOID_PASSWD_OLD=newpw"
+whole_old=$(printf 'GPON_SN=%s GPON_PLOAM_PASSWD=oldsecret LOID=olduser LOID_OLD=olduser LOID_PASSWD=oldpw LOID_PASSWD_OLD=oldpw' "$OLD")
+all() { tr '\n' ' ' < "$T/store" | sed 's/ $//'; }
+cut_at() {   # cut_at N: a trial of all four keys, killed after N writes
+	fresh any
+	run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret LOID=newuser LOID_PASSWD=newpw > /dev/null
+	until_phase watching
+	echo "$1" > "$T/cut-after"
+	w=$(st watcher)
+	run keep > /dev/null
+	dead "$w"
+}
+for n in 1 3 5; do
+	cut_at $n
+	t "cut after $n writes: the store is in between" "^storing 1$" "$(st phase) $([ "$(all)" != "$whole_old" ] && [ "$(all)" != "$whole_new" ] && echo 1)"
+	power_cut
+	run boot > /dev/null
+	t "cut after $n writes, and booted: the new identity whole" "^$whole_new$" "$(all)"
+	t "cut after $n writes, and booted: said, and the note is gone" "^kept state=kept at=boot absent$" "$(st outcome) $(st message) $([ -e "$T/keep" ] && echo present || echo absent)"
+	t "cut after $n writes, and booted: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+done
+
+# the store changed between the cut and the boot (the stock firmware, a
+# store recreated): that identity stands
+cut_at 2
+power_cut
+sed "s/^GPON_SN=.*/GPON_SN=ODIT0000BEEF/" "$T/store" > "$T/s.n" && mv "$T/s.n" "$T/store"
+before=$(all)
+run boot > /dev/null
+t "changed after the cut: not written over" "^$before$" "$(all)"
+t "changed after the cut: said, and the note is gone" "keep_dropped changed=GPON_SN absent$" "$(st message) $([ -e "$T/keep" ] && echo present || echo absent)"
+
+# the store cannot be read at that boot: the note waits
+cut_at 2
+power_cut
+mv "$T/store" "$T/store.away"
+run boot > /dev/null
+t "store not readable: the note waits" "keep_waits unreadable=GPON_SN present$" "$(st message) $([ -e "$T/keep" ] && echo present || echo absent)"
+mv "$T/store.away" "$T/store"
+run boot > /dev/null
+t "readable at the next boot: the new identity whole" "^$whole_new$" "$(all)"
+
+# only the watcher was killed, the stick runs on: revert and keep both end it
+for verb in revert keep; do
+	cut_at 3
+	rm -f "$T/cut-after"
+	run $verb > /dev/null
+	"$REAL_SLEEP" 0.3
+	over
+	case $verb in revert) want=$whole_old out=reverted ;; *) want=$whole_new out=kept ;; esac
+	t "watcher killed while it stored, $verb: one identity whole" "^$out $want$" "$(st outcome) $(all)"
+	t "watcher killed while it stored, $verb: nothing left behind" "^$" "$(ls "$T"/trial.conf* "$T/keep" 2>/dev/null)"
+done
+
+# rcS runs it, after the store is there and before anything reads the identity
+order=$(grep -oE '^	(timeout 20 )?/etc/scripts/(config-reseed.sh run|identity-trial.sh boot|identity.sh snapshot)' \
+	rootfs/skeleton/etc/init.d/rcS | sed 's/.*scripts.//' | tr '\n' ' ')
+t "rcS: finished before the identity is read" "^config-reseed.sh run identity-trial.sh boot identity.sh snapshot $" "$order"
+
+# a power cut before the values are stored: nothing to do, nothing written
+fresh any
+run try GPON_SN=$NEW > /dev/null
+until_phase watching
+kill -9 "$(st watcher)"
+power_cut
+run boot > /dev/null
+t "cut in the watch: the stored identity" "^$whole_old$" "$(all)"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
