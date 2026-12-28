@@ -9,6 +9,12 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Tests of the kernel drivers: six checks that passed with the fault they are
+  written for (the OMCI frame offset and length limit, two network error
+  counters swapped, a GEM port meant for another ONU, the default of
+  `ds_steer`, the downstream drop action) fail with it now. Nothing changes on
+  the stick.
+
 - Watchdog: the name of the program that missed its check goes with the reset
   reason whatever compiler builds the driver. No change with the compiler the
   releases use.

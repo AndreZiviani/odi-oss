@@ -448,7 +448,7 @@ int main(void)
 			   !(care(r) & ODI_SW_CF_W1_PRI_MASK),
 			   "it matches a C-tag of VID 707, any priority, no S-tag, downstream");
 			ok(r && !((r->act[2] >> ODI_SW_CF_A2_DS_PMSK_SHIFT) & 0xfU) &&
-			   (r->act[2] >> 31) == (ODI_SW_CF_DS_UNI_ACT_FWD & 1U),
+			   ((r->act[1] & 1U) << 1 | r->act[2] >> 31) == ODI_SW_CF_DS_UNI_ACT_FWD,
 			   "and forwards to no port");
 			id = round ? 50 : 51;
 			ok(odi_switch_cmd(50, &id, 4) == 0 && !slot_of(id), "and is released");
