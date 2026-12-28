@@ -831,8 +831,13 @@ checked. Nothing here opens the stick to the fibre: the downstream rule sends to
 the host port only.
 
 **Checked so far:** the rules omcid builds for a session made like the #520 line
-and the classifier rows they become, in the host tests. **Not checked:** any of
-it on a stick or a line of this kind.
+and the classifier rows they become, in the host tests; and on a stick, on a line
+with one tag, that both modes install their rules (after a live change, when the
+OLT provisions the stick again and after a restart of omcid), that the stick
+still reaches the router untagged with the TPID at 0x8100, and that the rules are
+the same as before once the keys are taken back. The TPID was switched on there
+while running, not by a boot. **Not checked:** traffic with two tags, on any
+line.
 
 ### The OLT identity keys, and their switch
 
