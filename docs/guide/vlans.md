@@ -288,10 +288,10 @@ The detail is in
 
 ## Settings for unusual lines
 
-Config > VLAN has four more settings. Each one exists for one kind of line
-that the three choices above cannot serve. **Most people never need them.**
-Leave them empty or off unless your line shows the exact problem, and read
-the reference first.
+Config > VLAN has four more settings, and a fifth is set over ssh. Each one
+exists for one kind of line that the three choices above cannot serve. **Most
+people never need them.** Leave them empty or off unless your line shows the
+exact problem, and read the reference first.
 
 | setting in the web UI | key | the problem it solves |
 |---|---|---|
@@ -299,6 +299,7 @@ the reference first.
 | 802.1X EAPOL without the service tag (experimental) | `VLAN_EAPOL_UNTAGGED` | The ISP checks the line with 802.1X on untagged frames while the internet is on a VLAN. The login frames then pass untagged and everything else still gets the tag |
 | Multicast VID of a GEM the OLT never bridges (experimental) | `OMCI_MCAST_VID` | The OLT sends the TV stream on a channel that it never connected to the rest, so the stick drops it. You give the VLAN ID of the stream and the stick passes that VLAN to the router, tagged, downstream only |
 | S-VLAN TPID 0x8100 (experimental) | `SVLAN_TPID_8100` | The line stacks two VLAN tags of the same kind, an outer one from the network operator and an inner one from your ISP. Do not set it on any other line: it stops all downstream traffic there. It needs a reboot and has not been run on a real line yet |
+| (no field yet: `flash set` over ssh) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too, carries only that one service, and has not been run on a real line yet |
 
 Where to read more:
 
@@ -307,6 +308,7 @@ Where to read more:
   near the end;
 - [`VLAN_EAPOL_UNTAGGED`](../SETTINGS.md#vlan_eapol_untagged-8021x-beside-the-service-tag);
 - [`OMCI_MCAST_VID`](../SETTINGS.md#omci_mcast_vid-a-multicast-gem-nothing-bridges);
+- [`VLAN_MANU_OUTER_VID`](../SETTINGS.md#vlan_manu_outer_vid-an-outer-tag-the-olt-does-not-ask-for);
 - `SVLAN_TPID_8100`: its row in
   ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads),
   and ["S-VLAN TPID 0x8100"](../SWITCH.md#s-vlan-tpid-0x8100) in SWITCH.md.

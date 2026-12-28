@@ -1567,6 +1567,7 @@ struct ev_rule {
 	uint8_t dsmode;
 	uint8_t entry;           /* index in the table, for the log */
 	uint8_t any_pri;         /* undone at every priority: ev_any_pri() */
+	uint8_t manual;          /* not from a table: outer_plan() */
 	uint16_t inst;
 };
 
@@ -1627,12 +1628,18 @@ int stag8100_now(void)
 	return n > 0 ? pp_stag8100(buf, (unsigned)n) : -1;
 }
 
+/* The VID of VLAN_MANU_OUTER_VID the last rebuild applied (outer_plan()), 0
+ * when it applied none; else the VID it was asked for, and why it did not. */
+static int outer_vid, outer_asked, outer_put;   /* outer_put: rules installed */
+static const char *outer_why;
+
 static void ev_note_s8100(int on)
 {
 	static int said;
 	/* 0 off, 1 on and read, 2 on while VLAN_CFG_TYPE 1 means the class 171
-	 * tables are not read (cfg_olt_tagging()), so nothing is planned with it. */
-	int state = on ? (cfg_olt_tagging() ? 1 : 2) : 0;
+	 * tables are not read (cfg_olt_tagging()), so nothing is planned with it,
+	 * unless VLAN_MANU_OUTER_VID is applied (3). */
+	int state = on ? (cfg_olt_tagging() ? 1 : outer_vid ? 3 : 2) : 0;
 
 	/* Nothing is said while it is off and was never on, so a line without
 	 * the setting logs what it always logged. */
@@ -1640,6 +1647,7 @@ static void ev_note_s8100(int on)
 		return;
 	out_fmt("   ext vlan: S-VLAN TPID %s (stag8100 %d): %s\n", on ? "0x8100" : "0x88a8",
 		(long)on, state == 1 ? "an outer 0x8100 tag is planned as the S-tag" :
+			  state == 3 ? "the outer tag of VLAN_MANU_OUTER_VID is the S-tag" :
 			  state == 2 ? "set, but no class 171 rule is planned with it: VLAN_CFG_TYPE 1 does not read the OLT rules" :
 				       "the S-tag is a 0x88a8 tag again");
 	said = state;
@@ -1797,6 +1805,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 		}
 		er->dsmode = dsmode;
 		er->any_pri = 0;
+		er->manual = 0;
 		er->entry = place[i];
 		er->inst = r->inst;
 		/* DsMode 5 to 8 say what else the OLT wants discarded; the
@@ -2506,7 +2515,9 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 		ev_match_of(u, &o->vid, &o->pri);
 		o->inst = er->inst;
 		o->entry = er->entry;
-		if (u->c.pri_dscp || u->s.pri_dscp)
+		if (er->manual)
+			o->kind = "manual-outer";
+		else if (u->c.pri_dscp || u->s.pri_dscp)
 			o->kind = u->et_n ? "ext-vlan ethertype pri-from-dscp" : "ext-vlan pri-from-dscp";
 		else
 			o->kind = u->et_n ? "ext-vlan ethertype" : "ext-vlan";
@@ -3317,6 +3328,137 @@ static int other_svc_install(const int *ingress, const int *ingress_iphost, int 
 	return added;
 }
 
+/* ---- VLAN_MANU_OUTER_VID: the manual keys with an outer tag
+ *
+ * For a line that stacks two 0x8100 tags and sends no class 171 to say so. The
+ * rule is planned as the class 171 entry that would say it, by the same planner
+ * (evtocd_plan_stag()), and takes the place of the table of every UNI-side
+ * ingress but the host lane:
+ *  - VLAN_MANU_MODE 0: a frame with one tag gets the outer one in front;
+ *  - VLAN_MANU_MODE 1: an untagged frame gets both.
+ * Coming down the outer VID alone is compared, at any priority, and what was
+ * added comes off. ev_for_port() picks the GEM port: the one whose class 84
+ * filter lets the outer VID through. That is the only service of the line that
+ * is carried: the filters of the others would each pass a router tag up as it
+ * is, in rows of the same class as this one. */
+
+const char *outer_not_applied(int vid)
+{
+	if (vid != outer_asked)
+		return "the rules in force were not built with it by this omcid (omcli services lists them)";
+	return outer_why;
+}
+
+/* Whether a unicast GEM-side port of a bridge with a UNI-side ingress lets the
+ * outer tag through; -1 when there is no such port yet. */
+static int outer_carried(const int *ingress_bridge, const int *iphost, int ning,
+			 int vid, int pri)
+{
+	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	int seen = 0;
+
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i);
+		uint32_t tp;
+
+		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
+			continue;
+		tp = row_u32(r, c47, 3);
+		if (tp != 3 && tp != MBPCD_TP_GEM_IWTP)
+			continue;
+		for (int g = 0; g < ning; g++) {
+			if (iphost[g] || ingress_bridge[g] != (int)row_u32(r, c47, 1))
+				continue;
+			seen = 1;
+			if (ev_admits(r->inst, 1, vid, pri))
+				return 1;
+		}
+	}
+	return seen ? 0 : -1;
+}
+
+/* Fills ev_tab when the key applies, and says once what became of it. When it
+ * does not apply the rules are the ones without the key. */
+static int outer_plan(const int *ingress_bridge, const int *iphost, int ning)
+{
+	static const char *said_why;
+	static int said_vid;
+	struct evtocd_entry e = {
+		.f_out_pri = EVTOCD_F_PRI_IGNORE_OTHER, .f_out_vid = EVTOCD_F_VID_DO_NOT_FILTER,
+		.f_in_pri = EVTOCD_F_PRI_DO_NOT_FILTER, .f_in_vid = EVTOCD_F_VID_DO_NOT_FILTER,
+		.t_out_pri = EVTOCD_T_PRI_DO_NOT_ADD, .t_out_vid = EVTOCD_T_VID_COPY_INNER,
+		.t_in_tpid = EVTOCD_T_TPID_8100,
+	};
+	const int both = cfg_manual_vid() >= 0;
+	const char *why;
+	int vid = cfg_outer_vid(&why), carried = 1;
+	struct evtocd_plan p;
+
+	outer_vid = outer_put = 0;
+	outer_asked = vid;
+	if (vid && !ev_s8100)
+		why = "the switch S-VLAN TPID is not 0x8100 (SVLAN_TPID_8100=1 and a reboot)";
+	if (vid && !why) {
+		carried = outer_carried(ingress_bridge, iphost, ning, vid, vlanCfg.pri);
+		if (carried < 0)
+			why = "the OLT has set up no service yet";
+		else if (!carried)
+			why = "no service of the line carries it (the class 84 VLAN filters)";
+	}
+	e.t_in_pri = (uint8_t)vlanCfg.pri;
+	e.t_in_vid = (uint16_t)vid;
+	if (both) {
+		e.f_in_pri = EVTOCD_F_PRI_IGNORE_OTHER;
+		e.t_out_pri = e.t_in_pri;
+		e.t_out_vid = (uint16_t)vid;
+		e.t_out_tpid = EVTOCD_T_TPID_8100;
+		e.t_in_vid = (uint16_t)vlanCfg.vid;
+	}
+	if (vid && !why)
+		why = evtocd_plan_stag(&e, EVTOCD_TPID_C, EVTOCD_TPID_C, 1, &p);
+	outer_why = why;
+	if (carried >= 0 && (why != said_why || vid != said_vid)) {
+		if (why)
+			out_fmt("   vlan: VLAN_MANU_OUTER_VID not applied, the rules are the ones without it: %s\n",
+				why);
+		else if (vid)
+			out_fmt("   vlan: outer VLAN %d pri %d goes in front of %s, no other service of the line is carried\n",
+				(long)vid, (long)vlanCfg.pri,
+				both ? "the manual tag" : "the router tag");
+		said_why = why;
+		said_vid = vid;
+	}
+	if (why || !vid)
+		return 0;
+	outer_vid = vid;
+	for (int g = 0; g < ning; g++) {
+		struct ev_ing *ev = &ev_tab[g];
+
+		if (iphost[g])
+			continue;
+		ev->active = ev->nrules = 1;
+		ev->rules[0] = (struct ev_rule){ .u = p, .dsmode = EVTOCD_DSMODE_VID, .manual = 1 };
+		ev->ctl.skip_tagged = 1;
+		ev->ctl.skip_untagged = ev->ctl.untagged_rest = both;
+	}
+	return 1;
+}
+
+/* The rules are planned and none went in: a mapper that sends the priority of
+ * the outer tag to no GEM port, or the driver refused them. Nothing is carried then. */
+static void outer_check(void)
+{
+	static int said;
+	const int none = outer_vid && !outer_put;
+
+	if (none) {
+		outer_why = "no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame passes";
+		if (!said)
+			out_fmt("   vlan: VLAN_MANU_OUTER_VID %d: %s\n", (long)outer_vid, outer_why);
+	}
+	said = none;
+}
+
 static int bdgconn_plan(void)
 {
 	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
@@ -3326,7 +3468,7 @@ static int bdgconn_plan(void)
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	const struct omci_class *c130 = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
 	int ingress[8], ingress_bridge[8], ingress_bport[8], ingress_iphost[8];
-	int ning = 0, added = 0, mvid, nev = 0;
+	int ning = 0, added = 0, mvid, mc_mvid, nev = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
 		uc_vids[i] = uc_row_vids[i] = uni_listed[i] = 0;
@@ -3359,7 +3501,7 @@ static int bdgconn_plan(void)
 	}
 	/* The manual tag, gated on VLAN_CFG_TYPE and VLAN_MANU_MODE as the
 	 * stock stack gates it (cfgstore.c); -1 builds no manual tag. */
-	mvid = cfg_manual_vid();
+	mvid = mc_mvid = cfg_manual_vid();
 	eapol_on = cfg_eapol_untagged();
 	eapol_at.set = 0;
 	eapol_olt_names = 0;
@@ -3374,8 +3516,11 @@ static int bdgconn_plan(void)
 	 * under a running omcid (procparse.h, pp_stag8100()). Only the class
 	 * 171 tables are planned by it. */
 	ev_s8100 = stag8100_now() == 1;
+	nev = outer_plan(ingress_bridge, ingress_iphost, ning);
 	ev_note_s8100(ev_s8100);
-	if (mvid < 0) {
+	if (nev) {
+		mvid = -1;               /* the multicast ports keep mc_mvid */
+	} else if (mvid < 0) {
 		const char *why = 0;
 
 		/* With the S-VLAN TPID at 0x8100 the one shape is planned with
@@ -3566,7 +3711,8 @@ static int bdgconn_plan(void)
 				continue;
 			port = row_u32(ctp, c268, 1);
 			dir = row_u32(ctp, c268, 3);
-			nrules = bp_rules(r->inst, tgt_pbit[t], mvid, dir, rules, &manual, 0);
+			nrules = bp_rules(r->inst, tgt_pbit[t], tpType == 6 && mvid < 0 ? mc_mvid : mvid,
+					  dir, rules, &manual, 0);
 			if (tpType != 6 && ((pass == 0 && !manual) ||
 					    (pass == 1 && manual)))
 				continue;
@@ -3668,8 +3814,10 @@ static int bdgconn_plan(void)
 					if (o->has_ds)
 						uc_mark(&o->ds, 0);
 					id = bdgconn_add(ingress[g], (uint16_t)port, OMCI_DIR_US, &o->us);
-					if (id >= 0)
+					if (id >= 0) {
 						added++;
+						outer_put |= !ingress_iphost[g];
+					}
 					/* The rule that tags the untagged frames, whose
 					 * upstream row went in: the EAPOL rules follow
 					 * the last one (eapol_at). */
@@ -3706,6 +3854,7 @@ static int bdgconn_plan(void)
 	}
 	added += mcast_vid_install(c47, c281, c268, ingress, ingress_iphost, ning);
 	added += other_svc_install(ingress, ingress_iphost, ning);
+	outer_check();
 	plan_ning = ning;
 	plan_added = added;
 	return 0;

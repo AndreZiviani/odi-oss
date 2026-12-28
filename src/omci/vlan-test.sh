@@ -2738,7 +2738,8 @@ run171s() {
 		$Q respond/build/omcid -w 6 -c "$CAPS" > "$log" 2>&1 &
 	else
 		printf 'registered: type=1 pid=1\nstag8100 %s\nframes_delivered 0\n' "$s8" > "/tmp/odi_omci-$name"
-		$Q respond/build/omcid -w 6 -c "$CAPS" -o "/tmp/odi_omci-$name" > "$log" 2>&1 &
+		# shellcheck disable=SC2086 # OPTS171S: more options, as words
+		$Q respond/build/omcid -w 6 -c "$CAPS" -o "/tmp/odi_omci-$name" ${OPTS171S:-} > "$log" 2>&1 &
 	fi
 	pid=$!
 	omcid_up "$log"
@@ -2746,6 +2747,8 @@ run171s() {
 		$Q cli/build/omcli --inject-file "$f" > /dev/null 2>&1
 		settled "$log"
 	done
+	# A command to run against the daemon before it stops.
+	${AFTER171S:-:}
 	omcid_stop "$pid"
 }
 
@@ -2966,6 +2969,202 @@ for s8 in 1 0; do
 		check "omcli vlan, stag8100 0: no svlan line" "$got0$got1" ""
 	fi
 done
+
+# ---- VLAN_MANU_OUTER_VID (odi.conf) --------------------------------------------
+# A line like the one of odi-oss #520: no class 171, three unicast services
+# told apart by class 84 filters (FwdOp 0x04) of VLAN 101, 1001 and 99, each
+# on its own GEM port, and two 0x8100 tags: 1001 outside, 100 inside. Made of
+# the ISP1 session: its class 171 and two of its services go, the filters of
+# the other three change.
+#   outer_session <class 84 VIDs of bridge ports 3, 6 and 7, 4 hex digits each>
+# Bridge port 3 is GEM 1434, 6 is GEM 1946, 7 is GEM 1562; their mappers send
+# every priority there. Each has two UNI-side ports, the Ethernet UNI and the
+# VEIP, and a rule like the ones of a class 171 table is logged for each.
+outer_session() {
+	grep -v '^#' "$FIX/omci-session-isp1.txt" | awk -v a="$1" -v b="$2" -v c="$3" '
+		{ cls = substr($0, 9, 4); inst = substr($0, 13, 4) }
+		cls == "00ab" { next }
+		(cls == "002f" || cls == "0054") && (inst == "0004" || inst == "0005") { next }
+		cls == "0054" {
+			v = inst == "0003" ? a : inst == "0006" ? b : c
+			$0 = substr($0, 1, 16) v substr($0, 21, 44) "04" substr($0, 67)
+		}
+		{ print }'
+}
+# outer_run <name> <0|1|none> <type> <mode> <inner VID> [odi.conf line]: with
+# VLAN_MANU_TAG_PRI 0, /tmp/s-outer.txt the session; `omcli vlan` is kept.
+outer_run() {
+	n=$1
+	sed -e "s/\"VLAN_CFG_TYPE\" Value=\"1\"/\"VLAN_CFG_TYPE\" Value=\"$3\"/" \
+	    -e "s/\"VLAN_MANU_MODE\" Value=\"1\"/\"VLAN_MANU_MODE\" Value=\"$4\"/" \
+	    -e "s/\"VLAN_MANU_TAG_VID\" Value=\"[0-9]*\"/\"VLAN_MANU_TAG_VID\" Value=\"$5\"/" \
+	    "$FIX/omci-store-isp1.xml" > /var/config/lastgood.xml
+	rm -f /var/config/odi.conf
+	[ -z "${6:-}" ] || printf '%s\n' "$6" > /var/config/odi.conf
+	AFTER171S="$Q cli/build/omcli vlan" run171s "outer-$n" "$2" /tmp/s-outer.txt > "/tmp/outer-$n.vlan" 2>&1
+}
+outer_log() { cat "/tmp/omcid-171-outer-$1.log"; }
+outer_rules() { rebuild "/tmp/omcid-171-outer-$1.log" 0; }
+outer_said() { outer_log "$1" | sed -n 's/^ *vlan: \(.*OUTER_VID.*\|outer VLAN.*\)$/\1/p'; }
+outer_vlan() { sed -n "s/^$2  *//p" "/tmp/outer-$1.vlan"; }
+# Everything the rebuild made and said, for the runs that must be alike.
+outer_all() { dryblock "/tmp/omcid-171-outer-$1.log"; outer_log "$1" | grep 'rule \|vlan:\|ext vlan'; }
+outer_session 0065 03e9 0063 > /tmp/s-outer.txt
+check "the #520 session: three class 84 filters, FwdOp 0x04, and no class 171" \
+	"$(awk 'substr($0, 9, 4) == "0054" { print substr($0, 13, 8), substr($0, 65, 4) }' /tmp/s-outer.txt) $(grep -c '^....4.0a00ab' /tmp/s-outer.txt)" \
+"00030065 0401
+000603e9 0401
+00070063 0401 0"
+
+OUT_WHY_ALONE="goes in front of the router tag, no other service of the line is carried"
+# The key unset: the rules of every manual mode, with the TPID setting and
+# without, and nothing said about the key.
+for m in 0 1; do
+	for s8 in none 1; do
+		outer_run "off-$m-$s8" "$s8" 1 "$m" 100
+		check "key unset, mode $m, stag8100 $s8: nothing said about it" \
+			"$(outer_said "off-$m-$s8")$(outer_vlan "off-$m-$s8" 'outer tag')" ""
+	done
+	outer_run "empty-$m" 1 1 "$m" 100 "VLAN_MANU_OUTER_VID="
+	check "key empty, mode $m: every rule and line as with no key" "$(outer_all "empty-$m")" "$(outer_all "off-$m-1")"
+	check "key empty, mode $m: omcli vlan as with no key" \
+		"$(cat "/tmp/outer-empty-$m.vlan")" "$(cat "/tmp/outer-off-$m-1.vlan")"
+done
+check "key unset, mode 0: the three filters pass the router tag" "$(outer_rules off-0-1)" \
+"47/0003 gem 1434 rule vid-filter vid 101 pri -1
+47/0006 gem 1946 rule vid-filter vid 1001 pri -1
+47/0007 gem 1562 rule vid-filter vid 99 pri -1
+47/ffff gem 4095 rule forward-all vid -1 pri -1"
+
+# (a) Mode 0: the router sends C 100, the stick adds 1001 in front.
+outer_run a 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+check "outer 1001, mode 0: one rule, on the GEM port of the filter of 1001" "$(outer_rules a)" \
+"47/0006 gem 1946 rule manual-outer vid -1 pri -1
+47/0006 gem 1946 rule manual-outer vid -1 pri -1
+47/ffff gem 4095 rule forward-all vid -1 pri -1"
+check "and it is said once" "$(outer_said a)" "outer VLAN 1001 pri 0 $OUT_WHY_ALONE"
+# The descriptor of either ingress (they are alike): the filter from 020, outer
+# then inner, the outer action from 048, the inner one from 068 (uapi/omci_bdgconn.h).
+outer_desc() { desc "/tmp/omcid-171-outer-$1.log" 'rule manual-outer vid -1 pri -1' "$2" | sort -u; }
+check "upstream: one C-tag of any VID, S 1001 priority 0 pushed, the C-tag kept" \
+	"$(outer_desc a 1)" "020 00000001000000070000000800001000
+030 00000000000000080000100000000000
+040 00000004000000020000000000000001
+050 000000000000000000000000000003e9
+060 00000000000000040000000000000000
+070 00000000000000000000000000000000
+080 00000000000000020000000000000000
+090 0000000000000000000003e900000000"
+check "downstream: S 1001 at any priority over a C-tag, the S-tag taken off" \
+	"$(outer_desc a 2)" "020 000000020000000700000008000003e9
+030 00000000000000080000100000000000
+040 0000000a000000020000000000000002
+050 00000000000000000000000000000000
+060 00000000000000040000000000000000
+070 00000000000000000000000000000000
+080 00000000000000010000000000000000
+090 00000000000000080000100000000000"
+check "omcli vlan: the outer tag is applied" "$(outer_vlan a 'outer tag')" "applied: vid 1001 pri 0, in front of the router tag"
+check "omcli vlan: handling" "$(outer_vlan a handling)" "router tags, the stick adds and removes the outer tag only"
+check "omcli vlan: the TPID line names the key" "$(outer_vlan a 'svlan tpid')" \
+	"0x8100 (SVLAN_TPID_8100): the outer tag of VLAN_MANU_OUTER_VID is the S-tag"
+
+# (b) Mode 1: the router sends untagged, the stick adds both.
+outer_run b 1 1 1 100 "VLAN_MANU_OUTER_VID=1001"
+check "outer 1001, mode 1: one unicast rule, multicast as with the manual tag alone" "$(outer_rules b)" \
+"47/0006 gem 1946 rule manual-outer vid -1 pri -1
+47/0006 gem 1946 rule manual-outer vid -1 pri -1
+$(outer_rules off-1-1 | grep '^47/ffff')"
+check "and it is said once" "$(outer_said b)" "outer VLAN 1001 pri 0 goes in front of the manual tag, no other service of the line is carried"
+check "upstream: an untagged frame, S 1001 and C 100 pushed" \
+	"$(outer_desc b 1)" "020 00000001000000070000000800001000
+030 00000000000000080000100000000000
+040 00000004000000040000000000000001
+050 000000000000000000000000000003e9
+060 00000000000000010000000000000000
+070 00000000000000640000000000000000
+080 00000000000000020000000000000000
+090 0000000000000000000003e900000000"
+check "downstream: S 1001 at any priority over a C-tag, both taken off" \
+	"$(outer_desc b 2)" "020 000000020000000700000008000003e9
+030 00000000000000080000100000000000
+040 0000000a000000020000000000000002
+050 00000000000000000000000000000000
+060 00000000000000020000000000000000
+070 00000000000000000000000000000000
+080 00000000000000000000000000000000
+090 00000000000000080000100000000000"
+check "omcli vlan: the outer tag is applied in front of the manual one" "$(outer_vlan b 'outer tag')" \
+	"applied: vid 1001 pri 0, in front of vid 100"
+
+# (b) with VLAN_EAPOL_UNTAGGED: the EAPOL rules go beside it, on its GEM port.
+outer_run beap 1 1 1 100 "VLAN_MANU_OUTER_VID=1001
+VLAN_EAPOL_UNTAGGED=1"
+check "outer 1001, mode 1, VLAN_EAPOL_UNTAGGED: the three EAPOL rules on the same GEM port" \
+	"$(outer_rules beap | grep eapol)" \
+"47/0006 gem 1946 rule eapol-down vid -1 pri -1
+47/0006 gem 1946 rule eapol-down-vid0 vid -1 pri -1
+47/0006 gem 1946 rule eapol-up vid -1 pri -1"
+
+# The VLANs the driver keeps the management VLAN off (guard(), above): the outer
+# one, and in mode 1 the inner one too. In mode 0 omcid does not know the inner.
+mkdir -p /tmp/outer-mgmt
+OPTS171S="-M /tmp/outer-mgmt"
+outer_run mg0 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+outer_run mg1 1 1 1 100 "VLAN_MANU_OUTER_VID=1001"
+OPTS171S=
+for m in 0 1; do
+	check "outer 1001, mode $m: the VLANs a management VLAN may not take" \
+		"$(outer_log mg$m | sed -n 's/.*\] service VIDs: //p' | tail -n 1)" "$([ $m = 0 ] || echo 100,)1001"
+done
+
+# Not applied: the rules are the ones without the key, and why is said once
+# and shown.
+outer_not() { # <name> <the run without the key> <reason>
+	check "$1: every rule as without the key" \
+		"$(dryblock "/tmp/omcid-171-outer-$1.log")" "$(dryblock "/tmp/omcid-171-outer-$2.log")"
+	check "$1: said once" "$(outer_said "$1")" "VLAN_MANU_OUTER_VID not applied, the rules are the ones without it: $3"
+	check "$1: omcli vlan says it" "$(outer_vlan "$1" 'outer tag')" "VLAN_MANU_OUTER_VID not applied: $3"
+}
+OUT_NO_SVC="no service of the line carries it (the class 84 VLAN filters)"
+OUT_NO_TPID="the switch S-VLAN TPID is not 0x8100 (SVLAN_TPID_8100=1 and a reboot)"
+for m in 0 1; do
+	outer_run "nosvc-$m" 1 1 "$m" 100 "VLAN_MANU_OUTER_VID=1002"
+	outer_not "nosvc-$m" "off-$m-1" "$OUT_NO_SVC"
+	outer_run "tpid0-$m" 0 1 "$m" 100 "VLAN_MANU_OUTER_VID=1001"
+	outer_not "tpid0-$m" "off-$m-none" "$OUT_NO_TPID"
+	outer_run "noline-$m" none 1 "$m" 100 "VLAN_MANU_OUTER_VID=1001"
+	outer_not "noline-$m" "off-$m-none" "$OUT_NO_TPID"
+done
+for bad in 0 1 4095 abc 10010 -5 "1001 " 0x3e9 000000001001; do
+	outer_run bad 1 1 0 100 "VLAN_MANU_OUTER_VID=$bad"
+	mv /tmp/omcid-171-outer-bad.log "/tmp/omcid-171-outer-value '$bad'.log"
+	mv /tmp/outer-bad.vlan "/tmp/outer-value '$bad'.vlan"
+	outer_not "value '$bad'" off-0-1 "it is not a VID 2 to 4094"
+done
+outer_run same 1 1 1 1001 "VLAN_MANU_OUTER_VID=1001"
+outer_run same0 1 1 1 1001
+outer_not same same0 "VLAN_MANU_TAG_VID, the inner tag, is the same VID"
+outer_run in0 1 1 1 0 "VLAN_MANU_OUTER_VID=1001"
+outer_run in00 1 1 1 0
+outer_not in0 in00 "VLAN_MANU_TAG_VID, the inner tag, is not a VID 1 to 4094"
+outer_run t0 1 0 1 100 "VLAN_MANU_OUTER_VID=1001"
+outer_run t00 1 0 1 100
+outer_not t0 t00 "VLAN_CFG_TYPE is not 1"
+
+# The service of the outer VID on a mapper that sends priorities 4 and 5 to two
+# GEM ports and the others nowhere (bridge port 4 of the ISP1 session, its mapper
+# changed): nothing goes in for priority 0, and that is said.
+outer_session 0065 0064 0063 | sed 's/^\(....480a00820002\)020000020000/\1060000030002/' > /tmp/s-outer.txt
+grep '^....440a002f0004\|^....440a00540004' "$FIX/omci-session-isp1.txt" |
+	awk 'substr($0, 9, 4) == "0054" { $0 = substr($0, 1, 16) "03e9" substr($0, 21, 44) "04" substr($0, 67) } { print }' >> /tmp/s-outer.txt
+outer_run pri 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+check "the outer VID on GEM ports of priorities 4 and 5, VLAN_MANU_TAG_PRI 0: no unicast rule" \
+	"$(outer_rules pri)" "47/ffff gem 4095 rule forward-all vid -1 pri -1"
+OUT_PRI="no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame passes"
+check "and it is said" "$(outer_said pri | tail -n 1)" "VLAN_MANU_OUTER_VID 1001: $OUT_PRI"
+check "and omcli vlan says it" "$(outer_vlan pri 'outer tag')" "VLAN_MANU_OUTER_VID not applied: $OUT_PRI"
+rm -f /var/config/odi.conf
 
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED ($fail)"; fi
 suite_exit
