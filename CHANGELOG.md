@@ -9,6 +9,11 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- When the ONU leaves O5 for less than a second, signal degrade (SD) and signal
+  fail (SF) are cleared and the errors counted before are dropped, as after a
+  longer loss. A short one went unseen, so an alarm of the old session could
+  stay up.
+
 - Signal degrade (SD) and signal fail (SF) use the exact limits. At the default
   threshold SD was raised at 24 bit errors in 10 s, just below the limit of
   24.9, and two errors in 10 s did not clear it. Now 25 raise it and 2 clear

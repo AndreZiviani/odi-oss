@@ -373,6 +373,17 @@ static void test_signal(void)
 	t = run_secs(t, 9, O5, 0U);
 	CHECK(!c.signal_on[1] && c.signal_ms == 9000U, "the sample entering O5 starts the window");
 
+	/* O5 left and entered again between two samples: the same. */
+	t = run_secs(t, 1, O5, 30U);
+	t = run_secs(t, 5, O5, 30U);
+	CHECK(c.signal_on[1] && c.signal_ms == 5000U, "SD on, half a window counted");
+	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
+	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
+	t = run_secs(t, 1, O5, 5000U);
+	CHECK(!c.signal_on[1] && c.signal_ms == 0U && c.signal_bits == 0U,
+	      "a short loss of O5: SD cleared, the window and its errors dropped");
+	t = run_secs(t, 9, O5, 0U);
+
 	/* The OLT's thresholds (cmd 11), G.988 ranges. */
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 0, 3) == 0 && c.signal_exp[0] == 3U, "SF 3 accepted");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 0, 9) != 0 && c.signal_exp[0] == 3U, "SF 9 refused, kept");
@@ -823,7 +834,7 @@ static void test_no_grants_only_counts_a_working_o5(void)
 		(void)gr_tick(O5, 0U, 0U);
 	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
 	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
-	CHECK(gr_seconds_to_loss(100U) == 30U, "a new O5 gets the whole wait");
+	CHECK(gr_seconds_to_loss(100U) == 31U, "a new O5 gets the whole wait, its first sample not in it");
 
 	/* The sample that finds O5 also covers the time before it. */
 	gr_start();

@@ -406,7 +406,12 @@ void odi_gpon_ctr_note_transition(struct odi_gpon_ctr *c, unsigned int from, uns
 {
 	if (from < ODI_GPON_CTR_STATES && to < ODI_GPON_CTR_STATES)
 		c->transitions[from][to]++;
-	/* A stay in O5 left and entered again between two samples is a new one. */
+	/* A stay in O5 left and entered again between two samples is a new one:
+	 * the next sample takes it as entered from here, so SF, SD and their
+	 * window start again, and does not judge what was granted on the way.
+	 */
+	if (to == ODI_GPON_STATE_O5)
+		c->last_state = from;
 	c->no_grant_ms = 0U;
 	c->granted_ms = 0U;
 	c->no_grant_sim = 0;
