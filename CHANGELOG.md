@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- A manual CI or release run on a branch with a `/` in its name no longer
+  fails in the image build.
+
 - The management VLAN probe scripts (`tools/mgmt-vlan/`) no longer report
   `restored` when the VLAN table row cannot be read back. They say so, keep
   their state file, and `restore` puts the row back.
