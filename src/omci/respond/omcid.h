@@ -630,8 +630,12 @@ void ev_rx_msg(uint8_t mt, uint16_t cls, uint16_t inst);
 #define EV_RES_PARTIAL    (-2)
 void ev_request(uint8_t mt, uint16_t cls, uint16_t inst, int result);
 void ev_pre_reset_show(void);
+/* Attributes of an entity answered to the OLT, by a Get or in the MIB upload:
+ * the identity ones are named by the `olt read` line of `omcli state`. */
+void ev_attrs_read(int upload, uint16_t cls, uint16_t mask);
+void ev_ident_show(void);
 /* omcid resumed from a snapshot: what came before is not known to it. */
-extern int ev_resumed;
+void ev_set_resumed(void);
 /* MIB resets since omcid started, the OLT resets within the loop window, and
  * whether they are a loop now (events.c, "mib_reset_loop"). */
 #define MIBLOOP_RESETS    3

@@ -458,6 +458,17 @@ reset() {   # reset <tci>: a MIB reset of ONU data, as the OLT sends it
 state_line() {   # state_line <label>: that line of omcli state
 	$Q cli/build/omcli state 2>&1 | grep -a "^$1 *:"
 }
+omcli_upload() { # a whole MIB upload; what it should name
+	: > /tmp/upload.txt
+	frame 0d00 4d 0002 0000 >> /tmp/upload.txt
+	_u=0
+	while [ "$_u" -lt 420 ]; do
+		frame_mask 0d01 4e 0002 0000 "$(printf '%04x' "$_u")" >> /tmp/upload.txt
+		_u=$((_u + 1))
+	done
+	$Q cli/build/omcli --inject-file /tmp/upload.txt > /dev/null 2>&1
+	echo "serial,vendor_id,equipment_id,product_code,hw_version,sw_version,omcc_version,loid,loid_password"
+}
 pre_reset() {    # the pre-reset line without its gap
 	state_line pre-reset | sed 's/ gap_s=[0-9]*$//'
 }
@@ -501,6 +512,34 @@ need "$mlog" '^event=mib_reset side=local ' 10
 got=$($Q cli/build/omcli state 2>&1 | grep -a '^mib resets')
 check "a local reset is counted apart, and is not part of a loop" "$got" \
       "mib resets : olt 4  local 1  olt in last 600 s 4  loop yes  (loops 1)"
+# Which identity attributes the OLT was given since the last reset, by a Get
+# (what was answered, not what was asked for) and by the upload; never values.
+check "olt read: a reset forgets what came before" "$(state_line 'olt read')" \
+      "olt read   : get=none upload=none"
+$Q cli/build/omcli --inject "$(frame_mask 0e60 49 0100 0000 2000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e61 5c 0101 0000 e000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e62 49 002d 0001 ffff)" > /dev/null 2>&1
+sync_send "$mlog"
+# The sync Get asks for the ONU-G vendor id. The equipment ID of 20 bytes
+# leaves room for the version and the product code after it.
+check "olt read: the attributes the Gets named" "$(state_line 'olt read')" \
+      "olt read   : get=serial,vendor_id,equipment_id,product_code,omcc_version upload=none"
+# The LOID of ONU-G (24 bytes) takes the whole answer: its password, asked for
+# in the same Get, did not fit and was not given.
+$Q cli/build/omcli --inject "$(frame_mask 0e63 49 0100 0000 0060)" > /dev/null 2>&1
+sync_send "$mlog"
+got=$(state_line 'olt read' | sed 's/.*omcc_version//')
+check "olt read: an attribute that did not fit was not read" "$got" ",loid upload=none"
+$Q cli/build/omcli --inject "$(frame_mask 0e64 49 fffa 0000 2000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e65 49 0007 0001 8000)" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(frame_mask 0e66 49 0100 0000 4000)" > /dev/null 2>&1
+sync_send "$mlog"
+check "olt read: every name" "$(state_line 'olt read' | sed 's/ upload=.*//')" \
+      "olt read   : get=serial,vendor_id,equipment_id,product_code,hw_version,sw_version,omcc_version,loid,loid_password"
+reset 0e67
+upl=$(omcli_upload)
+check "olt read: a whole MIB upload" "$(state_line 'olt read')" \
+      "olt read   : get=none upload=$upl"
 # The request before a reset with each kind of answer: refused, a Get that did
 # not fit in one answer, one that asked for no answer, a repeated Create
 # answered from the cache (the first one counts), and the seconds in between.

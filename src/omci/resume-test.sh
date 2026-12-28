@@ -55,7 +55,8 @@ printf 'alloc_ids 1 348\n' > /tmp/resume-gpon-isp2
 
 # state_is <isp> <when> <line>: omcli state prints exactly that line.
 state_is() {
-	if $Q cli/build/omcli state 2>&1 | grep -aFqx -- "$3"; then
+	if $Q cli/build/omcli state 2>&1 | sed 's/ gap_s=[0-9]*$/ gap_s=GAP/' |
+	   grep -aFqx -- "$3"; then
 		echo "ok    $1: omcli state says \"$3\" $2"
 	else
 		echo "FAIL  $1: omcli state does not say \"$3\" $2"
@@ -126,6 +127,10 @@ for isp in isp1 isp2; do
 	fi
 	# Nor is the request before the last reset, which the first omcid saw.
 	state_is "$isp" "after the resume" 'pre-reset  : ?'
+	# Nor what the OLT read of it: what it reads now is added to an unknown.
+	state_is "$isp" "after the resume" 'olt read   : get=? upload=?'
+	inject_wait "$after_log" "$(printf '7f01490a010000002000%060d00000028%08d' 0 0)"
+	state_is "$isp" "after a Get of the serial" 'olt read   : get=serial,? upload=?'
 
 	# Plain temp files, not <(...): this runs under dash inside the
 	# toolchain image, which has no process substitution.
@@ -175,7 +180,8 @@ for isp in isp1 isp2; do
 	inject_wait "$after_log" "$(printf '7f004f0a00020000%064d00000028%08d' 0 0)"
 	wait_for "$after_log" 'bridge connections rebuilt' 30 $((n + 1))
 	# A reset is the first message this one got: still not known.
-	state_is "$isp" "after a reset with nothing before it" 'pre-reset  : ?'
+	state_is "$isp" "after a reset" 'pre-reset  : op=get class=256 inst=0 result=success gap_s=GAP'
+	state_is "$isp" "after a reset" 'olt read   : get=none upload=none'
 	want_ids=$(printf '%s\n' "$conn_before" | sed -n 's/^SERVID \([0-9]*\):.*/\1/p' | sort -n)
 	got_ids=$(sed -n 's/^drv 50 4 //p' "$after_log" | while read -r id; do printf '%d\n' "$((0x$id))"; done | sort -n)
 	if [ -n "$want_ids" ] && [ "$got_ids" = "$want_ids" ]; then

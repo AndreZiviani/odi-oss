@@ -405,7 +405,13 @@ static struct ev_request {
 	long at;
 } last_req, pre_reset;
 static long pre_reset_gap;
-int ev_resumed;
+static int ev_resumed;
+static int ident_unsure;              /* resumed, and no MIB reset since */
+
+void ev_set_resumed(void)
+{
+	ev_resumed = ident_unsure = 1;
+}
 
 static struct {
 	unsigned long olt, local;     /* since omcid started */
@@ -478,6 +484,59 @@ void ev_pre_reset_show(void)
 	else
 		out_fmt("%d", (long)pre_reset.result);
 	out_fmt(" gap_s=%d\n", pre_reset_gap);
+}
+
+/* The attributes that say which ONU this is, as attr_value() answers them,
+ * for the `olt read` line of `omcli state`: which ones the OLT was given since
+ * the last MIB reset, by a Get and by the MIB upload, never what they held.
+ * The PLOAM password is not among them: no attribute of the model carries it
+ * (it goes by PLOAM). */
+static const struct { uint16_t cls; uint8_t attr, name; } idents[] = {
+	{ OMCI_ME_ONU_G, 3, 0 }, { OMCI_ME_CIRCUIT_PACK, 3, 0 },
+	{ OMCI_ME_ONU_G, 1, 1 }, { OMCI_ME_CIRCUIT_PACK, 5, 1 },
+	{ OMCI_ME_ONU2_G, 1, 2 },
+	{ OMCI_ME_ONU2_G, 3, 3 },
+	{ OMCI_ME_ONU_G, 2, 4 },
+	{ OMCI_ME_SOFTWARE_IMAGE, 1, 5 }, { OMCI_ME_CIRCUIT_PACK, 4, 5 },
+	{ OMCI_ME_ONU2_G, 2, 6 },
+	{ OMCI_ME_ONU_G, 10, 7 }, { OMCI_ME_CTC_LOID_AUTH, 2, 7 },
+	{ OMCI_ME_ONU_G, 11, 8 }, { OMCI_ME_CTC_LOID_AUTH, 3, 8 },
+};
+static const char *const ident_names[] = {
+	"serial", "vendor_id", "equipment_id", "product_code", "hw_version",
+	"sw_version", "omcc_version", "loid", "loid_password",
+};
+/* One bit a name: [0] by a Get, [1] by the upload. */
+static uint16_t ident_read[2];
+
+/* The attributes `mask` of an entity went to the OLT. */
+void ev_attrs_read(int upload, uint16_t cls, uint16_t mask)
+{
+	for (unsigned i = 0; i < sizeof idents / sizeof idents[0]; i++)
+		if (idents[i].cls == cls && (mask & (1u << (16 - idents[i].attr))))
+			ident_read[upload] |= (uint16_t)(1u << idents[i].name);
+}
+
+/* The `olt read` line of `omcli state` (show.c). */
+void ev_ident_show(void)
+{
+	out("olt read   :");
+	for (int u = 0; u < 2; u++) {
+		const char *sep = u ? " upload=" : " get=";
+
+		for (unsigned i = 0; i < sizeof ident_names / sizeof ident_names[0]; i++) {
+			if (!(ident_read[u] & (1u << i)))
+				continue;
+			out_fmt("%s%s", sep, ident_names[i]);
+			sep = ",";
+		}
+		/* What a resumed omcid was asked before, it does not know. */
+		if (ident_unsure)
+			out_fmt("%s?", sep);
+		else if (!ident_read[u])
+			out_fmt("%snone", sep);
+	}
+	out_char('\n');
 }
 
 void ev_rx_msg(uint8_t mt, uint16_t cls, uint16_t inst)
@@ -625,6 +684,8 @@ void ev_mib_reset(const char *side)
 		mres.local++;
 	}
 	mib_before_n = 0;
+	ident_read[0] = ident_read[1] = 0;
+	ident_unsure = 0;
 	reset_pending = 1;
 }
 

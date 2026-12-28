@@ -1176,7 +1176,9 @@ omcli uses omcid's own queue and commands:
                                          the last 600 s, whether that is a
                                          loop now, and how many loops), the
                                          last request before the last of
-                                         them (`pre-reset`; see below), and
+                                         them (`pre-reset`), which identity
+                                         attributes the OLT read (`olt
+                                         read`; both below), and
                                          what /var/log/omcid-unknown.txt
                                          holds this boot: the unknowns of
                                          each kind (`unknowns`), the
@@ -1372,6 +1374,7 @@ id that writes, known or not, as for the named command).
 
 ```
 pre-reset  : op=get class=256 inst=0 result=success gap_s=2
+olt read   : get=serial,equipment_id upload=serial,vendor_id,hw_version
 ```
 
 - `pre-reset`: the last request the OLT sent before its last MIB reset, and
@@ -1384,6 +1387,27 @@ pre-reset  : op=get class=256 inst=0 result=success gap_s=2
   request to the reset. No contents are kept. `none` means no OLT reset, or no
   request before it, since omcid started; `?` means omcid resumed after a respawn
   and has not seen one since.
+- `olt read`: the identity attributes the OLT was given since the last MIB
+  reset (from either side), by a Get (`get=`) and in the MIB upload (`upload=`,
+  which carries most of them whether the OLT looks or not). Names only, never
+  values:
+
+  | name | attributes (class.attribute) |
+  |---|---|
+  | `serial` | ONU-G 256.3, circuit pack 6.3 |
+  | `vendor_id` | ONU-G 256.1, circuit pack 6.5 |
+  | `equipment_id` | ONU2-G 257.1 |
+  | `product_code` | ONU2-G 257.3, the vendor product code |
+  | `hw_version` | ONU-G 256.2 |
+  | `sw_version` | software image 7.1, circuit pack 6.4 |
+  | `omcc_version` | ONU2-G 257.2 |
+  | `loid`, `loid_password` | ONU-G 256.10 and 256.11, LOID authentication 65530.2 and 65530.3 |
+
+  An attribute that did not fit in an answer was not read. `none` is none of
+  them, `?` that omcid resumed after a respawn and does not know what the OLT read
+  before it (`serial,?` is the serial and maybe others). The PLOAM password is not
+  here: no OMCI attribute omcid has carries it. The OLT takes it, and the serial
+  it ranges on, by PLOAM, so `none` does not mean the OLT does not check them.
 
 #### Installed VLAN rules
 
