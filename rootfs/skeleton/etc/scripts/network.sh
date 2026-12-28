@@ -153,7 +153,8 @@ NET_CONFIGURED=1
 
 if [ -s "$OVERRIDE" ]; then
 	IP=$(head -n 1 "$OVERRIDE" 2>/dev/null)
-	echo "network: address from $OVERRIDE"
+	# primary prints the address alone: mgmt-addr.sh reads its first line.
+	[ "$MODE" = primary ] || echo "network: address from $OVERRIDE"
 fi
 
 if [ -z "$IP" ]; then

@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- With `/etc/config/lan-ip` present, a trial of the second address or of the
+  static routes no longer records `network:` as the address it goes back to.
+
 **Automated dependency bump.**
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
