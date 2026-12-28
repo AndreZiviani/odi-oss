@@ -725,6 +725,11 @@ finish_boot() {
 	keys='' bad='' mixed='' foreign='' new=''
 	while IFS= read -r a; do
 		k=${a%%=*}
+		# Only a key of the identity is ever written from a note.
+		case " $KEYS LOID_OLD LOID_PASSWD_OLD " in
+		*" $k "*) ;;
+		*) foreign="$foreign ${k:-empty}"; continue ;;
+		esac
 		keys="${keys:+$keys,}$k"
 		cur=$(store_line "$k")
 		# Not readable now is not changed: the note stays for the next boot.

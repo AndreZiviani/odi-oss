@@ -426,6 +426,16 @@ rm -f "$T/no-writes"
 run boot > /dev/null
 t "writable at the next boot: the new identity whole" "^$whole_new$" "$(all)"
 
+# a note that is empty, or names a key that is not of the identity: nothing
+# is written, and it does not come back at every boot
+power_cut
+printf '%s\n' $whole_old HOST_SERDES= > "$T/store"
+for note in '' 'garbage' 'new nonsense' "new GPON_SN=$OLD|new HOST_SERDES=x"; do
+	printf '%s\n' "$note" "old HOST_SERDES=" | tr '|' '\n' > "$T/keep"
+	run boot > /dev/null
+	t "an odd note ($note): dropped, nothing written" "^$whole_old HOST_SERDES= absent$" "$(all) $([ -e "$T/keep" ] && echo present || echo absent)"
+done
+
 # the store cannot be read at that boot: the note waits
 cut_at 2
 power_cut

@@ -2040,13 +2040,14 @@ The store takes one key at a time, so a change of more than one is first noted
 in `/etc/config/identity-trial.keep` (mode 0600, the old and the new values)
 and the note is removed after the last key. If the power goes in between, rcS
 finds the note and `boot` writes the rest before anything reads the identity.
-It drops the note when a key holds neither its old nor its new value, since
-another identity was stored after it, and when every key holds its old one,
-since the old identity is there whole (nothing was written yet, or someone put
-it back); it leaves it for the next boot when the store cannot be read or took
-neither the new values nor the old ones back. The stock firmware does not know
-the note: booted right after such a cut it reads a mix. Without room for the
-note, or on a read-only partition, nothing is written (`store_failed`).
+It drops the note when it is empty or names a key that is not of the identity,
+when a key holds neither its old nor its new value, since another identity was
+stored after it, and when every key holds its old one, since the old identity
+is there whole (nothing was written yet, or someone put it back); it leaves it
+for the next boot when the store cannot be read or took neither the new values
+nor the old ones back. The stock firmware does not know the note: booted right
+after such a cut it reads a mix. Without room for the note, or on a read-only
+partition, nothing is written (`store_failed`).
 
 `status` is made for a page: one `key=value` per line, always the same keys,
 empty when there is nothing to say; key names, never the values of the
