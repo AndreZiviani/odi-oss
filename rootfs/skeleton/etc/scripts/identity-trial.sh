@@ -501,6 +501,9 @@ store_back() { store_set "$(stored | grep -vxF -f - "$BEFORE")" || store_same; }
 # store has them, and a value the store has already costs no write. Held in
 # sets and not in a file, which a full /var would cut short: a key missing
 # there would not be stored, and the trial would still read as kept.
+# Where LOID and LOID_OLD differ the password answered is LOID_PASSWD_OLD
+# (docs/SETTINGS.md). A new LOID alone ran with that one, and once stored in
+# both keys LOID_PASSWD would be answered: it takes the one that ran.
 sets_make() {
 	while IFS= read -r a; do
 		for k in "${a%%=*}" "${a%%=*}_OLD"; do
@@ -508,6 +511,12 @@ sets_make() {
 			grep -qxF -e "$k=${a#*=}" "$BEFORE" || printf '%s\n' "$k=${a#*=}"
 		done
 	done < "$TRIAL"
+	if grep -q '^LOID=' "$TRIAL" && ! grep -q '^LOID_PASSWD=' "$TRIAL" &&
+	   grep -q '^LOID_OLD=' "$BEFORE" && grep -q '^LOID_PASSWD=' "$BEFORE" &&
+	   [ "$(sed -n 's/^LOID=//p' "$BEFORE")" != "$(sed -n 's/^LOID_OLD=//p' "$BEFORE")" ]; then
+		k=$(sed -n 's/^LOID_PASSWD_OLD=//p' "$BEFORE")
+		grep -qxF -e "LOID_PASSWD=$k" "$BEFORE" || printf '%s\n' "LOID_PASSWD=$k"
+	fi
 }
 
 # undo_partial: a watcher killed while it stored may have left the new values

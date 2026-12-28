@@ -13,6 +13,8 @@ listed here.
   was saved and never applied. A trial that failed went back to that one, and not to the one the line ran.
   The same while a trial whose values could not be stored (`store_failed`) is what runs; the same values
   may be tried again.
+- Identity trial: a new `LOID` tried alone, where `LOID` and `LOID_OLD` differed, is stored with the LOID
+  password it ran with. The next registration sent the other one.
   (`docs/TOOLS.md`)
 
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that

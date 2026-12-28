@@ -2083,7 +2083,9 @@ does not run while there is no light, up to 600 s in all, so the watcher gives
   resets`), goes back too. At the end of the window, or at `keep`, the
   values are written with `flash set` (LOID and LOID_PASSWD to `LOID_OLD` and
   `LOID_PASSWD_OLD` as well, where the store has them, so the LOID rule of
-  `docs/SETTINGS.md` answers the new values) and the RAM file removed; omcid
+  `docs/SETTINGS.md` answers the new values; a new LOID alone, where `LOID`
+  and `LOID_OLD` differed, also puts the password that ran,
+  `LOID_PASSWD_OLD`, in `LOID_PASSWD`) and the RAM file removed; omcid
   then reads from the store what it already runs, and nothing re-registers.
   They are stored only while the ONU is in O5 with services: a line that is
   down then has 60 s to come back, or the trial goes back (`line_down`, or

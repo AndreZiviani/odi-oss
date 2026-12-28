@@ -141,6 +141,21 @@ n "good: no value in the state file" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T
 n "good: no value in the log or the kernel log" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/log" "$T/kmsg")"
 t "good: the key names are logged" "event=identity_trial keys=GPON_SN,LOID,GPON_PLOAM_PASSWD state=kept" "$(cat "$T/kmsg")"
 
+# With another LOID_OLD than LOID the line answers LOID_PASSWD_OLD, and so did
+# the trial of a new LOID: stored in both keys, LOID_PASSWD is what is answered.
+fresh
+printf 'LOID=a\nLOID_OLD=b\nLOID_PASSWD=pwnew\nLOID_PASSWD_OLD=pwran\n' > "$T/store"
+run try LOID=c > /dev/null
+settle
+t "good, LOID_OLD differed: the password that ran is stored" "^kept LOID=c LOID_OLD=c LOID_PASSWD=pwran LOID_PASSWD_OLD=pwran $" \
+	"$(st outcome) $(tr '\n' ' ' < "$T/store")"
+fresh
+printf 'LOID=a\nLOID_OLD=b\nLOID_PASSWD=pwnew\nLOID_PASSWD_OLD=pwran\n' > "$T/store"
+run try LOID=c LOID_PASSWD=pwtry > /dev/null
+settle
+t "good, LOID_OLD differed: a password that was tried is stored" "^kept LOID=c LOID_OLD=c LOID_PASSWD=pwtry LOID_PASSWD_OLD=pwtry $" \
+	"$(st outcome) $(tr '\n' ' ' < "$T/store")"
+
 # ---- 2. refused by the OLT: back, with --revert
 for r in refused timeout no_services sn_not_applied pw_not_applied failed; do
 	fresh
