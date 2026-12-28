@@ -475,7 +475,8 @@ sets_make() {
 # between two leaves the store with an identity that is neither the old nor
 # the new one. So the change is noted on the config partition first, in one
 # rename: from then on the next boot finishes it (finish_boot). A single key
-# needs no note and no such write.
+# needs no note and no such write. A store left mixed, since it refused the
+# way back too, keeps the note: the next boot tries once more.
 keep_note() {
 	case $sets in *"
 "*) ;; *) return 0 ;; esac
@@ -512,7 +513,7 @@ undo_partial() {
 	[ "$phase" = storing ] && [ -f "$BEFORE" ] || return 0
 	sets=$(cat "$BEFORE")
 	store_undo
-	rm -f "$KEEP"
+	[ -n "$mixed" ] || rm -f "$KEEP"
 	[ -z "$mixed" ] || event identity_trial "state=store_mixed new=$(echo $mixed | tr ' ' ',')"
 }
 
@@ -555,7 +556,7 @@ finish_keep() {
 	else
 		bad=" config_partition"
 	fi
-	rm -f "$KEEP"
+	[ -n "$mixed" ] || rm -f "$KEEP"
 	look
 	lock_end
 	load
@@ -567,7 +568,7 @@ finish_keep() {
 		save
 		rm -f "$BEFORE"
 		unlock
-		say "the OLT took the new identity but the store refused$bad, and$mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot" >&2
+		say "the OLT took the new identity but the store refused$bad, and$mixed could not go back: the store holds a mix of old and new values. Set them by hand before a reboot, which stores the new ones if it can" >&2
 		return 1
 	fi
 	if [ -n "$bad" ]; then
@@ -751,7 +752,8 @@ EOF_SETS
 		outcome=store_failed
 		event identity_trial "state=store_failed failed=$(echo $bad | tr ' ' ',') at=boot"
 	fi
-	rm -f "$KEEP" "$BEFORE"
+	[ -n "$mixed" ] || rm -f "$KEEP"
+	rm -f "$BEFORE"
 	save
 }
 

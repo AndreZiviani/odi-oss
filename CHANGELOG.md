@@ -13,8 +13,9 @@ listed here.
   leaves the config store with some keys new and some old, which the next
   boot registered with. A change of more than one key is noted in
   `/etc/config/identity-trial.keep` first, and rcS finishes it at the next
-  boot, unless the store holds the old identity whole or another one by then. A `flash set` that ran out of time is judged by what the store
-  holds, and a watcher killed while it stored is undone or finished by
+  boot, unless the store holds the old identity whole or another one by then. A
+  store that took neither the new values nor the old ones back is finished that
+  way too. A `flash set` that ran out of time is judged by what the store holds, and a watcher killed while it stored is undone or finished by
   `revert` or `keep`. (`docs/TOOLS.md`, `docs/BOOT.md`)
 
 - Identity trial: a serial number, password or LOID saved from the web UI or

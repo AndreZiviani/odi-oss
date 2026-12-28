@@ -48,6 +48,7 @@ f="$T/store"
 case \$1 in
 get) grep "^\$2=" "\$f" || { echo "GET fail."; exit 1; } ;;
 set) grep "^\$2=" "\$f" > /dev/null || exit 1
+     [ ! -f "$T/no-writes" ] || exit 1
      sed "s/^\$2=.*/\$2=\$3/" "\$f" > "\$f.new.\$\$"; mv "\$f.new.\$\$" "\$f"
      echo "\$2" >> "$T/sets"
      # A power cut after this many sets: the shell that asked is gone.
@@ -413,6 +414,17 @@ printf '%s\n' $whole_old > "$T/store"
 run boot > /dev/null
 t "the old identity put back after the cut: it stands" "^$whole_old$" "$(all)"
 t "the old identity put back after the cut: said, and the note is gone" "keep_dropped changed=none absent$" "$(st message) $([ -e "$T/keep" ] && echo present || echo absent)"
+
+# the store takes no write at that boot: the note waits, and the next boot
+# has one identity whole
+cut_at 2
+power_cut
+: > "$T/no-writes"
+run boot > /dev/null
+t "store not writable: mixed, and the note waits" "^store_mixed present$" "$(st outcome) $([ -e "$T/keep" ] && echo present || echo absent)"
+rm -f "$T/no-writes"
+run boot > /dev/null
+t "writable at the next boot: the new identity whole" "^$whole_new$" "$(all)"
 
 # the store cannot be read at that boot: the note waits
 cut_at 2
