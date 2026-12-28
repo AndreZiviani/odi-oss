@@ -1606,6 +1606,7 @@ config partition, `/var/config/lastgood.xml` (CS, the service keys) and
     flash all cs|hs          print one store
     flash get KEY            KEY=VALUE, from whichever store has it
     flash set KEY VALUE      change an existing key, print KEY=VALUE back
+    flash set KEY VALUE KEY VALUE...   the same for keys that belong together
     flash default cs         merge /etc/config_default.xml into CS
 
 `set` only changes a key that already exists in the XML files, except for the
@@ -1618,6 +1619,17 @@ it at its own time, or when `apply.sh` makes it. confd writes every setting
 through it. `default cs` sets every key the image defaults file names to its
 default (adding one that is in neither file) and leaves every other key, and
 the HS file, alone; `docs/SETTINGS.md` has what that resets.
+
+With more than one pair, `set` checks every key and value before it writes
+anything, and prints a line for each. The keys of one file go in with one
+rename. When both files change (the serial number is in the HS one, the
+password and the LOID in the CS one), both new files are built, copied beside
+their targets and compared before the first rename, so a lack of room writes
+nothing. Two renames then follow each other, CS first. A power cut, or an
+error of the second one, between them leaves the CS keys new and the HS keys
+old, each file whole; on an error `set` fails and says so. Odi-only keys are
+refused in such a call, since they are in a third file: set them one by one.
+
 The partition is shared with the other slot, so a stock key written here is
 also what the stock image reads if the stick falls back to it; the stock image
 ignores `odi.conf`.
@@ -1936,7 +1948,8 @@ back.
 
 `confirm` stores the keys that changed, reading each back (a key that does not
 stick puts the others back and leaves the trial running), then ends the trial.
-The keys go to the store one at a time (`flash set` writes one), and the ones
+The keys go to the store one at a time (`flash set` does not take `LAN_ROUTES`
+together with the others, which are in another file), and the ones
 put back are read back too: when one of those does not stick either, the
 refusal names it with the value the store holds, because the store then has
 new values next to old ones until the confirm is repeated or the old values

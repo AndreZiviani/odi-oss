@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
+  belong together. Every pair is checked before anything is written, the keys
+  of one file go in with one rename, and when both files change both new ones
+  are ready before the first rename. With one pair nothing changes.
+  (`docs/TOOLS.md`)
+
 - Identity trial: values omcid already ran are stored also when a changed VLAN
   setting was waiting in the store at that moment. The trial went back before,
   with `ok` as its reason. (`docs/TOOLS.md`)
