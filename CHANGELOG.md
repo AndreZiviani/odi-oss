@@ -5,6 +5,23 @@ listed here.
 
 ## Unreleased
 
+- `omcli state` shows the LOID authentication status the OLT wrote, if it wrote one
+  (`loid status`: success, wrong LOID, wrong password, duplicate LOID), without the
+  LOID or the password. (`docs/TOOLS.md`)
+
+- `omcli state` names the identity attributes the OLT read since the last MIB reset
+  (`olt read`: serial, vendor ID, equipment ID, product code, versions, LOID and its
+  password), by Get and by MIB upload. Names only, never values. (`docs/TOOLS.md`)
+
+- `omcli state` keeps the last request the OLT sent before its last MIB reset, with
+  the answer it got (`pre-reset`), so a reset loop can be read without the log.
+  Operation, class, instance and result only, never contents. (`docs/TOOLS.md`)
+
+- `omcli services` says what each rule compares beyond the VLAN, in five new
+  fields at the end of the row: `us_frame` and `ds_frame` (untagged, priority
+  tagged, single, double, or any), `us_pri` and `ds_pri` (a priority or any), and
+  `ethertype` (a value, `other` or any). (`docs/TOOLS.md`)
+
 - VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
   wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
   one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the
