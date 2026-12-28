@@ -176,3 +176,28 @@ int __wrap_hw_transceiver_block_get(int sel, uint8_t out[DDM_RAW_LEN])
 	}
 	return -1;
 }
+
+#include "omci_flows.h"
+
+/* Five downstream rows and three upstream ones: a deleted flow in each (GEM
+ * port 0), a multicast GEM port, and port 0xfff as plain data. */
+int __wrap_hw_gpon_flows_get(struct omci_flows *f);
+int __wrap_hw_gpon_flows_get(struct omci_flows *f)
+{
+	static const uint32_t ds[5][2] = {
+		{ 1562, 2 }, { 0, 0 }, { 4095, 2 }, { 4094, 3 }, { 1564, 2 },
+	};
+	static const uint32_t us[3] = { 1562, 0, 4095 };
+
+	for (unsigned i = 0; i < sizeof *f / 4; i++)
+		((uint32_t *)f)[i] = 0;
+	f->ds_count = 5;
+	f->us_count = 3;
+	for (unsigned i = 0; i < 5; i++) {
+		f->ds_gem[i] = ds[i][0];
+		f->ds_cfg[i] = ds[i][1];
+	}
+	for (unsigned i = 0; i < 3; i++)
+		f->us_gem[i] = us[i];
+	return 0;
+}

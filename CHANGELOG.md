@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `diag`, `gpon get flows`: a flow the OLT deleted is no longer listed as GEM
+  port 0, and GEM port 4095 is no longer called the OMCI channel. A multicast
+  GEM port is marked `(multicast)`.
+
 - Tools: `src/omci/tools/session-from-log.py` reads an omcid log with a Get
   current data message. It stopped with `unknown message type` before.
 

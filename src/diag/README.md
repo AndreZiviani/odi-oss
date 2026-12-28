@@ -76,7 +76,8 @@ runs keep the stock syntax and output (see [the contract](#the-exporter-contract
   and never printed as clear (SF and SD join them when the file has no
   `signal` lines, an older kernel).
 - `gpon get flows` shows what `odi_switch` recorded when omcid programmed each
-  flow, not a hardware table read. It never registers for a redirect type,
+  flow, not a hardware table read. A deleted flow is left out, and a GEM port
+  omcid marked as multicast says so. It never registers for a redirect type,
   so omcid keeps the OMCI channel while it runs.
 - `gpon get flow-counters` prints `/proc/odi_gpon/flows` as the driver
   writes it (`docs/TOOLS.md`, "/proc/odi_gpon/"): one line per flow with the
@@ -252,6 +253,7 @@ Everything runs in a container; nothing but Docker is needed on the host.
     make test                                    # parser, conversions, ioctl numbers, natively
     make exporter-test                           # the exporter contract, under qemu
     make l2-test                                 # the l2-table listing against test/l2.golden
+    make flows-test                              # the recorded GEM flows against test/flows.golden
     make selftest                                # both, plus the conversion vectors on MIPS
     make run ARGS='pon get transceiver rx-power' # under qemu-user (no hardware there)
     make verify                                  # ELF32 / big-endian / MIPS / static

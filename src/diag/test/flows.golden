@@ -1,0 +1,10 @@
+RTK.0> gpon get flows
+odi_switch record (what omcid programmed; not a hardware read): 4 ds, 2 us
+ds 0 gem 1562 traffic 0x2
+ds 2 gem 4095 traffic 0x2
+ds 3 gem 4094 traffic 0x3 (multicast)
+ds 4 gem 1564 traffic 0x2
+us 0 gem 1562
+us 2 gem 4095
+RTK.0> exit
+
