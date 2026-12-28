@@ -2089,7 +2089,10 @@ keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_fail
 `store_mixed` names the keys that hold a new value (`new=...`). It is also
 logged when the watcher was killed while it stored and `revert` cannot put the
 stored identity back; the phase stays `storing` then, and `revert` can be
-repeated.
+repeated. When it cannot because the old value holds an entity such as `&amp;`,
+no repeat helps: store the identity from the web UI and reboot, which ends the
+trial. After such a kill, `revert` and `keep` first put the identity from before
+the trial back, also over one saved since: save it again afterwards.
 
 ### `config-reseed.sh` -- a missing config store, recreated
 
