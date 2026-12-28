@@ -74,6 +74,7 @@ if [ -f "$T/linger-next" ]; then rm -f "$T/linger-next"; sleep 30 > /dev/null 2>
 case \$1 in
 state) cat "$T/omcli-state" ;;
 conn)  cat "$T/omcli-conn" ;;
+ident) cat "$T/omcli-ident" 2>/dev/null ;;
 esac
 EOF
 cat > "$T/bin/timeout" <<'EOF'
@@ -114,7 +115,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
+	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid" "$T/omcli-ident" "$T/status"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -139,6 +140,21 @@ t "good: before and after" "^O5 2 O5 2$" "$(st before_onu) $(st before_services)
 n "good: no value in the state file" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/state")"
 n "good: no value in the log or the kernel log" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/log" "$T/kmsg")"
 t "good: the key names are logged" "event=identity_trial keys=GPON_SN,LOID,GPON_PLOAM_PASSWD state=kept" "$(cat "$T/kmsg")"
+
+# With another LOID_OLD than LOID the line answers LOID_PASSWD_OLD, and so did
+# the trial of a new LOID: stored in both keys, LOID_PASSWD is what is answered.
+fresh
+printf 'LOID=a\nLOID_OLD=b\nLOID_PASSWD=pwnew\nLOID_PASSWD_OLD=pwran\n' > "$T/store"
+run try LOID=c > /dev/null
+settle
+t "good, LOID_OLD differed: the password that ran is stored" "^kept LOID=c LOID_OLD=c LOID_PASSWD=pwran LOID_PASSWD_OLD=pwran $" \
+	"$(st outcome) $(tr '\n' ' ' < "$T/store")"
+fresh
+printf 'LOID=a\nLOID_OLD=b\nLOID_PASSWD=pwnew\nLOID_PASSWD_OLD=pwran\n' > "$T/store"
+run try LOID=c LOID_PASSWD=pwtry > /dev/null
+settle
+t "good, LOID_OLD differed: a password that was tried is stored" "^kept LOID=c LOID_OLD=c LOID_PASSWD=pwtry LOID_PASSWD_OLD=pwtry $" \
+	"$(st outcome) $(tr '\n' ' ' < "$T/store")"
 
 # ---- 2. refused by the OLT: back, with --revert
 for r in refused timeout no_services sn_not_applied pw_not_applied failed; do
@@ -411,6 +427,65 @@ mv "$T/store.n" "$T/store"
 out=$(run try LOID=x); rc=$?
 t "a key the store does not have: refused" "^1 .*has no LOID" "$rc $out"
 t "a key the store does not have: no value left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+
+# ---- 6b. a stored identity the working line does not run: going back would
+# take the line down, so nothing is tried. With the line down there is nothing
+# to lose, and other keys that wait do not count.
+fresh
+echo "identity ok 0" > "$T/next"
+echo "not applied GPON_ONU_MODEL,LOID,LOID_PASSWD (apply.sh omci)" > "$T/omcli-ident"
+out=$(run try GPON_SN=ODIT0000ABCD); rc=$?
+t "stored, not running: refused, the identity keys named" "another LOID,LOID_PASSWD than this working line runs" "$out"
+t "stored, not running: exit 1, no apply, no RAM file" "^1 none none$" \
+	"$rc $([ -f "$T/apply.log" ] && echo apply || echo none) $([ -f "$T/trial.conf" ] && echo file || echo none)"
+t "stored, not running: nothing runs, and the lock is free" "re-registers with the new values" \
+	"$(rm -f "$T/omcli-ident"; run try GPON_SN=ODIT0000ABCD)"
+settle
+fresh
+echo "not applied GPON_ONU_MODEL (apply.sh omci)" > "$T/omcli-ident"
+t "stored, not running: another key that waits is no reason" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
+settle
+fresh
+omcli_state O1 no
+echo "timeout" > "$T/revert-result"
+echo "identity timeout 1" > "$T/next"
+echo "not applied LOID (apply.sh omci)" > "$T/omcli-ident"
+t "stored, not running: a line that is down is tried" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
+settle
+
+# A stored value the driver refused: omcid holds it, the line runs the old one.
+for r in sn:GPON_SN pw:GPON_PLOAM_PASSWD; do
+	fresh
+	printf 'id=1.0\nstate=done\nchanged=identity\nresult=%s_not_applied\n' "${r%%:*}" > "$T/status"
+	t "stored, refused by the driver (${r%%:*}): refused" "another ${r#*:} than this working line runs" "$(run try LOID=newuser)"
+done
+rm -f "$T/status"
+
+# After store_failed omcid reads the RAM file over the store, so omcli ident
+# names nothing, and the store still holds the identity from before.
+fresh
+echo "identity ok 0" > "$T/next"
+touch "$T/flash-fails"
+run try GPON_SN=ODIT0000ABCD LOID=newuser > /dev/null
+settle
+t "not stored by the last trial: store_failed" "^store_failed$" "$(st outcome)"
+rm -f "$T/flash-fails" "$T/apply.log"
+out=$(run try GPON_SN=ODIT0000ABCE); rc=$?
+t "not stored by the last trial: another value is refused, the keys named" \
+	"^1 .*could not store the GPON_SN,LOID,LOID_OLD this working line runs" "$rc $out"
+t "not stored by the last trial: no apply, the RAM file as it was" "^none GPON_SN=ODIT0000ABCD LOID=newuser $" \
+	"$([ -f "$T/apply.log" ] && echo apply || echo none) $(tr '\n' ' ' < "$T/trial.conf")"
+echo "none ok 0" > "$T/next"
+t "not stored by the last trial: the same values are taken" "re-registers with the new values" \
+	"$(run try LOID=newuser GPON_SN=ODIT0000ABCD)"
+settle
+t "not stored by the last trial: and stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN=' "$T/store")"
+# Stored by hand instead: nothing is in the way of the next one.
+fresh
+printf 'GPON_SN=ODIT00000001\n' > "$T/trial.conf"
+echo "identity ok 0" > "$T/next"
+t "a RAM file the store agrees with: tried" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
+settle
 
 # ---- 7. what try refuses, and the RAM file itself
 fresh
