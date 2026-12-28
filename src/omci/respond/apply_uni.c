@@ -627,9 +627,8 @@ void delete_mbpcd(const struct omci_class *c, uint16_t inst)
 		mbpcd_uni_rate(inst, port, OMCI_UNIRATE_DIR_OUT,
 			       0xffff);
 	}
-	if (row_u32(r, c, 3) == MBPCD_TP_GEM_IWTP)
+	if (row_u32(r, c, 3) == MBPCD_TP_GEM_IWTP || row_u32(r, c, 3) == 6)
 		bc_gem_withdraw(inst);
-	return;
 }
 
 /* Class 171, the extended VLAN tagging operation. Its VLAN rules do not go

@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- When the OLT deletes one of two bridge ports that carry broadcast from the
+  fibre, the broadcast stays on, or moves to the GEM port of the one that is
+  left. It was switched off before when the other one was a multicast port,
+  until the OLT changed something related.
+
 - An upload that runs on the stand-in queue of its T-CONT (the OLT named a
   queue of another one) follows when the OLT moves that queue to another
   T-CONT. The upload stayed on the moved queue before.

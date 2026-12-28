@@ -667,85 +667,98 @@ int flow_find(int ds, uint16_t port)
  */
 int bc_flow = -1;
 
-void bc_gem_update(void)
+/* The downstream flow of a class 47 row that leads to a broadcast GEM port,
+ * with its Port-ID: through a GEM interworking TP with option 6, or a
+ * multicast one (class 281). -1 for any other row, and while a part is
+ * missing. */
+static int bc_flow_of(const struct mib_row *r, uint16_t *port)
 {
 	const struct omci_class *iw = find_class(OMCI_ME_GEM_IW_TP);
 	const struct omci_class *miw = find_class(OMCI_ME_MCAST_GEM_IW_TP);
 	const struct omci_class *ctp = find_class(OMCI_ME_GEM_PORT_CTP);
 	const struct omci_class *bp = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct mib_row *iwr, *ctpr;
+	uint16_t tp;
 
+	if (!iw || !miw || !ctp || !bp || !r->used ||
+	    r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
+		return -1;
+	tp = (uint16_t)row_u32(r, bp, 4);
+	if (row_u32(r, bp, 3) != 6) {
+		iwr = mib_find(OMCI_ME_GEM_IW_TP, tp);
+		if (!iwr || row_u32(iwr, iw, 2) != 6)
+			return -1;
+		ctpr = mib_find(OMCI_ME_GEM_PORT_CTP, (uint16_t)row_u32(iwr, iw, 1));
+	} else {
+		iwr = mib_find(OMCI_ME_MCAST_GEM_IW_TP, tp);
+		ctpr = iwr ? mib_find(OMCI_ME_GEM_PORT_CTP, (uint16_t)row_u32(iwr, miw, 1)) : 0;
+	}
+	if (!ctpr)
+		return -1;
+	*port = (uint16_t)row_u32(ctpr, ctp, 1);
+	return flow_find(1, *port);
+}
+
+static void bc_flow_set(int id, uint16_t port)
+{
 	/* Gated on the driver call, not on the search: the dry run has to say
 	 * which flow WOULD be programmed, the same way the flow and T-CONT
 	 * tables are kept either way. */
-	if (!iw || !ctp || !bp)
-		return;
-	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *iwr, *ctpr;
-		uint32_t tpType;
-		uint16_t port;
-		int id;
+	int rc = apply_hw ? omci_setDsBcGemFlow((uint32_t)id) : 0;
 
-		if (!mib[i].used || mib[i].classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
-			continue;
-		tpType = row_u32(&mib[i], bp, 3);
-		if (tpType != 6) {
-			iwr = mib_find(OMCI_ME_GEM_IW_TP, (uint16_t)row_u32(&mib[i], bp, 4));
-			if (!iwr || row_u32(iwr, iw, 2) != 6)
-				continue;
-			ctpr = mib_find(OMCI_ME_GEM_PORT_CTP, (uint16_t)row_u32(iwr, iw, 1));
-		} else {
-			if (!miw)
-				continue;
-			iwr = mib_find(OMCI_ME_MCAST_GEM_IW_TP, (uint16_t)row_u32(&mib[i], bp, 4));
-			ctpr = iwr ? mib_find(OMCI_ME_GEM_PORT_CTP, (uint16_t)row_u32(iwr, miw, 1)) : 0;
-		}
-		if (!ctpr)
-			continue;
-		port = (uint16_t)row_u32(ctpr, ctp, 1);
-		id = flow_find(1, port);
+	out_fmt("   [%s] broadcast gem %d is ds flow %d -> %d\n",
+		apply_hw ? "hw" : "dry", (long)port, (long)id, (long)rc);
+	if (rc)
+		return;
+	bc_flow = id;
+	/* A rebuild may already have skipped this bridge port while its
+	 * downstream flow did not exist. Retry now that it does. */
+	conn_dirty = 1;
+}
+
+void bc_gem_update(void)
+{
+	for (int i = 0; i < MIB_ROWS; i++) {
+		uint16_t port;
+		int id = bc_flow_of(&mib[i], &port);
+
 		if (id < 0 || id == bc_flow)
 			continue;
-		{
-			int rc = apply_hw ? omci_setDsBcGemFlow((uint32_t)id) : 0;
-
-			out_fmt("   [%s] broadcast gem %d is ds flow %d -> %d\n",
-				apply_hw ? "hw" : "dry", (long)port, (long)id,
-				(long)rc);
-			if (rc == 0)
-				bc_flow = id;
-			/* A rebuild may already have skipped this bridge port while
-			 * its downstream flow did not exist. Retry now that it does. */
-			if (rc == 0)
-				conn_dirty = 1;
-		}
+		bc_flow_set(id, port);
 		return;
 	}
 }
 
-/* The other half: a class 47 delete. If no OTHER class 47 row has a
- * downstream-broadcast GEM interworking TP, the flow is withdrawn with
- * 0xffffffff. `going` is the entity being deleted; its row is still in
- * the store, so it is skipped explicitly.
+/* The other half: a class 47 delete. The broadcast flow stays while another
+ * class 47 row leads to it, moves to the flow of another broadcast port when
+ * there is one, and is withdrawn with 0xffffffff otherwise. `going` is the
+ * entity being deleted; its row is still in the store, so it is skipped
+ * explicitly.
  */
 void bc_gem_withdraw(uint16_t going)
 {
-	const struct omci_class *iw = find_class(OMCI_ME_GEM_IW_TP);
-	const struct omci_class *bp = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	uint16_t port = 0;
+	int other = -1;
 
-	if (!iw || !bp || bc_flow < 0)
+	if (bc_flow < 0)
 		return;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *iwr;
+		uint16_t p;
+		int id;
 
-		if (!mib[i].used || mib[i].classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
-			continue;
 		if (mib[i].inst == going)
 			continue;
-		if (row_u32(&mib[i], bp, 3) != MBPCD_TP_GEM_IWTP)
-			continue;
-		iwr = mib_find(OMCI_ME_GEM_IW_TP, (uint16_t)row_u32(&mib[i], bp, 4));
-		if (iwr && row_u32(iwr, iw, 2) == 6)
-			return;                  /* another broadcast port */
+		id = bc_flow_of(&mib[i], &p);
+		if (id == bc_flow)
+			return;
+		if (id >= 0 && other < 0) {
+			other = id;
+			port = p;
+		}
+	}
+	if (other >= 0) {
+		bc_flow_set(other, port);
+		return;
 	}
 	out_fmt("   [%s 47/%04x] last broadcast bridge port -> withdraw ds flow "
 		"%d\n", apply_hw ? "hw" : "dry", (long)going, (long)bc_flow);
