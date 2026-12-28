@@ -332,6 +332,14 @@ run try GPON_SN=ODIT0000ABCD > /dev/null
 settle
 t "nothing changed on a line that is up: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
 
+# omcid took a changed VLAN setting at the same time and the identity is what
+# it ran: as "nothing changed", not a failure called ok.
+fresh
+echo "vlan ok 0" > "$T/next"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+settle
+t "only the VLAN changed for omcid: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")"
+
 # ---- 6h. someone saves another identity during the watch: the trial does not
 # write over it, at the end or at keep, and it is the one gone back to.
 for key in GPON_SN LOID_PASSWD; do

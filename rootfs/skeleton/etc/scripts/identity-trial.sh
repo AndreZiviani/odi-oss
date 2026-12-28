@@ -618,7 +618,7 @@ watch() {
 	unlock
 	res=$result
 	case $rl_changed:$res in
-	none:ok)
+	none:ok|vlan:ok)
 		finish_keep
 		return ;;
 	identity:held)

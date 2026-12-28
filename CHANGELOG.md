@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: values omcid already ran are stored also when a changed VLAN
+  setting was waiting in the store at that moment. The trial went back before,
+  with `ok` as its reason. (`docs/TOOLS.md`)
+
 - Identity trial: a power cut while the new identity is being stored no longer
   leaves the config store with some keys new and some old, which the next
   boot registered with. A change of more than one key is noted in
