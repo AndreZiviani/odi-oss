@@ -3152,6 +3152,16 @@ outer_run t0 1 0 1 100 "VLAN_MANU_OUTER_VID=1001"
 outer_run t00 1 0 1 100
 outer_not t0 t00 "VLAN_CFG_TYPE is not 1"
 
+# A bridge port of the downstream broadcast GEM (TPType 5, interworking option
+# 6) has no filter and no rule: it does not make a VID nobody carries carried.
+{ outer_session 0065 0064 0063
+  frame 44 010c 0051 "0ffd000002"
+  frame 44 010a 0051 "0051060001"
+  frame 44 002f 0061 "0001080500510001"; } > /tmp/s-outer.txt
+outer_run bc 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+outer_run bc0 1 1 0 100
+outer_not bc bc0 "$OUT_NO_SVC"
+
 # The service of the outer VID on a mapper that sends priorities 4 and 5 to two
 # GEM ports and the others nowhere (bridge port 4 of the ISP1 session, its mapper
 # changed): nothing goes in for priority 0, and that is said.

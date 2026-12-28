@@ -3379,21 +3379,27 @@ const char *outer_not_applied(int vid)
 }
 
 /* Whether a unicast GEM-side port of a bridge with a UNI-side ingress lets the
- * outer tag through; -1 when there is no such port yet. */
+ * outer tag through; -1 when there is no such port yet. The downstream
+ * broadcast GEM (interworking option 6) gets no rule (bdgconn_plan()) and does
+ * not count: it has no filter, and would let every VID through. */
 static int outer_carried(const int *ingress_bridge, const int *iphost, int ning,
 			 int vid, int pri)
 {
 	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct omci_class *c266 = find_class(OMCI_ME_GEM_IW_TP);
 	int seen = 0;
 
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = mib_row_at(i), *iw;
 		uint32_t tp;
 
 		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
 			continue;
 		tp = row_u32(r, c47, 3);
 		if (tp != 3 && tp != MBPCD_TP_GEM_IWTP)
+			continue;
+		iw = tp == 3 ? 0 : mib_find(OMCI_ME_GEM_IW_TP, (uint16_t)row_u32(r, c47, 4));
+		if (tp != 3 && (!iw || row_u32(iw, c266, 2) == 6))
 			continue;
 		for (int g = 0; g < ning; g++) {
 			if (iphost[g] || ingress_bridge[g] != (int)row_u32(r, c47, 1))
