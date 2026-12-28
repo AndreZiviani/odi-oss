@@ -588,6 +588,32 @@ uint32_t cli_tcont(void)
 /* The rejected entries `state` lists before it points at the file. */
 #define STATE_REJECTED_MAX 16
 
+/* The LOID authentication status the OLT wrote, by its meaning: the ONU-G
+ * credentials status (G.988 9.1.1) and the AuthStatus of the CTC entity, which
+ * use the same values. From the MIB row, so a resumed omcid still has it, and a
+ * MIB reset takes it away. The status alone: the LOID and the password are the
+ * other attributes of the same entities. */
+static void state_loid_status(const char *key, uint16_t cls, unsigned k)
+{
+	static const char *const names[] = {
+		"undetermined", "success", "loid_error", "password_error",
+		"duplicate_loid",
+	};
+	const struct omci_class *c = find_class(cls);
+	const struct mib_row *r = mib_find(cls, 0);
+	uint8_t v = 0;
+
+	if (!c || !r || !(r->written & (1u << (16 - k))) || attr_width(c, k) != 1) {
+		out_fmt(" %s=none", key);
+		return;
+	}
+	attr_value(c, 0, k, &v);
+	if (v < sizeof names / sizeof names[0])
+		out_fmt(" %s=%s", key, names[v]);
+	else
+		out_fmt(" %s=reserved:%d", key, (long)v);
+}
+
 uint32_t cli_state(void)
 {
 	uint32_t st = 0;
@@ -626,6 +652,10 @@ uint32_t cli_state(void)
 	}
 	ev_pre_reset_show();
 	ev_ident_show();
+	out("loid status:");
+	state_loid_status("onu_g", OMCI_ME_ONU_G, 12);
+	state_loid_status("ctc", OMCI_ME_CTC_LOID_AUTH, 4);
+	out_char('\n');
 	{
 		/* What /var/log/omcid-unknown.txt holds for this boot: the
 		 * number of each kind of unknown, then the answers that were

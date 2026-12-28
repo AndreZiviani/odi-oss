@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- `omcli state` shows the LOID authentication status the OLT wrote, if it wrote one
+  (`loid status`: success, wrong LOID, wrong password, duplicate LOID), without the
+  LOID or the password. (`docs/TOOLS.md`)
+
 - `omcli state` names the identity attributes the OLT read since the last MIB reset
   (`olt read`: serial, vendor ID, equipment ID, product code, versions, LOID and its
   password), by Get and by MIB upload. Names only, never values. (`docs/TOOLS.md`)

@@ -88,6 +88,10 @@ for isp in isp1 isp2; do
 	fi
 	settled "$before_log"                    # the 1 s rebuilds have run
 
+	# The OLT writes the LOID authentication status: it is in the MIB, so the
+	# resumed omcid still has it.
+	inject_wait "$before_log" "$(printf '7f02480afffa0000100002%058d00000028%08d' 0 0)"
+
 	# SysUpTime is live: it is the one line two instances cannot share.
 	mib_before=$($Q cli/build/omcli mib get all 2>&1 | grep -v '^    SysUpTime ')
 	conn_before=$($Q cli/build/omcli conn 2>&1)
@@ -129,6 +133,7 @@ for isp in isp1 isp2; do
 	state_is "$isp" "after the resume" 'pre-reset  : ?'
 	# Nor what the OLT read of it: what it reads now is added to an unknown.
 	state_is "$isp" "after the resume" 'olt read   : get=? upload=?'
+	state_is "$isp" "after the resume" 'loid status: onu_g=none ctc=loid_error'
 	inject_wait "$after_log" "$(printf '7f01490a010000002000%060d00000028%08d' 0 0)"
 	state_is "$isp" "after a Get of the serial" 'olt read   : get=serial,? upload=?'
 

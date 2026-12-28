@@ -1178,7 +1178,9 @@ omcli uses omcid's own queue and commands:
                                          last request before the last of
                                          them (`pre-reset`), which identity
                                          attributes the OLT read (`olt
-                                         read`; both below), and
+                                         read`), the LOID authentication
+                                         status it wrote (`loid status`;
+                                         all three below), and
                                          what /var/log/omcid-unknown.txt
                                          holds this boot: the unknowns of
                                          each kind (`unknowns`), the
@@ -1375,6 +1377,7 @@ id that writes, known or not, as for the named command).
 ```
 pre-reset  : op=get class=256 inst=0 result=success gap_s=2
 olt read   : get=serial,equipment_id upload=serial,vendor_id,hw_version
+loid status: onu_g=none ctc=loid_error
 ```
 
 - `pre-reset`: the last request the OLT sent before its last MIB reset, and
@@ -1408,6 +1411,13 @@ olt read   : get=serial,equipment_id upload=serial,vendor_id,hw_version
   before it (`serial,?` is the serial and maybe others). The PLOAM password is not
   here: no OMCI attribute omcid has carries it. The OLT takes it, and the serial
   it ranges on, by PLOAM, so `none` does not mean the OLT does not check them.
+- `loid status`: the LOID authentication status the OLT wrote since the last MIB
+  reset, in ONU-G (`onu_g`, attribute 12, the credentials status of G.988 9.1.1)
+  and in the CTC LOID authentication entity 65530 (`ctc`, attribute 4), which use
+  the same values: `undetermined` (0), `success` (1), `loid_error` (2),
+  `password_error` (3), `duplicate_loid` (4), `reserved:N`. `none`: the OLT has not
+  written one. Many OLTs never do, so it does not mean a refused LOID. It is read
+  from the MIB, so it survives an omcid respawn.
 
 #### Installed VLAN rules
 

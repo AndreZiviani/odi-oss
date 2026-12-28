@@ -540,6 +540,29 @@ reset 0e67
 upl=$(omcli_upload)
 check "olt read: a whole MIB upload" "$(state_line 'olt read')" \
       "olt read   : get=none upload=$upl"
+# The LOID authentication status an OLT writes, by its meaning (G.988 9.1.1);
+# the LOID and the password beside it are never shown.
+loid_set() {     # loid_set <tci> <class4> <mask4> <value2>
+	printf '%s480a%s0000%s%s%058d0000002800000000\n' "$1" "$2" "$3" "$4" 0
+}
+check "loid status: none until the OLT writes one" "$(state_line 'loid status')" \
+      "loid status: onu_g=none ctc=none"
+i=0
+for want in undetermined success loid_error password_error duplicate_loid reserved:5; do
+	$Q cli/build/omcli --inject "$(loid_set "0c0$i" 0100 0010 "0$i")" > /dev/null 2>&1
+	sync_send "$mlog"
+	check "loid status: ONU-G credentials status $i" "$(state_line 'loid status')" \
+	      "loid status: onu_g=$want ctc=none"
+	i=$((i + 1))
+done
+$Q cli/build/omcli --inject "$(loid_set 0c10 fffa 1000 01)" > /dev/null 2>&1
+sync_send "$mlog"
+check "loid status: and the one of the CTC entity" "$(state_line 'loid status')" \
+      "loid status: onu_g=reserved:5 ctc=success"
+reset 0c11
+sync_send "$mlog"
+check "loid status: a MIB reset takes it away" "$(state_line 'loid status')" \
+      "loid status: onu_g=none ctc=none"
 # The request before a reset with each kind of answer: refused, a Get that did
 # not fit in one answer, one that asked for no answer, a repeated Create
 # answered from the cache (the first one counts), and the seconds in between.
