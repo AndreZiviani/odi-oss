@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- `apply.sh mgmt-vlan` brings the management VLAN device up again when it is
+  down and already has its VLAN and address.
+
 - A manual CI or release run on a branch with a `/` in its name no longer
   fails in the image build.
 
