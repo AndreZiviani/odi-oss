@@ -216,10 +216,13 @@ uptime_now() { cut -d. -f1 "$T/clock"; }
 # until_clock N: the clock reaches N, in at most 60 s of real time.
 until_clock() { for _ in $(seq 6000); do [ "$(uptime_now)" -ge "$1" ] && return; "$REAL_SLEEP" 0.01; done; no "the clock did not reach $1"; }
 until_phase() { for _ in $(seq 6000); do [ "$(st phase)" = "$1" ] && return; "$REAL_SLEEP" 0.01; done; no "phase $1 never came" "$(cat "$T/state" "$T/log")"; }
+# gone: the watcher has ended. It removes its last file after the state it
+# writes, so what is left behind can only be looked at then.
+gone() { for _ in $(seq 100); do kill -0 "$(st watcher)" 2>/dev/null || return 0; "$REAL_SLEEP" 0.05; done; no "the watcher is still there"; }
 # over: the trial ended, one way or the other, in at most 120 s of real time.
 over() {
 	for _ in $(seq 1200); do
-		case $(st phase) in steady|revert_failed) return 0 ;; esac
+		case $(st phase) in steady|revert_failed) gone; return ;; esac
 		"$REAL_SLEEP" 0.1
 	done
 	no "the trial did not end" "$(cat "$T/state" "$T/log")"

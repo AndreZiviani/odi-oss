@@ -93,9 +93,12 @@ run() {
 	    sh "$S" "$@" 2>&1
 }
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
+# gone: the watcher has ended. It removes its last file after the state it
+# writes, so what is left behind can only be looked at then.
+gone() { for _ in $(seq 100); do kill -0 "$(st watcher)" 2>/dev/null || return 0; "$REAL_SLEEP" 0.05; done; no "the watcher is still there"; }
 # settle: the background watcher ended (the phase is steady again).
 settle() {
-	for _ in $(seq 600); do [ "$(st phase)" = steady ] && return 0; sleep 0.1; done
+	for _ in $(seq 600); do [ "$(st phase)" = steady ] && { gone; return; }; sleep 0.1; done
 	no "the trial did not end" "$(cat "$T/state" "$T/log" 2>/dev/null)"
 	return 1
 }
