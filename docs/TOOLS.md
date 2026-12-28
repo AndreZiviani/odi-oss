@@ -1452,8 +1452,9 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   S-tag and a C-tag; `tagged`, one of the two is required and the other not
   compared; `no_outer` or `no_inner`, that tag must be absent and the other is
   not compared; `any`, neither is compared, although a VID or a priority the
-  rule names still is. A frame with two C-tags counts as `single`: the switch
-  does not tell them apart.
+  rule names still is. A frame with two 0x8100 tags counts as `single`: the
+  switch does not tell them apart, except coming down with `SVLAN_TPID_8100=1`,
+  where the outer one is taken as the S-tag (`double`).
 - `us_pri`/`ds_pri` is the 802.1p priority compared: 0 to 7, `any`, or
   `outer:N` when it is the priority of the S-tag. `ethertype` is `any`, the
   EtherType of the untagged frames the rule takes (`0x8863`), or `other`: the
