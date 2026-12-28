@@ -34,11 +34,9 @@
 #   - the re-registration does not end with the ONU in O5 and services:
 #     result refused (the OLT deactivated the ONU three times, or disabled
 #     it), timeout (no O5 within the 150 s omcid waits), no_services,
-#     sn_not_applied, pw_not_applied or failed. no_light (still dark at
-#     the 600 s cap) is not among them in practice: the watcher gives
-#     apply.sh only APPLY_S (170 s), so on a dark line it sees the reload
-#     still running and its revert is refused until omcid is done (the
-#     trial then ends as revert_failed);
+#     sn_not_applied, pw_not_applied, failed, or no_light (still dark when
+#     omcid gives up, 600 s after the activation: its wait does not run
+#     while there is no light);
 #   - within WATCH_S (600 s, the MIB reset loop window) of a good result, a
 #     MIB reset loop starts on a line that had none before the trial
 #     (omcli state, "mib resets");
@@ -60,11 +58,15 @@
 # the services, the MIB resets from the OLT and whether they were a loop,
 # and after it the reload result and the deactivations omcid counted.
 #
+# Going back is judged by what omcid did, not by whether the line came up:
+# once omcid gave the driver the stored identity the trial is reverted, also
+# on a line that is dark or that no identity brings up (revert_result says
+# how that registration went). omcid takes no reload while it runs one, and
+# none while it is being respawned, so the revert is asked for again until
+# it is taken, for REVERT_WAIT_S at most.
+#
 # A revert asked for during the first apply is handed to the watcher, which
-# takes it once apply.sh omci has returned (at most APPLY_S). A reload still
-# running then, on a dark line up to the 600 s dark cap of omcid, refuses
-# the revert: apply.sh omci does not signal omcid while it applies, so the
-# trial ends as revert_failed and identity-trial.sh revert is run again.
+# takes it once apply.sh omci has returned (at most APPLY_S, on a dark line).
 # Every wait is bounded; every state change is one rename of the state file,
 # under a flock.
 set -u
@@ -89,7 +91,14 @@ LOG=${LOG:-/var/log/services.log}
 SLEEP=${SLEEP:-sleep}
 TIMEOUT=${TIMEOUT:-timeout}
 
-APPLY_S=${APPLY_S:-170}   # apply.sh omci: omcid waits 150 s for O5, plus the hold
+# apply.sh omci, the trial: omcid holds the ONU down for 3 s and then waits
+# 150 s for O5, or up to 600 s in the dark (reload.c, RL_DARK_CAP_X). A bound
+# under that sees a reload that still runs, and no revert is taken then.
+APPLY_S=${APPLY_S:-620}
+# apply.sh omci --revert: the plain wait. Past it the line is dark, and the
+# stored identity is in the driver already.
+REVERT_S=${REVERT_S:-170}
+REVERT_WAIT_S=${REVERT_WAIT_S:-660}  # asking again for a revert omcid did not take
 WATCH_S=${WATCH_S:-600}   # after a good result, the MIB reset loop window
 POLL_S=${POLL_S:-5}       # how often the watch looks
 IO_S=${IO_S:-5}           # one flash or omcli call
@@ -116,7 +125,7 @@ event() {
 # outcome, and the summary before and after.
 
 clear_after() {
-	outcome='' reason='' result='' refusals=''
+	outcome='' reason='' result='' refusals='' revert_result=''
 	after_onu='' after_services='' after_olt_resets='' after_loop=''
 }
 
@@ -135,6 +144,7 @@ load() {
 		reason) reason=$v ;;
 		result) result=$v ;;
 		refusals) refusals=$v ;;
+		revert_result) revert_result=$v ;;
 		before_onu) before_onu=$v ;;
 		before_services) before_services=$v ;;
 		before_olt_resets) before_olt_resets=$v ;;
@@ -156,6 +166,7 @@ print_state() {
 	echo "reason=$reason"
 	echo "result=$result"
 	echo "refusals=$refusals"
+	echo "revert_result=$revert_result"
 	echo "before_onu=$before_onu"
 	echo "before_services=$before_services"
 	echo "before_olt_resets=$before_olt_resets"
@@ -211,7 +222,14 @@ look_after() {
 	after_olt_resets=$look_olt after_loop=$look_loop
 }
 
-status_get() { sed -n "s/^$1=//p" "$RELOAD_STATUS" 2>/dev/null | sed -n 1p; }
+# reload_read: the reload status of omcid, in one read (omcid replaces the
+# file by rename), into rl_id, rl_state, rl_changed, rl_result, rl_refusals.
+reload_read() {
+	_rl=$(cat "$RELOAD_STATUS" 2>/dev/null)
+	rl_id=$(rl_get id) rl_state=$(rl_get state) rl_changed=$(rl_get changed)
+	rl_result=$(rl_get result) rl_refusals=$(rl_get refusals)
+}
+rl_get() { printf '%s\n' "$_rl" | sed -n "s/^$1=//p" | sed -n 1p; }
 
 # ---- the trial
 
@@ -281,6 +299,13 @@ try() {
 		unlock
 		die "a trial is already running ($phase, keys $keys); keep or revert it first"
 	fi
+	# omcid takes one reload at a time; on a dark line one runs for up to
+	# 600 s, the one of the last revert included.
+	reload_read
+	if [ "$rl_state" = running ] && kill -0 "${rl_id%%.*}" 2>/dev/null; then
+		unlock
+		die "omcid still applies the last change (on a line without light for up to 10 minutes); nothing was tried. Try again once it is done"
+	fi
 	keys=
 	for a in "$@"; do
 		case " $keys " in *" ${a%%=*} "*) ;; *) keys="${keys:+$keys,}${a%%=*}" ;; esac
@@ -304,26 +329,61 @@ try() {
 	say "omcid re-registers with the new values now; the line drops for a while. identity-trial.sh status shows the outcome"
 }
 
+# restore_identity: the stored identity into omcid and the driver, with the RAM
+# file already gone. Judged by the reload omcid ran, whose result goes to
+# revert_result: once the values are in the driver the identity is back,
+# whether or not the line came up with it. Fails when omcid says the driver
+# kept a trial value, when three reloads did not run on the stored values
+# (failed, held, unreadable), or when none was taken within REVERT_WAIT_S.
+restore_identity() {
+	reload_read
+	_seen=$rl_id _tries=0 _t=0
+	while :; do
+		"$APPLY" omci --revert "$REVERT_S"
+		reload_read
+		if [ -n "$rl_id" ] && [ "$rl_id" != "$_seen" ]; then
+			case $rl_state:$rl_result in
+			# Past REVERT_S and still waiting for light.
+			running:activated) revert_result=activated; return 0 ;;
+			running:*) ;;
+			*:ok|*:no_services|*:timeout|*:refused|*:no_light|*:no_serial)
+				revert_result=$rl_result
+				return 0 ;;
+			*:sn_not_applied|*:pw_not_applied)
+				revert_result=$rl_result
+				return 1 ;;
+			*)
+				_seen=$rl_id revert_result=$rl_result
+				_tries=$((_tries + 1))
+				[ "$_tries" -lt 3 ] || return 1 ;;
+			esac
+		fi
+		[ "$_t" -lt "$REVERT_WAIT_S" ] || return 1
+		"$SLEEP" "$POLL_S"
+		_t=$((_t + POLL_S))
+	done
+}
+
 # finish_revert REASON: back to the store. The RAM file goes first, so the
 # reload finds the stored identity; --revert, so the guard lets it through.
-# A reload that fails leaves phase and outcome at revert_failed, not steady:
-# omcid may still run the trial values, and identity-trial.sh revert tries
-# again (no watcher runs any more, so ask() calls this directly).
+# One that could not be done leaves phase and outcome at revert_failed, not
+# steady: omcid may still run the trial values, and identity-trial.sh revert
+# tries again (no watcher runs any more, so ask() calls this directly).
 finish_revert() {
-	reason=$1
+	reason=$1 revert_result=''
 	rm -f "$TRIAL"
 	event identity_trial "state=revert reason=$reason"
 	reverted=yes
-	"$APPLY" omci --revert "$APPLY_S" || reverted=no
-	_reason=$reason
+	restore_identity || reverted=no
+	_reason=$reason _rr=$revert_result
 	lock
 	load
 	look_after
-	reason=$_reason
+	reason=$_reason revert_result=$_rr
 	if [ "$reverted" = no ]; then
 		phase=revert_failed
 		outcome=revert_failed
-		event identity_trial "state=revert_failed reason=$reason after_onu=$after_onu after_services=$after_services"
+		event identity_trial "state=revert_failed reason=$reason revert_result=$revert_result after_onu=$after_onu after_services=$after_services"
 		save
 		unlock
 		say "the revert did not end well (apply.sh output above, /var/log/omcid.log): omcid may still run the trial values. identity-trial.sh revert tries again" >&2
@@ -331,7 +391,7 @@ finish_revert() {
 	fi
 	phase=steady
 	outcome=reverted
-	event identity_trial "state=reverted reason=$reason after_onu=$after_onu after_services=$after_services"
+	event identity_trial "state=reverted reason=$reason revert_result=$revert_result after_onu=$after_onu after_services=$after_services"
 	save
 	unlock
 }
@@ -424,24 +484,23 @@ take_req() {
 
 # _watch [--confirm]: the background half. Applies, judges, watches, ends.
 watch() {
-	before=$(status_get id)
+	reload_read
+	before=$rl_id
 	"$APPLY" omci ${1:+"$1"} "$APPLY_S"
-	lock
-	load
-	unlock
-	# apply.sh reports one reload; make sure it is a new one.
-	if [ "$(status_get id)" = "$before" ]; then
+	reload_read
+	# apply.sh reports one reload: it has to be a new one, and done. None is
+	# there when omcid was not running, was busy, or died on the way.
+	if [ -z "$rl_id" ] || [ "$rl_id" = "$before" ] || [ "$rl_state" != "done" ]; then
 		finish_revert no_answer
 		return
 	fi
-	res=$(status_get result)
-	changed=$(status_get changed)
 	lock
 	load
-	result=$res refusals=$(status_get refusals)
+	result=$rl_result refusals=$rl_refusals
 	save
 	unlock
-	case $changed:$res in
+	res=$result
+	case $rl_changed:$res in
 	none:ok)
 		finish_keep
 		return ;;

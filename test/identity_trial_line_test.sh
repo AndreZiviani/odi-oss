@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Andre Ziviani
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+#
+# rootfs/skeleton/etc/scripts/identity-trial.sh on a line that goes dark, does
+# not register, or loses its omcid, off the device.
+#
+# identity_trial_test.sh checks the script against an apply.sh stub that always
+# answers. Here the real apply.sh signals a model of omcid (below), so what is
+# checked is the three together: who waits for how long, and what a refusal of
+# apply.sh does to the trial. The model does what src/omci/respond/reload.c
+# does with a reload: the store with the RAM file of the trial over it is
+# compared with what runs; a change goes to the driver ($T/driver) after the
+# 3 s hold, and the wait for O5 is 150 s, moved out while the line is dark, up
+# to 600 s. It takes no second signal before the first reload is done, and a
+# new one starts from the store and the RAM file, with the driver given the
+# store alone, as omci-respawn-reprovision.sh does ("reprovision"), or left as
+# it is ("resumed").
+#
+# Time is $T/clock: the sleep stub adds to it and returns, so 600 s pass in
+# seconds, and the model only looks at it. $T/line is the line: dark, noreg
+# (light, and the OLT ranges nobody), any (it ranges every serial number), or
+# a serial number, the only one it ranges.
+#
+# After every case the same is asked: does the driver hold what the store
+# holds, and does status say what happened?
+set -u
+cd "$(dirname "$0")/.." || exit 1
+# shellcheck source=test/host-flock.sh
+. test/host-flock.sh
+S=$PWD/rootfs/skeleton/etc/scripts/identity-trial.sh
+A=$PWD/rootfs/skeleton/etc/scripts/apply.sh
+T=$(mktemp -d) || exit 1
+omcid_kill() { [ -s "$T/omcid.pid" ] && { kill -9 "$(cat "$T/omcid.pid")"; rm -f "$T/omcid.pid"; } 2>/dev/null; }
+trap 'omcid_kill; pkill -f "$T" 2>/dev/null; rm -rf "$T"' EXIT
+
+pass=0 fail=0
+ok() { echo "ok    $1"; pass=$((pass + 1)); }
+no() { echo "FAIL  $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/        /'; fail=$((fail + 1)); }
+t() { if [[ $3 =~ $2 ]]; then ok "$1"; else no "$1" "wanted /$2/, got: $3"; fi; }
+
+OLD=ODIT00000001 NEW=ODIT0000ABCD
+mkdir -p "$T/bin"
+cat > "$T/bin/flash" <<EOF
+#!/bin/sh
+f="$T/store"
+case \$1 in
+get) grep "^\$2=" "\$f" || { echo "GET fail."; exit 1; } ;;
+set) grep "^\$2=" "\$f" > /dev/null || exit 1
+     sed "s/^\$2=.*/\$2=\$3/" "\$f" > "\$f.new.\$\$"; mv "\$f.new.\$\$" "\$f"
+     echo "\$2" >> "$T/sets"
+     # A power cut after this many sets: the shell that asked is gone.
+     if [ -s "$T/cut-after" ] && [ "\$(wc -l < "$T/sets")" -ge "\$(cat "$T/cut-after")" ]; then kill -9 \$PPID; fi ;;
+esac
+EOF
+cat > "$T/bin/omcli" <<EOF
+#!/bin/sh
+case \$1 in
+state) cat "$T/omcli-state" 2>/dev/null ;;
+conn)  grep -q ': O5' "$T/omcli-state" 2>/dev/null && printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' ;;
+esac
+exit 0
+EOF
+cat > "$T/bin/timeout" <<'EOF'
+#!/bin/sh
+shift
+exec "$@"
+EOF
+cat > "$T/bin/setsid" <<'EOF'
+#!/bin/sh
+exec "$@"
+EOF
+cat > "$T/bin/pidof" <<EOF
+#!/bin/sh
+p=\$(cat "$T/omcid.pid" 2>/dev/null) && kill -0 "\$p" 2>/dev/null && echo "\$p"
+EOF
+# sleep N: N seconds of the clock, one step at a time so that the model sees
+# each, and a moment of real time for it to look.
+cat > "$T/bin/sleep" <<EOF
+#!/bin/sh
+n=\$1
+while [ "\$n" -gt 0 ]; do
+	read -r c _ < "$T/clock"
+	echo "\$((c + 1)) 0.00" > "$T/clock.\$\$" && mv "$T/clock.\$\$" "$T/clock"
+	"$REAL_SLEEP" 0.01
+	n=\$((n - 1))
+done
+EOF
+chmod +x "$T/bin/"*
+
+cat > "$T/omcid.py" <<'EOF'
+import os, signal, sys, time
+T, mode = sys.argv[1], sys.argv[2]
+IDS = ("GPON_SN", "GPON_PLOAM_PASSWD", "LOID", "LOID_PASSWD")
+HOLD, WAIT, CAP = 3, 150, 600
+hup = False
+def on_hup(*_):
+    global hup
+    hup = True
+signal.signal(signal.SIGHUP, on_hup)
+def rd(name):
+    try:
+        with open(os.path.join(T, name)) as f:
+            return f.read()
+    except OSError:
+        return ""
+def wr(name, text):
+    p = os.path.join(T, name)
+    with open(p + ".m", "w") as f:
+        f.write(text)
+    os.rename(p + ".m", p)
+def kv(name):
+    return dict(l.split("=", 1) for l in rd(name).splitlines() if "=" in l)
+def clock():
+    return int(rd("clock").split()[0])
+def config():
+    c = {k: v for k, v in kv("store").items() if k in IDS}
+    c.update(kv("trial.conf"))
+    return c
+def driver(c):
+    wr("driver", "".join("%s=%s\n" % (k, c.get(k, "")) for k in IDS))
+def registers():
+    line = rd("line").strip()
+    return line == "any" or line == kv("driver").get("GPON_SN")
+def show():
+    dark = rd("line").strip() == "dark"
+    wr("omcli-state", "onu state  : O%d\nmib resets : olt 0  local 0  olt in last 600 s 0  loop no  (loops 0)\n"
+       % (5 if up else 1))
+    wr("gpon", "state %d\nlast_los_ms 5 state %d\n" % (5 if up else 1, dark))
+base = config()
+seq, phase, up = 0, "idle", False
+try:
+    os.unlink(os.path.join(T, "status"))
+except OSError:
+    pass
+if mode == "reprovision":
+    driver(kv("store"))
+elif mode == "resumed":
+    base = kv("driver")
+else:
+    driver(base)
+if mode != "first":
+    wr("decision", mode + "\n")
+up = registers()
+show()
+wr("omcid.pid", "%d\n" % os.getpid())
+def status(state, changed, result):
+    wr("status", "id=%d.%d\nstate=%s\nchanged=%s\naction=x\nresult=%s\nkeys=GPON_SN\nduration_ms=1\nservices=2\nrefusals=0\n"
+       % (os.getpid(), seq, state, changed, result))
+while True:
+    time.sleep(0.002)
+    now = clock()
+    if phase == "idle":
+        up = registers()
+        if hup:
+            hup = False
+            seq += 1
+            new = config()
+            if new == base:
+                status("done", "none", "ok")
+            else:
+                base, phase, t0, up = new, "hold", now, False
+                status("running", "identity", "deactivated")
+    elif phase == "hold":
+        if now - t0 >= HOLD:
+            driver(base)
+            status("running", "identity", "activated")
+            phase, last, deadline, cap = "wait", now, now + WAIT, now + CAP
+    elif now != last:
+        dark = rd("line").strip() == "dark"
+        if dark:
+            deadline = min(deadline + now - last, cap)
+        last = now
+        if registers():
+            up, phase = True, "idle"
+            show()
+            status("done", "identity", "ok")
+        elif now >= deadline:
+            phase = "idle"
+            status("done", "identity", "no_light" if dark and now >= cap else "timeout")
+    show()
+EOF
+
+omcid_start() {   # omcid_start first|resumed|reprovision
+	rm -f "$T/omcid.pid" "$T/decision"
+	python3 -I "$T/omcid.py" "$T" "$1" > /dev/null 2>> "$T/omcid.err" &
+	disown $!
+	for _ in $(seq 200); do [ -s "$T/omcid.pid" ] && return 0; "$REAL_SLEEP" 0.05; done
+	no "the omcid model did not start" "$(cat "$T/omcid.err")"
+}
+run() {
+	env PATH="$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$A" OMCLI="$T/bin/omcli" SELF="$S" \
+	    STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
+	    RELOAD_STATUS="$T/status" UPTIME="$T/clock" KMSG="$T/kmsg" LOG="$T/log" \
+	    REREG_CONFIRM="$T/confirm" OMCI_LOCK="$T/omci.lock" MODULES_OFF="$T/modules.off" \
+	    GPON="$T/gpon" RESUME_DECISION="$T/decision" KEEP="$T/keep" SAFE_FLAG="$T/safe-mode" \
+	    sh "$S" "$@" 2>&1
+}
+st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
+drv() { sed -n "s/^$1=//p" "$T/driver"; }
+sto() { sed -n "s/^$1=//p" "$T/store"; }
+fresh() {   # fresh LINE: a stick on OLD, on that line
+	omcid_kill
+	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/status" "$T/confirm" "$T/driver" "$T/keep" \
+	      "$T/sets" "$T/cut-after" "$T/modules.off" "$T/log" "$T/kmsg" "$T/omci.lock"
+	printf 'GPON_SN=%s\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\nLOID_PASSWD_OLD=oldpw\n' "$OLD" > "$T/store"
+	echo "1000 0.00" > "$T/clock"
+	echo "$1" > "$T/line"
+	omcid_start first
+}
+line() { echo "$1" > "$T/line.new"; mv "$T/line.new" "$T/line"; }
+uptime_now() { cut -d' ' -f1 "$T/clock"; }
+# until_clock N: the clock reaches N, in at most 60 s of real time.
+until_clock() { for _ in $(seq 6000); do [ "$(uptime_now)" -ge "$1" ] && return; "$REAL_SLEEP" 0.01; done; no "the clock did not reach $1"; }
+until_phase() { for _ in $(seq 6000); do [ "$(st phase)" = "$1" ] && return; "$REAL_SLEEP" 0.01; done; no "phase $1 never came" "$(cat "$T/state" "$T/log")"; }
+# over: the trial ended, one way or the other, in at most 120 s of real time.
+over() {
+	for _ in $(seq 1200); do
+		case $(st phase) in steady|revert_failed) return 0 ;; esac
+		"$REAL_SLEEP" 0.1
+	done
+	no "the trial did not end" "$(cat "$T/state" "$T/log")"
+}
+# back NAME REASON: the trial went back for REASON, says so, and the driver
+# and the store hold the identity from before.
+back() {
+	over
+	t "$1: reverted, and why" "^steady reverted $2$" "$(st phase) $(st outcome) $(st reason)"
+	t "$1: the driver has the identity from before" "^$OLD oldsecret$" "$(drv GPON_SN) $(drv GPON_PLOAM_PASSWD)"
+	t "$1: so has the store" "^$OLD oldsecret$" "$(sto GPON_SN) $(sto GPON_PLOAM_PASSWD)"
+	t "$1: no value of the trial left in RAM" "^$" "$(ls "$T"/trial.conf* 2>/dev/null)"
+}
+
+# ---- the bounds that have to agree: apply.sh is given longer than the
+# longest reload of omcid, the hold and the wait in the dark
+R=src/omci/respond/reload.c
+num() { sed -n "s/^#define $1  *\([0-9]*\)\$/\1/p" "$R"; }
+dflt() { _d=$(sed -n "s/^$1=\${$1:-\([0-9]*\)}.*/\1/p" "$S"); echo "${_d:-0}"; }
+longest=$(( $(num RL_DEACT_HOLD_S) + $(num RL_O5_WAIT_S) * $(num RL_DARK_CAP_X) ))
+t "apply.sh is given longer ($(dflt APPLY_S) s) than omcid can take ($longest s)" "^1$" "$(($(dflt APPLY_S) > longest))"
+t "a revert is asked for again for longer ($(dflt REVERT_WAIT_S) s) than that" "^1$" "$(($(dflt REVERT_WAIT_S) > longest))"
+
+# ---- 1. no light, from the start to the end
+fresh dark
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+back "dark" no_light
+t "dark: the line has not come back, and status says so" "^activated O1$" "$(st revert_result) $(st after_onu)"
+
+# omcid waits for light with the identity from before now, and takes nothing
+# else until it is done.
+out=$(run try GPON_SN=$NEW); rc=$?
+t "dark: a second trial while omcid waits is refused" "^1 .*still applies the last change" "$rc $out"
+t "dark: and the outcome of the first still stands" "^steady reverted no_light$" "$(st phase) $(st outcome) $(st reason)"
+
+# ---- 2. the light goes in the middle of the registration
+fresh $OLD
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_clock 1050
+line dark
+back "dark from the middle" no_light
+
+# and comes back too late for the trial: the stored identity registers
+fresh dark
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+until_clock 1500
+line $OLD
+back "light at the end, for the old identity" timeout
+t "light at the end: the line is up again" "^ok O5 2$" "$(st revert_result) $(st after_onu) $(st after_services)"
+
+# ---- 3. light, and the OLT registers nobody, whatever the identity: going
+# back is done all the same, and the result says the line is not up
+fresh noreg
+run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
+back "light and no registration" timeout
+t "light and no registration: how the way back went" "^timeout O1$" "$(st revert_result) $(st after_onu)"
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

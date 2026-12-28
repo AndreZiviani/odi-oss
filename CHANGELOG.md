@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: a trial on a line that stays dark now goes back to the stored
+  serial number and password. omcid waits for light for up to 600 s, but the
+  trial gave it 170 s and its revert was then refused, so the trial ended as
+  `revert_failed` with the driver still on the trial identity. Light but no
+  registration with either identity also read as `revert_failed`; now it is
+  `reverted`, and the new `revert_result` in `identity-trial.sh status` says
+  whether the line came back. A trial on a dark line takes about 10 minutes to
+  end. (`docs/TOOLS.md`)
+
 - VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
   wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
   one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the

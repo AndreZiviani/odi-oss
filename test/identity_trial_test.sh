@@ -43,7 +43,7 @@ set) [ -f "$T/flash-fails" ] && exit 1
 esac
 EOF
 # apply.sh omci [--confirm|--revert] SECONDS: logs its arguments; a revert
-# answers ok, anything else what $T/next says ("changed result refusals",
+# answers ok or what $T/revert-result says, anything else what $T/next says ("changed result refusals",
 # after $T/delay seconds), as a new run in the status file.
 cat > "$T/bin/apply" <<EOF
 #!/bin/sh
@@ -51,7 +51,7 @@ echo "\$*" >> "$T/apply.log"
 # fd 9 is the state lock: the watcher, and so apply.sh, must not have it.
 if (: >&9) 2>/dev/null; then : > "$T/apply.fd9"; fi
 n=\$(( \$(cat "$T/seq" 2>/dev/null || echo 0) + 1 )); echo \$n > "$T/seq"
-if [ "\$2" = --revert ]; then [ -f "$T/revert-fails" ] && exit 1; set -- identity ok 0
+if [ "\$2" = --revert ]; then [ -f "$T/revert-fails" ] && exit 1; set -- identity "\$(cat "$T/revert-result" 2>/dev/null || echo ok)" 0
 else [ -f "$T/delay" ] && sleep "\$(cat "$T/delay")"; set -- \$(cat "$T/next"); fi
 printf 'id=1.%s\nstate=done\nchanged=%s\naction=reregister\nresult=%s\nrefusals=%s\n' \$n "\$1" "\$2" "\$3" > "$T/status"
 [ "\$2" = ok ]
@@ -83,7 +83,7 @@ run() {
 	env PATH="$T/bin:$PATH" FLASH="$T/bin/flash" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
 	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
-	    WATCH_S="${WATCH:-2}" POLL_S=1 \
+	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 \
 	    sh "$S" "$@" 2>&1
 }
 st() { sed -n "s/^$1=//p" "$T/state" 2>/dev/null | head -n 1; }
@@ -95,7 +95,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf" "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails"
+	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails" "$T/revert-result"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -115,7 +115,7 @@ t "good: the serial is stored" "GPON_SN=ODIT0000ABCD" "$(cat "$T/store")"
 t "good: LOID_OLD follows, as the store has it" "LOID_OLD=newuser" "$(cat "$T/store")"
 n "good: no LOID_PASSWD_OLD made up" "LOID_PASSWD_OLD" "$(cat "$T/store")"
 t "good: the RAM file is gone" "^absent$" "$([ -e "$T/trial.conf" ] && echo present || echo absent)"
-t "good: apply.sh was told once, without a flag" "^omci 170$" "$(cat "$T/apply.log")"
+t "good: apply.sh was told once, without a flag" "^omci 620$" "$(cat "$T/apply.log")"
 t "good: before and after" "^O5 2 O5 2$" "$(st before_onu) $(st before_services) $(st after_onu) $(st after_services)"
 n "good: no value in the state file" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/state")"
 n "good: no value in the log or the kernel log" "newsecret|ODIT0000ABCD|newuser" "$(cat "$T/log" "$T/kmsg")"
@@ -182,7 +182,7 @@ echo "identity held 0" > "$T/next"
 run try --confirm GPON_SN=ODIT0000ABCD > /dev/null
 settle
 t "held: outcome" "^held$" "$(st outcome)"
-t "--confirm reaches apply.sh" "^omci --confirm 170$" "$(cat "$T/apply.log")"
+t "--confirm reaches apply.sh" "^omci --confirm 620$" "$(cat "$T/apply.log")"
 t "held: the RAM file is gone, no revert" "^absent 1$" "$([ -e "$T/trial.conf" ] && echo present || echo absent) $(wc -l < "$T/apply.log" | tr -d ' ')"
 
 # ---- 6. the store refuses the keep
@@ -243,6 +243,23 @@ rm -f "$T/revert-fails"
 out=$(run revert)
 t "revert again: reverted" "^steady reverted asked$" "$(st phase) $(st outcome) $(st reason)"
 t "revert again: through the guard" "omci --revert 170$" "$(tail -n 1 "$T/apply.log")"
+
+# A driver that kept a trial value: nothing to try again, and not reverted.
+fresh
+echo "identity refused 3" > "$T/next"
+echo sn_not_applied > "$T/revert-result"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
+t "the driver kept the trial serial: revert_failed, and why" "^revert_failed refused sn_not_applied$" "$(st outcome) $(st reason) $(st revert_result)"
+t "the driver kept the trial serial: asked once" "^1$" "$(grep -c -- --revert "$T/apply.log")"
+# A reload that did not run on the stored values is asked for again, three
+# times in all.
+fresh
+echo "identity refused 3" > "$T/next"
+echo failed > "$T/revert-result"
+run try GPON_SN=ODIT0000ABCD > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
+t "a revert whose reload fails: revert_failed after three" "^revert_failed failed 3$" "$(st outcome) $(st revert_result) $(grep -c -- --revert "$T/apply.log")"
 
 # ---- 7. what try refuses, and the RAM file itself
 fresh

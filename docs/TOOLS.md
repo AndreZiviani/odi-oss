@@ -1981,20 +1981,21 @@ A wrong serial number or PLOAM password leaves the line down until someone
 changes it back, so `try` stores nothing. It writes the values to
 `/var/run/identity-trial.conf` (mode 0600, a tmpfs), which omcid reads over the
 store (`cfgstore.c`), and starts a watcher in the background that runs
-`apply.sh omci` (170 s: omcid waits 150 s for O5) and judges the outcome:
+`apply.sh omci` and judges the outcome. omcid waits 150 s for O5, and its wait
+does not run while there is no light, up to 600 s in all, so the watcher gives
+`apply.sh` 620 s:
 
-- `refused`, `timeout`, `no_services`, `sn_not_applied`, `pw_not_applied` or `failed` (any other result but `ok` and `held` too): the trial
+- `refused`, `timeout`, `no_light` (dark until omcid gave up), `no_services`, `sn_not_applied`, `pw_not_applied` or `failed` (any other result but `ok` and `held` too): the trial
   goes back at once: the RAM file is removed and `apply.sh omci --revert`
   re-registers with the stored identity (the re-registration guard lets a
   revert through and does not count it; "omcid", "Re-registrations are
   counted");
-- a line that stays dark: `no_light` only exists at the dark cap, 600 s after
-  `gponact`, but the watcher gives `apply.sh omci` 170 s. With the defaults
-  `apply.sh` returns with the reload still running, the watcher takes the
-  any-other-result branch and calls the revert, and `apply.sh omci --revert`
-  is refused while omcid is still applying, so the trial ends as
-  `revert_failed` instead of going back. Not fixed yet: the watcher does not
-  wait for `reload_done`;
+- going back is done once omcid gave the driver the stored identity, whether or
+  not the line comes up with it: on a line that is dark, or that registers no
+  identity at all, the outcome is `reverted` and `revert_result` says how that
+  registration went. omcid takes no reload while it runs one or is being
+  respawned, so the watcher asks again until the revert is taken, for 660 s at
+  most;
 - `ok`: the trial watches for 600 s, the MIB reset loop window. A loop that
   starts then, on a line that had none before the trial (`omcli state`, `mib
   resets`), goes back too. At the end of the window, or at `keep`, the
@@ -2007,8 +2008,10 @@ store (`cfgstore.c`), and starts a watcher in the background that runs
   confirmation on.
 
 `--confirm` aside, `try` checks the keys (only the four, `GPON_SN` in the
-shape the driver takes) and refuses while a trial runs. A `revert` asked for
-while omcid still re-registers takes effect when that re-registration ends.
+shape the driver takes) and refuses while a trial runs, or while omcid still
+applies an earlier change (after a revert on a dark line, for up to 10
+minutes). A `revert` asked for while omcid still re-registers takes effect
+when that re-registration ends, on a dark line after up to 10 minutes.
 A reboot undoes a trial: the RAM file is gone and the boot reads the store.
 An omcid respawn reads the RAM file and keeps the trial values.
 
@@ -2017,12 +2020,13 @@ line; key names, never values:
 
 | key | meaning |
 |---|---|
-| `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window) or `revert_failed` (the revert reload failed: `identity-trial.sh revert` tries again) |
+| `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window) or `revert_failed` (omcid did not take the stored identity back: `identity-trial.sh revert` tries again) |
 | `keys` | the key names of the trial |
 | `watcher`, `started` | the pid of the background watcher of the trial, and the uptime in seconds the trial started at |
-| `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the reload back to the store failed, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` refused one: the keys already written go back, so the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store) or `store_mixed` (as `store_failed`, but a key could not go back: the store holds a mix, set it by hand before a reboot) |
-| `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked` or `no_answer` |
+| `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the stored identity did not reach the driver, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` refused one: the keys already written go back, so the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store) or `store_mixed` (as `store_failed`, but a key could not go back: the store holds a mix, set it by hand before a reboot) |
+| `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked` or `no_answer` (omcid did not finish the reload: it was not running, busy, or restarted) |
 | `result`, `refusals` | the reload result of the trial and the Deactivate_ONU-IDs omcid counted |
+| `revert_result` | the reload result of going back: `ok` (the line is up with the stored identity), `activated` (the driver has it and waits for light), another one such as `timeout` or `no_light` (the driver has it, the line did not come up), or the one that made it `revert_failed` |
 | `before_onu`, `before_services`, `before_olt_resets`, `before_loop` | the ONU state, the services, the OLT MIB resets and whether they were a loop, before the trial |
 | `after_onu`, `after_services`, `after_olt_resets`, `after_loop` | the same when it ended |
 | `trial_file`, `warning` (`status` only) | whether the RAM file exists; a warning when the watcher is gone during a trial |
