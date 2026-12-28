@@ -526,6 +526,11 @@ int us_queue_referenced(uint16_t pqMe)
 
 	if (!ctp)
 		return 0;
+	/* A queue in use: a Set that moves it to another T-CONT leaves nothing
+	 * below that leads to it. */
+	for (unsigned i = 0; i < usq_hw_n; i++)
+		if (usq_hw[i].meId == pqMe)
+			return 1;
 	for (int i = 0; i < MIB_ROWS; i++) {
 		struct mib_row *r = mib_row_at(i);
 		uint32_t dir;

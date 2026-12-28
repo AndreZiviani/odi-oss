@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- An upload that runs on the stand-in queue of its T-CONT (the OLT named a
+  queue of another one) follows when the OLT moves that queue to another
+  T-CONT. The upload stayed on the moved queue before.
+
 - `omcli voip` said `voice vlan: untagged` when the OLT named the voice VLAN
   only in a filter on the GEM side of the bridge. It now lists the VLANs those
   filters let through. Only this display changes. (`docs/TOOLS.md`)
