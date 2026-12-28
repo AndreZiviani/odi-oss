@@ -1992,9 +1992,10 @@ the router: its Ethernet driver sets up its SerDes a second time right after
 the link comes up. With that second setup taken out of the driver, 18 of 18
 mode changes and resets of the host port came up with frames passing (13 in
 2.5G, 4 in SGMII, 1 in Fiber 1G), where before a link with no frames came
-within 2 to 4 of them in 2.5G and in 4 of 5 trials in SGMII (#680). The fix
-is proposed in [openwrt#28044](https://github.com/openwrt/openwrt/pull/28044).
-Whether another host with the same symptom has the same cause is not known.
+within 2 to 4 of them in 2.5G and in 4 of 5 trials in SGMII (#680). No reboot
+of the stick was among the 18. The fix is proposed in
+[openwrt#28044](https://github.com/openwrt/openwrt/pull/28044). Whether another
+host with the same symptom has the same cause is not known.
 Neither the boot watch nor the keeper sees such a link, since both read bit
 17. One read of bit 2 of 0x21c04 does not tell it from a good link: the bit
 holds a past loss until it is read, so a first read can show it clear on a
