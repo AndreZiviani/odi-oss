@@ -80,6 +80,9 @@
 #
 # A revert asked for during the first apply is handed to the watcher, which
 # takes it once apply.sh omci has returned (at most APPLY_S, on a dark line).
+# A trial goes back to the stored identity, so none starts on a line that is up
+# while the store holds another one than it runs (saved and never applied, in
+# the dark for one): the way back would take that line down.
 # keep and revert always return at once: with no watcher left (it was killed,
 # or the revert failed) they start one for the end of the trial. A new trial
 # starts only from steady, never over one that did not end.
@@ -211,6 +214,20 @@ light() {
 	esac
 }
 
+# not_running: the identity keys whose stored value omcid does not run, named
+# with commas, or nothing (also when omcid does not say). omcli ident compares
+# the store with omcid; a stored value the driver refused is in omcid and not
+# on the line, which the result of the last reload says (after reload_read).
+not_running() {
+	{
+		case $rl_result in
+		sn_not_applied) echo GPON_SN ;;
+		pw_not_applied) echo GPON_PLOAM_PASSWD ;;
+		esac
+		"$TIMEOUT" "$IO_S" "$OMCLI" ident 2>/dev/null | sed -n 's/^not applied \([^ ]*\) .*/\1/p'
+	} | tr ',' '\n' | sort -u | grep -xE "$(echo "$KEYS LOID_OLD LOID_PASSWD_OLD" | tr ' ' '|')" | tr '\n' ',' | sed 's/,$//'
+}
+
 # reload_read: the reload status of omcid, in one read (omcid replaces the
 # file by rename), into rl_id, rl_state, rl_changed, rl_result, rl_refusals.
 reload_read() {
@@ -330,6 +347,14 @@ try() {
 		unlock
 		die "omcid still applies the last change (on a line without light for up to 10 minutes); nothing was tried. Try again once it is done"
 	fi
+	look_before
+	if [ "$before_onu" = O5 ] && [ "${before_services:-0}" -gt 0 ]; then
+		_nr=$(not_running)
+		if [ -n "$_nr" ]; then
+			unlock
+			die "the store holds another $_nr than this working line runs, and a failed trial would go back to it; nothing was tried. Apply it first (apply.sh omci, or a reboot), or store the one that runs (flash set, or Setup in the web UI)"
+		fi
+	fi
 	keys=
 	for a in "$@"; do
 		case " $keys " in *" ${a%%=*} "*) ;; *) keys="${keys:+$keys,}${a%%=*}" ;; esac
@@ -342,7 +367,18 @@ try() {
 		unlock
 		die "the config store has no ${a%%=*} or cannot be read, so the value could not be stored later; nothing was tried"
 	done
-	look_before
+	# After store_failed or store_mixed the RAM file is still there, and omcid
+	# reads it over the store: omcli ident names nothing then. The same values
+	# again change nothing on the line, and may be stored this time.
+	if [ -f "$TRIAL" ] && [ "$before_onu" = O5 ] && [ "${before_services:-0}" -gt 0 ] &&
+	   [ "$(printf '%s\n' "$@" | sort)" != "$(sort "$TRIAL")" ]; then
+		_nr=$(sets_make | sed 's/=.*//' | tr '\n' ',' | sed 's/,$//')
+		if [ -n "$_nr" ]; then
+			rm -f "$BEFORE"
+			unlock
+			die "the last trial could not store the $_nr this working line runs, and a failed trial would go back to the stored one; nothing was tried. Store what runs first: the values of the last trial again (try, flash set, or Setup in the web UI)"
+		fi
+	fi
 	clear_after
 	started=$(uptime_s)
 	rm -f "$REQ"
@@ -472,6 +508,9 @@ store_back() { store_set "$(stored | grep -vxF -f - "$BEFORE")" || store_same; }
 # store has them, and a value the store has already costs no write. Held in
 # sets and not in a file, which a full /var would cut short: a key missing
 # there would not be stored, and the trial would still read as kept.
+# Where LOID and LOID_OLD differ the password answered is LOID_PASSWD_OLD
+# (docs/SETTINGS.md). A new LOID alone ran with that one, and once stored in
+# both keys LOID_PASSWD would be answered: it takes the one that ran.
 sets_make() {
 	while IFS= read -r a; do
 		for k in "${a%%=*}" "${a%%=*}_OLD"; do
@@ -479,6 +518,12 @@ sets_make() {
 			grep -qxF -e "$k=${a#*=}" "$BEFORE" || printf '%s\n' "$k=${a#*=}"
 		done
 	done < "$TRIAL"
+	if grep -q '^LOID=' "$TRIAL" && ! grep -q '^LOID_PASSWD=' "$TRIAL" &&
+	   grep -q '^LOID_OLD=' "$BEFORE" && grep -q '^LOID_PASSWD=' "$BEFORE" &&
+	   [ "$(sed -n 's/^LOID=//p' "$BEFORE")" != "$(sed -n 's/^LOID_OLD=//p' "$BEFORE")" ]; then
+		k=$(sed -n 's/^LOID_PASSWD_OLD=//p' "$BEFORE")
+		grep -qxF -e "LOID_PASSWD=$k" "$BEFORE" || printf '%s\n' "LOID_PASSWD=$k"
+	fi
 }
 
 # undo_partial: a watcher killed while it stored may have left the new values
