@@ -629,6 +629,11 @@ T=$(tci)
 send "$T" 5c 010b 0001 be00
 check "Get current data past 25 bytes: result 9, mask answered bc00" \
       "$(answer "$T" | cut -c1-6)" "09bc00"
+# tools/session-from-log.py makes the request again from the log.
+sed -n '/^<- get-current-data /,/, mask /p' "$log" | tail -4 | sed -n '/^<- /,$p' > /tmp/pm-cur.log
+check "session-from-log.py: a Get current data comes back as it was sent" \
+      "$(python3 tools/session-from-log.py /tmp/pm-cur.log 2>&1 | tail -1)" \
+      "$(frame "$T" 5c 010b 0001 be00)"
 # Attribute 16 is past the class's last: unsupported, the rest answered.
 T=$(tci)
 send "$T" 49 010b 0001 8001

@@ -14,8 +14,8 @@ and the answer on the lines after it. That is enough to rebuild each request
 as a baseline frame: the header, the first 16 bytes of the contents (all the
 log keeps; 20 for a GemPortCtp or T-CONT create, whose raw line is longer;
 the rest are zero), and the trailer (length 0x28, CRC zero --
-omcid does not check it on the injection path). A get carries the attribute
-mask of its answer, the closest the log comes to the request mask.
+omcid does not check it on the injection path). A get, or a get-current-data,
+carries the attribute mask the log has on the line of its answer.
 
 Scrubbing, so a rebuilt session can be committed:
   - classes whose contents are line credentials or addresses (AuthSecMethod,
@@ -50,11 +50,12 @@ MT = {
     'mib-reset': 15, 'test': 18, 'start-sw-download': 19,
     'end-sw-download': 21, 'activate-image': 22, 'commit-image': 23,
     'sync-time': 24, 'reboot': 25, 'get-next': 26,
+    'get-current-data': 28,
 }
 ZEROED = {131}   # OltG
 HDR = re.compile(r'^<- (\S+)\s+tci (\d+)\s+class (\d+)\s+.*\binst (\d+)\s*$')
 CONTENTS = re.compile(r'^\s+type (\d+) contents(.*)$')
-GET_MASK = re.compile(r'^-> ok, mask ([0-9a-f]{4})')
+GET_MASK = re.compile(r'^-> (?:ok|attribute failed), mask ([0-9a-f]{4})')
 UPLOAD_NEXT = re.compile(r'^-> \[(\d+)\]')
 RAW = re.compile(r'^\s+create mask [0-9a-f]{4} raw(.*)$')
 
@@ -97,7 +98,7 @@ def frames(lines, fills=(), accept=()):
             cur['ar'] = False
             continue
         m = GET_MASK.match(line)
-        if m and cur['name'] == 'get':
+        if m and cur['name'] in ('get', 'get-current-data'):
             cur['body'] = bytes.fromhex(m.group(1)) + bytes(30)
             continue
         m = UPLOAD_NEXT.match(line)

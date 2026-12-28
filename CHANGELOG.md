@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Tools: `src/omci/tools/session-from-log.py` reads an omcid log with a Get
+  current data message. It stopped with `unknown message type` before.
+
 - Tests: the fuzzer of omcid no longer reports a crash when the input itself
   brings a config file that allows the reboot from the OLT.
 
