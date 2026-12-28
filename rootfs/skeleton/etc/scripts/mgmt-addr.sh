@@ -430,8 +430,9 @@ confirm() {
 	# ones written back and leaves the trial running. Those writes are read
 	# back too: what stopped the key can stop them, and the store then
 	# holds new values next to old ones, a set that was never tried and
-	# that the next boot would use. flash set writes one key at a time, so
-	# this cannot be one write; the message names what the store holds.
+	# that the next boot would use. flash set does not take LAN_ROUTES,
+	# which is in odi.conf, together with the others, so this is not one
+	# write; the message names what the store holds.
 	wrote=''
 	for k in $KEYS; do
 		n=$(getv "new_$k") o=$(getv "old_$k")

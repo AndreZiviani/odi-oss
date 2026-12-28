@@ -162,8 +162,9 @@ respawns and re-provisions as before (`docs/BOOT.md`).
 (`docs/TOOLS.md`) changes `GPON_SN`, `GPON_PLOAM_PASSWD`, `LOID` and
 `LOID_PASSWD` without storing them: omcid re-registers with values held in
 RAM, and they are stored only once the ONU is back in O5 with services and
-no MIB reset loop has started for 600 s. A refusal, no O5, no services or a
-new reset loop puts the stored identity back by itself, and so does a reboot.
+no MIB reset loop has started for 600 s. A refusal, no light, no O5, no
+services, a new reset loop or a line that is down at the end of the 600 s puts
+the stored identity back by itself, and so does a reboot.
 The web UI still saves these keys and runs `apply.sh omci`; using the trial
 from the UI is an odi-ui change.
 

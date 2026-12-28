@@ -9,7 +9,8 @@
 # trial-lib.sh -- the trial machinery shared by host-autoneg.sh,
 # host-serdes.sh and mgmt-addr.sh, sourced by each. Split out so the three
 # see the same lock, state file, event line and trial run rather than three
-# copies drifting apart (the same reason as rcs-lib.sh).
+# copies drifting apart (the same reason as rcs-lib.sh). identity-trial.sh
+# sources it for all but the trial run: its trial ends by what the OLT says.
 #
 # The sourcing script sets, before it sources this file:
 #
