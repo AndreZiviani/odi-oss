@@ -229,7 +229,7 @@ flowchart TD
 
 **Leave alone** unless your line needs it. Each of these is for one
 special kind of line, and the help under the field says which. The VLAN
-guide describes the four under
+guide describes them under
 ["Settings for unusual lines"](vlans.md#settings-for-unusual-lines):
 
 - **802.1X EAPOL without the service tag** (`VLAN_EAPOL_UNTAGGED`),
@@ -239,6 +239,9 @@ guide describes the four under
 - **Multicast VID of a GEM the OLT never bridges** (`OMCI_MCAST_VID`),
   experimental.
   [Reference](../SETTINGS.md#omci_mcast_vid-a-multicast-gem-nothing-bridges).
+- **Outer VLAN of a double-tagged line** (`VLAN_MANU_OUTER_VID`),
+  experimental, set over ssh.
+  [Reference](../SETTINGS.md#vlan_manu_outer_vid-an-outer-tag-the-olt-does-not-ask-for).
 - **S-VLAN TPID 0x8100** (`SVLAN_TPID_8100`), experimental. Do not set it
   on a line with a single VLAN tag: the help says every downstream frame
   was dropped there.

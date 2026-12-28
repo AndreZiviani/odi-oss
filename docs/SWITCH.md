@@ -1797,7 +1797,19 @@ driver still says `stag8100 1` (a key cleared without the reboot). The rules tha
 not come from class 171 (the stick tags, `VLAN_MANU_MODE` 1; the class 84
 pass-through rules; the class 78 tag; the class 309 multicast tag) are C-tag
 rules, built as without the setting, and the phone ports' host lane refuses an
-added S-tag. The table of the #520 line is not planned: its single-tag rule is
+added S-tag. The one exception is the manual keys with `VLAN_MANU_OUTER_VID`
+([SETTINGS.md](SETTINGS.md#vlan_manu_outer_vid-an-outer-tag-the-olt-does-not-ask-for)),
+for a line whose OLT sends no class 171: `outer_plan()` states the rule as the
+class 171 entry that would say it and hands it to the same planner, so the rows
+are those of a table. Upstream it is one row, of the C-tagged frames (the S-tag
+pushed, the C-tag left) or of the untagged ones (S-tag and C-tag pushed in one
+row); downstream one S-tag template row of the outer VID at any priority, with
+the S-tag taken off, and the C-tag too in the second case. The inner VID gets no
+VLAN row (`bdgconn_derive_gen()` writes one for the VID a row compares), as with
+a table of this shape; whether the switch wants one here is not measured. The
+other unicast rules of the bridge are left out: an upstream filter row that
+names a C-VID has the ordering class of the any-VID row beside it, so which one
+took a frame would go by the order they went in. The table of the #520 line is not planned: its single-tag rule is
 the G.988 default rule with a treatment, which omcid refuses in any mode, and
 copies the priority of the router's tag into the added one, which the S-tag
 priority source is not known to do.

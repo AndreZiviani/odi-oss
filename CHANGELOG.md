@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
+  wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
+  one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the
+  router sends (`VLAN_MANU_MODE` 0), or in front of `VLAN_MANU_TAG_VID` on
+  untagged frames (`VLAN_MANU_MODE` 1), and takes off coming down what it added.
+  It needs `SVLAN_TPID_8100=1` and a reboot, and only that one service of the
+  line is carried while it is on. When it is not applied, `omcli vlan` says why;
+  the rules are then the ones without it, except when the switch refuses the
+  rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
+  no rule changes. The rules were checked on a stick, but no traffic has been
+  tried on a line with two tags yet. Set it with `flash set`; the web UI has no field for it. Refs #520. (`docs/SETTINGS.md`)
+
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
   negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
   host whose SFP port runs at 1G with auto-negotiation off, or that has no

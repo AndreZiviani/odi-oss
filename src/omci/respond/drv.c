@@ -252,7 +252,8 @@ int omci_drv_last_refused(void)
  * needs the kernel's refusal of a command writes its number (decimal, space
  * separated) in ODI_REFUSE_STUB_PATH: that command is then answered as the
  * kernel answers one it has no handler for. Read only for the commands
- * omcid sends that the kernel refuses. */
+ * omcid sends that the kernel refuses, and for 51, a bridge rule, which the
+ * kernel refuses when it cannot carry it out. */
 #define ODI_REFUSE_STUB_PATH "/tmp/omcid-refuse"
 
 static int trace_refused(uint32_t cmd)
@@ -263,7 +264,7 @@ static int trace_refused(uint32_t cmd)
 	int in = 0, hit = 0;
 
 	switch (cmd) {
-	case 18: case 34: case 36: case 52: case 59: case 60: case 70:
+	case 18: case 34: case 36: case 51: case 52: case 59: case 60: case 70:
 		break;
 	default:
 		return 0;

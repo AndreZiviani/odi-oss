@@ -865,6 +865,10 @@ struct onu_vlan_cfg {
 	 * and is ignored (said once, by the plan). */
 	uint16_t mcast_vid;
 	uint8_t mcast_vid_bad;
+	/* VLAN_MANU_OUTER_VID in odi.conf: the VID of the outer tag the manual
+	 * keys add, 2 to 4094, 0 off; outer_vid_bad as mcast_vid_bad. */
+	uint8_t outer_vid_bad;
+	uint16_t outer_vid;
 	/* RTK_DEVINFO_SPECVER, the stock FwdOp override (cfgstore.c): class 84
 	 * instance and the code to build it with. nfwdop -1: malformed, off. */
 	int nfwdop;
@@ -1003,6 +1007,7 @@ struct cfg_snap {
 #define CFGD_FWDOP        (1u << 24)
 #define CFGD_EAPOL        (1u << 25)
 #define CFGD_MCAST_VID    (1u << 27)
+#define CFGD_OUTER_VID    (1u << 28)
 /* VLAN class: the four keys that pick how a connection is tagged. */
 #define CFGD_VLAN_TYPE  (1u << 12)
 #define CFGD_VLAN_MODE  (1u << 13)
@@ -1092,6 +1097,13 @@ int cfg_eapol_untagged(void);
  * then ignored whole). */
 int cfg_mcast_vid(void);
 int cfg_mcast_vid_bad(void);
+/* VLAN_MANU_OUTER_VID (odi.conf), loaded with the VLAN keys. The VID, or 0 when
+ * the key is unset or the other keys leave nothing to do with it: *why then says
+ * what is wrong, NULL when the key is unset. */
+int cfg_outer_vid(const char **why);
+/* What the last rebuild made of an outer VID (apply_bridge.c): NULL when its
+ * rules are in, else the reason they are not. */
+const char *outer_not_applied(int vid);
 uint32_t cfg_fwdop(uint16_t inst, uint32_t olt_code);
 void cfg_load_report(void);
 void cfg_load_report_from(const char *cs, const char *hs, const char *sw,

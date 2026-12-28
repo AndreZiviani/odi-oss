@@ -483,7 +483,10 @@ recent=4"
 got=$($Q cli/build/omcli state 2>&1 | grep -a '^mib resets')
 check "omcli state shows the counts and the loop" "$got" \
       "mib resets : olt 4  local 0  olt in last 600 s 4  loop yes  (loops 1)"
+# The stock message of -f has no answer, and its queue is not the one of
+# omcli state: the count is read once the reset is in the log.
 $Q cli/build/omcli -f mib reset > /dev/null 2>&1
+need "$mlog" '^event=mib_reset side=local ' 10
 got=$($Q cli/build/omcli state 2>&1 | grep -a '^mib resets')
 check "a local reset is counted apart, and is not part of a loop" "$got" \
       "mib resets : olt 4  local 1  olt in last 600 s 4  loop yes  (loops 1)"
