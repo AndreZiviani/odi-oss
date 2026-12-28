@@ -211,8 +211,8 @@ static struct timer_list odi_gpon_line_timer;
  */
 #define ODI_GPON_LINE_POLL_MS	100U
 
-/* Whether the line drives the FSM: set by a gponact that activated the ONU,
- * cleared by gpondeact. Until then, and after it, the alarm is only read
+/* Whether the line drives the FSM: set by a gponact that activated the ONU
+ * and by the end of an Emergency Stop (O7 to O2), cleared by gpondeact. Until then, and after it, the alarm is only read
  * and logged: an ONU this side stopped stays in O1 when the light comes
  * back, until the next gponact.
  */
@@ -579,6 +579,11 @@ static void odi_gpon_note_transition(enum odi_gpon_state prev,
 	odi_gpon_drop_state(&odi_gpon_drop_inst, odi_gpon_now_ms(), prev, now, cause->name,
 			    cause->side);
 	odi_gpon_note_ranging(prev, now);
+	/* Enabled again, by the OLT or by gponhold 0: an activated ONU, also
+	 * when a gpondeact during the Emergency Stop had ended the watch.
+	 */
+	if (prev == ODI_GPON_STATE_O7 && now == ODI_GPON_STATE_O2)
+		odi_gpon_line_watch = true;
 	switch (odi_gpon_hw_hold_track(prev, now)) {
 	case ODI_GPON_HOLD_RECORDED:
 		odi_gpon_hold_event("recorded", cause->name);

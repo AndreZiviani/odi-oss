@@ -9,6 +9,11 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- `gponhold 0` after `gpondeact` watches the fibre again. With
+  `GPON_KEEP_DISABLE=1` and the ONU disabled by the OLT, this pair of commands
+  brought the ONU up without the 100 ms check of the light, so a fibre pulled
+  later did not take it out of O5. An omcid restart was not affected.
+
 - `/proc/odi_gpon/drops`: the age of a drop (`age_s`) is right after 49.7 days
   too. The first drop of the boot is kept until the reboot, and on a stick that
   runs for months its age started again from 0. (`docs/TOOLS.md`)
