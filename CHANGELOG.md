@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- omcid read the file of its running settings one byte past the end of its own
+  buffer when that file was longer than expected. It now reads no more than
+  the buffer holds.
+
 - A LAN port rate or a storm limit follows when the OLT changes the traffic
   descriptor it uses. It kept the old value before. (`docs/SWITCH.md`)
 
