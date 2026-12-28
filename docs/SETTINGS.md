@@ -1094,8 +1094,9 @@ speaks. `HOST_SERDES` picks another:
   keeps its signal on. The boot watch falls back only when the bit is clear,
   so with a host that sends a signal but gets no link it does not, and the
   way in is the safe mode ("Recovery: the safe mode" below). If the link is
-  up and the stick receives nothing from the host, set the host port down and up
-  (`docs/SWITCH.md`, "A link with no frames").
+  up and the stick receives nothing from the host, set the host port down and up; on that router
+  the same driver bug was the cause (`docs/SWITCH.md`, "A link with no
+  frames").
 
 **What the host reads from the module.** Which EEPROM the host reads
 depends on the board. On the boards that wire the SoC's SFP EEPROM
