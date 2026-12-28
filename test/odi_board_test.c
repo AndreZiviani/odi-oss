@@ -223,6 +223,7 @@ static void test_optics_page_select(void)
 	CHECK(fake_stall_reads == 23, "a part that never answers: the wait is bounded (20 reads, then one per retry and one to put the page back)");
 	odi_board_laser_get(&l);
 	CHECK(!l.laser_on && l.ldd_id == -1, "a part that never answers: laser off");
+	CHECK(fake_a2_page == 2U && page_logs == 1, "a part that never answers: page 2 may be left, logged");
 }
 
 /* The first reads of the id fail and the part answers on a later try. */
