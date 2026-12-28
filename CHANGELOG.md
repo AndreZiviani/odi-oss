@@ -15,6 +15,8 @@ listed here.
   not be stored (`store_failed`), except those values again. (`docs/TOOLS.md`)
 - Identity trial: a new `LOID` tried alone, where `LOID` and `LOID_OLD` differed, is stored with the LOID
   password it ran with. The next registration sent the other one. (`docs/TOOLS.md`)
+- Tests: `identity_trial_line_test.sh` failed now and then on a busy machine ("phase watching never came"). Its clock
+  went on before the omcid model had run; it waits for the model now.
 
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
   belong together. Every pair is checked before anything is written, the keys
