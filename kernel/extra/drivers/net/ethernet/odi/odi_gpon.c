@@ -240,9 +240,9 @@ static struct odi_gpon_ctr odi_gpon_ctr_inst;
 static struct odi_gpon_drop odi_gpon_drop_inst;
 static uint64_t odi_gpon_drop_last_bip;
 
-static uint32_t odi_gpon_now_ms(void)
+static uint64_t odi_gpon_now_ms(void)
 {
-	return (uint32_t)jiffies_to_msecs(jiffies - INITIAL_JIFFIES);
+	return jiffies64_to_msecs(get_jiffies_64() - INITIAL_JIFFIES);
 }
 static struct timer_list odi_gpon_ctr_timer;
 
@@ -631,7 +631,7 @@ static void odi_gpon_alarm_edge(const char *name, int now, int *last, u64 *since
 					       .a = strcmp(name, "lof") ? 0 : 1, .b = now ? 1 : 0,
 					       .c = (u8)st };
 
-		odi_gpon_drop_note(&odi_gpon_drop_inst, odi_gpon_now_ms(), &de);
+		odi_gpon_drop_note(&odi_gpon_drop_inst, (uint32_t)odi_gpon_now_ms(), &de);
 	}
 	if (now && !*last) {
 		*since = get_jiffies_64();
@@ -717,7 +717,7 @@ static void odi_gpon_drop_sample_locked(void)
 	de.v2 = bip - odi_gpon_drop_last_bip > 0xffffffffULL ? 0xffffffffU :
 		(uint32_t)(bip - odi_gpon_drop_last_bip);
 	odi_gpon_drop_last_bip = bip;
-	odi_gpon_drop_note(&odi_gpon_drop_inst, odi_gpon_now_ms(), &de);
+	odi_gpon_drop_note(&odi_gpon_drop_inst, (uint32_t)odi_gpon_now_ms(), &de);
 }
 
 /* The flow tables of odi_switch_cmd.c, as they change. */

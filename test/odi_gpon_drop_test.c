@@ -45,7 +45,7 @@ static void put(void *ctx, const char *line)
 	}
 }
 
-static void show(const struct odi_gpon_drop *d, uint32_t now)
+static void show(const struct odi_gpon_drop *d, uint64_t now)
 {
 	outn = 0;
 	out[0] = 0;
@@ -203,6 +203,18 @@ int main(void)
 	CHECK(d.rec[0].collecting, "and still collects just before its end");
 	sample(&d, 0x00001000U + 120000U, 1);
 	CHECK(!d.rec[0].collecting, "and closes at its end");
+
+	/* 50 days after a drop at 0x100001000 ms: more than the 2^32 ms the
+	 * event times have.
+	 */
+	odi_gpon_drop_reset(&d);
+	sample(&d, 0xfffff000U, 5);
+	odi_gpon_drop_state(&d, 0x100001000ULL, 5, 1, "los", "line");
+	show(&d, 0x100001000ULL + 50ULL * 86400000ULL);
+	CHECK(strstr(out, "drop 1 at_ms 4096 age_s 4320000 to O1 ") != NULL,
+	      "show: the age of a drop 50 days old");
+	CHECK(strstr(out, "  -8.192 sample ") != NULL && strstr(out, "  +0.000 state O5 O1 ") != NULL,
+	      "show: the offsets of its events");
 
 	/* --- other changes freeze nothing --- */
 	odi_gpon_drop_reset(&d);

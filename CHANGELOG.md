@@ -9,6 +9,10 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- `/proc/odi_gpon/drops`: the age of a drop (`age_s`) is right after 49.7 days
+  too. The first drop of the boot is kept until the reboot, and on a stick that
+  runs for months its age started again from 0. (`docs/TOOLS.md`)
+
 - When the ONU leaves O5 for less than a second, signal degrade (SD) and signal
   fail (SF) are cleared and the errors counted before are dropped, as after a
   longer loss. A short one went unseen, so an alarm of the old session could
