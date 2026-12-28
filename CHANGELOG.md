@@ -9,6 +9,11 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Multicast: when the OLT puts the multicast stream on a VLAN that no other
+  service uses, that VLAN now has its entry in the switch VLAN table. Without
+  one the switch may drop the stream. Lines whose multicast rule names VLAN 0,
+  or a VLAN of a data service, are not changed. (`docs/SWITCH.md`)
+
 - Tests of the kernel drivers: six checks that passed with the fault they are
   written for (the OMCI frame offset and length limit, two network error
   counters swapped, a GEM port meant for another ONU, the default of

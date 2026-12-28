@@ -1120,6 +1120,13 @@ No capture has such a rule; whether the hardware drops a tagged frame on a
 0 row with the final `VLAN_SETUP` of cmd 51 (`FILTER_ON` 0) is not
 measured, and this keeps such a frame from depending on it.
 
+For the same reason a downstream-only rule that names a VID (a multicast
+bridge port whose class 84 list has one) has the row of that VID, 0x5, also
+when no two-way rule names it. It never sets the untag bits, also when it
+takes the tag off: the CF row does that, and a two-way rule of the same VID
+may need the tag. The multicast rule of both captures names VID 0 and has no
+row, as before.
+
 A CF row delete (`odi_sw_cf_del()`) writes an all-zero rule row, VALID
 clear, and an all-zero action row. No capture shows a delete; this is the
 encoding the layout implies and the one the platform sweep uses.

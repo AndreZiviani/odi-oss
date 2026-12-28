@@ -418,6 +418,18 @@ static void bdgconn_derive(const struct omci_bdgconn *b, struct odi_sw_cf_leg *u
 			      act_pri(&r->inner_act.set_tag), csact_of(r->outer_act.tag_op),
 			      act_vid(&r->outer_act.set_tag), act_pri(&r->outer_act.set_tag));
 		cf_act_ds_fwd(ds, pmsk);
+
+		/* The VID it matches needs its VLAN row too: no other rule may
+		 * name it (rule_passes_any_vid()). Members only: the row above
+		 * takes the tag off, and an untag bit would also strip the tag
+		 * for a two-way rule of the same VID.
+		 */
+		if ((r->filter.inner_mode & (OMCI_TAGF_VID | OMCI_TAGF_TCI)) &&
+		    r->filter.inner.vid >= 2U && r->filter.inner.vid <= 4094U) {
+			*vlan_vid = r->filter.inner.vid;
+			*vlan_val = ODI_SW_VLAN_ROW((uni ? uni : ODI_SW_BOARD_UNI_PORTS) |
+						    (1U << ODI_SW_PON_PORT), 0);
+		}
 	}
 }
 
