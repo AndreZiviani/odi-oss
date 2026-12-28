@@ -10,12 +10,11 @@ listed here.
 - iproute2 7.3.0 -> 7.4.0
 
 - Identity trial: `try` refuses on a working line while the store holds a serial number, password or LOID that
-  was saved and never applied. A trial that failed went back to that one, and not to the one the line ran.
-  The same while a trial whose values could not be stored (`store_failed`) is what runs; the same values
-  may be tried again.
+  was saved and never applied, or that the driver refused when it was. A trial that failed went back to that
+  one, and not to the one the line ran. It also refuses while the line runs the values of a trial that could
+  not be stored (`store_failed`), except those values again. (`docs/TOOLS.md`)
 - Identity trial: a new `LOID` tried alone, where `LOID` and `LOID_OLD` differed, is stored with the LOID
-  password it ran with. The next registration sent the other one.
-  (`docs/TOOLS.md`)
+  password it ran with. The next registration sent the other one. (`docs/TOOLS.md`)
 
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
   belong together. Every pair is checked before anything is written, the keys

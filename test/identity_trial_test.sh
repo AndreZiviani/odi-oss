@@ -115,7 +115,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid" "$T/omcli-ident"
+	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid" "$T/omcli-ident" "$T/status"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -452,6 +452,14 @@ echo "identity timeout 1" > "$T/next"
 echo "not applied LOID (apply.sh omci)" > "$T/omcli-ident"
 t "stored, not running: a line that is down is tried" "re-registers with the new values" "$(run try GPON_SN=ODIT0000ABCD)"
 settle
+
+# A stored value the driver refused: omcid holds it, the line runs the old one.
+for r in sn:GPON_SN pw:GPON_PLOAM_PASSWD; do
+	fresh
+	printf 'id=1.0\nstate=done\nchanged=identity\nresult=%s_not_applied\n' "${r%%:*}" > "$T/status"
+	t "stored, refused by the driver (${r%%:*}): refused" "another ${r#*:} than this working line runs" "$(run try LOID=newuser)"
+done
+rm -f "$T/status"
 
 # After store_failed omcid reads the RAM file over the store, so omcli ident
 # names nothing, and the store still holds the identity from before.

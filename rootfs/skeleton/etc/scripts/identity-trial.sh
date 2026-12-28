@@ -215,10 +215,17 @@ light() {
 }
 
 # not_running: the identity keys whose stored value omcid does not run, named
-# with commas, or nothing (also when omcid does not say). omcli ident compares.
+# with commas, or nothing (also when omcid does not say). omcli ident compares
+# the store with omcid; a stored value the driver refused is in omcid and not
+# on the line, which the result of the last reload says (after reload_read).
 not_running() {
-	"$TIMEOUT" "$IO_S" "$OMCLI" ident 2>/dev/null | sed -n 's/^not applied \([^ ]*\) .*/\1/p' |
-		tr ',' '\n' | grep -xE "$(echo "$KEYS LOID_OLD LOID_PASSWD_OLD" | tr ' ' '|')" | tr '\n' ',' | sed 's/,$//'
+	{
+		case $rl_result in
+		sn_not_applied) echo GPON_SN ;;
+		pw_not_applied) echo GPON_PLOAM_PASSWD ;;
+		esac
+		"$TIMEOUT" "$IO_S" "$OMCLI" ident 2>/dev/null | sed -n 's/^not applied \([^ ]*\) .*/\1/p'
+	} | tr ',' '\n' | sort -u | grep -xE "$(echo "$KEYS LOID_OLD LOID_PASSWD_OLD" | tr ' ' '|')" | tr '\n' ',' | sed 's/,$//'
 }
 
 # reload_read: the reload status of omcid, in one read (omcid replaces the
