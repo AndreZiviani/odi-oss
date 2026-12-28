@@ -37,6 +37,7 @@ f="$T/store"
 case \$1 in
 get) grep "^\$2=" "\$f" || { echo "GET fail."; exit 1; } ;;
 set) [ -f "$T/flash-fails" ] && exit 1
+     [ -f "$T/flash-slow" ] && sleep "\$(cat "$T/flash-slow")"
      [ "\$2" = "\$(cat "$T/flash-fails-key" 2>/dev/null)" ] && exit 1
      [ "\$2=\$3" = "\$(cat "$T/flash-fails-pair" 2>/dev/null)" ] && exit 1
      grep -v "^\$2=" "\$f" > "\$f.new"; echo "\$2=\$3" >> "\$f.new"; mv "\$f.new" "\$f"; echo "\$2=\$3" ;;
@@ -74,6 +75,10 @@ cat > "$T/bin/setsid" <<'EOF'
 #!/bin/sh
 exec "$@"
 EOF
+cat > "$T/bin/pidof" <<EOF
+#!/bin/sh
+[ -f "$T/no-omcid" ] || echo 4242
+EOF
 chmod +x "$T/bin/"*
 
 omcli_state() {   # omcli_state <onu> <loop>
@@ -96,7 +101,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf" "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails" "$T/revert-result"
+	      "$T/flash-fails-key" "$T/flash-fails-pair" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -238,10 +243,15 @@ run try GPON_PLOAM_PASSWD=wrong > /dev/null
 for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
 t "revert failed: phase and outcome" "^revert_failed revert_failed refused$" "$(st phase) $(st outcome) $(st reason)"
 t "revert failed: the RAM file is gone" "^absent$" "$([ -e "$T/trial.conf" ] && echo present || echo absent)"
-for _ in $(seq 50); do run status | grep -q '^warning=' && break; sleep 0.1; done
-t "revert failed: status asks for a revert" "warning=the trial watcher is gone" "$(run status)"
+for _ in $(seq 50); do run status | grep -q '^warning=.' && break; sleep 0.1; done
+t "revert failed: status asks for a revert" "warning=the stored identity is not back" "$(run status)"
+out=$(run try GPON_PLOAM_PASSWD=wrong); rc=$?
+t "revert failed: a new trial is refused, omcid may run the last one" "^1 .*did not end .revert_failed" "$rc $out"
+t "revert failed: and keep too" "cannot be kept any more" "$(run keep)"
 rm -f "$T/revert-fails"
 out=$(run revert)
+t "revert again: handed to a new watcher" "revert handed to the trial" "$out"
+settle
 t "revert again: reverted" "^steady reverted asked$" "$(st phase) $(st outcome) $(st reason)"
 t "revert again: through the guard" "omci --revert 170$" "$(tail -n 1 "$T/apply.log")"
 
@@ -262,12 +272,61 @@ run try GPON_SN=ODIT0000ABCD > /dev/null
 for _ in $(seq 100); do [ "$(st phase)" = revert_failed ] && break; sleep 0.1; done
 t "a revert whose reload fails: revert_failed after three" "^revert_failed failed 3$" "$(st outcome) $(st revert_result) $(grep -c -- --revert "$T/apply.log")"
 
+# ---- 6d. the watcher is killed during the watch: status says so, no trial
+# starts over it, and keep and revert still end it.
+for verb in keep revert; do
+	fresh
+	echo "identity ok 0" > "$T/next"
+	WATCH=60 run try GPON_SN=ODIT0000ABCD > /dev/null
+	for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
+	kill -9 "$(st watcher)"
+	sleep 0.2
+	t "watcher killed: status says so" "watcher=none.warning=the trial watcher is gone" "$(run status)"
+	t "watcher killed: a new trial is refused" "did not end .watching" "$(run try GPON_SN=ODIT0000ABCE)"
+	t "watcher killed: $verb is taken" "$verb handed to the trial" "$(run "$verb")"
+	settle
+	case $verb in
+	keep)   t "watcher killed, keep: stored" "^kept GPON_SN=ODIT0000ABCD$" "$(st outcome) $(grep '^GPON_SN' "$T/store")" ;;
+	revert) t "watcher killed, revert: back" "^reverted GPON_SN=ODIT00000001 absent$" "$(st outcome) $(grep '^GPON_SN' "$T/store") $([ -e "$T/trial.conf" ] && echo present || echo absent)" ;;
+	esac
+done
+
+# ---- 6e. a revert once the store is being written: refused, not handed to a
+# watcher that no longer looks.
+fresh
+echo "identity ok 0" > "$T/next"
+echo 2 > "$T/flash-slow"
+WATCH=60 run try GPON_SN=ODIT0000ABCD > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = watching ] && break; sleep 0.1; done
+run keep > /dev/null
+for _ in $(seq 100); do [ "$(st phase)" = storing ] && break; sleep 0.1; done
+out=$(run revert); rc=$?
+t "revert while storing: refused, and why" "^1 .*is being stored" "$rc $out"
+settle
+t "revert while storing: kept" "^kept$" "$(st outcome)"
+
+# ---- 6f. the lock is taken when the trial ends: the watcher waits for it
+# past LOCK_S instead of leaving the trial where it is.
+fresh
+echo "identity refused 3" > "$T/next"
+echo 2 > "$T/delay"
+LOCK_S=1 run try GPON_PLOAM_PASSWD=wrong > /dev/null
+hold_lock "$T/lock"
+sleep 5
+t "the lock is taken: the trial has not ended yet" "^applying$" "$(st phase)"
+free_lock "$T/lock"
+settle
+t "the lock is free again: reverted" "^reverted refused$" "$(st outcome) $(st reason)"
+
 # ---- 7. what try refuses, and the RAM file itself
 fresh
 t "a serial number the driver would refuse" "four letters or digits and eight hex" "$(run try GPON_SN=ODIT00000G01)"
 t "a key that is not an identity key" "not an identity key" "$(run try VLAN_MANU_TAG_VID=10)"
 t "not KEY=VALUE" "is not KEY=VALUE" "$(run try GPON_SN)"
 t "nothing asked for" "usage" "$(run try)"
+: > "$T/no-omcid"
+t "no omcid to try it with" "no omcid is running" "$(run try GPON_SN=ODIT0000ABCD)"
+rm -f "$T/no-omcid"
 t "a key given twice" "GPON_SN is given twice" "$(run try GPON_SN=ODIT0000ABCD GPON_SN=ODIT0000ABCE)"
 # 0x123 is text: an odd number of hex digits after 0x is not hex to the
 # driver, and five characters are text it takes.

@@ -2008,10 +2008,16 @@ does not run while there is no light, up to 600 s in all, so the watcher gives
   confirmation on.
 
 `--confirm` aside, `try` checks the keys (only the four, `GPON_SN` in the
-shape the driver takes) and refuses while a trial runs, or while omcid still
-applies an earlier change (after a revert on a dark line, for up to 10
-minutes). A `revert` asked for while omcid still re-registers takes effect
-when that re-registration ends, on a dark line after up to 10 minutes.
+shape the driver takes) and refuses while a trial runs or the last one did not
+end (`revert` first), while no omcid runs, or while omcid still applies an
+earlier change (after a revert on a dark line, for up to 10 minutes).
+
+`try`, `keep` and `revert` return at once and `status` says when it is done.
+A `revert` asked for while omcid still re-registers takes effect when that
+re-registration ends, on a dark line after up to 10 minutes; one asked for
+while the values are being stored is refused. If the watcher was killed, or the
+revert failed, `revert` (or `keep`, during the watch) starts a new one that
+ends the trial.
 A reboot undoes a trial: the RAM file is gone and the boot reads the store.
 An omcid respawn reads the RAM file and keeps the trial values.
 
@@ -2023,7 +2029,7 @@ set by NTP in the middle changes nothing.
 
 | key | meaning |
 |---|---|
-| `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window) or `revert_failed` (omcid did not take the stored identity back: `identity-trial.sh revert` tries again) |
+| `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window), `storing` (the values are being written to the store, seconds), `reverting` (the stored identity is going back to omcid) or `revert_failed` (omcid did not take the stored identity back: `identity-trial.sh revert` tries again) |
 | `trial_deadline`, `uptime`, `seconds_left` | the uptime at which the phase ends, the uptime now, and the difference, never below 0. `applying` ends as soon as omcid is done, so there it is the most it can take; empty in the other phases that have no end to show |
 | `keys` | the key names of the trial, separated by commas |
 | `watcher`, `started` | the pid of the background watcher of the trial, or `none`, and the uptime in seconds the trial started at |

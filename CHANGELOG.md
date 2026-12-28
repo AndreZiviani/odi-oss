@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- Identity trial: a trial can no longer be left halfway. A new trial is
+  refused while the last one has not ended (after `revert_failed`, or with
+  its watcher gone), where it used to start over it and could store the
+  values omcid was still running, never registered. The end of a trial waits
+  for a busy lock instead of giving up on the trial identity. `keep` and
+  `revert` always return at once, with a new watcher when the old one is
+  gone; `status` shows `storing` and `reverting` meanwhile, and a revert asked
+  for while the values are being stored is refused, not lost.
+  (`docs/TOOLS.md`)
+
 - Identity trial: `identity-trial.sh status` can now be read by a web page. It
   always prints the same keys, in the form of the other trials, with the
   seconds left (`seconds_left`, `trial_deadline`, `uptime`), whether there is

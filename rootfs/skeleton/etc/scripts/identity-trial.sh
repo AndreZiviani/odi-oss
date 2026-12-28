@@ -69,6 +69,9 @@
 #
 # A revert asked for during the first apply is handed to the watcher, which
 # takes it once apply.sh omci has returned (at most APPLY_S, on a dark line).
+# keep and revert always return at once: with no watcher left (it was killed,
+# or the revert failed) they start one for the end of the trial. A new trial
+# starts only from steady, never over one that did not end.
 # Every wait is bounded, on the uptime and never on the wall clock; every
 # state change is one rename of the state file, under a flock.
 set -u
@@ -114,7 +117,8 @@ say() { echo "identity-trial: $*"; }
 die() { echo "identity-trial: $*" >&2; exit 1; }
 
 # ---- the state file, the lock, the event line and spawn (trial-lib.sh). The
-# phase is steady, applying, watching or revert_failed; key names only.
+# phase is steady, applying, watching, storing (keep writes the store),
+# reverting or revert_failed; key names only.
 TAG=identity-trial
 LOCK_OWNER=identity-trial.sh
 STATE_KEYS="phase keys watcher started trial_deadline outcome reason result
@@ -141,6 +145,19 @@ load() {
 }
 save() { state_save; }
 
+# lock_end: the lock for the process that ends the trial, which cannot give up
+# after LOCK_S as lock does: nothing comes after it, and the stick would stay
+# on a trial identity. Every holder is bounded, and a dead one holds nothing;
+# past 30 tries it goes on without the lock, since going back matters more.
+lock_end() {
+	_n=0
+	until lock_try; do
+		_n=$((_n + 1))
+		[ "$_n" -lt 30 ] || { say "no lock ($LOCKFILE), ending the trial without it" >&2; return 0; }
+		"$SLEEP" 1
+	done
+}
+
 # deadline SECONDS: the uptime this phase ends at, for the seconds left.
 deadline() {
 	trial_deadline=$(uptime_s)
@@ -164,8 +181,7 @@ look_before() {
 	before_onu=$look_onu before_services=$look_services
 	before_olt_resets=$look_olt before_loop=$look_loop
 }
-look_after() {
-	look
+look_after() {   # after a look
 	after_onu=$look_onu after_services=$look_services
 	after_olt_resets=$look_olt after_loop=$look_loop
 }
@@ -253,9 +269,14 @@ try() {
 	[ ! -f "$SAFE_FLAG" ] || die "this is a safe-mode boot, with the fibre side off: reboot first"
 	lock
 	load
-	if [ "$phase" != steady ] && watcher_alive; then
+	if [ "$phase" != steady ]; then
 		unlock
+		watcher_alive || die "the last trial did not end ($phase, keys $keys); identity-trial.sh revert first"
 		die "a trial is already running ($phase, keys $keys); keep or revert it first"
+	fi
+	if [ -z "$(pidof omcid 2>/dev/null)" ]; then
+		unlock
+		die "no omcid is running, so nothing can be tried; init starts it again unless it is turned off"
 	fi
 	# omcid takes one reload at a time; on a dark line one runs for up to
 	# 600 s, the one of the last revert included.
@@ -271,15 +292,22 @@ try() {
 	look_before
 	clear_after
 	started=$(uptime_s)
-	# The values: RAM only, readable by root alone.
-	( umask 077; for a in "$@"; do printf '%s\n' "$a"; done > "$TRIAL.new.$$" ) &&
-		mv "$TRIAL.new.$$" "$TRIAL" ||
-		{ rm -f "$TRIAL.new.$$"; unlock; die "could not write $TRIAL"; }
 	rm -f "$REQ"
 	phase=applying
 	deadline "$APPLY_S"
 	watcher=
-	save
+	# The state before the values: a trial cut short here is seen, and
+	# reverted, from status.
+	save || { unlock; die "nothing was tried"; }
+	# The values: RAM only, readable by root alone.
+	( umask 077; for a in "$@"; do printf '%s\n' "$a"; done > "$TRIAL.new.$$" ) &&
+		mv "$TRIAL.new.$$" "$TRIAL" || {
+		rm -f "$TRIAL.new.$$"
+		phase=steady trial_deadline=''
+		save
+		unlock
+		die "could not write $TRIAL, nothing was tried"
+	}
 	# shellcheck disable=SC2086 # empty or --confirm
 	spawn _watch $confirm
 	watcher=$!
@@ -328,18 +356,23 @@ restore_identity() {
 # reload finds the stored identity; --revert, so the guard lets it through.
 # One that could not be done leaves phase and outcome at revert_failed, not
 # steady: omcid may still run the trial values, and identity-trial.sh revert
-# tries again (no watcher runs any more, so ask() calls this directly).
+# tries again.
 finish_revert() {
-	reason=$1 revert_result=''
-	rm -f "$TRIAL"
+	lock_end
+	load
+	phase=reverting trial_deadline='' outcome='' reason=$1 revert_result=''
+	rm -f "$TRIAL" "$REQ"
 	event identity_trial "state=revert reason=$reason"
+	save
+	unlock
 	reverted=yes
 	restore_identity || reverted=no
-	_reason=$reason _rr=$revert_result
-	lock
+	_rr=$revert_result
+	look
+	lock_end
 	load
 	look_after
-	reason=$_reason revert_result=$_rr
+	revert_result=$_rr
 	if [ "$reverted" = no ]; then
 		phase=revert_failed trial_deadline=''
 		outcome=revert_failed
@@ -386,6 +419,17 @@ store_swap() {
 # so: the next reboot reads the store. A key that cannot go back is named
 # (outcome store_mixed).
 finish_keep() {
+	lock_end
+	load
+	# A revert asked for up to here wins; from here on ask refuses it.
+	if [ "$(take_req)" = revert ]; then
+		unlock
+		finish_revert asked
+		return
+	fi
+	phase=storing trial_deadline=''
+	save
+	unlock
 	bad='' mixed=''
 	UNDO=$TRIAL.undo
 	( umask 077; : > "$UNDO" ) || bad=" $UNDO"
@@ -408,7 +452,8 @@ finish_keep() {
 		done < "$UNDO"
 	fi
 	rm -f "$UNDO"
-	lock
+	look
+	lock_end
 	load
 	look_after
 	phase=steady trial_deadline=''
@@ -444,11 +489,12 @@ seconds_left() {
 	echo "$_left"
 }
 
-# take_req: a keep or revert asked for during the watch, or nothing.
+# take_req: a keep or revert asked for during the watch, or nothing. Moved
+# aside before it is read, so one asked for in between is not lost.
 take_req() {
-	r=$(cat "$REQ" 2>/dev/null)
-	rm -f "$REQ"
-	echo "$r"
+	mv "$REQ" "$REQ.taken" 2>/dev/null || return 0
+	cat "$REQ.taken" 2>/dev/null
+	rm -f "$REQ.taken"
 }
 
 # _watch [--confirm]: the background half. Applies, judges, watches, ends.
@@ -463,7 +509,7 @@ watch() {
 		finish_revert no_answer
 		return
 	fi
-	lock
+	lock_end
 	load
 	result=$rl_result refusals=$rl_refusals
 	save
@@ -477,7 +523,7 @@ watch() {
 		# omcid did not re-register: it runs what it ran, and the
 		# store holds that too. Nothing to undo but the RAM file.
 		rm -f "$TRIAL"
-		lock
+		lock_end
 		load
 		phase=steady trial_deadline=''
 		outcome=held
@@ -492,7 +538,7 @@ watch() {
 	esac
 
 	[ "$(take_req)" != revert ] || { finish_revert asked; return; }
-	lock
+	lock_end
 	load
 	phase=watching
 	deadline "$WATCH_S"
@@ -518,28 +564,39 @@ watch() {
 	finish_keep
 }
 
-# ask VERB: hand keep or revert to the watcher, or do it here when no
-# watcher runs any more (it was killed, or the stick lost it).
+# ask VERB: hand keep or revert to the watcher, under the lock, so the phase
+# read here is the one the request meets. When no watcher runs any more (it
+# was killed, or the revert failed), one is started to end the trial.
 ask() {
 	lock
 	load
-	unlock
-	[ "$phase" != steady ] || die "no trial is running"
-	if watcher_alive; then
-		echo "$1" > "$REQ"
-		if [ "$1" = keep ] && [ "$phase" != watching ]; then
-			rm -f "$REQ"
-			die "not yet: the ONU is not back in O5 with services ($phase)"
-		fi
-		say "$1 handed to the trial (pid $watcher); identity-trial.sh status shows when it is done"
-		return 0
-	fi
-	case $1 in
-	revert) finish_revert asked ;;
-	keep)
-		[ "$phase" = watching ] || die "not yet: the ONU is not back in O5 with services ($phase)"
-		finish_keep ;;
+	no=''
+	case $1:$phase in
+	*:steady)       no="no trial is running" ;;
+	revert:*)       ;;
+	keep:watching)  ;;
+	keep:applying)  no="not yet: the ONU is not back in O5 with services ($phase)" ;;
+	keep:storing)   ;;
+	*)              no="this trial cannot be kept any more ($phase)" ;;
 	esac
+	if [ -z "$no" ] && watcher_alive; then
+		case $1:$phase in
+		revert:reverting)
+			unlock
+			say "the trial is already going back; identity-trial.sh status shows when it is done"
+			return 0 ;;
+		*:storing) no="the new identity is being stored, which takes seconds; see identity-trial.sh status" ;;
+		*) echo "$1" > "$REQ" || no="could not write $REQ" ;;
+		esac
+	elif [ -z "$no" ]; then
+		[ "$1" = keep ] || phase=reverting outcome=''
+		spawn "_$1"
+		watcher=$!
+		save
+	fi
+	unlock
+	[ -z "$no" ] || die "$no"
+	say "$1 handed to the trial (pid $watcher); identity-trial.sh status shows when it is done"
 }
 
 status() {
@@ -549,9 +606,15 @@ status() {
 		load
 	fi
 	warning=''
-	if ! watcher_alive; then
+	if [ "$phase" = steady ]; then
 		watcher=none
-		[ "$phase" = steady ] || warning="the trial watcher is gone: identity-trial.sh revert or keep"
+	elif ! watcher_alive; then
+		watcher=none
+		case $phase in
+		revert_failed) warning="the stored identity is not back: identity-trial.sh revert tries again" ;;
+		watching) warning="the trial watcher is gone: identity-trial.sh revert or keep" ;;
+		*) warning="the trial watcher is gone: identity-trial.sh revert" ;;
+		esac
 	fi
 	echo "phase=$phase"
 	echo "trial_deadline=$trial_deadline"
@@ -589,5 +652,7 @@ keep)   ask keep ;;
 revert) ask revert ;;
 status) status ;;
 _watch) shift; watch "$@" ;;
+_keep)  finish_keep ;;
+_revert) finish_revert asked ;;
 *)      echo "usage: $0 try [--confirm] KEY=VALUE...|keep|revert|status" >&2; exit 1 ;;
 esac
