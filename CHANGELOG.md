@@ -14,8 +14,10 @@ listed here.
   line is carried while it is on. When it is not applied, `omcli vlan` says why;
   the rules are then the ones without it, except when the switch refuses the
   rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
-  no rule changes. The rules were checked on a stick, but no traffic has been
-  tried on a line with two tags yet. Set it with `flash set`; the web UI has no field for it. Refs #520. (`docs/SETTINGS.md`)
+  no rule changes. One user runs a line with two tags with the stick adding
+  both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
+  tried with traffic. Set it with `flash set`; the web UI has no field for it.
+  Refs #520. (`docs/SETTINGS.md`)
 
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
   negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
