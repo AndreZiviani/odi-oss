@@ -192,16 +192,17 @@ void odi_gpon_ctr_reset(struct odi_gpon_ctr *c)
 
 static const char *const ctr_signal_name[ODI_GPON_SIGNALS] = { "sf", "sd" };
 
-/* bits / 10^exp. A 64-bit divide is a library call on a 32-bit kernel:
- * div_u64() there, by ten at a time.
+/* bits / 10^exp, rounded up: the fewest errors at that BER or above. A 64-bit
+ * divide is a library call on a 32-bit kernel: div_u64() there, by ten at a
+ * time (rounding up at each step gives the same as once at the end).
  */
 static uint64_t ctr_div_pow10(uint64_t bits, unsigned int exp)
 {
 	while (exp--)
 #ifdef __KERNEL__
-		bits = div_u64(bits, 10U);
+		bits = div_u64(bits + 9U, 10U);
 #else
-		bits /= 10U;
+		bits = (bits + 9U) / 10U;
 #endif
 	return bits;
 }
@@ -213,17 +214,15 @@ static void ctr_signal_evaluate(struct odi_gpon_ctr *c)
 	unsigned int k;
 
 	for (k = 0; k < ODI_GPON_SIGNALS; k++) {
-		/* BER >= 10^-x: errors >= bits / 10^x, at least one error. */
+		/* BER >= 10^-x: errors >= bits / 10^x. */
 		uint64_t set = ctr_div_pow10(bits, c->signal_exp[k]);
 		uint64_t clear = ctr_div_pow10(bits, c->signal_exp[k] + 1U);
 
-		if (!set)
-			set = 1U;
 		if (c->signal_bits >= set) {
 			if (!c->signal_on[k])
 				c->signal_events[k]++;
 			c->signal_on[k] = 1U;
-		} else if (c->signal_bits < clear || !clear) {
+		} else if (c->signal_bits < clear) {
 			c->signal_on[k] = 0U;
 		}
 	}

@@ -9,6 +9,11 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Signal degrade (SD) and signal fail (SF) use the exact limits. At the default
+  threshold SD was raised at 24 bit errors in 10 s, just below the limit of
+  24.9, and two errors in 10 s did not clear it. Now 25 raise it and 2 clear
+  it.
+
 - An ONU left in O5 without grants: the wait before the driver gives up is
   back to 30 s after 30 s of grants, as documented. It took 31 s.
 

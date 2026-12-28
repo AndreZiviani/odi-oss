@@ -323,8 +323,8 @@ static uint32_t run_secs(uint32_t t, unsigned int n, unsigned int st, uint32_t b
 
 /* SF and SD (G.984.3 11.1.2): over 10 s of O5, set at BER >= 10^-x,
  * cleared below 10^-(x+1), kept in between. 10 s at 2.48832 Gbit/s is
- * 24883200000 bits: 10^-9 is 24 errors, 10^-10 is 2; 10^-5 is 248832,
- * 10^-6 is 24883.
+ * 24883200000 bits: 10^-9 is 24.9 errors, 10^-10 is 2.5; 10^-5 is 248832,
+ * 10^-6 is 24883.2.
  */
 static void test_signal(void)
 {
@@ -335,14 +335,28 @@ static void test_signal(void)
 	t = run_secs(1000U, 9, O5, 3U);
 	CHECK(!c.signal_on[1], "nothing decided before 10 s");
 	t = run_secs(t, 1, O5, 3U);			/* 30 errors in 10 s */
-	CHECK(c.signal_on[1] && !c.signal_on[0], "30 errors in 10 s: SD (>= 24), not SF");
+	CHECK(c.signal_on[1] && !c.signal_on[0], "30 errors in 10 s: SD (>= 25), not SF");
 	CHECK(c.signal_events[1] == 1U, "one SD event");
 	CHECK(c.signal_last_bits == 30U && c.signal_last_ms == 10000U, "the window is recorded");
 
-	t = run_secs(t, 10, O5, 1U);			/* 10: between 2 and 24 */
+	t = run_secs(t, 10, O5, 1U);			/* 10: between 3 and 25 */
 	CHECK(c.signal_on[1], "10 errors: kept (hysteresis)");
 	t = run_secs(t, 10, O5, 0U);
-	CHECK(!c.signal_on[1], "0 errors (< 2): SD cleared");
+	CHECK(!c.signal_on[1], "0 errors (< 3): SD cleared");
+
+	/* The two edges of SD, in one sample of the ten. */
+	(void)run_secs(t, 1, O5, 24U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(!c.signal_on[1], "24 errors are below 10^-9: not SD");
+	(void)run_secs(t, 1, O5, 25U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(c.signal_on[1], "25 errors: SD");
+	(void)run_secs(t, 1, O5, 3U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(c.signal_on[1], "3 errors are above 10^-10: SD kept");
+	(void)run_secs(t, 1, O5, 2U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(!c.signal_on[1], "2 errors are below 10^-10: SD cleared");
 
 	t = run_secs(t, 10, O5, 30000U);		/* 300000 >= 248832 */
 	CHECK(c.signal_on[0] && c.signal_on[1], "300000 errors: SF and SD");
@@ -350,7 +364,7 @@ static void test_signal(void)
 	CHECK(c.signal_on[0] && c.signal_on[1], "30000: SF kept, SD kept");
 	t = run_secs(t, 10, O5, 2000U);			/* 20000 < 24883 */
 	CHECK(!c.signal_on[0] && c.signal_on[1], "20000: SF cleared, SD kept");
-	CHECK(c.signal_events[0] == 1U && c.signal_events[1] == 2U, "events counted per set");
+	CHECK(c.signal_events[0] == 1U && c.signal_events[1] == 3U, "events counted per set");
 
 	/* Leaving O5: both clear, and the window restarts. */
 	t = run_secs(t, 1, ODI_GPON_STATE_O6, 5000U);
@@ -365,7 +379,7 @@ static void test_signal(void)
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 1, 10) == 0, "SD 10 accepted");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 1, 3) != 0, "SD 3 refused");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 2, 5) != 0, "an unknown signal refused");
-	(void)run_secs(t, 1, O5, 3U);			/* 3 errors >= 2 (10^-10) */
+	(void)run_secs(t, 1, O5, 3U);			/* 3 errors >= 2.5 (10^-10) */
 	CHECK(c.signal_on[1], "SD at 10^-10: 3 errors in 10 s raise it");
 }
 
