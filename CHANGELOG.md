@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Tests: the fuzzer of omcid no longer reports a crash when the input itself
+  brings a config file that allows the reboot from the OLT.
+
 - After a restart of omcid the OLT can still take off a storm or rate limit it
   had set before. The OLT got a success and the limit stayed in the switch.
 
