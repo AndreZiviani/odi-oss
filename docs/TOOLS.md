@@ -1298,6 +1298,11 @@ setter omcid carries out. `test/omcli_table_test.sh` compares the marks with
 `omcicli get tables` is safe against our omcid (it has no lock to deadlock
 on), but the stock daemon wedges on it, so the web UI refuses it outright.
 
+The commands of this list that print through a file (`get sn`, `mib get`, the
+`dump`s) all use one file, so `omcli` runs them one at a time (a lock,
+`/var/run/omcli.lock`): a second call waits up to 5 s, then says so and exits 1
+without sending.
+
 Secrets in the MIB dump: the username, password and realm of an
 authentication security method (class 148), and the parts of a large string
 (157, which can hold a URL with `user:password@` in it) or an octet string

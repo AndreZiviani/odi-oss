@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Two `omcli` (`omcicli`) commands run at the same time each print their own answer. They share one answer file, so
+  one could get the output of the other (clear values of a `--secrets` call included), or nothing. A second call now
+  waits for the first, up to 5 s.
+
 - `omcli voip` also strips the login from a SIP server URL whose user part holds a `/` or `?`. It was printed
   in clear and left out of `--secrets-list`, so the diagnostics bundle did not remove it either.
 
