@@ -2706,6 +2706,9 @@ static uint8_t uc_vids[MCV_VIDMAP_BYTES];
  * VLAN list (svc_vids_publish()) reads uc_vids, where a discarded VID is
  * still a VLAN of the OLT. */
 static uint8_t uc_row_vids[MCV_VIDMAP_BYTES];
+/* The VIDs the own rules of the multicast bridge ports name (their class 84
+ * list), for svc_vids_publish() alone: they are no VLAN of a unicast rule. */
+static uint8_t mc_vids[MCV_VIDMAP_BYTES];
 
 static void uc_mark(const struct omci_vlan_oper *vr, int discard)
 {
@@ -2917,10 +2920,10 @@ static void outer_check(void);
 
 /* ------------------------------------- the VLANs of the OLT, for the management VLAN
  *
- * Every VID the bridge rules of this rebuild name (uc_vids: the filters, the
- * tags they add or rewrite to, the tag a rule leaves on the PON side) plus
- * the multicast VLANs of the profile, as a list written to the odi_switch
- * parameter service_vids. The driver keeps the management VLAN (MGMT_VLAN)
+ * Every VID the bridge rules of this rebuild name (uc_vids and mc_vids: the
+ * filters, the tags they add or rewrite to, the tag a rule leaves on the PON
+ * side) plus the multicast VLANs of the profile, as a list written to the
+ * odi_switch parameter service_vids. The driver keeps the management VLAN (MGMT_VLAN)
  * off the switch while its VID is in the list, so a VLAN the OLT uses for a
  * service is never trapped to the CPU nor dropped from the PON. The list is
  * written after every rebuild, empty included, so the rules come back by
@@ -3024,7 +3027,7 @@ static void svc_vids_publish(void)
 	long fd;
 
 	for (unsigned i = 0; i < sizeof svc; i++)
-		svc[i] = uc_vids[i];
+		svc[i] = uc_vids[i] | mc_vids[i];
 	/* A multicast rule names the VLAN it matches and, for a replace or an
 	 * add, the one it writes: the stream reaches the host port on that one,
 	 * so mcv_mark() counts both, as for the unicast rules. */
@@ -3508,7 +3511,7 @@ static int bdgconn_plan(void)
 	int ning = 0, added = 0, mvid, mc_mvid, nev = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
-		uc_vids[i] = uc_row_vids[i] = uni_listed[i] = 0;
+		uc_vids[i] = uc_row_vids[i] = mc_vids[i] = uni_listed[i] = 0;
 	mcast_vid_on = 0;
 	n_other_svc = 0;
 	ev_refused = 0;
@@ -3797,6 +3800,8 @@ static int bdgconn_plan(void)
 				rules[k].kind, (long)rules[k].vid, (long)rules[k].pri);
 			if (tpType != 6)
 				uc_mark(&rules[k].vr, 0);
+			else
+				mcv_mark(mc_vids, &rules[k].vr);
 			if (tpType != 6 && !reach && (dir & OMCI_DIR_DS))
 				other_svc_note((uint16_t)port, &rules[k]);
 			for (int g = 0; g < ning; g++) {

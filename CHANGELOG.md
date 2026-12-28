@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- The management VLAN (`MGMT_VLAN`) also stands aside when its VLAN is one only
+  the VLAN filter of a multicast bridge port names. That VLAN was not counted
+  as one the OLT uses, so its frames went to the stick and not to the host.
+  (`docs/SWITCH.md`)
+
 - `diag`, `gpon get flows`: a flow the OLT deleted is no longer listed as GEM
   port 0, and GEM port 4095 is no longer called the OMCI channel. A multicast
   GEM port is marked `(multicast)`.

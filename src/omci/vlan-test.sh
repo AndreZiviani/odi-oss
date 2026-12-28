@@ -2718,6 +2718,19 @@ check "OMCI_MCAST_VID invalid: the list is the one of the key unset" \
 check "and with the key unset the list holds the unicast VIDs only" \
 	"$(listed /tmp/omcid-guard-mcvoff.log 1 | tr ',' '\n' | grep -c '^2104$')" "0"
 
+# h. A VID only the VLAN filter (class 84) of the multicast bridge port names:
+#    the port passes that VLAN alone, so it is one of the OLT too.
+store78 isp2 0 0
+{ cat /tmp/s-guard-mcvb.txt
+  frame 44 0054 0ffe "0838$(printf '%044d' 0)1001"; } > /tmp/s-guard-mc84.txt
+guard mc84 2104 /tmp/s-guard-mc84.txt
+check "class 84 list of the multicast port, VID 2104: a rule on it" \
+	"$(rebuild /tmp/omcid-guard-mc84.log 0 | grep '47/0ffe')" "47/0ffe gem 4094 rule vid-filter vid 2104 pri -1"
+check "and the VID is in the list" \
+	"$(listed /tmp/omcid-guard-mc84.log 1 | tr ',' '\n' | grep -c '^2104$')" "1"
+check "MGMT_VLAN 2104 on it: suspended" \
+	"$(grep -c '^event=mgmt_vlan vid=2104 action=suspended ' /tmp/omcid-guard-mc84.log)" "1"
+
 # ---- the S-VLAN TPID at 0x8100 (SVLAN_TPID_8100) -----------------------------
 #
 # A line whose S-tag and C-tag both use TPID 0x8100 (odi-oss #586). With the
