@@ -236,7 +236,7 @@ static void ctr_signal_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 {
 	unsigned int k;
 
-	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5) {
+	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 || c->o5_entered) {
 		/* Not measured outside O5: no alarm, and the window restarts
 		 * at the next O5. Errors counted on the way in are dropped.
 		 */
@@ -257,7 +257,7 @@ static void ctr_signal_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 static void ctr_grants_account(struct odi_gpon_ctr *c, unsigned int state, uint32_t alarms,
 			       uint32_t grants, uint32_t dt)
 {
-	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 ||
+	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 || c->o5_entered ||
 	    (alarms & (ODI_GPON_DSF_ALARM_STATE_LOS_NOW | ODI_GPON_DSF_ALARM_STATE_LOF_NOW))) {
 		c->no_grant_ms = 0U;
 		return;
@@ -369,6 +369,7 @@ void odi_gpon_ctr_sample(struct odi_gpon_ctr *c, uint32_t now_ms, unsigned int s
 	c->superframe = sf;
 	c->us_state = odi_reg_read(ODI_GPON_USF_STATE_OFF);
 	c->last_state = state;
+	c->o5_entered = 0;
 	c->last_ms = now_ms;
 	c->samples++;
 }
@@ -407,11 +408,11 @@ void odi_gpon_ctr_note_transition(struct odi_gpon_ctr *c, unsigned int from, uns
 	if (from < ODI_GPON_CTR_STATES && to < ODI_GPON_CTR_STATES)
 		c->transitions[from][to]++;
 	/* A stay in O5 left and entered again between two samples is a new one:
-	 * the next sample takes it as entered from here, so SF, SD and their
-	 * window start again, and does not judge what was granted on the way.
+	 * SF, SD and their window start again at the next sample, which does not
+	 * judge what was granted on the way.
 	 */
 	if (to == ODI_GPON_STATE_O5)
-		c->last_state = from;
+		c->o5_entered = 1;
 	c->no_grant_ms = 0U;
 	c->granted_ms = 0U;
 	c->no_grant_sim = 0;

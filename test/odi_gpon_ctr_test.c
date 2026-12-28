@@ -328,6 +328,7 @@ static uint32_t run_secs(uint32_t t, unsigned int n, unsigned int st, uint32_t b
  */
 static void test_signal(void)
 {
+	uint64_t o5_ms, o6_ms;
 	uint32_t t;
 
 	start();					/* t=1000, O5 */
@@ -377,11 +378,15 @@ static void test_signal(void)
 	t = run_secs(t, 1, O5, 30U);
 	t = run_secs(t, 5, O5, 30U);
 	CHECK(c.signal_on[1] && c.signal_ms == 5000U, "SD on, half a window counted");
+	o5_ms = c.state_ms[O5];
+	o6_ms = c.state_ms[ODI_GPON_STATE_O6];
 	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
 	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
 	t = run_secs(t, 1, O5, 5000U);
 	CHECK(!c.signal_on[1] && c.signal_ms == 0U && c.signal_bits == 0U,
 	      "a short loss of O5: SD cleared, the window and its errors dropped");
+	CHECK(c.state_ms[ODI_GPON_STATE_O6] == o6_ms && c.state_ms[O5] == o5_ms + 1000U,
+	      "and its second is still the time of O5, not of O6");
 	t = run_secs(t, 9, O5, 0U);
 
 	/* The OLT's thresholds (cmd 11), G.988 ranges. */
