@@ -24,7 +24,9 @@ mkdir -p "$T/bin"
 mkfifo "$T/odi_init"
 ( while :; do cat "$T/odi_init" >> "$T/verbs" 2>/dev/null || break; done ) &
 reader=$!
-cleanup() { kill "$reader" 2>/dev/null; [ -f "$T/omcid.pid" ] && kill "$(cat "$T/omcid.pid")" 2>/dev/null; rm -rf "$T"; }
+# The cat of the reader waits in the open of the fifo and outlives the reader:
+# opening the fifo for writing lets it end.
+cleanup() { kill "$reader" 2>/dev/null; : <> "$T/odi_init"; [ -f "$T/omcid.pid" ] && kill "$(cat "$T/omcid.pid")" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 
 cat > "$T/bin/pidof" <<PIDOF
