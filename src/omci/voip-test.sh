@@ -601,6 +601,19 @@ check "voip --secrets-list: and both halves of it are listed" \
 url 'http://proxy2.example.net/p?mail=a@example.net' 013
 check "voip: an @ in the path of a :// URL is not a login" \
       "$(has "$v" '    outbound proxy http://proxy2.example.net/p?mail=a@example.net')" "1"
+# A password with an unescaped @, or with a / in a :// URL, is no URL by the
+# RFC, and is cut whole all the same: no piece of it stays.
+url 'sip:user1:Url@Pw/9@proxy2.example.net:5070' 015
+check "voip: a password with an @ in it is stripped whole" \
+      "$(has "$v" '    outbound proxy sip:proxy2.example.net:5070')$(grep -c -e 'Pw/9' "$v" || true)" "10"
+check "voip --secrets-list: and listed whole" "$(has "$v.list" 'Url@Pw/9')" "1"
+url 'sip://user1:Url-Pw/9@proxy2.example.net:5070' 016
+check "voip: a password with a / in it, in a :// URL, is stripped" \
+      "$(has "$v" '    outbound proxy sip://proxy2.example.net:5070')$(grep -c -e Url-Pw "$v" || true)" "10"
+check "voip --secrets-list: and listed whole too" "$(has "$v.list" 'Url-Pw/9')" "1"
+url 'sip:[2001:db8::1]:5060;transport=udp' 017
+check "voip: an IPv6 host and no login: nothing is cut" \
+      "$(has "$v" '    outbound proxy sip:[2001:db8::1]:5060;transport=udp')" "1"
 url "$OUTB" 014
 check "the voip view leaves the password out of the log" "$(leaks "$log" "$ACSPW" "$ACSPWX")" "0"
 

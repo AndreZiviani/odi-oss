@@ -15,6 +15,8 @@ listed here.
 
 - `omcli voip` also strips the login from a SIP server URL whose user part holds a `/` or `?`. It was printed
   in clear and left out of `--secrets-list`, so the diagnostics bundle did not remove it either.
+  A password with an unescaped `@`, or with a `/` or `?` in a URL with `://`, is stripped whole too: a part of it, or
+  all of it, was printed.
 
 - `omcli frames`, its pcap and so the diagnostics bundle mask the designated root of the bridge as well. It holds
   the bridge MAC address, which was masked only in the attribute of its own.

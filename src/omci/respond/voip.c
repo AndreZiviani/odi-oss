@@ -171,12 +171,15 @@ static int scheme_known(const char *s, int n)
 }
 
 /* The URL without its user:password@ (nothing else is touched); the two
- * halves of what was cut go to the secret list. A SIP user may hold / and ?
- * as they are (RFC 3261), so only in a URL with :// do they end the part
- * where the login can be. */
+ * halves of what was cut go to the secret list. The login ends at the last
+ * @: a URL as it should be has one, and in one with an unescaped @ in the
+ * password the rest of the password is before the last. A SIP user may hold
+ * / and ? as they are (RFC 3261). In a URL with :// they end the part where
+ * the login can be, but only when nothing before the last @ reads as a
+ * password: with a : there, a / or ? can be part of one. */
 static void strip_userinfo(const char *s, char *dst, unsigned max)
 {
-	int start = 0, at = -1, i = 0, path = 0;
+	int start = 0, at = -1, i = 0, scheme = 0, path = 0, colon = 0;
 	unsigned n = 0;
 
 	while (s[i] && s[i] != ':' && s[i] != '@' && s[i] != '/')
@@ -184,15 +187,18 @@ static void strip_userinfo(const char *s, char *dst, unsigned max)
 	if (s[i] == ':') {
 		if (s[i + 1] == '/' && s[i + 2] == '/') {
 			start = i + 3;
-			path = 1;
+			scheme = 1;
 		} else if (scheme_known(s, i))
 			start = i + 1;
 	}
-	for (i = start; s[i] && !(path && (s[i] == '/' || s[i] == '?')); i++)
-		if (s[i] == '@') {
+	for (i = start; s[i]; i++) {
+		if (s[i] == ':')
+			colon = 1;
+		else if (scheme && (s[i] == '/' || s[i] == '?'))
+			path = 1;
+		else if (s[i] == '@' && (colon || !path))
 			at = i;
-			break;
-		}
+	}
 	if (at < 0) {
 		for (; s[n] && n + 1 < max; n++)
 			dst[n] = s[n];
