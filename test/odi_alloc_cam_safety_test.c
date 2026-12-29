@@ -228,7 +228,7 @@ int main(void)
 {
 	struct odi_gpon_fsm fsm;
 	unsigned int rx, tx0, tx1;
-	static const uint8_t port0[10] = { 0x00, 0x01, 0xa0 };	/* Port-ID 26 for ONU 0, activate */
+	static const uint8_t port0[10] = { 0x01, 0x01, 0xa0 };	/* Port-ID 26 for ONU 0, activate */
 
 	odi_mock_reset();
 	odi_mock_write_hook = cam_hook;
