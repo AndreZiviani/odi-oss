@@ -42,6 +42,7 @@ rc=0
 [ "$1" = getenv ] && rc=${NV_GETENV_RC:-0}
 case "$2" in
 sw_active) [ -n "${NV_ACTIVE:-}" ] && echo "sw_active=$NV_ACTIVE" ;;
+sw_tryactive) [ -n "${NV_TRY:-}" ] && echo "sw_tryactive=$NV_TRY" ;;
 sw_commit)
 	if [ "$1" = fallback ]; then
 		# NV_FALLBACK: the other copy says this; unset is no valid
@@ -132,6 +133,9 @@ t "the slot sw_commit names is refused, whatever fwu.sh the image carries" "sw_c
   "$(NV_COMMIT=1 run 'root=31:5' 1 "$T/good.tar")"
 t "so is the slot the fallback copy names, the active one being fine" "fallback environment copy says sw_commit=1" \
   "$(NV_FALLBACK=1 run 'root=31:5' 1 "$T/good.tar")"
+t "a slot armed for a trial is refused" "sw_tryactive is 1: the next boot" \
+  "$(NV_TRY=1 run 'root=31:5' 1 "$T/good.tar")"
+t "no trial armed (2) is fine" "fwu stub slot=1" "$(NV_TRY=2 run 'root=31:5' --foreground 1 "$T/good.tar")"
 t "a fallback copy that names the running slot is fine" "fwu stub slot=1" \
   "$(NV_FALLBACK=0 run 'root=31:5' --foreground 1 "$T/good.tar")"
 t "and the log says what it read" "fallback environment copy says sw_commit=0" \

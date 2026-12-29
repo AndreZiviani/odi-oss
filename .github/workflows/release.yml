@@ -122,7 +122,7 @@ jobs:
           key: dl-release-${{ runner.os }}-${{ hashFiles('packages/fetch.sh', 'packages/*/build.sh', 'kernel/618/fetch.sh', 'src/fetch-releases.sh', 'src/release-sha256.txt', 'tools/bundle-sources.sh', 'toolchain/images.env') }}
 
       - name: Version from the tag
-        run: echo "VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+        run: echo "VERSION=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_ENV"
 
       # Build A of the reproducible job, with the build output the SBOM
       # hashes, into out/ as if it had been built here. Every path the

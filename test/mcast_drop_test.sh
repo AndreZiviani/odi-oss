@@ -35,11 +35,13 @@ t() { if [[ $3 =~ $2 ]]; then ok "$1"; else no "$1" "wanted /$2/, got: $3"; fi; 
 n() { if [[ $3 =~ $2 ]]; then no "$1" "did not want /$2/, got: $3"; else ok "$1"; fi; }
 
 mkdir -p "$T/bin" "$T/config" "$T/run"
-# The stub diag. $T/noread: reads print nothing; $T/nowrite: writes fail;
+# The stub diag. It holds DS_MC_MODE, 0x704080, and no other word: a read of
+# another address prints nothing and a write to one fails. $T/noread: reads print nothing; $T/nowrite: writes fail;
 # $T/lostwrite: writes succeed and do not stick.
 cat > "$T/diag" <<STUB
 #!/bin/sh
 while read -r a b c d; do
+	[ "\$((\$c))" = $((0x704080)) ] || continue
 	if [ "\$a \$b" = "register get" ]; then
 		[ -f "$T/noread" ] && continue
 		printf '0x%08x 0x%08x\n' "\$((\$c))" "\$(cat "$T/reg")"

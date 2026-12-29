@@ -157,6 +157,7 @@ store 192.168.0.1 0 192.168.100.1
 out=$(run addr)
 t "/etc/config/lan-ip still wins over LAN_IP_ADDR" "10.0.0.5 255.255.255.0" "$(cat "$T/if/br0")"
 t "and says where the address came from" "1" "$(echo "$out" | grep -c 'address from')"
+t "primary prints the address alone with that file" "10.0.0.5 255.255.255.0" "$(run primary)"
 rm -f "$T/lan-ip"
 
 rm -rf "$T/sys/br0"

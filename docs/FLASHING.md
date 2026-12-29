@@ -340,6 +340,8 @@ seen, and a slot armed with
 - refuses to write the slot it is currently running from, cross-checked
   against `/proc/cmdline` and `sw_active`, and refuses outright rather than
   guessing if it cannot tell;
+- refuses to write a slot armed with `sw_tryactive`, since the next boot would
+  try it even half written (cancel with `nv setenv sw_tryactive 2`);
 - names up front any tool it needs that the running image lacks (`tar`,
   `sed`, `cksum`, `md5sum`, `cmp`; it uses no `cut`, which some stock
   firmwares do not have), before it touches anything;

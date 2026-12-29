@@ -84,6 +84,7 @@ fi
 case "$2" in
 sw_commit) [ -n "${NV_COMMIT:-}" ] && echo "sw_commit=$NV_COMMIT" ;;
 sw_active) [ -n "${NV_ACTIVE:-}" ] && echo "sw_active=$NV_ACTIVE" ;;
+sw_tryactive) [ -n "${NV_TRY:-}" ] && echo "sw_tryactive=$NV_TRY" ;;
 esac
 exit "${NV_VALUE_RC:-0}"
 STUB
@@ -154,6 +155,14 @@ check "refuses when sw_commit names the slot being written" \
 check "accepts when sw_commit names the running slot" \
       "revert target is intact" \
       "$(run "console=ttyS0,115200 root=31:5 mtdparts=rtk_spi_nor_mtd:..." 1 NV_COMMIT=0)"
+check_stops "refuses the slot a trial is armed for" \
+      "sw_tryactive is 1.*REFUSING" \
+      "$(run "console=ttyS0,115200 root=31:5 mtdparts=rtk_spi_nor_mtd:..." 1 NV_COMMIT=0 NV_TRY=1 | tr '\n' ' ')"
+check_passes "no trial armed (2) goes on" \
+      "$(run "console=ttyS0,115200 root=31:5 mtdparts=rtk_spi_nor_mtd:..." 1 NV_COMMIT=0 NV_TRY=2)"
+check "FWU_FORCE=1 overrides that refusal, loudly" \
+      "writing the slot the next boot tries" \
+      "$(run "console=ttyS0,115200 root=31:5 mtdparts=rtk_spi_nor_mtd:..." 1 NV_COMMIT=0 NV_TRY=1 FWU_FORCE=1)"
 check "says so when sw_commit cannot be read" \
       "revert target is UNKNOWN" \
       "$(run "console=ttyS0,115200 root=31:5 mtdparts=rtk_spi_nor_mtd:..." 1)"

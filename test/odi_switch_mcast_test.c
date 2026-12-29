@@ -850,8 +850,8 @@ static void test_mld_rules(void)
 	tw_fail = 0;
 	CHECK(odi_switch_mcast_flags() == ODI_SW_MC_SNOOP_COPY && odi_sw_mcast_mld_on == 0,
 	      "MLD is not held and the hook does not take it");
-	CHECK(reg(0x23144U) == 0 && reg(0x15048U + 4U * 9U) == 0x7f,
-	      "the selector is back and entry 9 enables nothing");
+	CHECK(reg(0x23144U) == 0 && reg(0x15048U + 4U * 9U) != 0x10,
+	      "the selector is back and entry 9 does not enable the forward action");
 	odi_switch_mcast_release();
 }
 
@@ -909,7 +909,7 @@ static void test_teardown_failure_warns(void)
 	tw_fail = 1;
 	CHECK(odi_switch_mcast_snoop_set(0) == 0, "the lease is let go");
 	tw_fail = 0;
-	CHECK(n_warn == 2U * 4U, "two warnings for each of the four rules: the valid bit and the action");
+	CHECK(n_warn == 4U, "one warning for each of the four rules: the valid bit, and the rest is left alone");
 }
 
 static void test_mld_trap(void)

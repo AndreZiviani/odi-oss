@@ -137,6 +137,7 @@ struct odi_gpon_ctr {
 	uint32_t samples;	/* runs of odi_gpon_ctr_sample(), the first included */
 	uint32_t last_ms;	/* time of the last sample, wrapping */
 	unsigned int last_state;	/* ONU state at the last sample */
+	int o5_entered;		/* O5 was entered after the last sample */
 	uint32_t alarm_state;	/* DSF_ALARM_STATE, last reading of either feed */
 	uint32_t alarm_last_ms;	/* time of that reading */
 	int alarm_seen;		/* a reading has been noted */
