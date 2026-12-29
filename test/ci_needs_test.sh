@@ -61,5 +61,13 @@ t 1 "one failed" false pull_request "$(mk success omci=failure)"
 t 1 "one cancelled" false pull_request "$(mk success omci=cancelled)"
 t 1 "build job skipped on a code change" false pull_request "$(mk success host=skipped)"
 
+# VERSION is a file name under out/image: a branch with a slash, in a manual
+# run, must not put a directory in it.
+for f in "$Y" .github/workflows/release.yml; do
+	line=$(sed -n 's/^ *run: \(.*"VERSION=.*\)$/\1/p' "$f")
+	got=$(GITHUB_REF_NAME=feature/x GITHUB_ENV=/dev/stdout bash -c "$line" 2>&1)
+	[ "$got" = VERSION=feature-x ] && ok "$f: no slash in VERSION" || no "$f: from feature/x: $got"
+done
+
 echo "ci_needs_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

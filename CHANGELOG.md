@@ -5,6 +5,47 @@ listed here.
 
 ## Unreleased
 
+- A read error on `odi.conf` is reported as a failed read, not as an unset
+  value: applying the DNS servers no longer removes them then. The error is not
+  `GET fail.`, which means that the image does not know the key. `flash all cs`
+  still prints the stock keys then, and exits 1, so a config backup without the
+  odi-only keys fails and is not kept as a whole one.
+
+- Identity trial: an `omcid` that restarts without resuming registers the ONU
+  with the trial values, the ones it answers the OLT with. The driver got the
+  stored serial number and PLOAM password before, also after a trial that could
+  not be stored (`store_failed`), and the line could stay down. A trial that
+  goes back after such a restart waits for that registration: the two at once
+  could end in `revert_failed`.
+
+- IGMP snooping: a channel that the OLT grants while its preview runs is no
+  longer cut when the preview time ends.
+
+- Flashing refuses a slot that is armed for a trial boot (`sw_tryactive`): the
+  next boot would have started it, even when the write failed half way. Cancel
+  the trial with `nv setenv sw_tryactive 2`.
+
+- `apply.sh mgmt-vlan` brings the management VLAN device up again when it is
+  down and already has its VLAN and address.
+
+- A manual CI or release run on a branch with a `/` in its name no longer
+  fails in the image build.
+
+- The management VLAN probe scripts (`tools/mgmt-vlan/`) no longer report
+  `restored` when the VLAN table row cannot be read back. They say so, keep
+  their state file, and `restore` puts the row back. The same goes for the
+  VLAN device of `vlan-probe.sh` when `ip` does not answer.
+
+- `tools/cve-scan.sh` no longer deletes the content of a `CVE_FEED_DIR` that
+  holds something else than the CVE feed.
+
+- `apply.sh ntp`, `syslog`, `igmp` and `dns` also restart a service that is
+  waiting to be started again after it kept stopping. Before, it came up a
+  moment later with the old setting, and the apply said nothing was wrong.
+
+- With `/etc/config/lan-ip` present, a trial of the second address or of the
+  static routes no longer records `network:` as the address it goes back to.
+
 - Tests: the wait for the end of an OMCI session also asks omcid whether another rebuild is due. On a slow machine
   it could stop at the rebuild of half a session (`vlan-test.sh`, "manual tag VID 10 is in the list").
   `omci_respawn_test.sh` leaves no process behind.

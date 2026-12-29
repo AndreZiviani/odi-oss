@@ -21,7 +21,7 @@
 #      way fwu.sh reads it, root=31:N in /proc/cmdline, then sw_active --
 #      and the slot sw_commit names, in the active environment copy or in
 #      the fallback one; refuses either slot when sw_commit or the fallback
-#      copy cannot be read;
+#      copy cannot be read; refuses a slot armed with sw_tryactive;
 #   3. extracts fwu.sh and md5.txt into a scratch directory in /tmp and checks
 #      fwu.sh against its own md5.txt line;
 #   4. runs fwu.sh <slot> <tarball> there, detached (setsid, stdin from
@@ -134,6 +134,10 @@ say "sw_commit is $commit"
 # The refusals fwu.sh makes, made here before anything is extracted: the
 # starter runs whatever fwu.sh the upload brought, and does not rely on it.
 [ "$commit" != "$slot" ] || die "sw_commit is $slot, the slot this would write: a failed trial would revert into the half-written image. Commit the running slot first: nv commit $running"
+
+# A slot armed for a trial is booted next, a half-written image included.
+armed=$(timeout 5 "$NV" getenv sw_tryactive 2>/dev/null) || armed=
+[ "$armed" != "sw_tryactive=$slot" ] || die "sw_tryactive is $slot: the next boot tries the slot this would write. Cancel the trial first: nv setenv sw_tryactive 2"
 
 # The other environment copy, the one U-Boot boots by once the active copy
 # is lost (an interrupted nv setenv). Exit 0 is its value; exit 1 with its

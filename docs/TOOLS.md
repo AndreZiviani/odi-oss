@@ -1685,7 +1685,8 @@ values carrying a quote, `<` or `&`, and installs the file by rename (the new co
 beside the target, compared with the source, then renamed over it) so a power
 cut leaves the old one whole. It changes the file and nothing else: whatever reads the key reads
 it at its own time, or when `apply.sh` makes it. confd writes every setting
-through it. `default cs` sets every key the image defaults file names to its
+through it. When `odi.conf` cannot be read, `get` of an odi-only key and `all cs`
+say so and exit 1; `all cs` prints the stock keys all the same. `default cs` sets every key the image defaults file names to its
 default (adding one that is in neither file) and leaves every other key, and
 the HS file, alone; `docs/SETTINGS.md` has what that resets.
 
@@ -2124,8 +2125,8 @@ ends the trial.
 A reboot, a watchdog reset or a power cut undoes a trial: the RAM file is gone
 and the boot reads the store. An omcid respawned during the watch that resumes
 leaves the ONU, and the trial, as they are; one that does not resume registers
-the ONU with the stored identity (`docs/BOOT.md`, "Respawn re-provisioning"),
-so the trial goes back.
+the ONU again, with the trial values (`docs/BOOT.md`, "Respawn
+re-provisioning"), and the trial goes back.
 
 The values are stored with one `flash set`, which writes all of them or none,
 but for one case: the serial number is in another file than the password and

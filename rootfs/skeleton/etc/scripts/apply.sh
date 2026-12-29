@@ -496,14 +496,20 @@ rereg_warn() {
 
 # restart_respawn <name>: kill whatever runs under the respawn entry of
 # this daemon and let init bring it back, rereading the store.
-# respawn.sh execs each daemon in place, so pidof names its init entry.
+# respawn.sh execs each daemon in place, so pidof names its init entry. One
+# that keeps dying is still respawn.sh, waiting before the exec (up to 60 s)
+# with the old settings already read, so that shell is signalled too. It is
+# looked for first: an exec between the two looks keeps the pid.
 # Disabled services share anonymous respawn-off.sh placeholders. Wake all
 # of them on the fallback path, as services start does: each wrapper reads
 # its own enable flag again, and unrelated disabled services stay disabled.
 # Returns 1 when a process that is still alive could not be signalled.
 restart_respawn() {
 	name=$1
-	pids=$(pidof "$name" 2>/dev/null)
+	pids=$(
+		pgrep -f "/etc/scripts/respawn.sh $name " 2>/dev/null
+		pidof "$name" 2>/dev/null
+	)
 	what="$name"
 	if [ -z "$pids" ]; then
 		pids=$(pgrep -f "/etc/scripts/respawn-off.sh" 2>/dev/null)

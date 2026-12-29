@@ -240,14 +240,21 @@ restore() {
 	[ -z "$TMPL_OLD" ] || setr $((ACL_TMPL + 8 * TMPL)) "$TMPL_OLD" || bad=1
 	if [ -n "$ROW_OLD" ]; then
 		now=$(tr_ $KIND_VLAN "$VID" 1)
-		if [ "$now" = "$ROW_NEW" ]; then
+		if [ -z "$now" ]; then
+			# Not read is not changed by someone else: the state is kept.
+			say "cannot read VLAN row $VID: not put back"
+			bad=1
+		elif [ "$now" = "$ROW_NEW" ]; then
 			tw $KIND_VLAN "$VID" "$ROW_OLD" || bad=1
 		else
 			# Rewritten by someone else since (a cmd 51): theirs now.
 			say "VLAN row $VID reads $now, not what w3 wrote: left as it is"
 		fi
 	fi
-	[ -z "$DEV" ] || ipr link del "$NETDEV" 2>/dev/null || bad=1
+	# A second restore finds the device gone already. Asked of sysfs: an ip
+	# call that failed or timed out does not say the device is gone.
+	[ -z "$DEV" ] || [ ! -d "$SYS/class/net/$NETDEV" ] ||
+		ipr link del "$NETDEV" 2>/dev/null || bad=1
 	if [ -n "$DEBUG_OLD" ]; then
 		timeout "$CAT_S" sh -c 'echo "$1" > "$2"' sh "$DEBUG_OLD" "$DEBUG_P" || bad=1
 	fi
@@ -259,7 +266,7 @@ restore() {
 	fi
 	[ -z "$CLASS_OLD" ] || [ "$(reg $((ACL_ACT_EN + 4 * ENTRY)))" = "$CLASS_OLD" ] || left="$left class"
 	[ -z "$TMPL_OLD" ] || [ "$(reg $((ACL_TMPL + 8 * TMPL)))" = "$TMPL_OLD" ] || left="$left template"
-	[ -z "$DEV" ] || ! ipr link show "$NETDEV" > /dev/null 2>&1 || left="$left $NETDEV"
+	[ -z "$DEV" ] || [ ! -d "$SYS/class/net/$NETDEV" ] || left="$left $NETDEV"
 	if [ "$bad" = 0 ] && [ -z "$left" ]; then
 		mv "$STATE" "$STATE.done"
 		say "restored: nothing left"

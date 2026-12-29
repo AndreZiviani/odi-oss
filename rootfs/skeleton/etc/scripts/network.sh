@@ -153,7 +153,8 @@ NET_CONFIGURED=1
 
 if [ -s "$OVERRIDE" ]; then
 	IP=$(head -n 1 "$OVERRIDE" 2>/dev/null)
-	echo "network: address from $OVERRIDE"
+	# primary prints the address alone: mgmt-addr.sh reads its first line.
+	[ "$MODE" = primary ] || echo "network: address from $OVERRIDE"
 fi
 
 if [ -z "$IP" ]; then
@@ -877,6 +878,9 @@ mgmt_vlan_dev() {
 	[ -z "$_dv" ] || _ca=$(vlan_dev_addr)
 	_want="$VLAN_IP/$VLAN_LEN"
 	if [ "$_kv" = "$VLAN_VID" ] && [ "$_dv" = "$VLAN_VID" ] && [ "$_ca" = "$_want" ]; then
+		# Up again as well: a device can be down with its address on it.
+		[ "$DRY" = 1 ] || "$TIMEOUT" "$IP_S" "$IPROUTE" link set "$VLAN_DEV" up 2>/dev/null ||
+			echo "network: $VLAN_DEV would not come up" >&2
 		echo "network: $VLAN_DEV keeps VLAN $VLAN_VID $_want"
 		VLAN_UP=1
 		return 0
