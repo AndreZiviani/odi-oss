@@ -1188,8 +1188,8 @@ speaks. `HOST_SERDES` picks another:
   of the shaper clear. This is the mode the stock firmware calls
   `LAN_SDS_MODE` 7 ("SGMII Force"). A DFP-34X-2C3 on its stock firmware
   linked in it to a MediaTek MT7988A host (Banana Pi BPI-R4, OpenWrt) with
-  the port at 1G and auto-negotiation off. In Fiber 1G that router dropped the
-  link about a second after it came up, for a bug in its Ethernet driver
+  the port at 1G and auto-negotiation off. In Fiber 1G that router dropped
+  the link about a second after it came up, for a bug in its Ethernet driver
   (OpenWrt 25.12, kernel 6.12; a fix is proposed in
   [openwrt#28044](https://github.com/openwrt/openwrt/pull/28044)). With the
   fix it linked in Fiber 1G with auto-negotiation on, so a router with that
@@ -1197,24 +1197,23 @@ speaks. `HOST_SERDES` picks another:
   firmware writes for that mode, plus 0x21c00 and 0x22e4c set as in
   `fiber1g` (`docs/SWITCH.md`, "Host port SerDes mode"). On this image,
   trials passed frames on that stick and host, and one left unconfirmed went
-  back by itself. **As a boot setting it has
-  not been run on a stick yet**, so start with a trial. In the web UI it is
-  "SGMII" under Config, Network, Host port; over ssh it is
-  `host-serdes.sh try sgmii`, then `host-serdes.sh confirm`. The way back is
-  Fiber 1G here too, so a
-  host that links in SGMII only does not reach the stick after a fallback
-  or in the safe mode; the safe mode keeps the key, so the next boot runs
-  `sgmii` again. The boot watch takes bit 17 of 0x214 as the link,
-  which read clear with the host port off. The bit says that the host sends
-  a signal the lane can lock to, not that the host accepts the mode: SGMII
-  and Fiber 1G run at the same line rate, and the bit stayed set in a trial
-  against a host port left in Fiber 1G, and against a port set down that
-  keeps its signal on. The boot watch falls back only when the bit is clear,
-  so with a host that sends a signal but gets no link it does not, and the
-  way in is the safe mode ("Recovery: the safe mode" below). If the link is
-  up and the stick receives nothing from the host, set the host port down and up; on that router
-  the same driver bug was the cause (`docs/SWITCH.md`, "A link with no
-  frames").
+  back by itself. **As a boot setting it has not been run on a stick yet**,
+  so start with a trial. In the web UI it is "SGMII" under Config, Network,
+  Host port; over ssh it is `host-serdes.sh try sgmii`, then `host-serdes.sh
+  confirm`. The way back is Fiber 1G here too, so a host that links in SGMII
+  only does not reach the stick after a fallback or in the safe mode; the
+  safe mode keeps the key, so the next boot runs `sgmii` again. The boot
+  watch takes bit 17 of 0x214 as the link, which read clear with the host
+  port off. The bit says that the host sends a signal the lane can lock to,
+  not that the host accepts the mode: SGMII and Fiber 1G run at the same
+  line rate, and the bit stayed set in a trial against a host port left in
+  Fiber 1G, and against a port set down that keeps its signal on. The boot
+  watch falls back only when the bit is clear, so with a host that sends a
+  signal but gets no link it does not, and the way in is the safe mode
+  ("Recovery: the safe mode" below). If the link is up and the stick
+  receives nothing from the host, set the host port down and up; on that
+  router the same driver bug was the cause (`docs/SWITCH.md`, "A link with
+  no frames").
 
 **What the host reads from the module.** Which EEPROM the host reads
 depends on the board. On the boards that wire the SoC's SFP EEPROM

@@ -391,8 +391,8 @@ The stick climbs a ladder of states, O1 to O5, each time it joins the line:
 | **O5** | **Operation** | **registered. This is the goal** |
 | O7 | Emergency stop | the OLT disabled this device |
 
-The names are those of the GPON standard. For O5 the web UI says
-"In service" in the drawing of the stick on the Status page. The
+The names are those of the GPON standard. For O5 the web UI says "In
+service" in the drawing of the stick on the Status page. The
 [glossary](glossary.md#joining-the-line) has all seven states.
 
 At the top of the Status page a headline and a sentence say where the line
@@ -408,8 +408,8 @@ the **link check** goes through five stages:
 | Traffic | data crosses the fibre port |
 
 When all five pass, the headline says "The line is up". Now check your
-router: it should log in
-to the ISP as it did before (PPPoE or DHCP) and the internet should work.
+router: it should log in to the ISP as it did before (PPPoE or DHCP) and the
+internet should work.
 
 What the common results mean:
 

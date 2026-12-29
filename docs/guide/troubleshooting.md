@@ -256,11 +256,10 @@ choices; ["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice)
 there has the same checks with more detail.
 
 1. Read the *On your router* line at the top of the Status page, if there is
-   one. Then open
-   OMCI > Services, open *The setup with your provider, table by table* and
-   read the card **VLANs this line allows**. It
-   lists the VLAN IDs the OLT accepts. Traffic with another VLAN is
-   discarded, although the stick stays in O5.
+   one. Then open OMCI > Services, open *The setup with your provider, table
+   by table* and read the card **VLANs this line allows**. It lists the VLAN
+   IDs the OLT accepts. Traffic with another VLAN is discarded, although the
+   stick stays in O5.
 2. Open Config > VLAN and read which answer to "What does your router
    send?" is picked:
 
@@ -407,11 +406,11 @@ runs at 2.5 Gb/s.
 takes the data upstream. The stick has to do something with the excess. By
 default it throws it away, and the lost packets slow the upload down.
 
-**What to do.** The setting **PAUSE toward the router (experimental)**,
-in the *Rarely needed* fold of Config > Network (above the Host port block),
-lets the stick tell the router to wait instead
-(Ethernet "flow control", key `HOST_PAUSE`). It is off by default. It takes
-effect at once, with no reboot and no interruption.
+**What to do.** The setting **PAUSE toward the router (experimental)**, in
+the *Rarely needed* fold of Config > Network (above the Host port block),
+lets the stick tell the router to wait instead (Ethernet "flow control", key
+`HOST_PAUSE`). It is off by default. It takes effect at once, with no reboot
+and no interruption.
 
 Turn it on only when both are true:
 

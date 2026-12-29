@@ -90,9 +90,8 @@ want: the stick is registered with the OLT.**
 
 The names are those of the GPON standard (ITU-T G.984.3). The web UI words
 two of them differently. For O5 it says "In service" in the drawing of the
-stick
-on the Status page, and the headline at the top says "The line is up" once
-the services run. For O6 it says "Intermittent".
+stick on the Status page, and the headline at the top says "The line is up"
+once the services run. For O6 it says "Intermittent".
 
 The picture below is the simple one: the usual way up, O1, O2, O3, O4, O5,
 and the most common ways back down. The

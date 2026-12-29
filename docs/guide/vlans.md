@@ -294,11 +294,11 @@ The detail is in
 ## Settings for unusual lines
 
 Config > VLAN has a few more settings. Each one exists for one kind of line
-that the three choices above cannot serve. The outer VLAN is two more choices
-under "What does your router send?"; the others are in the *Rarely needed*
-fold at the end of the tab. **Most
-people never need them.** Leave them empty or off unless your line shows the
-exact problem, and read the reference first.
+that the three choices above cannot serve. The outer VLAN is two more
+choices under "What does your router send?"; the others are in the *Rarely
+needed* fold at the end of the tab. **Most people never need them.** Leave
+them empty or off unless your line shows the exact problem, and read the
+reference first.
 
 | setting in the web UI | key | the problem it solves |
 |---|---|---|

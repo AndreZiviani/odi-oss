@@ -157,17 +157,17 @@ Only one device can use a serial number at a time. Unplug the ISP's ONT
 from the fibre before the stick uses its serial number.
 
 These settings carry the **Interrupts internet** badge. The page asks you to
-tick a box before it changes the serial number or the PLOAM password, because
-the stick cannot make these values up again. When you save, it asks **Try the
-new ISP login?** and, on **Try it**, joins the line with the new values without
-storing them. The internet drops meanwhile, typically under a minute. If the
-line comes up, the stick watches it for 10 minutes and then stores the values;
-otherwise it goes back to the old ones by itself. Save these four on their own:
-with other changes, the page saves the others first and asks you to press Save
-again. A bar at the top shows this, with **Keep now**
-and **Go back now**. With no light from the OLT, or in the safe mode, the
-values are saved without a trial. Take a backup first
-([Backup, restore and reset](#backup-restore-and-reset)).
+tick a box before it changes the serial number or the PLOAM password,
+because the stick cannot make these values up again. When you save, it asks
+**Try the new ISP login?** and, on **Try it**, joins the line with the new
+values without storing them. The internet drops meanwhile, typically under a
+minute. If the line comes up, the stick watches it for 10 minutes and then
+stores the values; otherwise it goes back to the old ones by itself. Save
+these four on their own: with other changes, the page saves the others first
+and asks you to press Save again. A bar at the top shows this, with **Keep
+now** and **Go back now**. With no light from the OLT, or in the safe mode,
+the values are saved without a trial. Take a backup first ([Backup, restore
+and reset](#backup-restore-and-reset)).
 
 If the OLT refuses a new identity twice in a row, the stick holds further
 identity changes back.
@@ -207,23 +207,21 @@ you pick one answer:
 | **Untagged, the stick adds the VLAN**, with Service VLAN ID and VLAN priority | **The stick tags it** | sends plain, untagged traffic |
 | **Tagged with the VLAN, the stick passes it on** | **My router tags the VLAN** | adds the tag itself, one VLAN interface per service |
 
-Two more
-answers are for a line with two VLANs
-([VLAN guide](vlans.md#two-tags-and-the-olt-adds-neither)). The other guides
-use the names of the
-Setup wizard.
-["Which one does my line need"](vlans.md#which-one-does-my-line-need) in
-the VLAN guide helps you pick.
+Two more answers are for a line with two VLANs ([VLAN
+guide](vlans.md#two-tags-and-the-olt-adds-neither)). The other guides use
+the names of the Setup wizard. ["Which one does my line
+need"](vlans.md#which-one-does-my-line-need) in the VLAN guide helps you
+pick.
 
 "The stick tags it" is the simple choice for one internet service on one
 VLAN. "My router tags the VLAN" passes every frame through untouched,
 which is what you want when the router handles several VLANs itself, for
 example internet and IPTV.
 
-Use the VLAN ID and priority your ISP uses. **A wrong VLAN does not show
-on the Status page:** the stick stays registered and looks healthy, and
-there is no internet. See
-["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice).
+Use the VLAN ID and priority your ISP uses. **A wrong VLAN does not show on
+the Status page:** the stick stays registered and looks healthy, and there
+is no internet. See ["Signs of a wrong
+choice"](vlans.md#signs-of-a-wrong-choice).
 
 The VLAN settings carry the **Live** badge. Turning an outer VLAN (the two
 answers for a line with two VLANs) or **S-VLAN TPID 0x8100** (below) on or off
@@ -243,11 +241,11 @@ flowchart TD
   wait -->|you press Apply now| both["Both changes are applied<br>the stick joins the line again"]
 ```
 
-**Leave alone** unless your line needs it. Each of these is for one
-special kind of line, and the help under the field says which. All but the
-outer VLAN are under *Rarely needed* at the end of the tab. The VLAN
-guide describes them under
-["Settings for unusual lines"](vlans.md#settings-for-unusual-lines):
+**Leave alone** unless your line needs it. Each of these is for one special
+kind of line, and the help under the field says which. All but the outer
+VLAN are under *Rarely needed* at the end of the tab. The VLAN guide
+describes them under ["Settings for unusual
+lines"](vlans.md#settings-for-unusual-lines):
 
 - **802.1X EAPOL without the service tag** (`VLAN_EAPOL_UNTAGGED`),
   experimental.
@@ -257,9 +255,8 @@ guide describes them under
   experimental.
   [Reference](../SETTINGS.md#omci_mcast_vid-a-multicast-gem-nothing-bridges).
 - **Outer VLAN of a double-tagged line** (`VLAN_MANU_OUTER_VID`),
-  experimental:
-  the two answers "Tagged, and the stick adds an outer VLAN" and "Untagged,
-  the stick adds both VLANs".
+  experimental: the two answers "Tagged, and the stick adds an outer VLAN"
+  and "Untagged, the stick adds both VLANs".
   [Reference](../SETTINGS.md#vlan_manu_outer_vid-an-outer-tag-the-olt-does-not-ask-for).
 - **S-VLAN TPID 0x8100** (`SVLAN_TPID_8100`), experimental. Do not set it
   on a line with a single VLAN tag: the help says every downstream frame
@@ -307,14 +304,13 @@ Change them only to copy what the ISP's ONT reports, and only when the
 line does not work without it. Detail:
 [`SETTINGS.md`, "The OLT identity keys, and their switch"](../SETTINGS.md#the-olt-identity-keys-and-their-switch).
 
-**First captured identity.** The first time this firmware starts, the
-stick keeps a copy of its serial number, passwords and the other identity
-values. This block says what has changed since, shows it in a table, and can
-put them back after a wrong edit (**Restore first captured identity**) or
-take the values of today as the new copy (**Keep the current values as the
-snapshot**). It does not
-replace a backup, because the copy lives on the stick.
-[Reference](../SETTINGS.md#the-identity-snapshot).
+**First captured identity.** The first time this firmware starts, the stick
+keeps a copy of its serial number, passwords and the other identity values.
+This block says what has changed since, shows it in a table, and can put
+them back after a wrong edit (**Restore first captured identity**) or take
+the values of today as the new copy (**Keep the current values as the
+snapshot**). It does not replace a backup, because the copy lives on the
+stick. [Reference](../SETTINGS.md#the-identity-snapshot).
 
 **How the stick answers requests from the OLT.** These are under *Rarely
 needed*, and the defaults are the safe choice:
@@ -414,14 +410,14 @@ works if the page still answers in the new mode.
   the reference before you try either.
   [Reference](../SETTINGS.md#host-port-serdes-mode).
 
-If a kept setting stops working later (a new router, for example), the
-stick falls back to the default mode for that start and a banner says so
-(["The link to the router goes down and up"](troubleshooting.md#the-link-to-the-router-goes-down-and-up)
-in the troubleshooting guide).
-If you still cannot reach it, the safe mode removes these two settings
-(except the link mode SGMII, which it keeps) and the OLT lock of the
-Ethernet port, if it was on:
-["If you are locked out"](#if-you-are-locked-out) below.
+If a kept setting stops working later (a new router, for example), the stick
+falls back to the default mode for that start and a banner says so (["The
+link to the router goes down and
+up"](troubleshooting.md#the-link-to-the-router-goes-down-and-up) in the
+troubleshooting guide). If you still cannot reach it, the safe mode removes
+these two settings (except the link mode SGMII, which it keeps) and the OLT
+lock of the Ethernet port, if it was on: ["If you are locked
+out"](#if-you-are-locked-out) below.
 
 Two more settings concern this port. Both are under *Rarely needed*, above
 the Host port block:
@@ -460,8 +456,7 @@ address on the stick's own network, or one covered by a static route.
   arrives. The second and third show once IGMP snooping is on.
 - **Drop all downstream multicast** (`GPON_MCAST_DROP`): experimental, off
   by default, under *Rarely needed*. Only for a line with no IPTV. Do not
-  set it if you use IPTV:
-  no multicast will arrive.
+  set it if you use IPTV: no multicast will arrive.
 
 The time zone and the multicast drop carry the **Live** badge. The others
 carry **Service restart**. None of them interrupts internet.
@@ -551,13 +546,12 @@ for a scheduled backup from another machine.
 
 A forgotten web UI password, lost SSH keys or a port mode the router does
 not speak: the safe mode gets you back in with nothing but the power. It
-keeps your settings, except the ones that can cut the way in (the two
-Host port settings, but not a link mode of SGMII, and the OLT lock of
-the Ethernet port).
-The steps, one by one, are under
-["The safe mode"](troubleshooting.md#the-safe-mode) in the troubleshooting
-guide; the reference is
-[`SETTINGS.md`, "Recovery: the safe mode"](../SETTINGS.md#recovery-the-safe-mode).
+keeps your settings, except the ones that can cut the way in (the two Host
+port settings, but not a link mode of SGMII, and the OLT lock of the
+Ethernet port). The steps, one by one, are under ["The safe
+mode"](troubleshooting.md#the-safe-mode) in the troubleshooting guide; the
+reference is [`SETTINGS.md`, "Recovery: the safe
+mode"](../SETTINGS.md#recovery-the-safe-mode).
 
 To start it:
 
