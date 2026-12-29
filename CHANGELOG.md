@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Tests: the wait for the end of an OMCI session also asks omcid whether another rebuild is due. On a slow machine
+  it could stop at the rebuild of half a session (`vlan-test.sh`, "manual tag VID 10 is in the list").
+  `omci_respawn_test.sh` leaves no process behind.
+
 **Automated dependency bump.**
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
