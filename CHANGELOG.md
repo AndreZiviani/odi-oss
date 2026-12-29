@@ -21,6 +21,9 @@ listed here.
 - `omcli frames`, its pcap and so the diagnostics bundle mask the designated root of the bridge as well. It holds
   the bridge MAC address, which was masked only in the attribute of its own.
 
+- `omcli frames`, its pcap and so the diagnostics bundle mask the answers of `OMCI_FIXED_ME`. The bundle already hid the
+  key, whose bytes come from another ONU. The class, instance, mask and result of such an answer stay.
+
 - Developer tool `session-from-log.py`: `--accept` and `--fill` by TCI now refuse a TCI that names different messages
   in the log. An OLT reuses its TCIs, so `--accept` skipped the check for printable text for more than the one
   message looked at.

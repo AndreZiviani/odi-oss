@@ -33,10 +33,11 @@
  * (me_is_secret(), mibstore.c) every attribute value a frame carries is
  * overwritten with MASK_BYTE, and so are the attributes every dump masks
  * (me_attr_secret()), the identity of the stick and the MACs learned on
- * the LAN side (ident_attr). The header, the attribute masks and the
- * result codes stay, so a masked capture still decodes. A frame with
- * masked values has its CRC zeroed: the original CRC could otherwise
- * reveal the values it covered. Only --full preserves that checksum.
+ * the LAN side (ident_attr), and the answers of OMCI_FIXED_ME. The
+ * header, the attribute masks and the result codes stay, so a masked
+ * capture still decodes. A frame with masked values has its CRC zeroed:
+ * the original CRC could otherwise reveal the values it covered. Only
+ * --full preserves that checksum.
  * A frame that is not a baseline frame and not an extended one either
  * (any other device id, or shorter than the format's header) has
  * everything after its header masked: there is no layout to read it by.
@@ -177,13 +178,17 @@ static void mask_values(uint8_t *f, uint16_t cls, uint16_t amask, unsigned off,
 {
 	const struct omci_class *c;
 
-	if (me_is_secret(cls)) {
+	c = find_class(cls);
+	/* An answer with values for a class omcid does not model has them from
+	 * OMCI_FIXED_ME, bytes copied from another ONU, which can be any part
+	 * of its identity; the bundle hides the key itself. What the OLT sets
+	 * in such a class stays. */
+	if (me_is_secret(cls) || (!c && amask && (f[2] & OMCI_AK))) {
 		fill_end(f, off, end, end);
 		return;
 	}
 	if (!class_has_hidden(cls))
 		return;
-	c = find_class(cls);
 	for (unsigned k = 1; k <= 16 && off < end; k++) {
 		unsigned w;
 
