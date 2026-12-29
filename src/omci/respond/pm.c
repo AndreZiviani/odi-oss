@@ -956,6 +956,7 @@ void pm_create(uint16_t cls, uint16_t inst)
  * standing. */
 void pm_resume(void)
 {
+	look();                          /* the totals the counts start from */
 	for (int i = 0; i < MIB_ROWS; i++) {
 		const struct mib_row *r = mib_row_at(i);
 

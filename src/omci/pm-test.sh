@@ -656,6 +656,7 @@ check "a split Get is not counted as rejected, an unsupported attribute is" \
 n=$(note $C24 $U 80)
 eth etherStatsCRCAlignErrors+3
 waitnote $C24 $U 80 $((n + 1))
+send "$(tci)" 44 $CLS 8000 000a
 send "$(tci)" 49 010b 0001 0200           # answered once the alarm is saved
 kill -9 "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
@@ -666,6 +667,8 @@ pid=$!
 omcid_up "$log"
 check "resume: the snapshot is loaded" "$(grep -c 'resume: onu state 5, snapshot loaded' "$log")" "1"
 waitnote $C24 $U 00
+check "resume: the FEC counts start at the resume, not at the boot" \
+      "$(get 8000 cur)" "00${Z}${Z}${Z}${Z}0000"
 check "resume: the standing alarm is told as over, once" "$(note $C24 $U 00)" "1"
 eth etherStatsCRCAlignErrors+3
 waitnote $C24 $U 80
