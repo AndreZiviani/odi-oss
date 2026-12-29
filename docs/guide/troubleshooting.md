@@ -407,8 +407,8 @@ takes the data upstream. The stick has to do something with the excess. By
 default it throws it away, and the lost packets slow the upload down.
 
 **What to do.** The setting **PAUSE toward the router (experimental)**,
-in the *Rarely needed* fold at the end of Config > Network, lets the stick
-tell the router to wait instead
+in the *Rarely needed* fold of Config > Network (above the Host port block),
+lets the stick tell the router to wait instead
 (Ethernet "flow control", key `HOST_PAUSE`). It is off by default. It takes
 effect at once, with no reboot and no interruption.
 

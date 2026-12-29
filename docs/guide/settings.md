@@ -423,8 +423,8 @@ If you still cannot reach it, the safe mode removes these two settings
 Ethernet port, if it was on:
 ["If you are locked out"](#if-you-are-locked-out) below.
 
-Two more settings concern this port. Both are under *Rarely needed* at the
-end of the tab:
+Two more settings concern this port. Both are under *Rarely needed*, above
+the Host port block:
 
 - **PAUSE toward the router** (`HOST_PAUSE`): experimental, off by
   default. It lets the stick ask the router to wait when it sends faster
