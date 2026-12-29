@@ -843,8 +843,8 @@ still reaches the router untagged with the TPID at 0x8100, and that the rules ar
 the same as before once the keys are taken back. One user runs mode 1 on the
 #520 line with v1.25.0-beta.1, both tags added by the stick and the TPID set at
 boot: about 500 Mbit/s down and 200 up, and every downstream frame of the
-service forwarded. **Not checked:** traffic in mode 0, where the router sends the
-inner tag.
+service forwarded. The same user then ran mode 0 on v1.25.0-beta.2, the router
+sending the inner tag, and reports that internet works; no speed was given.
 
 ### The OLT identity keys, and their switch
 
