@@ -45,8 +45,8 @@ setting only when you have a reason to.
 ## Where the settings are
 
 The Config tab has one subtab per task. Settings that few people change are
-folded under *Rarely needed* at the end of their tab. A setting that does
-nothing until another one is on stays hidden, and the page names it under
+folded under *Rarely needed* after the others; one that you have set stays in
+sight. An empty setting that does nothing until another one is on stays hidden, and the page names it under
 that one. A link such as `#config/LOID` after the stick's address opens one
 setting.
 
@@ -150,8 +150,8 @@ you copy these values from that ONT, or you ask your ISP for them.
   shows the text under the field.
 - **LOID** (`LOID`) and **LOID password** (`LOID_PASSWD`): a line
   identifier some OLTs ask for. Leave both empty if your ISP gave you
-  none. The two rows marked "(in force)", under *Rarely needed*, are filled
-  in by the page; you do not edit them.
+  none. The two rows marked "(in force)", under *Rarely needed* while they
+  are empty, are filled in by the page; you do not edit them.
 
 Only one device can use a serial number at a time. Unplug the ISP's ONT
 from the fibre before the stick uses its serial number.
