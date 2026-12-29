@@ -165,8 +165,8 @@ RAM, and they are stored only once the ONU is back in O5 with services and
 no MIB reset loop has started for 600 s. A refusal, no light, no O5, no
 services, a new reset loop or a line that is down at the end of the 600 s puts
 the stored identity back by itself, and so does a reboot.
-The web UI still saves these keys and runs `apply.sh omci`; using the trial
-from the UI is an odi-ui change.
+The web UI uses the trial when you save one of these keys under Config, Line
+("Try the new ISP login?"). The Setup wizard stores them without a trial.
 
 **Every REBOOT also interrupts internet.** A reboot takes the ONU off the
 line: on ISP1, 75 to 81 s from `reboot` until userland confirms (the
@@ -786,6 +786,10 @@ The stick itself answers where it did before: on its untagged address from the
 router side, not inside VLAN 100. A router that sends only VLAN 100 needs an
 untagged address on that port as well to reach the web UI and ssh.
 
+The web UI does the same under Config, VLAN ("Tagged, and the stick adds an
+outer VLAN" or "Untagged, the stick adds both VLANs"), and sets
+`SVLAN_TPID_8100` itself; the stick still needs the restart.
+
 Later edits of `VLAN_MANU_OUTER_VID` and the manual keys need only `apply.sh
 omci`. `omcli vlan` prints an `outer tag` line with `applied`, or `not applied`
 and the reason.
@@ -1184,8 +1188,8 @@ speaks. `HOST_SERDES` picks another:
   of the shaper clear. This is the mode the stock firmware calls
   `LAN_SDS_MODE` 7 ("SGMII Force"). A DFP-34X-2C3 on its stock firmware
   linked in it to a MediaTek MT7988A host (Banana Pi BPI-R4, OpenWrt) with
-  the port at 1G and auto-negotiation off. In Fiber 1G that router dropped the
-  link about a second after it came up, for a bug in its Ethernet driver
+  the port at 1G and auto-negotiation off. In Fiber 1G that router dropped
+  the link about a second after it came up, for a bug in its Ethernet driver
   (OpenWrt 25.12, kernel 6.12; a fix is proposed in
   [openwrt#28044](https://github.com/openwrt/openwrt/pull/28044)). With the
   fix it linked in Fiber 1G with auto-negotiation on, so a router with that
@@ -1193,22 +1197,23 @@ speaks. `HOST_SERDES` picks another:
   firmware writes for that mode, plus 0x21c00 and 0x22e4c set as in
   `fiber1g` (`docs/SWITCH.md`, "Host port SerDes mode"). On this image,
   trials passed frames on that stick and host, and one left unconfirmed went
-  back by itself. **As a boot setting it has
-  not been run on a stick yet**, so start with a trial. The web UI does not offer it: `host-serdes.sh try sgmii` over ssh,
-  then `host-serdes.sh confirm`. The way back is Fiber 1G here too, so a
-  host that links in SGMII only does not reach the stick after a fallback
-  or in the safe mode; the safe mode keeps the key, so the next boot runs
-  `sgmii` again. The boot watch takes bit 17 of 0x214 as the link,
-  which read clear with the host port off. The bit says that the host sends
-  a signal the lane can lock to, not that the host accepts the mode: SGMII
-  and Fiber 1G run at the same line rate, and the bit stayed set in a trial
-  against a host port left in Fiber 1G, and against a port set down that
-  keeps its signal on. The boot watch falls back only when the bit is clear,
-  so with a host that sends a signal but gets no link it does not, and the
-  way in is the safe mode ("Recovery: the safe mode" below). If the link is
-  up and the stick receives nothing from the host, set the host port down and up; on that router
-  the same driver bug was the cause (`docs/SWITCH.md`, "A link with no
-  frames").
+  back by itself. **As a boot setting it has not been run on a stick yet**,
+  so start with a trial. In the web UI it is "SGMII" under Config, Network,
+  Host port; over ssh it is `host-serdes.sh try sgmii`, then `host-serdes.sh
+  confirm`. The way back is Fiber 1G here too, so a host that links in SGMII
+  only does not reach the stick after a fallback or in the safe mode; the
+  safe mode keeps the key, so the next boot runs `sgmii` again. The boot
+  watch takes bit 17 of 0x214 as the link, which read clear with the host
+  port off. The bit says that the host sends a signal the lane can lock to,
+  not that the host accepts the mode: SGMII and Fiber 1G run at the same
+  line rate, and the bit stayed set in a trial against a host port left in
+  Fiber 1G, and against a port set down that keeps its signal on. The boot
+  watch falls back only when the bit is clear, so with a host that sends a
+  signal but gets no link it does not, and the way in is the safe mode
+  ("Recovery: the safe mode" below). If the link is up and the stick
+  receives nothing from the host, set the host port down and up; on that
+  router the same driver bug was the cause (`docs/SWITCH.md`, "A link with
+  no frames").
 
 **What the host reads from the module.** Which EEPROM the host reads
 depends on the board. On the boards that wire the SoC's SFP EEPROM
@@ -1544,7 +1549,7 @@ partition is there, and a missing `confd.auth` means what it means on any
 boot: nobody set a password yet.
 
 The web UI half of all this is confd's, and confd is released apart from
-this image (odi-ui). The pinned confd (v1.28.0; `login=` is read since
+this image (odi-ui). The pinned confd (v1.29.0; `login=` is read since
 v1.20.0) opens `admin` / `admin` only with `login=default`, keeps the saved
 credential with `login=stored`, and with `cause=config` and no usable
 `confd.auth` refuses every web login until a power cycle. **A confd older
@@ -1866,7 +1871,7 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 
 | control (tab) | on this image | apply |
 |---|---|---|
-| Save changes (Config) | writes the keys, reads each back, then applies LIVE ones and offers the rest | per key, above |
+| Save changes (Config) | writes the keys, reads each back, then applies LIVE ones and offers the rest. `GPON_SN`, `GPON_PLOAM_PASSWD`, `LOID` and `LOID_PASSWD` are not written first: the page runs them as a trial (`identity-trial.sh`, "The identity as a trial" above), except with no light from the OLT or in a safe-mode boot | per key, above |
 | Apply now (the save bar; the ONU identity switch) | `apply.sh omci`, after a confirmation: omcid re-registers the ONU | INTERRUPTS INTERNET |
 | Reboot (the save bar, and System > Firmware) | reboots, after a confirmation naming the slot it comes back on | REBOOT |
 | Save of a management address key (Config, Network) | `mgmt-addr.sh try KEY=VALUE...`, then a dialog counting down the 90 s with the new address to open: Keep (on the new address) runs `confirm` and stores the keys, Revert runs `revert`; no confirm reverts by itself. Not used in a safe-mode boot | LIVE (a trial) |
@@ -2324,7 +2329,7 @@ waiting on it forever (CHANGELOG.md, "Unreleased"). The pattern:
   instead (`drain_bounded()`/`kill_and_reap()`,
   odi-sfp-exporter's `src/syscall.h`) and report the failure as a metric
   (`gpon_omci_up`) rather than going silent. In the metricsd this image
-  pins (v1.13.1) every child (the `diag` batch, the `omcicli` queries,
+  pins (v1.14.0) every child (the `diag` batch, the `omcicli` queries,
   `md5sum`) has one deadline over its whole run, the reads and the wait for
   its exit, and a child still alive after its `SIGKILL` is reaped at a later
   scrape.

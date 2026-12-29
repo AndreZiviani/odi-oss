@@ -60,7 +60,7 @@ gets one line in the list above.
 - Name an ONU state by its number and its name in the GPON standard
   (G.984.3), as the [glossary](glossary.md#joining-the-line) does: O5 is
   "Operation". Where the text says what the web UI shows, use the web UI's
-  own words ("Operational").
+  own words ("The line is up").
 - Name headings after what the reader wants to do.
 - Leave out how the firmware works inside. Link the reference page
   instead.

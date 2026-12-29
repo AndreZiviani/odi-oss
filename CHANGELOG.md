@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- Releases: confd v1.29.0, metricsd v1.14.0. The Status page starts with the
+  answer and with what to set on the router, and *Watch live* reads the light
+  once a second while you clean a connector. Config > VLAN asks one question,
+  with the outer VLAN among the answers, a new ISP login is tried before it is
+  stored, and OMCI > Services draws what the stick does with each service.
+  metricsd is the same program; its alert rules have one more, for an ONU that
+  keeps losing the line. The asset hashes in src/release-sha256.txt are the
+  release SHA256SUMS; source.tar.gz is the GitHub tag archive.
+
+- Docs: the guides and `docs/SETTINGS.md` follow the current web UI: the new
+  Status page and *Watch live*, the VLAN question under Config > VLAN and the
+  outer VLAN fields, the *Rarely needed* folds, the trial of a new ISP login,
+  SGMII under Host port, and the OMCI > Services page. New screenshots of the
+  Status and VLAN pages in the README.
+
 - The management VLAN (`MGMT_VLAN`) also stands aside when its VLAN is one only
   the VLAN filter of a multicast bridge port names. That VLAN was not counted
   as one the OLT uses, so its frames went to the stick and not to the host.
@@ -301,7 +316,8 @@ listed here.
   rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
   no rule changes. One user runs a line with two tags with the stick adding
   both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
-  tried with traffic. Set it with `flash set`; the web UI has no field for it.
+  tried with traffic. Set it in the web UI under Config > VLAN or with
+  `flash set`.
   Refs #520. (`docs/SETTINGS.md`)
 
 - A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
@@ -325,7 +341,7 @@ listed here.
   `hisgmii` too: set the host port down and up. On the BPI-R4 that was the
   same router driver, which sets up its SerDes again right after the link
   comes up; without that, 18 of 18 mode changes and port resets passed frames
-  (no reboot among them). The web UI does not offer the mode yet. The default
+  (no reboot among them). The web UI offers the mode too. The default
   and the other modes are unchanged. Flashing from the stock firmware with
   `LAN_SDS_MODE` 7, `fwu.sh` prints the line to add for a router port at 1G
   with auto-negotiation off or no link in Fiber 1G.

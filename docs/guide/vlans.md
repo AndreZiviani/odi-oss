@@ -57,11 +57,11 @@ tags the VLAN") and under Config > VLAN
 (["Choose who tags the VLAN"](settings.md#choose-who-tags-the-vlan) in the
 settings guide).
 
-| in the wizard | under Config > VLAN | what happens |
+| in the wizard | under Config > VLAN, "What does your router send?" | what happens |
 |---|---|---|
-| **Let the OLT decide** | VLAN config mode: 0 | The stick follows the VLAN rules the OLT sends it |
-| **The stick tags it** | VLAN config mode: 1, Manual VLAN mode: Stick tags | The stick adds the VLAN ID you type |
-| **My router tags the VLAN** | VLAN config mode: 1, Manual VLAN mode: Router tags (transparent) | The stick adds and removes nothing |
+| **Let the OLT decide** | **What the OLT set up** | The stick follows the VLAN rules the OLT sends it |
+| **The stick tags it** | **Untagged, the stick adds the VLAN** | The stick adds the VLAN ID you type |
+| **My router tags the VLAN** | **Tagged with the VLAN, the stick passes it on** | The stick adds and removes nothing |
 
 Only one device should add the tag: the stick or the router, not both.
 
@@ -198,12 +198,16 @@ flowchart TD
 ```
 
 If you need the VLAN ID and do not have it, the stick can often show it.
-Once the stick is in O5, open OMCI > Services and look at the card "VLANs
-this line allows". Under Config > VLAN, the "Service VLAN ID" field shows the
-same list as a hint ("The OLT allows VLAN ...").
+Once the stick is in O5, an *On your router* line at the top of the Status
+page says what to set on the router, when the stick can tell. The list of VLANs the OLT allows is on
+OMCI > Services: open *The setup with your provider, table by table* and
+look at the card "VLANs this line allows". Under Config > VLAN, the "Service
+VLAN ID" field of "Untagged, the stick adds the VLAN" shows the same list as a
+hint ("The OLT allows VLAN ...").
 
-A VLAN change is applied at once. The stick stays registered and the fibre
-does not drop. So you can try a choice, test, and change it again.
+A change between these three choices is applied at once. The stick stays
+registered and the fibre does not drop. So you can try a choice, test, and
+change it again. The two choices with an outer VLAN need a restart.
 
 ### Signs of a wrong choice
 
@@ -217,7 +221,7 @@ guide covers the other causes of the same symptom under
 | The router's PPPoE login gets no answer | Frames reach the OLT with no tag or with the wrong one |
 | The router asks for an address by DHCP and never gets one | The same |
 | It worked, and stopped right after a VLAN change | The new choice does not fit. Go back to the old one |
-| The Status tab says the line is provisioned but nothing crosses the fibre port | The same, or the router sends nothing |
+| The Status tab says the line is up but nothing goes out, or your router gets almost no answers | The same, or the router sends nothing |
 
 What to try, in this order:
 
@@ -227,7 +231,8 @@ What to try, in this order:
    on your line. Try "The stick tags it" with your ISP's VLAN ID, or set the
    VLAN in the router and choose "My router tags the VLAN".
 3. With "The stick tags it": check the VLAN ID against the card "VLANs this
-   line allows". A VLAN the OLT does not carry stops the service at once.
+   line allows" (OMCI > Services, in the table by table fold). A VLAN the OLT
+   does not carry stops the service at once.
 4. With "My router tags the VLAN": check that the router really sends the
    VLAN on the port the stick is in.
 
@@ -288,10 +293,12 @@ The detail is in
 
 ## Settings for unusual lines
 
-Config > VLAN has four more settings, and a fifth is set over ssh. Each one
-exists for one kind of line that the three choices above cannot serve. **Most
-people never need them.** Leave them empty or off unless your line shows the
-exact problem, and read the reference first.
+Config > VLAN has a few more settings. Each one exists for one kind of line
+that the three choices above cannot serve. The outer VLAN is two more
+choices under "What does your router send?"; the others are in the *Rarely
+needed* fold at the end of the tab. **Most people never need them.** Leave
+them empty or off unless your line shows the exact problem, and read the
+reference first.
 
 | setting in the web UI | key | the problem it solves |
 |---|---|---|
@@ -299,7 +306,7 @@ exact problem, and read the reference first.
 | 802.1X EAPOL without the service tag (experimental) | `VLAN_EAPOL_UNTAGGED` | The ISP checks the line with 802.1X on untagged frames while the internet is on a VLAN. The login frames then pass untagged and everything else still gets the tag |
 | Multicast VID of a GEM the OLT never bridges (experimental) | `OMCI_MCAST_VID` | The OLT sends the TV stream on a channel that it never connected to the rest, so the stick drops it. You give the VLAN ID of the stream and the stick passes that VLAN to the router, tagged, downstream only |
 | S-VLAN TPID 0x8100 (experimental) | `SVLAN_TPID_8100` | The line stacks two VLAN tags of the same kind, an outer one from the network operator and an inner one from your ISP. Do not set it on any other line: it stops all downstream traffic there. It needs a reboot. One user runs it, together with the next setting |
-| (no field yet: `flash set` over ssh) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too, and carries only that one service. One user runs it with the stick adding both tags; adding only the outer one has not been tried on a real line. The commands are [below](#two-tags-and-the-olt-adds-neither) |
+| Outer VLAN ID (experimental) | `VLAN_MANU_OUTER_VID` | The line stacks the same two tags, but the OLT sends no rule that adds the outer one, so today your router has to. You give the outer VLAN ID and the stick adds and removes it. It needs `SVLAN_TPID_8100` too (the web UI turns it on with the choice), and carries only that one service. One user runs it with the stick adding both tags; adding only the outer one has not been tried on a real line. The steps are [below](#two-tags-and-the-olt-adds-neither) |
 
 Where to read more:
 
@@ -332,8 +339,13 @@ Before you start:
   give its port to the stick an untagged address too, or you lock yourself
   out.
 
-On the stick, over ssh, with your own numbers. If **the router sends VLAN 100**
-and the stick adds 1001:
+**In the web UI**, under Config > VLAN, pick "Tagged, and the stick adds an
+outer VLAN" (your router sends VLAN 100) or "Untagged, the stick adds both
+VLANs" (your router sends none). Type your numbers, save, and restart the
+stick. The page turns `SVLAN_TPID_8100` on for you.
+
+**Over ssh** it is the same, with your own numbers. If **the router sends VLAN
+100** and the stick adds 1001:
 
     /etc/scripts/flash set VLAN_CFG_TYPE 1
     /etc/scripts/flash set VLAN_MANU_MODE 0
@@ -355,7 +367,8 @@ If **the router sends no tag** and the stick adds both:
 Then change the router to match. Once the stick is in O5, `omcli vlan` prints a
 line that starts with `outer tag`: `applied`, or `not applied` and the reason.
 
-To go back to a router that adds both tags:
+To go back to a router that adds both tags, pick "Tagged with the VLAN, the
+stick passes it on", save, and restart the stick. Over ssh:
 
     /etc/scripts/flash set VLAN_MANU_OUTER_VID ''
     /etc/scripts/flash set SVLAN_TPID_8100 ''
@@ -401,16 +414,17 @@ To go back to a router that adds both tags:
 
 ## Where to see what the stick did
 
-- **OMCI > Services** in the web UI. The card "VLAN rules omcid installed"
-  lists the rules now in place, one row per service, with the VLAN on the
-  router side and the VLAN on the fibre side. "None" in a VLAN column means
-  no tag. The state "live" means the rule is installed, not that traffic
-  passes. The card "VLANs this line allows" lists the VLAN IDs in the OLT's
+- **OMCI > Services** in the web UI. The card "What the stick does with each
+  service" shows each service from the fibre to the router. The fold "Every rule omcid installed" under it
+  lists the rules one by one. A rule that is installed does not prove that
+  traffic passes. The card "VLANs this line allows", in the fold *The setup
+  with your provider, table by table*, lists the VLAN IDs in the OLT's
   filters.
+- **Config > VLAN** says under the choices whether yours is in force.
 - **`omcli vlan`** over ssh. Its `handling` line says which of the three
   ways is in force: `stick tags`, `OLT rules` or `transparent`. It also lists
   any override. `omcli services` prints the installed rules, the same ones as
-  the card. See
+  the page. See
   [`omcli`](../TOOLS.md#omcli-and-omcicli----the-omcid-client) and
   ["Installed VLAN rules"](../TOOLS.md#installed-vlan-rules) in TOOLS.md.
 - **The log** `/var/log/omcid.log` on the stick. This is where the

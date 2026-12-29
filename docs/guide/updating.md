@@ -251,11 +251,11 @@ flowchart TD
     reboot --> again
 ```
 
-**Check it.** Open the Status tab. The state should be O5 (Operation; the
-web UI says "Operational"), the link check should pass all five stages,
-and your router should be online. Also check whatever you updated for.
-["Check that it works"](getting-started.md#7-check-that-it-works) in the
-getting started guide explains the Status page.
+**Check it.** Open the Status tab. The state should be O5 (Operation), the
+headline should say "The line is up", the link check should pass all five
+stages, and your router should be online. Also check whatever you updated
+for. ["Check that it works"](getting-started.md#7-check-that-it-works) in
+the getting started guide explains the Status page.
 
 **It works: commit.** Press **Commit to this image** in the Trial boot
 bar (the same is **Commit to partition N** under System > Firmware). By

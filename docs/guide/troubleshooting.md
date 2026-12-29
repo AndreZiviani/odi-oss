@@ -27,9 +27,9 @@ Some words used on this page (the [glossary](glossary.md) has more):
 
 1. **Do not reboot or pull the stick yet.** Most logs are kept in memory
    and a reboot empties them. A power cycle loses even more.
-2. **Open the Status tab.** Under **Registration** it shows the state (O1
-   to O5) and, below it, the **link check**: five stages and one sentence
-   that says where the line stops.
+2. **Open the Status tab.** At the top is a headline and a sentence that
+   say where the line stops and what to do. Under **Registration** it shows
+   the state (O1 to O5) and, below it, the **link check** in five stages.
 3. **If you are going to ask for help, take the diagnostics bundle now**,
    while the problem is there: System > Logs & tools > **Download
    diagnostics**. See [Asking for help](#asking-for-help).
@@ -44,8 +44,7 @@ The five stages of the link check:
 | Services set up | the OLT has set up at least one service | [O5 but no internet](#o5-but-no-internet) |
 | Traffic | data crosses the fibre port | [O5 but no internet](#o5-but-no-internet) |
 
-When all five pass, the page says "Operational. The line is registered,
-provisioned and carrying traffic."
+When all five pass, the headline says "The line is up".
 
 The diagram below shows the same path as the table: follow it from the top
 to find the part of this page to read.
@@ -67,9 +66,9 @@ flowchart TD
 
 The link check waits before it calls a stage failed: about a minute while
 the stick is not yet in O5, and about two minutes in O5 for the OMCI and
-services stages. Until then it says "Registering with the OLT…", "Operational.
-Waiting for the OLT to provision over OMCI…" or "Operational. Waiting for the
-OLT to set up the services…". Give it that time after a start or a change.
+services stages. Until then the headline says "Connecting to your provider" or
+"Connected, the set-up is not done yet". Give it that time after a start or a
+change.
 
 ## The states, O1 to O7
 
@@ -84,7 +83,7 @@ them differently.
 | O2 | Standby | Standby | the stick receives the OLT and waits for it |
 | O3 | Serial number | Serial number | the OLT is asking for serial numbers |
 | O4 | Ranging | Ranging | the OLT knows the stick and measures the distance to it |
-| O5 | Operation | Operational, and "In service" in the drawing at the top of the Status tab | registered |
+| O5 | Operation | "In service" in the drawing of the stick on the Status tab | registered |
 | O6 | POPUP | Intermittent | the light was lost a moment ago |
 | O7 | Emergency stop | Emergency stop | the OLT disabled this stick; its laser is off |
 
@@ -126,10 +125,11 @@ in TOOLS.md.
 
 ## No light on the fibre
 
-**What you see.** The link check stops at **Light** and says "No usable
-light on the fibre (loss of signal or framing)". The stick falls back to
-O1. With no light at all the Receive meter says "No reading". A red note on
-the Status tab starts with "Loss of signal".
+**What you see.** The headline says "No usable light on the fibre" and the
+link check stops at **Light**. The stick falls back to
+O1. With no light at all the Receive meter says "No reading". A red note under
+**Registration** says that many routers switch the port off while there is no
+light.
 
 **What it means.** The stick does not receive the OLT. Without light it
 cannot register, and no setting changes that.
@@ -150,6 +150,9 @@ cannot register, and no setting changes that.
 - Look at the Receive meter when the light is back. It says "In window",
   "Near the edge" or "Out of window". A weak signal near the edge can also
   cause drops.
+- While you clean or move a connector, press **Watch live** on the Receive
+  meter. It reads the level once a second and draws it, so you see at once
+  whether it got better.
 
 **How an outage looks.** The line worked for hours or days (the "Line up"
 row showed a long time), and then the Status tab shows loss of signal with
@@ -185,13 +188,14 @@ it. The OLT accepts a stick by its **serial number**, and on some lines
 also by a **PLOAM password**. Both are under Config > Line
 (["Join the line"](settings.md#join-the-line) in the settings guide).
 
-The link check tells the cases apart. Read its sentence first.
+The Status page tells the cases apart. Read the sentence under the headline
+first.
 
 | what you see | what it usually means | what to do |
 |---|---|---|
 | Stays in O2 or O3. The link check says the OLT "most likely does not know this serial number" | The serial number is not the one the ISP registered for your line. Or the fibre belongs to another ISP | Check "ONU serial number" under Config > Line against the label of the ISP's box. Then ask the ISP |
-| Reaches O4 or O5 and falls back at once, after a fraction of a second, again and again. The link check says the OLT "ranges this stick and then drops it again" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
-| Stays in O5 for some seconds, then falls back, again and again. The link check says the same | The OLT does not accept what the stick says it is. On two reported lines it dropped the stick after 3 to 17 seconds: one over the vendor id, one over the software version | Copy the values of the ISP's ONT under [Config > ONU identity](settings.md#tell-the-olt-what-the-stick-is), and turn the identity switch on |
+| Reaches O4 or O5 and falls back at once, after a fraction of a second, again and again. The page says the OLT "ranges this stick and drops it again in less than a second" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Stays in O5 for some seconds, then falls back, again and again. The page says the OLT "registers this stick and drops it again after about" so many seconds | The OLT does not accept what the stick says it is. On two reported lines it dropped the stick after 3 to 17 seconds: one over the vendor id, one over the software version | Copy the values of the ISP's ONT under [Config > ONU identity](settings.md#tell-the-olt-what-the-stick-is), and turn the identity switch on |
 | Stays in O4 | Rare, and usually not a setting | Take the diagnostics bundle and open an issue |
 | O7. The link check says "The OLT disabled this ONU" | The ISP's equipment switched the stick off. It is the ISP's decision, not a setting | Ask the ISP. The stick's laser stays off until the OLT enables it again |
 
@@ -202,7 +206,8 @@ Things to know:
   number.
 - **A change of the serial number or the password makes the stick register
   again.** The internet drops for that time: some seconds, then as long as
-  the OLT takes.
+  the OLT takes. When you save one under Config > Line, the page offers to
+  **Try it**: a login that does not bring the line up goes back by itself.
 - **The stick stops trying after two refused changes.** Some ISPs block a
   line after a few wrong attempts. So when the OLT refuses two changes of
   the line identity in a row, the stick holds the next change back and
@@ -235,31 +240,34 @@ values) and the stick still does not reach O5.
 **What it means.** The stick is registered, but registering is only the
 first half. After O5 the OLT must configure the stick over OMCI, and then
 your router must log in to the ISP through it. Find out which half fails:
-look at the last three stages of the link check.
+look at the headline and at the last three stages of the link check.
 
-| the link check says | what it usually means | what to do |
+| the Status page says | what it usually means | what to do |
 |---|---|---|
 | "Registered, but the OLT has not provisioned anything over OMCI" | The OLT does not configure the stick. Some OLTs do that only for a device that reports the identity they expect | Fill in the values of the ISP's box under Config > ONU identity, and turn on the switch at the top of that page so the stick reports them. See ["Tell the OLT what the stick is"](settings.md#tell-the-olt-what-the-stick-is) in the settings guide and ["The OLT identity keys"](../SETTINGS.md#the-olt-identity-keys-and-their-switch) |
 | "MIB reset loop" | The OLT configures the stick, throws the result away and starts again. It usually does not accept something it reads from the stick | The same: check Config > ONU identity. Then take the diagnostics bundle and open an issue |
 | "The OLT has not set up any service (no GEM port)" | The OLT knows the stick but has no service for it (a [GEM port](glossary.md#carrying-the-traffic) is the channel the OLT creates for one service). The order may not be active yet on the ISP's side | Ask the ISP whether the service is active on your line |
-| "Provisioned, but nothing crosses the fibre port" | The VLAN choice does not fit, or the router sends nothing | See the VLAN checks below |
-| "Operational. The line is registered, provisioned and carrying traffic", and still no internet | Traffic passes, but the router's login to the ISP fails | See the router checks below |
+| "The line is up, but nothing can go out", "... nothing goes out now" or "... your router gets almost no answers" | The VLAN choice does not fit, or the router sends nothing | See the VLAN checks below |
+| "The line is up", and still no internet | Traffic passes, but the router's login to the ISP fails | See the router checks below |
 
 **VLAN checks.** A wrong VLAN is hard to see on the stick. It stays in O5
 and everything looks healthy. The [VLAN guide](vlans.md) explains the three
 choices; ["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice)
 there has the same checks with more detail.
 
-1. Open OMCI > Services and read the card **VLANs this line allows**. It
-   lists the VLAN IDs the OLT accepts. Traffic with another VLAN is
-   discarded, although the stick stays in O5.
-2. Open Config > VLAN and read which of the three choices is set:
+1. Read the *On your router* line at the top of the Status page, if there is
+   one. Then open OMCI > Services, open *The setup with your provider, table
+   by table* and read the card **VLANs this line allows**. It lists the VLAN
+   IDs the OLT accepts. Traffic with another VLAN is discarded, although the
+   stick stays in O5.
+2. Open Config > VLAN and read which answer to "What does your router
+   send?" is picked:
 
-   | "VLAN config mode" | "Manual VLAN mode" | the choice, as the Setup wizard names it |
-   |---|---|---|
-   | 0 | not used | Let the OLT decide |
-   | 1 | Stick tags | The stick tags it |
-   | 1 | Router tags (transparent) | My router tags the VLAN |
+   | under Config > VLAN | the choice, as the Setup wizard names it |
+   |---|---|
+   | What the OLT set up | Let the OLT decide |
+   | Untagged, the stick adds the VLAN | The stick tags it |
+   | Tagged with the VLAN, the stick passes it on | My router tags the VLAN |
 
 3. Only one device should add the tag: the stick or the router, not both.
 4. With "Let the OLT decide", if nothing passes, the OLT's rules may add no
@@ -267,8 +275,8 @@ there has the same checks with more detail.
    card, or set that VLAN in the router and choose "My router tags the
    VLAN".
 
-A VLAN change is applied at once and the stick stays in O5, so you can
-try, test and change back. The full rules are in
+A change between these three choices is applied at once and the stick stays in
+O5, so you can try, test and change back. The full rules are in
 ["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)
 in SETTINGS.md.
 
@@ -398,10 +406,11 @@ runs at 2.5 Gb/s.
 takes the data upstream. The stick has to do something with the excess. By
 default it throws it away, and the lost packets slow the upload down.
 
-**What to do.** The setting **PAUSE toward the router (experimental)**,
-under Config > Network, lets the stick tell the router to wait instead
-(Ethernet "flow control", key `HOST_PAUSE`). It is off by default. It takes
-effect at once, with no reboot and no interruption.
+**What to do.** The setting **PAUSE toward the router (experimental)**, in
+the *Rarely needed* fold of Config > Network (above the Host port block),
+lets the stick tell the router to wait instead (Ethernet "flow control", key
+`HOST_PAUSE`). It is off by default. It takes effect at once, with no reboot
+and no interruption.
 
 Turn it on only when both are true:
 
@@ -506,7 +515,7 @@ What to know about it:
   and auto-negotiation), and the OLT lock of the Ethernet port if it was
   on. So the stick stays reachable after the next reboot. Set them again
   if you need them. Your other settings are kept, and so is a link mode
-  of `sgmii`, which only the command line can set: the next start runs it
+  of SGMII (`sgmii`): the next start runs it
   again ([how to leave it](../SETTINGS.md#recovery-the-safe-mode)).
 - **Use the plain address.** Static routes and the management VLAN are not
   used during the safe mode. Reach the stick on its normal, untagged
@@ -654,8 +663,10 @@ the web UI.
 
 1. **Take the diagnostics bundle while the problem is there**, before any
    reboot or power cycle: System > Logs & tools > **Download diagnostics**.
-   When the link check finds a fault, it offers the same download under its
-   sentence.
+   When the Status page shows a fault, it links to that page.
+   After the download, the page offers a link that opens a bug report on
+   GitHub with the versions and the state filled in; you attach the file
+   yourself.
 2. **Look the file over before you post it.** Passwords are removed, and
    the serial number, the MAC addresses, the LOID and SSH key fingerprints
    are masked. IP addresses, VLAN IDs, the ONU-ID, the Alloc-IDs, traffic
