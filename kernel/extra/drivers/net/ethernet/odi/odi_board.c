@@ -99,17 +99,19 @@ static int odi_board_select_page(uint8_t want, uint8_t cur)
 	return rc;
 }
 
-/* Put the page select back, when it is not there already. A failure is
- * logged, also when the part does not even say which page it has: the host
- * reads A2h 128-255 through the same byte, and would see another page there.
+/* Put the page select back, when it is not there already. A part that does
+ * not say which page it has is taken to be on page 2, and written. A failure
+ * is logged: the host reads A2h 128-255 through the same byte, and would see
+ * another page there.
  */
 static void odi_board_restore_page(int rest)
 {
 	uint8_t cur;
-	int rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1);
+	int rc;
 
-	if (!rc)
-		rc = odi_board_select_page((uint8_t)rest, cur);
+	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1))
+		cur = ODI_BOARD_LDD_ID_PAGE;
+	rc = odi_board_select_page((uint8_t)rest, cur);
 	if (rc)
 		ODI_BOARD_LOG("laser: A2h page select not confirmed back at %d (error %d); a host may read wrong A2h bytes 128-255\n",
 			      rest, rc);

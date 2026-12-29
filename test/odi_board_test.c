@@ -220,10 +220,10 @@ static void test_optics_page_select(void)
 	optics_setup(0x6a, 0U);
 	fake_stall_after_write = 1000;
 	CHECK(odi_board_optics() == 0 && odi_board_laser(NULL) == -ENODEV, "a part that never answers: refused");
-	CHECK(fake_stall_reads == 23, "a part that never answers: the wait is bounded (20 reads, then one per retry and one to put the page back)");
+	CHECK(fake_stall_reads == 43, "a part that never answers: the wait is bounded (20 reads, one per retry, then 1 + 20 to put the page back)");
 	odi_board_laser_get(&l);
 	CHECK(!l.laser_on && l.ldd_id == -1, "a part that never answers: laser off");
-	CHECK(fake_a2_page == 2U && page_logs == 1, "a part that never answers: page 2 may be left, logged");
+	CHECK(fake_a2_page == 0U && page_logs == 1, "a part that never answers: page 0 written all the same, logged as not confirmed");
 }
 
 /* The first reads of the id fail and the part answers on a later try. */
