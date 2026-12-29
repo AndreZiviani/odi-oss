@@ -2333,7 +2333,7 @@ static struct ev_out ev_outs[EV_OUT_MAX];
  * outermost tag is (vid, pri), or which has none (vid < 0 and tags 0)
  * through. No filter, an empty list, or a code that bridges everything:
  * everything. */
-static int ev_admits(uint16_t bp, int tags, int vid, int pri)
+int ev_admits(uint16_t bp, int tags, int vid, int pri)
 {
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
