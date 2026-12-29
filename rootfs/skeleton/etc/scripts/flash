@@ -239,6 +239,9 @@ all)
 		"</"*) sed '$d' "$f"; odi_xml; printf '%s\n' "$last" ;;
 		*)     cat "$f"; odi_xml ;;
 		esac
+		# The stock keys are printed all the same, so the config page
+		# opens; the status tells a backup that keys are missing.
+		odi_readable || exit 1
 	else
 		cat "$f"
 	fi

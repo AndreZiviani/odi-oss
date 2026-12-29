@@ -147,7 +147,10 @@ t "an odi key never set reads empty, before odi.conf exists" "NTP_SERVER=" "$(sh
 mkdir "$ODI_CONF"
 t "an odi.conf that cannot be read is a failed read, not an unset key" "1 flash: cannot read $ODI_CONF" \
   "$(out=$(sh $F get DNS_SERVERS 2>&1); echo "$? $out")"
+t "flash all cs then prints the stock keys, and fails" "1 5" \
+  "$(out=$(sh $F all cs 2>/dev/null); echo "$? $(echo "$out" | wc -l | tr -d ' ')")"
 rmdir "$ODI_CONF"
+t "flash all cs with no odi.conf succeeds" "0" "$(sh $F all cs > /dev/null 2>&1; echo $?)"
 t "a name that is no key at all still fails" "GET fail." "$(sh $F get NO_SUCH_KEY 2>&1)"
 sh $F get NO_SUCH_KEY >/dev/null 2>&1; rc=$?
 t "and exits 1"                             "1" "$rc"

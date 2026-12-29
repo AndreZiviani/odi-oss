@@ -1685,7 +1685,8 @@ values carrying a quote, `<` or `&`, and installs the file by rename (the new co
 beside the target, compared with the source, then renamed over it) so a power
 cut leaves the old one whole. It changes the file and nothing else: whatever reads the key reads
 it at its own time, or when `apply.sh` makes it. confd writes every setting
-through it. `default cs` sets every key the image defaults file names to its
+through it. When `odi.conf` cannot be read, `get` of an odi-only key and `all cs`
+say so and exit 1; `all cs` prints the stock keys all the same. `default cs` sets every key the image defaults file names to its
 default (adding one that is in neither file) and leaves every other key, and
 the HS file, alone; `docs/SETTINGS.md` has what that resets.
 
