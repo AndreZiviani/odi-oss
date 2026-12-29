@@ -263,6 +263,19 @@ static void test_join_rules(void)
 	}
 	ok(joined(&db, IGMP_V2_REPORT, 0, g, 1000 + 299) && db.grant_since[0] == 1000,
 	   "G13: the OLT lengthening a row moves its end, not its start");
+	/* A grant written while a preview runs: the preview does not end it. */
+	policy_from(&db, "snooping=1\nallow=239.9.0.0-239.9.255.255 p=30,60,1,0\n");
+	joined(&db, IGMP_V2_REPORT, 0, g, 100);
+	{
+		static struct igmp_policy np;
+		const char *t = "snooping=1\nallow=239.9.0.0-239.9.255.255 p=30,60,1,0\ngrant=239.9.0.1 a=0 u=0\n";
+
+		igmp_policy_parse(t, slen(t), &np);
+		igmp_db_set_policy(&db, &np, ch, IGMP_MAX_GROUPS);
+	}
+	n = igmp_db_tick(&db, 130, ch, 8);
+	ok(n == 0 && igmp_db_count(&db) == 1,
+	   "G13: a group granted during its preview is not cut at the preview end");
 }
 
 /* What an entry keeps across a rewrite of the policy. */

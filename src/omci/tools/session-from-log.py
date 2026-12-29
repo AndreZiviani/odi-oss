@@ -26,7 +26,9 @@ Scrubbing, so a rebuilt session can be committed:
     the conversion, so a new identity field is looked at, not committed;
     --accept tTCI keeps the one message with that tci once it has been looked
     at and holds no identity (a DSCP map, whose bytes can read as text), and
-    says so in a comment line ahead of the frames.
+    says so in a comment line ahead of the frames. An OLT reuses its TCIs: a
+    tci that names different messages in the log is refused, here and in
+    --fill, since the rule was written for one of them.
 
 Restoring what the log cut off. Where an attribute the session needs lies
 past the logged bytes and its value is known from elsewhere (a MIB readback
@@ -67,6 +69,15 @@ def ascii_run(b, n=3):
         if run >= n:
             return True
     return False
+
+
+def one_message(msgs, tci, what):
+    """A rule by tci was written for one message; repeats of it are fine."""
+    found = {(c['cls'], c['inst'], c['mt'], c['body'])
+             for c in msgs if c['tci'] == tci}
+    if len(found) > 1:
+        raise SystemExit('%s: t%d names different messages in this log' % (what, tci))
+    return bool(found)
 
 
 def frames(lines, fills=(), accept=()):
@@ -110,7 +121,7 @@ def frames(lines, fills=(), accept=()):
     for rule, n in apply_fills(msgs, fills).items():
         yield '# restored: %s (%d message%s)' % (rule, n, '' if n == 1 else 's')
     for tci in accept:
-        if not any(c['tci'] == tci for c in msgs):
+        if not one_message(msgs, tci, 'accept'):
             raise SystemExit('accept t%d matched no message' % tci)
         yield '# accepted: t%d (printable bytes looked at, no identity)' % tci
     for c in msgs:
@@ -141,6 +152,9 @@ def parse_fill(rule):
 
 def apply_fills(msgs, fills):
     used = {}
+    for key, _, _, rule in fills:
+        if key[0] == 'tci':
+            one_message(msgs, key[1], 'fill rule ' + rule)
     for c in msgs:
         for key, off, val, rule in fills:
             hit = (key == ('tci', c['tci']) if key[0] == 'tci'

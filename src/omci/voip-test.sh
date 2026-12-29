@@ -648,6 +648,39 @@ check "voip --secrets-list: not the TR-069 login" \
       "$(grep -c -e acs- -e Acs- "$v" || true)" "0"
 $Q cli/build/omcli voip --nonsense > "$v" 2>&1
 check "voip: an unknown argument is refused" "$(has "$v" 'unknown argument --nonsense')" "1"
+
+# A SIP user part may hold / and ? as they are: the login is still cut. In a
+# URL with :// they end the server part, and an @ after them is no login.
+# url <n> <tci> <url>: the outbound proxy large string, then the view and list.
+url() {
+	_h=$(hexof "$1")
+	send "$log" "${2}0" 48 009d 0004 "c00002$(part "$_h" 1)"
+	send "$log" "${2}1" 48 009d 0004 "2000$(part "$_h" 2)"
+	$Q cli/build/omcli voip > "$v" 2>&1
+	$Q cli/build/omcli voip --secrets-list > "$v.list" 2>&1
+}
+url 'sip:us/er1?x:Url-Pw-9@proxy2.example.net:5070' 012
+check "voip: a login with / and ? in the user is stripped" \
+      "$(has "$v" '    outbound proxy sip:proxy2.example.net:5070')$(grep -c -e 'us/er1' -e Url-Pw-9 "$v" || true)" "10"
+check "voip --secrets-list: and both halves of it are listed" \
+      "$(has "$v.list" 'us/er1?x')$(has "$v.list" Url-Pw-9)" "11"
+url 'http://proxy2.example.net/p?mail=a@example.net' 013
+check "voip: an @ in the path of a :// URL is not a login" \
+      "$(has "$v" '    outbound proxy http://proxy2.example.net/p?mail=a@example.net')" "1"
+# A password with an unescaped @, or with a / in a :// URL, is no URL by the
+# RFC, and is cut whole all the same: no piece of it stays.
+url 'sip:user1:Url@Pw/9@proxy2.example.net:5070' 015
+check "voip: a password with an @ in it is stripped whole" \
+      "$(has "$v" '    outbound proxy sip:proxy2.example.net:5070')$(grep -c -e 'Pw/9' "$v" || true)" "10"
+check "voip --secrets-list: and listed whole" "$(has "$v.list" 'Url@Pw/9')" "1"
+url 'sip://user1:Url-Pw/9@proxy2.example.net:5070' 016
+check "voip: a password with a / in it, in a :// URL, is stripped" \
+      "$(has "$v" '    outbound proxy sip://proxy2.example.net:5070')$(grep -c -e Url-Pw "$v" || true)" "10"
+check "voip --secrets-list: and listed whole too" "$(has "$v.list" 'Url-Pw/9')" "1"
+url 'sip:[2001:db8::1]:5060;transport=udp' 017
+check "voip: an IPv6 host and no login: nothing is cut" \
+      "$(has "$v" '    outbound proxy sip:[2001:db8::1]:5060;transport=udp')" "1"
+url "$OUTB" 014
 check "the voip view leaves the password out of the log" "$(leaks "$log" "$ACSPW" "$ACSPWX")" "0"
 
 # ------------------------------------------- the diagnostics bundle

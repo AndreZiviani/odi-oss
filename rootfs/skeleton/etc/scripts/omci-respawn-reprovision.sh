@@ -65,7 +65,7 @@ fi
 
 # No serial in the store: the boot never activated the ONU (pon_step_gponact,
 # rcs-lib.sh), and a respawn must not either.
-if [ -z "$(store_sn)" ]; then
+if [ -z "$(run_sn)" ]; then
 	crumb_warn "omci respawn: no GPON_SN in the store, the ONU stays deactivated"
 	exit 0
 fi

@@ -29,7 +29,9 @@ static DEFINE_SPINLOCK(odi_board_gpio_lock);
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef ODI_BOARD_LOG
 #define ODI_BOARD_LOG(fmt, ...) printf("odi_board: " fmt, ##__VA_ARGS__)
+#endif
 #define ODI_BOARD_SLEEP_MS(ms)	((void)(ms))
 #define ODI_BOARD_GPIO_LOCK(f)		((void)(f))
 #define ODI_BOARD_GPIO_UNLOCK(f)	((void)(f))
@@ -97,17 +99,33 @@ static int odi_board_select_page(uint8_t want, uint8_t cur)
 	return rc;
 }
 
+/* Put the page select back, when it is not there already. A part that does
+ * not say which page it has is taken to be on page 2, and written. A failure
+ * is logged: the host reads A2h 128-255 through the same byte, and would see
+ * another page there.
+ */
+static void odi_board_restore_page(int rest)
+{
+	uint8_t cur;
+	int rc;
+
+	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1))
+		cur = ODI_BOARD_LDD_ID_PAGE;
+	rc = odi_board_select_page((uint8_t)rest, cur);
+	if (rc)
+		ODI_BOARD_LOG("laser: A2h page select not confirmed back at %d (error %d); a host may read wrong A2h bytes 128-255\n",
+			      rest, rc);
+}
+
 /* The id byte of the laser driver behind A2h: select page 2 (when it is
- * not already), read byte 0xa0, put the page select back. -1 when any step
- * fails. *rest is the page to put back: taken from the first attempt that
- * reads the select byte and kept for the next ones, because a failed
- * attempt can leave page 2 selected and a retry would otherwise take that
- * for the page at rest.
+ * not already), read byte 0xa0. -1 when any step fails. *rest is the page
+ * the caller puts back: taken from the first attempt that reads the select
+ * byte and kept for the next ones, because page 2 is selected by then and a
+ * retry would otherwise take that for the page at rest.
  */
 static int odi_board_ldd_id_once(int *rest)
 {
 	uint8_t page, id;
-	int rc;
 
 	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &page, 1))
 		return -1;
@@ -115,9 +133,9 @@ static int odi_board_ldd_id_once(int *rest)
 		*rest = page;
 	if (odi_board_select_page(ODI_BOARD_LDD_ID_PAGE, page))
 		return -1;
-	rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_ID_OFF, &id, 1);
-	(void)odi_board_select_page((uint8_t)*rest, ODI_BOARD_LDD_ID_PAGE);
-	return rc ? -1 : (int)id;
+	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_ID_OFF, &id, 1))
+		return -1;
+	return id;
 }
 
 /* The module can stop acknowledging for a while (around an EEPROM copy, or
@@ -138,18 +156,14 @@ static int odi_board_ldd_id(void)
 			ODI_BOARD_SLEEP_MS(ODI_BOARD_LDD_WAIT_MS);
 		id = odi_board_ldd_id_once(&rest);
 		if (id >= 0)
-			return id;
+			break;
 		ODI_BOARD_LOG("laser: laser driver id read failed (try %d of %d)\n",
 			      i + 1, ODI_BOARD_LDD_TRIES);
 	}
-	/* Gave up: leave the page select where it was found. */
-	if (rest >= 0) {
-		uint8_t cur;
-
-		if (!odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1))
-			(void)odi_board_select_page((uint8_t)rest, cur);
-	}
-	return -1;
+	/* With an id or without: leave the page select where it was found. */
+	if (rest >= 0)
+		odi_board_restore_page(rest);
+	return id;
 }
 
 /* Set and cleared by the host-side SFP EEPROM under its own lock, read here

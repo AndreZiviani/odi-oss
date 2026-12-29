@@ -290,7 +290,8 @@ steps, running concurrently with the respawn entries just started.
     `laser` (`odi_board.c`) needs the I2C controller, which answers only
     after `i2c` and `i2cen` (before them a read returns 0 with no error).
     It reads the laser driver chip's id (A2h page 2, byte 0xa0, putting
-    the page select back) and switches the laser on only for the Semtech
+    the page select back, with a log line when that fails: the host may
+    then read wrong bytes in A2h 128-255) and switches the laser on only for the Semtech
     GN25L95 (0x6a) this image is validated with: SoC GPIO 13, the
     TX-disable input of the module, as an output driven low, the level
     set before the direction. As an input, its reset default, the laser
@@ -374,8 +375,9 @@ and killing or starting one from this script would just trigger another
 respawn -- and another run of this script. It only drives `/proc/odi_init`:
 write `gpondeact`, wait (bounded) for the omcid that is now running to
 register with `/proc/odi_omci` (redirect type 1), re-apply the serial
-number and the PLOAM password from the config store, hold three seconds,
-then `gponact` --
+number and the PLOAM password from the config store (the values of an
+identity trial while its RAM file is there, as `omcid` reads them:
+`docs/TOOLS.md`, "`identity-trial.sh`"), hold three seconds, then `gponact` --
 `rcs-lib.sh`'s `omci_reactivate`. `apply.sh omci` no longer calls it: it
 used to stop omcid and start its own beside init's respawn entry, and each
 respawn then found that omcid still running, exited 1 and ran this script's

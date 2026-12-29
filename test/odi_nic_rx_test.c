@@ -87,7 +87,8 @@ static _Bool odi_nic_debug;
 static unsigned int odi_rx_log_count;
 #define DRV_NAME "odi_nic"
 #define DMA_FROM_DEVICE 0
-#define pr_info(...) ((void)0)
+static char info[256];	/* the last pr_info() line */
+#define pr_info(...) ((void)snprintf(info, sizeof(info), __VA_ARGS__))
 #define pr_warn_once(...) ((void)0)
 #define dev_alloc_skb(n) calloc(1, sizeof(struct sk_buff))
 #define dev_kfree_skb(s) free(s)
@@ -153,7 +154,6 @@ static int open_count, odi_irq_log_count;
 #include "odi_ndo_open.inc"
 #include "odi_nic_report.inc"
 
-/* Every counter at its own offset, the values apart so a swap shows. */
 static void set_regs(u16 base)
 {
 	unsigned int i;
@@ -175,21 +175,28 @@ static void test_counters(void)
 	set_regs(0xfff0);
 	for (i = 0; i < ODI_NIC_MIB_NUM; i++)
 		odi.mib_last[i] = regs[odi_nic_mib_off[i]];
-	/* 0x20 more on each, across the 16-bit wrap. */
-	set_regs(0x0010);
+	/* Across the 16-bit wrap, each register by its offset and with an
+	 * amount of its own, so a swap shows. */
+	regs[0x14] += 0x21;	/* transmit errors */
+	regs[0x16] += 0x22;	/* receive errors */
+	regs[0x18] += 0x23;	/* missed, FIFO full */
+	regs[0x1A] += 0x24;	/* frame alignment */
+	regs[0x26] += 0x25;	/* transmit aborts */
+	regs[0x28] += 0x26;	/* transmit underruns */
+	regs[ODI_NIC_RX_NO_DESC_CNT] += 0x27;
 
 	odi_ndo_get_stats64(&eth0, &s);
 	CHECK(s.rx_errors == 100, "hardware down: the counters are not read");
 
 	odi.tx_up = 1;
 	odi_ndo_get_stats64(&eth0, &s);
-	CHECK(s.tx_errors == 0x20 && s.rx_errors == 100 + 0x20 && s.rx_fifo_errors == 0x20 &&
-	      s.rx_frame_errors == 0x20 && s.tx_aborted_errors == 0x20 && s.tx_fifo_errors == 0x20 &&
-	      s.rx_missed_errors == 0x20, "each counter in its statistic, summed across the wrap");
+	CHECK(s.tx_errors == 0x21 && s.rx_errors == 100 + 0x22 && s.rx_fifo_errors == 0x23 &&
+	      s.rx_frame_errors == 0x24 && s.tx_aborted_errors == 0x25 && s.tx_fifo_errors == 0x26 &&
+	      s.rx_missed_errors == 0x27, "each counter in its statistic, summed across the wrap");
 	regs[0x16] += 3;
 	regs[0x18] += 5;
 	odi_ndo_get_stats64(&eth0, &s);
-	CHECK(s.rx_errors == 100 + 0x23 && s.rx_fifo_errors == 0x25 && s.tx_errors == 0x20,
+	CHECK(s.rx_errors == 100 + 0x25 && s.rx_fifo_errors == 0x28 && s.tx_errors == 0x21,
 	      "a second read adds only what is new");
 	odi_ndo_get_stats64(&other, &s);
 	CHECK(s.rx_errors == 0 && s.tx_errors == 0 && s.rx_missed_errors == 0,
@@ -273,6 +280,7 @@ int main(void)
 	arrive(0);
 	CHECK(odi_rx(DEPTH) == 1, "one frame taken");
 	CHECK(delivered == 1 && eth0.stats.rx_packets == 1, "a good frame reaches the stack");
+	CHECK(eth0.stats.rx_bytes == 60, "its bytes are counted without the FCS, as on the way out");
 
 	hooked = delivered = 0;
 	i = arrive(ODI_RXD_BIT24);
@@ -285,6 +293,18 @@ int main(void)
 	CHECK(eth0.stats.rx_packets == 1, "and not as a received packet");
 	CHECK(skbs[i] == held && desc[i].addr == addr, "the same buffer stays in the ring");
 	CHECK(desc[i].opts1 == ODI_RXD_HANDOFF(0), "and goes back to the hardware");
+
+	/* The debug line shows the frame from its EtherType on, none of the
+	 * two addresses before it. */
+	i = arrive(0);
+	memset(skbs[i]->data + ODI_NIC_RX_OFFSET, 0xee, 12);
+	for (addr = 0; addr < 16; addr++)
+		skbs[i]->data[ODI_NIC_RX_OFFSET + 12 + addr] = (unsigned char)(0x10 + addr);
+	odi_nic_debug = 1;
+	CHECK(odi_rx(DEPTH) == 1, "a frame with the trace on");
+	odi_nic_debug = 0;
+	CHECK(strstr(info, "bytes 12-23 10111213 14151617 18191a1b\n") != NULL,
+	      "the debug line starts after the two addresses");
 
 	for (i = 0; i < DEPTH; i++)
 		free(skbs[i]);

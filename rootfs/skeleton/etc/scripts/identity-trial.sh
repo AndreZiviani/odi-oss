@@ -49,9 +49,9 @@
 #   - the store no longer holds the identity from before the trial when the
 #     values would be stored: someone saved or restored another one
 #     meanwhile, and that is the one the owner asked for last;
-#   - omcid is restarted during the watch and does not resume: the driver is
-#     then given the stored identity (omci-respawn-reprovision.sh), so the
-#     line no longer says anything about the trial one;
+#   - omcid is restarted during the watch and does not resume: the ONU then
+#     registers again, with the trial values (omci-respawn-reprovision.sh),
+#     and that registration is not one this script judged;
 #   - someone says revert.
 #
 # After WATCH_S without any of that (or at keep), the values are written to
@@ -107,6 +107,7 @@ LOCKFILE=${LOCKFILE:-/var/run/identity-trial.lock}
 RELOAD_STATUS=${RELOAD_STATUS:-/var/run/omcid-reload}
 GPON=${GPON:-/proc/odi_gpon/status}
 RESUME_DECISION=${RESUME_DECISION:-/var/run/omcid-resume-decision}
+HELPER=${HELPER:-/etc/scripts/omci-respawn-reprovision.sh}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}
@@ -126,6 +127,7 @@ WATCH_S=${WATCH_S:-600}   # after a good result, the MIB reset loop window
 POLL_S=${POLL_S:-5}       # how often the watch looks
 UP_S=${UP_S:-60}          # at the end, a line that is down may come back
 DECISION_S=${DECISION_S:-6}  # a new omcid says whether it resumed
+HELPER_S=${HELPER_S:-45}  # the longest the respawn helper can take
 IO_S=${IO_S:-5}           # one flash or omcli call
 LOCK_S=${LOCK_S:-10}      # waiting for the lock
 
@@ -412,7 +414,15 @@ try() {
 # whether or not the line came up with it. Fails when omcid says the driver
 # kept a trial value, when three reloads did not run on the stored values
 # (failed, held, unreadable), or when none was taken within REVERT_WAIT_S.
+# The helper of an omcid just respawned is waited out first: it activates the
+# ONU at its end, and in the 3 s hold of the reload that leaves the ONU active,
+# where the driver takes no serial number.
 restore_identity() {
+	_h=0
+	while pgrep -f " $HELPER" > /dev/null 2>&1 && [ "$_h" -lt "$HELPER_S" ]; do
+		"$SLEEP" 1
+		_h=$((_h + 1))
+	done
 	reload_read
 	_seen=$rl_id _tries=0 _t=0
 	while :; do

@@ -217,10 +217,14 @@ restore() {
 	bad=0
 	if [ -n "$ROW_OLD" ]; then
 		now=$(vrow "$VID")
-		if [ -n "$now" ] && [ $(( now )) = $(( ROW_NEW )) ]; then
+		if [ -z "$now" ]; then
+			# Not read is not changed by someone else: the state is kept.
+			say "cannot read VLAN row $VID: not put back"
+			bad=1
+		elif [ $(( now )) = $(( ROW_NEW )) ]; then
 			vset "$VID" "$ROW_OLD" || bad=1
 		else
-			say "VLAN row $VID reads ${now:-nothing}, not what the row phase wrote: left as it is"
+			say "VLAN row $VID reads $now, not what the row phase wrote: left as it is"
 		fi
 	fi
 	if [ -n "$KEYS" ]; then
@@ -320,12 +324,15 @@ if [ "$ROW_TEST" != 0 ] && [ -n "$ROW" ] && [ $(( ROW & UNTAG_HOST )) != 0 ]; th
 	pings row
 	snap row
 	now=$(vrow "$VID")
-	if [ -n "$now" ] && [ $(( now )) = $(( NEW )) ]; then
+	if [ -z "$now" ]; then
+		# Still noted: the way out reads it again.
+		say "cannot read VLAN row $VID after the row phase"
+	elif [ $(( now )) = $(( NEW )) ]; then
 		vset "$VID" "$ROW" || die "putting the row back failed"
 		unnote ROW_OLD ROW_NEW
 		say "VLAN row $VID back to $ROW"
 	else
-		say "VLAN row $VID reads ${now:-nothing} after the row phase: rewritten meanwhile, left as it is"
+		say "VLAN row $VID reads $now after the row phase: rewritten meanwhile, left as it is"
 		unnote ROW_OLD ROW_NEW
 	fi
 	res "row: VLAN row $VID written $NEW for the phase; omcid driver calls meanwhile $(( $(cmd_reqs) - q0 ))"

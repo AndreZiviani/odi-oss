@@ -483,9 +483,12 @@ static void odi_wdt_deadline_timer_fn(struct timer_list *odi_timer_arg)
 	 */
 	if (actions & ODI_WDT_ACTION_FORCE_RESET) {
 		const char *client = NULL;
+		/* Not inside the call below: the order in which C evaluates
+		 * arguments is open, and client could be read before it is set.
+		 */
+		uint32_t reason = odi_wdt_reset_reason(&odi_wdt_state, actions, uptime_s, &client);
 
-		odi_ramlog_note_reason(odi_wdt_reset_reason(&odi_wdt_state, actions, uptime_s, &client),
-				       client);
+		odi_ramlog_note_reason(reason, client);
 	}
 	if (actions & ODI_WDT_ACTION_MEM_FLOOR)
 		pr_emerg(DRV_NAME ": MemAvailable %lu KB below the %u KB floor for %u consecutive checks -- resetting\n",

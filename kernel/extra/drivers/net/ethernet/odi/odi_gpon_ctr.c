@@ -192,16 +192,17 @@ void odi_gpon_ctr_reset(struct odi_gpon_ctr *c)
 
 static const char *const ctr_signal_name[ODI_GPON_SIGNALS] = { "sf", "sd" };
 
-/* bits / 10^exp. A 64-bit divide is a library call on a 32-bit kernel:
- * div_u64() there, by ten at a time.
+/* bits / 10^exp, rounded up: the fewest errors at that BER or above. A 64-bit
+ * divide is a library call on a 32-bit kernel: div_u64() there, by ten at a
+ * time (rounding up at each step gives the same as once at the end).
  */
 static uint64_t ctr_div_pow10(uint64_t bits, unsigned int exp)
 {
 	while (exp--)
 #ifdef __KERNEL__
-		bits = div_u64(bits, 10U);
+		bits = div_u64(bits + 9U, 10U);
 #else
-		bits /= 10U;
+		bits = (bits + 9U) / 10U;
 #endif
 	return bits;
 }
@@ -213,17 +214,15 @@ static void ctr_signal_evaluate(struct odi_gpon_ctr *c)
 	unsigned int k;
 
 	for (k = 0; k < ODI_GPON_SIGNALS; k++) {
-		/* BER >= 10^-x: errors >= bits / 10^x, at least one error. */
+		/* BER >= 10^-x: errors >= bits / 10^x. */
 		uint64_t set = ctr_div_pow10(bits, c->signal_exp[k]);
 		uint64_t clear = ctr_div_pow10(bits, c->signal_exp[k] + 1U);
 
-		if (!set)
-			set = 1U;
 		if (c->signal_bits >= set) {
 			if (!c->signal_on[k])
 				c->signal_events[k]++;
 			c->signal_on[k] = 1U;
-		} else if (c->signal_bits < clear || !clear) {
+		} else if (c->signal_bits < clear) {
 			c->signal_on[k] = 0U;
 		}
 	}
@@ -237,7 +236,7 @@ static void ctr_signal_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 {
 	unsigned int k;
 
-	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5) {
+	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 || c->o5_entered) {
 		/* Not measured outside O5: no alarm, and the window restarts
 		 * at the next O5. Errors counted on the way in are dropped.
 		 */
@@ -258,7 +257,7 @@ static void ctr_signal_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 static void ctr_grants_account(struct odi_gpon_ctr *c, unsigned int state, uint32_t alarms,
 			       uint32_t grants, uint32_t dt)
 {
-	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 ||
+	if (state != ODI_GPON_STATE_O5 || c->last_state != ODI_GPON_STATE_O5 || c->o5_entered ||
 	    (alarms & (ODI_GPON_DSF_ALARM_STATE_LOS_NOW | ODI_GPON_DSF_ALARM_STATE_LOF_NOW))) {
 		c->no_grant_ms = 0U;
 		return;
@@ -276,7 +275,7 @@ static void ctr_grants_account(struct odi_gpon_ctr *c, unsigned int state, uint3
 	 */
 	if (c->granted_ms < ODI_GPON_NO_GRANT_MS)
 		c->granted_ms += dt;
-	else
+	if (c->granted_ms >= ODI_GPON_NO_GRANT_MS)
 		c->no_grant_level = 0U;
 }
 
@@ -370,6 +369,7 @@ void odi_gpon_ctr_sample(struct odi_gpon_ctr *c, uint32_t now_ms, unsigned int s
 	c->superframe = sf;
 	c->us_state = odi_reg_read(ODI_GPON_USF_STATE_OFF);
 	c->last_state = state;
+	c->o5_entered = 0;
 	c->last_ms = now_ms;
 	c->samples++;
 }
@@ -407,7 +407,12 @@ void odi_gpon_ctr_note_transition(struct odi_gpon_ctr *c, unsigned int from, uns
 {
 	if (from < ODI_GPON_CTR_STATES && to < ODI_GPON_CTR_STATES)
 		c->transitions[from][to]++;
-	/* A stay in O5 left and entered again between two samples is a new one. */
+	/* A stay in O5 left and entered again between two samples is a new one:
+	 * SF, SD and their window start again at the next sample, which does not
+	 * judge what was granted on the way.
+	 */
+	if (to == ODI_GPON_STATE_O5)
+		c->o5_entered = 1;
 	c->no_grant_ms = 0U;
 	c->granted_ms = 0U;
 	c->no_grant_sim = 0;

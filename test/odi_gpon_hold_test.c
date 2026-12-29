@@ -11,6 +11,7 @@
  * gponact leave O7. The TX-disable line is a fake hook, as there.
  */
 #include <stdio.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "odi_switch_unity.h"
@@ -19,6 +20,25 @@
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_ploam.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_fsm.c"
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_gpon_hw.c"
+
+/* What the two functions of odi_gpon.c below use of the rest of it. */
+static struct odi_gpon_fsm odi_gpon_fsm_inst;
+static bool odi_gpon_line_watch, odi_gpon_booted;
+static uint64_t odi_gpon_state_since;
+#define EPERM			1
+#define EBUSY			16
+#define EINVAL			22
+#define __ratelimit(rs)		0
+#define get_jiffies_64()	0
+#define odi_gpon_ctr_note_transition(c, prev, now)	((void)0)
+#define odi_gpon_drop_state(d, ms, prev, now, name, side)	((void)0)
+#define odi_gpon_note_ranging(prev, now)	((void)0)
+#define odi_gpon_hold_event(action, cause)	((void)(cause))
+#define odi_gpon_hold_sync()	((void)0)
+#define odi_gpon_elapsed(since, secs, ms)	((void)(secs), (void)(ms))
+#define odi_gpon_logf(...)	((void)secs, (void)ms)
+#include "odi_gpon_note_transition.inc"
+#include "odi_gpon_verb_hold.inc"
 
 static int failures;
 
@@ -261,6 +281,39 @@ static void test_local_release(void)
 	      "release: nothing left to track");
 }
 
+/* A gpondeact while held ends the watch of the line; the enable, by hand or
+ * from the OLT, starts it again: the ONU is activated.
+ */
+static void test_enable_watches_the_line(void)
+{
+	static const struct odi_gpon_fsm_cause cause = { "test", "local" };
+	struct odi_gpon_fsm *fsm = &odi_gpon_fsm_inst;
+	int by_olt;
+
+	for (by_olt = 0; by_olt < 2; by_olt++) {
+		setup(ODI_GPON_STATE_O5, 1, fsm);
+		odi_gpon_booted = 1;
+		olt_sends(fsm, 0xff, sn);
+		odi_gpon_verb_deactivate(fsm);
+		odi_gpon_line_watch = 0;
+		odi_gpon_note_transition(ODI_GPON_STATE_O7, &cause);
+		CHECK(fsm->state == ODI_GPON_STATE_O7 && !odi_gpon_line_watch, "gpondeact: held, no watch");
+		if (by_olt)
+			disable_sn(fsm, 0x00, sn);
+		else
+			CHECK(odi_gpon_verb_hold("0") == 0, "gponhold 0 accepted");
+		odi_gpon_note_transition(ODI_GPON_STATE_O7, &cause);
+		CHECK(fsm->state == ODI_GPON_STATE_O2 && !odi_gpon_hw_hold_get() && odi_gpon_line_watch,
+		      "enabled after a gpondeact: O2, and the line is watched");
+	}
+
+	setup(ODI_GPON_STATE_O5, 0, fsm);
+	odi_gpon_verb_deactivate(fsm);
+	odi_gpon_line_watch = 0;
+	odi_gpon_note_transition(ODI_GPON_STATE_O5, &cause);
+	CHECK(fsm->state == ODI_GPON_STATE_O1 && !odi_gpon_line_watch, "a plain gpondeact: not watched");
+}
+
 /* The test hook: a disable the OLT never sent. It moves the ONU as the real
  * message does, sends nothing upstream, and only O2 to O6 respond.
  */
@@ -347,6 +400,7 @@ int main(void)
 	test_vendor_form();
 	test_boot_restore();
 	test_local_release();
+	test_enable_watches_the_line();
 	test_simulated_disable();
 	test_no_hook();
 	test_deactivate_writes();

@@ -52,6 +52,7 @@ engine() {
 			i=$((i + 1))
 		done
 	fi
+	echo "$kind" > "$S/kind"
 	Wr 0x12000 $(( v & 0x7fffffff ))
 }
 run() {
@@ -60,6 +61,8 @@ run() {
 	case "$1 ${2:-}" in
 	"register get")
 		a=$(( $3 )) i=0
+		# noread: a VLAN row cannot be read.
+		if [ "$a" = $((0x1201c)) ] && [ -f "$S/noread" ] && [ "$(cat "$S/kind")" = 1 ]; then return 0; fi
 		while [ "$i" -lt "$4" ]; do
 			[ $((i % 4)) = 0 ] && printf '\n0x%08x ' "$a"
 			printf '%s ' "$(R "$a")"
@@ -97,6 +100,7 @@ case "$1" in
 esac
 [ "${FAKE_REAL_SLEEP:-0}" = 1 ] && exec /bin/sleep "$@"
 n=$(( $1 * ${FAKE_RATE:-5} ))
+if [ "${FAKE_NOREAD:-0}" = 1 ] && grep -q '^W 1 4000' "$S/log"; then : > "$S/noread"; fi
 echo $(( $(cat "$FAKE_CLOCK") + $1 )) > "$FAKE_CLOCK"
 echo "$(cat "$FAKE_CLOCK").00 1.00" > "$FAKE_PROC/uptime"
 w0=$(sed -n 5p "$S/tbl_2_134" 2> /dev/null)
@@ -121,6 +125,7 @@ cat > "$W/bin/ip" <<'STUB'
 #!/bin/sh
 d=$FAKE_SYS/class/net
 echo "ip $*" >> "$FAKE_STATE/log"
+[ "${FAKE_IP_DEAD:-0}" = 0 ] || case "$*" in "link show "*|"link del "*) exit 124 ;; esac
 case "$*" in
 "link add link "*) mkdir -p "$d/$6/statistics"; echo 0 > "$d/$6/statistics/rx_packets"; echo 0 > "$d/$6/statistics/tx_packets" ;;
 "link del "*) [ -d "$d/$3" ] && rm -rf "${d:?}/$3" ;;
@@ -181,7 +186,7 @@ setup() {
 	printf '0x00001c03\n0x00000000\n0x00000000\n0x00000000\n0x00010040\n' > "$S/tbl_2_129"
 	export FAKE_STATE=$S FAKE_PROC=$W/proc FAKE_SYS=$W/sys FAKE_CLOCK=$W/clock FAKE_REAL_SLEEP=0
 	export PATH="$W/bin:$PATH" PROC=$W/proc SYS=$W/sys OUT=$W/out WIN_S=4 PINGS=2
-	unset FAKE_PING_LOSS FAKE_NO_RX FAKE_IGMPD ROW_TEST
+	unset FAKE_PING_LOSS FAKE_NO_RX FAKE_IGMPD FAKE_NOREAD ROW_TEST
 }
 regv() { cat "$W/state/reg_$1" 2> /dev/null || echo 0x00000000; }
 row() { tr '\n' ' ' < "$W/state/tbl_$1" 2> /dev/null | sed 's/ $//'; }
@@ -256,6 +261,26 @@ grep -q '^W 1 4000 0x00000009 $' "$W/state/log" && ok "w3 writes row 4000: UNI a
 grep -q 'w2 the stick reaches the router tagged: FAIL' "$W/out/results.txt" && ok "verdict: FAIL in w2" || bad "no FAIL"
 grep -q 'w3 ran' "$W/out/results.txt" && ok "w3 reported" || bad "w3 not reported"
 put_back && ok "everything else put back" || bad "something left after run 3"
+
+# 3b. The row cannot be read after w3: not reported as restored, the state
+# stays, and `restore` puts it back once it can be read.
+setup
+echo 0x00000000 > "$W/state/tbl_1_4000"
+FAKE_PING_LOSS=1 FAKE_NOREAD=1 sh "$SCRIPT" > "$W/run.log" 2>&1 || true
+grep -q '^restore INCOMPLETE' "$W/out/results.txt" && ! grep -q '^restored' "$W/out/results.txt" &&
+	grep -q '^ROW_OLD=' "$W/out/state" && ok "a row that cannot be read is not reported as restored" ||
+	{ bad "unread row"; cat "$W/run.log"; }
+rm -f "$W/state/noread"
+if sh "$SCRIPT" restore > "$W/restore.log" 2>&1; then ok "restore then ends with status 0"; else bad "restore failed"; cat "$W/restore.log"; fi
+[ "$(row 1_4000)" = 0x00000000 ] && ok "and puts the row back" || bad "row is $(row 1_4000)"
+
+# 3c. ip does not answer when the device is to go: not reported as restored.
+setup
+FAKE_IP_DEAD=1 sh "$SCRIPT" > "$W/run.log" 2>&1 || true
+[ -d "$W/sys/class/net/vprobe" ] && grep -q '^restore INCOMPLETE: vprobe' "$W/out/results.txt" && [ -f "$W/out/state" ] &&
+	ok "a device that could not be removed is not reported as gone" || { bad "device left"; cat "$W/run.log"; }
+if sh "$SCRIPT" restore > "$W/restore.log" 2>&1; then ok "restore then ends with status 0"; else bad "restore failed"; cat "$W/restore.log"; fi
+[ ! -d "$W/sys/class/net/vprobe" ] && ok "and removes the device" || bad "vprobe is still there"
 
 # 4. Refusals, before anything is written.
 for c in igmpd entry template service tagged; do

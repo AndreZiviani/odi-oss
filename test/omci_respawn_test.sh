@@ -60,7 +60,7 @@ printf '<Value Name="GPON_SN" Value="ODIT00000001"/>\n' > "$T/hs.xml"
 run() {
 	env PATH="$T/bin:$PATH" RCS_LIB="$PWD/rootfs/skeleton/etc/scripts/rcs-lib.sh" \
 	    ODI_INIT="$T/odi_init" ODI_OMCI="$T/odi_omci" CS="$T/cs.xml" HS="$T/hs.xml" UPTIME="$T/uptime" \
-	    RESUME_DECISION="$T/resume-decision" DECISION_WAIT=0 \
+	    RESUME_DECISION="$T/resume-decision" DECISION_WAIT=0 IDENTITY_TRIAL="$T/trial.conf" \
 	    DEACT_HOLD=0 REGISTER_WAIT=3 sh "$R" 2>&1
 }
 
@@ -118,6 +118,34 @@ t "no GPON_SN in the store: a no-op, not a failure" "^0$" "$rc"
 t "and no PON verb, gponact least of all" "^0$" "$(wc -c < "$T/verbs" | tr -d ' ')"
 stop_omcid
 printf '<Value Name="GPON_SN" Value="ODIT00000001"/>\n' > "$T/hs.xml"
+
+# An identity trial, or one whose values could not be stored: omcid reads the
+# RAM file over the store, so the driver gets the same values. The keys the
+# file does not have come from the store; an empty password is a value.
+trial_run() {   # trial_run WORDS LINES: the verbs written with that file
+	: > "$T/verbs"
+	printf '%b' "$2" > "$T/trial.conf"
+	start_omcid
+	run > /dev/null
+	wait_verbs "$1"
+	stop_omcid
+	rm -f "$T/trial.conf"
+	tr '\n' ' ' < "$T/verbs"
+}
+sed -i.bak 's/Value=""/Value="3132333435"/' "$T/cs.xml"
+t "a trial: its serial number and password go to the driver" "^gpondeact gponsn ODIT0000ABCD gponpw a=b c gponact $" \
+  "$(trial_run 7 'GPON_SN=ODIT0000ABCD\nLOID=x\nGPON_PLOAM_PASSWD=a=b c\n')"
+t "a trial of the password alone: the serial number is the stored one" "^gpondeact gponsn ODIT00000001 gponpw newsecret gponact $" \
+  "$(trial_run 6 'GPON_PLOAM_PASSWD=newsecret\n')"
+t "a trial of an empty password clears the driver one" "^gpondeact gponsn ODIT00000001 gponpw gponact $" \
+  "$(trial_run 5 'GPON_PLOAM_PASSWD=\n')"
+t "a trial of the LOID alone changes nothing here" "^gpondeact gponsn ODIT00000001 gponpw 3132333435 gponact $" \
+  "$(trial_run 6 'LOID=x\n')"
+printf '<Value Name="GPON_SN" Value=""/>\n' > "$T/hs.xml"
+t "a trial of the serial number, none in the store: activated" "^gpondeact gponsn ODIT0000ABCD gponpw 3132333435 gponact $" \
+  "$(trial_run 6 'GPON_SN=ODIT0000ABCD\n')"
+printf '<Value Name="GPON_SN" Value="ODIT00000001"/>\n' > "$T/hs.xml"
+sed -i.bak 's/Value="3132333435"/Value=""/' "$T/cs.xml"
 
 # Resume without re-registration (docs/BOOT.md): a "resumed" decision from
 # the respawned omcid skips the whole gpondeact/gponact dance.
