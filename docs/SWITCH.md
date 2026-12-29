@@ -571,7 +571,8 @@ chip:
 - **cmd 53**, `{port, limit}`: the limit field of the port, a
   read-modify-write (the other port of the word is kept). A limit at or past
   the table size is "none". 0 is refused, not taken as "learn nothing": it
-  is learning off, which nobody asked for. The action register is never
+  is learning off, which nobody asked for. An OLT that sets a limit back to
+  0 (G.988: no limit) gets the table size sent. The action register is never
   written, so a frame from an address past the limit is still forwarded,
   only not learned; a drop there would make the limit an outage. The PON and
   CPU ports are refused: a limit on either would cut OMCI or the stick's

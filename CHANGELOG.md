@@ -40,7 +40,9 @@ listed here.
   descriptor it uses. It kept the old value before. (`docs/SWITCH.md`)
 
 - The MAC learning limit the OLT set for a LAN port stays when the OLT changes
-  the limit of the bridge. The bridge's limit replaced it before.
+  the limit of the bridge. The bridge's limit replaced it before. A limit
+  the OLT sets back to 0 ("no limit") is taken off. It stayed in the switch
+  before.
 
 - An OLT that clears the DSCP-to-priority table of an extended VLAN rule set
   (all zero) gets it cleared in the switch. The old priorities stayed before.

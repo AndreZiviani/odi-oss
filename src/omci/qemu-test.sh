@@ -1147,6 +1147,18 @@ inject_wait /tmp/omcid2.log "$(printf '0094480a002d000200800c%074d' 0)"
 got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -1)
 check "and a port with its own limit keeps it" \
       "$got" "mac learn limit port 0 = 4 -> 0"
+# 0 is no limit of its own: the one of the bridge, and with that 0 too the
+# whole table (1088), as at boot. The driver refuses a 0.
+inject_wait /tmp/omcid2.log "$(printf '0095480a002f0003000800%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0096480a002d0002008000%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0097480a002f0003000804%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0098480a002f0003000800%074d' 0)"
+got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -4)
+check "a limit of 0 takes the limit off" "$got" \
+"mac learn limit port 0 = 12 -> 0
+mac learn limit port 0 = 1088 -> 0
+mac learn limit port 0 = 4 -> 0
+mac learn limit port 0 = 1088 -> 0"
 
 # --------------------------------------------------- respawn: reclaiming 0x800
 #

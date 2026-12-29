@@ -526,6 +526,9 @@ void apply_mbpcd(const struct omci_class *c, uint16_t inst,
 	if (creating || (mask & (1u << (16 - 13)))) {
 		int lim = mbpcd_learn_limit(r, c);
 
+		/* A limit the OLT takes back: the port learns without one. */
+		if (lim < 0 && !creating && mib_changed(r, c, 13))
+			lim = OMCI_LEARN_LIMIT_TABLE;
 		if (lim < 0) {
 			out_fmt("   [47/%04x] no mac learn limit: neither "
 				"attribute set and the global default is "
@@ -770,16 +773,16 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 				    != MBPCD_TP_PPTP_ETH_UNI)
 					continue;
 				n++;
-				/* The limit of the port comes first. */
+				/* The limit of the port comes first; with
+				 * neither, the OLT took the limit back. */
 				lim = mbpcd_learn_limit(&mib[i], bp);
+				if (lim < 0)
+					lim = OMCI_LEARN_LIMIT_TABLE;
 				port = uni_switch_port((uint16_t)
 					row_u32(&mib[i], bp, 4),
 					OMCI_UNI_SLOT_PPTP);
 			}
-			if (n == 1 && lim < 0) {
-				out_fmt("   [45/%04x] no mac learn limit\n",
-					(long)inst);
-			} else if (n == 1 && port >= 0) {
+			if (n == 1 && port >= 0) {
 				int rc2 = apply_hw
 					? omci_setMacLearnLimit(
 						(uint32_t)port,
