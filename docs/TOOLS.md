@@ -2085,7 +2085,9 @@ does not run while there is no light, up to 600 s in all, so the watcher gives
   resets`), goes back too. At the end of the window, or at `keep`, the
   values are written with `flash set` (LOID and LOID_PASSWD to `LOID_OLD` and
   `LOID_PASSWD_OLD` as well, where the store has them, so the LOID rule of
-  `docs/SETTINGS.md` answers the new values) and the RAM file removed; omcid
+  `docs/SETTINGS.md` answers the new values; a new LOID alone, where `LOID`
+  and `LOID_OLD` differed, also puts the password that ran,
+  `LOID_PASSWD_OLD`, in `LOID_PASSWD`) and the RAM file removed; omcid
   then reads from the store what it already runs, and nothing re-registers.
   They are stored only while the ONU is in O5 with services: a line that is
   down then has 60 s to come back, or the trial goes back (`line_down`, or
@@ -2098,7 +2100,15 @@ does not run while there is no light, up to 600 s in all, so the watcher gives
 `--confirm` aside, `try` checks the keys (only the four, `GPON_SN` in the
 shape the driver takes) and refuses while a trial runs or the last one did not
 end (`revert` first), while no omcid runs, or while omcid still applies an
-earlier change (after a revert on a dark line, for up to 10 minutes).
+earlier change (after a revert on a dark line, for up to 10 minutes). It also
+refuses on a working line (O5 with services) while the store holds another
+identity than the line runs, one saved and never applied, or one the driver
+refused at the last apply (`sn_not_applied`, `pw_not_applied`): a failed trial goes
+back to the stored one, which would take that line down. Apply it first
+(`apply.sh omci`, or a reboot), or store the one that runs again. After
+`store_failed` or `store_mixed` the line runs values the store does not have
+either: `try` takes the same values again then, to store them, and no others
+until they are stored.
 
 An identity key saved or restored by anyone else during the trial (the web UI,
 `flash set`, `flash default cs`, `identity.sh restore`) is not written over:

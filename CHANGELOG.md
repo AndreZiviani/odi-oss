@@ -65,9 +65,22 @@ listed here.
   that the stick created on that T-CONT. A T-CONT that already has a queue is
   left as it is. (`docs/SWITCH.md`)
 
+- Tests: the wait for the end of an OMCI session also asks omcid whether another rebuild is due. On a slow machine
+  it could stop at the rebuild of half a session (`vlan-test.sh`, "manual tag VID 10 is in the list").
+  `omci_respawn_test.sh` leaves no process behind.
+
 **Automated dependency bump.**
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
+
+- Identity trial: `try` refuses on a working line while the store holds a serial number, password or LOID that
+  was saved and never applied, or that the driver refused when it was. A trial that failed went back to that
+  one, and not to the one the line ran. It also refuses while the line runs the values of a trial that could
+  not be stored (`store_failed`), except those values again. (`docs/TOOLS.md`)
+- Identity trial: a new `LOID` tried alone, where `LOID` and `LOID_OLD` differed, is stored with the LOID
+  password it ran with. The next registration sent the other one. (`docs/TOOLS.md`)
+- Tests: `identity_trial_line_test.sh` failed now and then on a busy machine ("phase watching never came"). Its clock
+  went on before the omcid model had run; it waits for the model now.
 
 - `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
   belong together. Every pair is checked before anything is written, the keys
