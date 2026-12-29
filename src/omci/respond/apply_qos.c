@@ -219,8 +219,8 @@ struct us_flow_plan {
 	uint16_t pqMe;                   /* the queue it is served by (us_ctp_queue()) */
 	uint16_t namedMe;                /* the queue the CTP names */
 	uint16_t flow_id;
-	uint8_t own;                     /* that queue is on the T-CONT of the CTP */
-	uint8_t standin;                 /* the ONU's own queue (us_plan_flows()) */
+	uint8_t served;                  /* by a queue of the first step of us_plan() */
+	uint8_t standin;                 /* on a queue of the second one */
 };
 
 /* What the driver holds upstream, as the last rebuild left it: the queues
@@ -229,6 +229,7 @@ struct us_flow_plan {
  * rebuild changes only what differs from this (us_qos_rebuild()), and a
  * resume snapshot keeps it (snapshot.c), so a respawn does not forget what
  * is in the hardware. */
+#define TCONT_STAND_IN 2                 /* used: on queues us_plan() added */
 struct us_tcont_prog {
 	uint16_t meId;
 	uint16_t alloc;
@@ -426,6 +427,13 @@ static void us_queue_rates(struct us_queue *q, unsigned nq,
 			"(OMCI_GEM_US_RATE not 1)\n", (long)ignored);
 }
 
+/* Same type, and the same weight (WRR) or priority (strict). */
+static int us_queue_same(const struct us_queue *a, const struct us_queue *b)
+{
+	return a->wrr == b->wrr &&
+	       (a->wrr ? a->weight == b->weight : a->priority == b->priority);
+}
+
 /* The queue an upstream GEM CTP is served by. G.988 9.2.3 gives the CTP a
  * T-CONT pointer (attribute 2) and, with traffic management option 2, a
  * priority queue pointer (attribute 4); the queue names its own T-CONT
@@ -436,8 +444,9 @@ static void us_queue_rates(struct us_queue *q, unsigned nq,
  * the queue named: the same type and the same priority (strict) or weight
  * (WRR), the choice us_queue_bound() already makes for a flow whose queue
  * is not programmed. A queue the CTP names on its own T-CONT is kept as it
- * is, and so is a pointer when no queue the OLT wrote matches:
- * us_plan_flows() then looks at the ones it did not write. */
+ * is, and so is a pointer when no queue of the T-CONT matches. Only the
+ * queues with a row in the store, the ones the OLT wrote, are searched here;
+ * us_plan() adds the ones the ONU created. */
 static uint16_t us_ctp_queue(uint16_t tcontMe, uint16_t pqMe)
 {
 	struct us_queue named, cand;
@@ -450,84 +459,24 @@ static uint16_t us_ctp_queue(uint16_t tcontMe, uint16_t pqMe)
 		if (!r || r->classId != OMCI_ME_PRIORITY_QUEUE || r->inst == pqMe ||
 		    !us_queue_decode(r->inst, &cand) || cand.tcontMe != tcontMe)
 			continue;
-		if (cand.wrr == named.wrr &&
-		    (named.wrr ? cand.weight == named.weight
-			       : cand.priority == named.priority))
+		if (us_queue_same(&cand, &named))
 			return r->inst;
 	}
 	return pqMe;
 }
 
-/* The upstream GEM CTPs of the MIB and the queue each is served by. The
- * rebuild and omcli check both take it from here, so they agree.
- *
- * us_ctp_queue() sees only the queues the OLT wrote, since the store holds
- * no row for the others. An OLT that names a queue of another T-CONT and
- * never writes one of the CTP's own would leave that T-CONT without any
- * queue, and its GEM ports without upstream. Each of them then goes on the
- * queue the ONU itself created on that T-CONT with the priority of the
- * queue named; the type and the weight are not compared, since a queue
- * nobody wrote has the ones of its T-CONT and 1. Only for a T-CONT on which
- * no CTP has a queue: another queue on one that carries traffic would
- * rebuild it, and could take it past its eight. */
-static struct us_flow_plan us_plan[FLOW_MAX];
-static unsigned us_plan_n;
-
-static void us_plan_flows(void)
-{
-	const struct omci_class *ctp = find_class(OMCI_ME_GEM_PORT_CTP);
-	struct us_queue q, named;
-
-	us_plan_n = 0;
-	for (int i = 0; ctp && i < MIB_ROWS && us_plan_n < FLOW_MAX; i++) {
-		const struct mib_row *r = mib_row_at(i);
-		struct us_flow_plan *f = &us_plan[us_plan_n];
-		uint32_t dir;
-
-		if (!r || r->classId != OMCI_ME_GEM_PORT_CTP)
-			continue;
-		dir = row_u32(r, ctp, 3);
-		if (dir != 1 && dir != 3)
-			continue;
-		f->ctp = r->inst;
-		f->port = (uint16_t)row_u32(r, ctp, 1);
-		f->tcontMe = (uint16_t)row_u32(r, ctp, 2);
-		f->namedMe = (uint16_t)row_u32(r, ctp, 4);
-		f->pqMe = us_ctp_queue(f->tcontMe, f->namedMe);
-		f->flow_id = 0xffff;
-		f->own = us_queue_decode(f->pqMe, &q) && q.tcontMe == f->tcontMe;
-		f->standin = 0;
-		us_plan_n++;
-	}
-	for (unsigned i = 0; i < us_plan_n; i++) {
-		struct us_flow_plan *f = &us_plan[i];
-		int served = 0;
-
-		for (unsigned j = 0; j < us_plan_n && !served; j++)
-			served = us_plan[j].own && us_plan[j].tcontMe == f->tcontMe;
-		if (served || !us_queue_decode(f->namedMe, &named))
-			continue;
-		for (unsigned k = 0; k < aut_count && !f->standin; k++)
-			if (aut[k].classId == OMCI_ME_PRIORITY_QUEUE &&
-			    us_queue_decode(aut[k].inst, &q) &&
-			    q.tcontMe == f->tcontMe && q.priority == named.priority) {
-				f->pqMe = q.meId;
-				f->standin = 1;
-			}
-	}
-}
-
-/* Does an upstream GEM port CTP name this class-277 queue? Only such a
- * queue is in the plan, so only its Set dirties it: ISP1 Sets 72 queues,
- * and each would otherwise rerun the delete-and-recreate transaction. */
+/* Does an upstream GEM port CTP name this class-277 queue, or is it one the
+ * driver holds? Only such a queue is in the plan, so only its Set dirties it:
+ * ISP1 Sets 72 queues, and each would otherwise rerun the delete-and-recreate
+ * transaction. The second half is for a queue that stands in for another
+ * (us_ctp_queue(), us_plan()): the Set that gives it to another T-CONT is in
+ * the store by the time this runs, so its owner no longer tells. */
 int us_queue_referenced(uint16_t pqMe)
 {
 	const struct omci_class *ctp = find_class(OMCI_ME_GEM_PORT_CTP);
 
 	if (!ctp)
 		return 0;
-	/* A queue in use: a Set that moves it to another T-CONT leaves nothing
-	 * below that leads to it. */
 	for (unsigned i = 0; i < usq_hw_n; i++)
 		if (usq_hw[i].meId == pqMe)
 			return 1;
@@ -612,6 +561,167 @@ static int us_queue_add(struct us_queue *q, unsigned *n, uint16_t meId)
 		return -1;
 	return (int)(*n)++;
 }
+
+/* A queue the ONU created on T-CONT `tcontMe` with the priority of `named`,
+ * or 0. The type and the weight are not compared: a queue nobody wrote has
+ * the type of its own T-CONT and the default weight, whatever the OLT gave
+ * the queue it named. */
+static uint16_t us_aut_queue(uint16_t tcontMe, const struct us_queue *named)
+{
+	struct us_queue cand;
+
+	for (unsigned i = 0; i < aut_count; i++)
+		if (aut[i].classId == OMCI_ME_PRIORITY_QUEUE &&
+		    us_queue_decode(aut[i].inst, &cand) &&
+		    cand.tcontMe == tcontMe && cand.priority == named->priority)
+			return aut[i].inst;
+	return 0;
+}
+
+static void us_queue_sort(struct us_queue *q, unsigned n)
+{
+	for (unsigned i = 1; i < n; i++) {
+		struct us_queue v = q[i];
+		unsigned j = i;
+
+		while (j && us_queue_before(&v, &q[j - 1])) {
+			q[j] = q[j - 1];
+			j--;
+		}
+		q[j] = v;
+	}
+}
+
+/* The queue of the `n` at `q` a flow on T-CONT `tcontMe` and priority queue
+ * `pqMe` goes on: that queue, else one of the same T-CONT with the same
+ * type and the same weight (WFQ) or priority (strict), or 0. */
+static struct us_queue *us_queue_on(struct us_queue *q, unsigned n,
+				    uint16_t tcontMe, uint16_t pqMe)
+{
+	struct us_queue requested;
+
+	for (unsigned i = 0; i < n; i++)
+		if (q[i].meId == pqMe && q[i].tcontMe == tcontMe)
+			return &q[i];
+	if (!us_queue_decode(pqMe, &requested))
+		return 0;
+	for (unsigned i = 0; i < n; i++)
+		if (q[i].tcontMe == tcontMe && us_queue_same(&q[i], &requested))
+			return &q[i];
+	return 0;
+}
+
+/* The same among the programmed queues. Shared by the rebuild and omcli
+ * check, so both bind a flow the same way. */
+static struct us_queue *us_queue_bound(uint16_t tcontMe, uint16_t pqMe)
+{
+	return us_queue_on(usq_hw, usq_hw_n, tcontMe, pqMe);
+}
+
+/* Whether a CTP of T-CONT `tcontMe` is served by the first step of
+ * us_plan(), or (standin) by the second one. */
+static int us_plan_has(const struct us_flow_plan *flows, unsigned nf,
+		       uint16_t tcontMe, int standin)
+{
+	for (unsigned i = 0; i < nf; i++)
+		if (flows[i].tcontMe == tcontMe &&
+		    (standin ? flows[i].standin : flows[i].served))
+			return 1;
+	return 0;
+}
+
+/* Whether another T-CONT than `tcontMe` has its Alloc-ID, among those with a
+ * queue at `q` or a CTP on a queue of the second step of us_plan(). */
+static int us_plan_shares(const struct us_flow_plan *flows, unsigned nf,
+			  const struct us_queue *q, unsigned nq, uint16_t tcontMe)
+{
+	uint16_t alloc = tcont_bound_alloc_id(tcontMe, 0);
+
+	for (unsigned i = 0; i < nq; i++)
+		if (q[i].tcontMe != tcontMe &&
+		    tcont_bound_alloc_id(q[i].tcontMe, 0) == alloc)
+			return 1;
+	for (unsigned i = 0; i < nf; i++)
+		if (flows[i].standin && flows[i].tcontMe != tcontMe &&
+		    tcont_bound_alloc_id(flows[i].tcontMe, 0) == alloc)
+			return 1;
+	return 0;
+}
+
+/* The upstream plan of the MIB, for the rebuild and for omcli check: every
+ * upstream GEM CTP with the queue that serves it, and the queues to place.
+ * Returns how many of the queues, at the front of the list, come from the
+ * CTPs and the rows of the store alone (us_ctp_queue()).
+ *
+ * The rest are queues the ONU created and the OLT left alone, for a CTP that
+ * names a queue of another T-CONT when no CTP of its own T-CONT has a queue
+ * of the first kind, so that the T-CONT would carry nothing. A T-CONT that
+ * carries something gets none, since a ninth queue or a longer run of queues
+ * than the driver has free would stop the flows it already carries. A queue
+ * of the first kind on a T-CONT that gets some is there only because a CTP
+ * of another T-CONT names it: it serves nothing, and is left out. Two
+ * T-CONTs with one Alloc-ID share a driver index, where queues added for one
+ * would overwrite those of the other, so such a T-CONT stays as it is. */
+static unsigned us_plan(struct us_flow_plan *flows, unsigned *nf,
+			struct us_queue *q, unsigned *nq)
+{
+	const struct omci_class *ctp = find_class(OMCI_ME_GEM_PORT_CTP);
+	unsigned base = 0;
+
+	*nf = 0;
+	*nq = 0;
+	for (int i = 0; ctp && i < MIB_ROWS && *nf < FLOW_MAX; i++) {
+		struct mib_row *r = mib_row_at(i);
+		struct us_flow_plan *f = &flows[*nf];
+		uint32_t dir;
+
+		if (!r || r->classId != OMCI_ME_GEM_PORT_CTP)
+			continue;
+		dir = row_u32(r, ctp, 3);
+		if (dir != 1 && dir != 3)
+			continue;
+		f->ctp = r->inst;
+		f->port = (uint16_t)row_u32(r, ctp, 1);
+		f->tcontMe = (uint16_t)row_u32(r, ctp, 2);
+		f->namedMe = (uint16_t)row_u32(r, ctp, 4);
+		f->pqMe = us_ctp_queue(f->tcontMe, f->namedMe);
+		f->flow_id = 0xffff;
+		f->standin = 0;
+		(*nf)++;
+		/* Only queues an upstream GEM CTP references: the unreferenced
+		 * ones ISP1 Sets would fill the shared pool of 32 queues and
+		 * push the fifth T-CONT to the out-of-range index 8. */
+		us_queue_add(q, nq, f->pqMe);
+	}
+	for (unsigned i = 0; i < *nf; i++)
+		flows[i].served = us_queue_on(q, *nq, flows[i].tcontMe,
+					      flows[i].pqMe) != 0;
+	for (unsigned i = 0; i < *nf; i++) {
+		struct us_flow_plan *f = &flows[i];
+		struct us_queue named;
+		uint16_t me;
+
+		if (us_plan_has(flows, *nf, f->tcontMe, 0) ||
+		    !us_queue_decode(f->namedMe, &named))
+			continue;
+		me = us_aut_queue(f->tcontMe, &named);
+		if (me && !us_plan_shares(flows, *nf, q, *nq, f->tcontMe)) {
+			f->pqMe = me;
+			f->standin = 1;
+		}
+	}
+	for (unsigned i = 0; i < *nq; i++)
+		if (!us_plan_has(flows, *nf, q[i].tcontMe, 1))
+			q[base++] = q[i];
+	*nq = base;
+	for (unsigned i = 0; i < *nf; i++)
+		if (flows[i].standin)
+			us_queue_add(q, nq, flows[i].pqMe);
+	us_queue_sort(q, base);
+	us_queue_sort(q + base, *nq - base);
+	return base;
+}
+
 struct flow_slot flow_us[FLOW_MAX], flow_ds[FLOW_MAX];
 
 static int flow_alloc(int ds, uint16_t port)
@@ -981,6 +1091,20 @@ uint16_t tcont_alloc_id(uint16_t meId, int *src)
 	return a;
 }
 
+/* Whether the driver has a CAM row for this Alloc-ID, as far as the PLOAM
+ * list tells: without a list any valid one may have. */
+static int alloc_assigned(uint16_t alloc)
+{
+	if (alloc >= 4096 || alloc == ALLOC_ID_UNASSIGNED)
+		return 0;
+	if (!alloc_ids_known())
+		return 1;
+	for (int i = 0; i < ploam_alloc_n; i++)
+		if (ploam_alloc[i] == alloc)
+			return 1;
+	return 0;
+}
+
 /* Program one T-CONT: from a Set of its Alloc-ID, or on demand when a GEM
  * port CTP names it and the OLT never set it (the row already carries the
  * value). The driver hands back the index, the CAM row of the Alloc-ID, and
@@ -1116,27 +1240,6 @@ static void us_flow_send_delete(unsigned slot)
 	prog.f[slot].live = 0;
 }
 
-/* The programmed queue a flow on T-CONT `tcontMe` and priority queue
- * `pqMe` goes on: that queue, else one of the same T-CONT with the same
- * type and the same weight (WFQ) or priority (strict), or 0. Shared by the
- * rebuild and omcli check, so both bind a flow the same way. */
-static struct us_queue *us_queue_bound(uint16_t tcontMe, uint16_t pqMe)
-{
-	struct us_queue requested;
-
-	for (unsigned q = 0; q < usq_hw_n; q++)
-		if (usq_hw[q].meId == pqMe && usq_hw[q].tcontMe == tcontMe)
-			return &usq_hw[q];
-	if (!us_queue_decode(pqMe, &requested))
-		return 0;
-	for (unsigned q = 0; q < usq_hw_n; q++)
-		if (usq_hw[q].tcontMe == tcontMe && usq_hw[q].wrr == requested.wrr &&
-		    (requested.wrr ? usq_hw[q].weight == requested.weight
-				   : usq_hw[q].priority == requested.priority))
-			return &usq_hw[q];
-	return 0;
-}
-
 /* The upstream graph from the MIB, as a change to what the driver holds.
  *
  * The plan: every upstream GEM CTP, the class 277 queues they name, sorted
@@ -1161,27 +1264,27 @@ static struct us_queue *us_queue_bound(uint16_t tcontMe, uint16_t pqMe)
  * T-CONT indexes, may then have moved. */
 void us_qos_rebuild(void)
 {
-	struct us_flow_plan *flows = us_plan;
+	static struct us_flow_plan flows[FLOW_MAX];
 	static struct us_queue queues[USQ_MAX];
 	static struct {
 		uint16_t tcontMe;
 		uint16_t first, end;
 		uint16_t alloc;
 		uint8_t keep;
-		uint8_t standin;
 	} grp[USQ_MAX];
 	uint8_t keep[FLOW_MAX], drop[TCONT_MAX];
-	unsigned nf, nq = 0, ng = 0, kept = 0, built = 0, same = 0;
-	int full = qos_full;
+	unsigned nf, nq, base, ng = 0, kept = 0, built = 0, same = 0;
+	int full = qos_full, make_room = 0;
 
+	if (!find_class(OMCI_ME_GEM_PORT_CTP))
+		return;
 	qos_full = 0;
 	for (unsigned i = 0; i < sizeof keep; i++)
 		keep[i] = 0;
 
 	/* The logical graph is the MIB. Keep existing flow ids by GEM Port-ID;
 	 * new flows take the lowest free id after stale slots are released. */
-	us_plan_flows();
-	nf = us_plan_n;
+	base = us_plan(flows, &nf, queues, &nq);
 	for (unsigned i = 0; i < nf; i++) {
 		int id = flow_find(0, flows[i].port);
 
@@ -1190,23 +1293,7 @@ void us_qos_rebuild(void)
 			keep[id] = 1;
 		}
 	}
-
-	/* Only queues an upstream GEM CTP references: the unreferenced ones
-	 * ISP1 Sets would fill the shared pool of 32 queues and push the fifth
-	 * T-CONT to the out-of-range index 8. */
-	for (unsigned i = 0; i < nf; i++)
-		us_queue_add(queues, &nq, flows[i].pqMe);
 	us_queue_rates(queues, nq, flows, nf);
-	for (unsigned i = 1; i < nq; i++) {
-		struct us_queue q = queues[i];
-		unsigned j = i;
-
-		while (j && us_queue_before(&q, &queues[j - 1])) {
-			queues[j] = queues[j - 1];
-			j--;
-		}
-		queues[j] = q;
-	}
 	for (unsigned first = 0; first < nq;) {
 		unsigned end = first + 1;
 
@@ -1223,10 +1310,6 @@ void us_qos_rebuild(void)
 			grp[ng].end = (uint16_t)end;
 			grp[ng].alloc = tcont_bound_alloc_id(queues[first].tcontMe, 0);
 			grp[ng].keep = 0;
-			grp[ng].standin = 0;
-			for (unsigned i = 0; i < nf; i++)
-				if (flows[i].standin && flows[i].tcontMe == grp[ng].tcontMe)
-					grp[ng].standin = 1;
 			ng++;
 		}
 		first = end;
@@ -1249,6 +1332,10 @@ void us_qos_rebuild(void)
 				continue;
 			if (grp[g].alloc != tp->alloc || grp[g].end - grp[g].first != tp->nq)
 				break;
+			/* Built last while its queues were us_plan()'s own: now
+			 * it is placed with the others. */
+			if (tp->used == TCONT_STAND_IN && grp[g].first < base)
+				break;
 			for (unsigned i = grp[g].first; i < grp[g].end && same_q; i++) {
 				const struct us_queue *h = prog_queue(tp->meId, queues[i].ordinal);
 
@@ -1257,8 +1344,22 @@ void us_qos_rebuild(void)
 			if (same_q) {
 				grp[g].keep = 1;
 				drop[t] = 0;
+				prog.t[t].used = grp[g].first < base ? 1 : TCONT_STAND_IN;
 			}
 			break;
+		}
+	}
+
+	/* The T-CONTs on queues us_plan() added come after all others, and go
+	 * first when one of those is to be built: the driver gives a T-CONT one
+	 * run of free queues, and must find the runs it would find without
+	 * them. One whose Alloc-ID PLOAM has not assigned is not built. */
+	for (unsigned g = 0; g < ng; g++) {
+		if (grp[g].first < base) {
+			make_room |= !grp[g].keep && alloc_assigned(grp[g].alloc);
+		} else if (make_room && grp[g].keep) {
+			grp[g].keep = 0;
+			drop[tc_prog_find(grp[g].tcontMe) - prog.t] = 1;
 		}
 	}
 
@@ -1320,16 +1421,11 @@ void us_qos_rebuild(void)
 		}
 
 	/* The T-CONTs: kept ones get only their changed queues again; the
-	 * others are built. The ones on stand-in queues come last: the queues
-	 * of a group of T-CONTs are one pool in the driver, and what the OLT
-	 * named goes first. */
-	for (unsigned k = 0; k < 2 * ng; k++) {
-		unsigned g = k % ng;
+	 * others are built. */
+	for (unsigned g = 0; g < ng; g++) {
 		uint16_t tcontIndex;
 		int slot = -1;
 
-		if (grp[g].standin != (k >= ng))
-			continue;
 		if (grp[g].keep) {
 			const struct us_tcont_prog *tp = tc_prog_find(grp[g].tcontMe);
 
@@ -1372,7 +1468,7 @@ void us_qos_rebuild(void)
 			prog.t[slot].alloc = grp[g].alloc;
 			prog.t[slot].index = tcontIndex;
 			prog.t[slot].nq = (uint8_t)(grp[g].end - grp[g].first);
-			prog.t[slot].used = 1;
+			prog.t[slot].used = grp[g].first < base ? 1 : TCONT_STAND_IN;
 		}
 		for (unsigned i = grp[g].first; i < grp[g].end; i++) {
 			queues[i].tcontIndex = tcontIndex;
@@ -1874,16 +1970,15 @@ static struct pp_cam chk_cam;
 static unsigned chk_ok, chk_bad, chk_skip;
 static struct us_queue chk_mib_q[USQ_MAX];
 static unsigned chk_mib_n;
+static struct us_flow_plan chk_mib_f[FLOW_MAX];
+static unsigned chk_mib_nf;
 
-/* The queues the current MIB asks the rebuild to place, with the same
- * reference limit, deduplication and ordering. No programming or changes
- * to the last successfully programmed map. */
+/* The flows and queues the current MIB asks the rebuild to place
+ * (us_plan()), with the same ordinals. No programming or changes to the last
+ * successfully programmed map. */
 static void chk_queue_plan(void)
 {
-	chk_mib_n = 0;
-	us_plan_flows();
-	for (unsigned i = 0; i < us_plan_n; i++)
-		us_queue_add(chk_mib_q, &chk_mib_n, us_plan[i].pqMe);
+	us_plan(chk_mib_f, &chk_mib_nf, chk_mib_q, &chk_mib_n);
 	for (unsigned i = 0; i < chk_mib_n; i++) {
 		unsigned count = 0;
 
@@ -2052,9 +2147,9 @@ static void chk_queues(void)
 			chk_line(0);
 			continue;
 		}
-		for (unsigned k = 0; rates && k < us_plan_n; k++)
-			if (us_plan[k].pqMe == h->meId)
-				ctp_us_rates(us_plan[k].ctp, &wcir, &wpir);
+		for (unsigned k = 0; rates && k < chk_mib_nf; k++)
+			if (chk_mib_f[k].pqMe == h->meId)
+				ctp_us_rates(chk_mib_f[k].ctp, &wcir, &wpir);
 		ww = m->wrr ? us_queue_weight(m) : 1;
 		if (ww > CHK_WEIGHT_MAX)
 			ww = CHK_WEIGHT_MAX;
@@ -2091,27 +2186,18 @@ static void chk_queues(void)
  * the chip to compare. */
 static void chk_us_flows(void)
 {
-	const struct omci_class *ctp = find_class(OMCI_ME_GEM_PORT_CTP);
 	uint8_t seen[FLOW_MAX];
 
 	for (unsigned i = 0; i < FLOW_MAX; i++)
 		seen[i] = 0;
-	for (int k = 0; ctp && k < MIB_ROWS; k++) {
-		const struct mib_row *r = mib_row_at(k);
+	for (unsigned k = 0; k < chk_mib_nf; k++) {
+		const struct us_flow_plan *f = &chk_mib_f[k];
 		const struct us_queue *b, *m;
 		const struct us_tcont_prog *tp;
-		uint16_t port;
-		uint32_t dir;
-		int slot, pq;
+		uint16_t port = f->port;
+		int slot = flow_find(0, port), pq;
 
-		if (!r || r->classId != OMCI_ME_GEM_PORT_CTP)
-			continue;
-		dir = row_u32(r, ctp, 3);
-		if (dir != 1 && dir != 3)
-			continue;
-		port = (uint16_t)row_u32(r, ctp, 1);
-		slot = flow_find(0, port);
-		out_fmt("us gem %d (ctp %04x)", (long)port, (long)r->inst);
+		out_fmt("us gem %d (ctp %04x)", (long)port, (long)f->ctp);
 		if (slot < 0 || slot >= FLOW_MAX || !prog.f[slot].live) {
 			out(": not set up by omcid, skipped\n");
 			chk_skip++;
@@ -2119,10 +2205,7 @@ static void chk_us_flows(void)
 		}
 		seen[slot] = 1;
 		out_fmt(" flow %d", (long)slot);
-		b = 0;
-		for (unsigned i = 0; i < us_plan_n && !b; i++)
-			if (us_plan[i].ctp == r->inst)
-				b = us_queue_bound(us_plan[i].tcontMe, us_plan[i].pqMe);
+		b = us_queue_bound(f->tcontMe, f->pqMe);
 		m = b ? chk_mib_queue(b->meId) : 0;
 		tp = b ? tc_prog_find(b->tcontMe) : 0;
 		pq = tp ? chk_pq(tp->index, b->ordinal) : -1;

@@ -975,13 +975,16 @@ type and the same priority (strict) or weight (WRR), here 0x8009, priority 6
 of 0x8001, and omcid logs `event=us_queue ... result=other_tcont` once. The
 priority is kept because it is the only property of the named queue that
 means anything on another T-CONT, and it is the match the rebuild already
-makes for a flow whose queue is not programmed. That match looks only at
-queues the OLT wrote. When it finds none and no CTP of that T-CONT has a
-queue on it, the flow goes on the queue the ONU created there with the same
-priority, and that T-CONT is built after the others, since eight T-CONTs
-share 32 queues. A T-CONT that already has a queue gets no other one for
-this: a flow nothing matches there is left without a queue. `omcli check`
-applies the same choice.
+makes for a flow whose queue is not programmed. The queues the OLT wrote are
+searched first. A queue the ONU created and the OLT never wrote is taken only
+for a T-CONT of which no CTP would have a queue otherwise, by its priority alone,
+since its type is the one of its T-CONT and its weight the default. Such a
+T-CONT is built after all others, since eight T-CONTs share 32 queues, and is
+taken down and built again when one of the others has to be built, so those
+find the free queues they would find without it. One with the Alloc-ID of
+another T-CONT gets no such queue. A T-CONT that already has a queue gets no
+other one for this, once a CTP of it has one. When no queue matches, the flow is left without one, as
+before. `omcli check` applies the same choice.
 
 `/proc/odi_gpon/ponq` reads these registers back (every one above but
 `DRN_CMD`, plus `US_GEM_PORT_MAP`) next to what cmd 21 and 25 recorded,

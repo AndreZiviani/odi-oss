@@ -372,7 +372,8 @@ omcid_stop "$pid"
 # The same provisioning with no Set of any queue, so the store holds no row
 # of one: T-CONT 0x8001 has only the queues the ONU created. GEM 140 goes on
 # the one of the priority named (0x8009, 6). GEM 142 on T-CONT 0x8000 names a
-# queue of T-CONT 0x8002: 0x8000 serves GEM 139, so nothing is added to it.
+# queue of T-CONT 0x8002: 0x8000 serves GEM 139, so nothing is added to it
+# (0x8002, priority 5). It has the two queues of it the CTPs name.
 : > /tmp/omcid-check3.log
 $Q respond/build/omcid -w 12 -c "$CAPS" -g "$D/status" > /tmp/omcid-check3.log 2>&1 &
 pid=$!
@@ -391,16 +392,19 @@ check "of the priority named" "$got" \
       "us_queue gem=140 ctp=3 tcont=32769 named=32769 used=32777 result=other_tcont"
 got=$(grep 'us priq [0-9]* ordinal [0-9]* tcont 0' /tmp/omcid-check3.log | sed 's/^ *//')
 check "a T-CONT that has a queue gets no other" "$got" \
-      "[dry] us priq 32768 ordinal 0 tcont 0 weight 1 wrr 0 dp 0 cir 0 pir 0 -> 0"
+"[dry] us priq 32768 ordinal 0 tcont 0 weight 1 wrr 0 dp 0 cir 0 pir 0 -> 0
+[dry] us priq 32769 ordinal 1 tcont 0 weight 1 wrr 0 dp 0 cir 0 pir 0 -> 0"
 {
-	printf 'tcont 0 en 1 qmap 0x00000001 block 0+1\ntcont 1 en 1 qmap 0x00000002 block 1+1\n'
+	printf 'tcont 0 en 1 qmap 0x00000003 block 0+2\ntcont 1 en 1 qmap 0x00000004 block 2+1\n'
 	printf 'queue 0 wfq 0 weight 1 cir 0 pir 262143\nqueue 1 wfq 0 weight 1 cir 0 pir 262143\n'
-	printf 'flow 0 valid 1 gem 139 queue 0 recorded 1\nflow 1 valid 1 gem 140 queue 1 recorded 1\n'
+	printf 'queue 2 wfq 0 weight 1 cir 0 pir 262143\n'
+	printf 'flow 0 valid 1 gem 139 queue 0 recorded 1\nflow 1 valid 1 gem 140 queue 2 recorded 1\n'
 } > "$D/ponq"
 got=$($Q cli/build/omcli check 2>&1 | grep '^us gem\|^queue' | sed 's/ flow [0-9]*/ flow N/')
 check "and check expects the same" "$got" \
 "queue me 8000 tcont 0 ordinal 0 (queue 0): ok
-queue me 8009 tcont 1 ordinal 0 (queue 1): ok
+queue me 8001 tcont 0 ordinal 1 (queue 1): ok
+queue me 8009 tcont 1 ordinal 0 (queue 2): ok
 us gem 139 (ctp 0002) flow N: ok
 us gem 140 (ctp 0003) flow N: ok
 us gem 142 (ctp 0004): not set up by omcid, skipped"
@@ -418,6 +422,12 @@ check "a T-CONT on a stand-in queue is built last" "$got" \
 [dry] tcont me 8002
 [dry] tcont me 8001
 [dry] us qos"
+# The OLT gives that queue to a third T-CONT: the flow must not stay on it.
+n=$(grep -c 'us qos' /tmp/omcid-check3.log)
+inject_wait /tmp/omcid-check3.log "$(fr 0120 480a01158009 040080020006)"
+wait_for /tmp/omcid-check3.log 'us qos' 30 $((n + 1))
+got=$(grep 'gem 140' /tmp/omcid-check3.log | tail -1 | sed 's/^ *//')
+check "a Set that gives the queue away moves the flow" "$got" "[hw] gem 140 has no queue 8001 on tcont 8001"
 omcid_stop "$pid"
 rm -rf "$D" /var/config/odi.conf
 suite_exit

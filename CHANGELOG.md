@@ -53,19 +53,21 @@ listed here.
   it, or name the two in turn. Only this display changes: the switch driver
   does nothing with it.
 
-- An upload that runs on the stand-in queue of its T-CONT (the OLT named a
-  queue of another one) follows when the OLT moves that queue to another
-  T-CONT. The upload stayed on the moved queue before.
-
 - `omcli voip` said `voice vlan: untagged` when the OLT named the voice VLAN
   only in a filter on the GEM side of the bridge. It now lists the VLANs those
   filters let through. Only this display changes. (`docs/TOOLS.md`)
 
 - Upload works on a T-CONT whose queues the OLT never wrote. When the OLT gave
   a GEM port a queue of another T-CONT and set none of the port's own T-CONT,
-  the port had no upload at all. It now uses the queue of the same priority
-  that the stick created on that T-CONT. A T-CONT that already has a queue is
-  left as it is. (`docs/SWITCH.md`)
+  the port had no upload at all (`has no queue`). It now uses the queue of the
+  same priority that the stick created on that T-CONT. A T-CONT that already
+  has a queue in use is built as before. Two T-CONTs whose ports name the
+  queues of each other are both served. Seen in a replay only, not on a line.
+  (`docs/SWITCH.md`)
+
+- An upload that runs on the stand-in queue of its T-CONT (the OLT named a
+  queue of another one) follows when the OLT moves that queue to another
+  T-CONT. The upload stayed on the moved queue before.
 
 - Tests: the wait for the end of an OMCI session also asks omcid whether another rebuild is due. On a slow machine
   it could stop at the rebuild of half a session (`vlan-test.sh`, "manual tag VID 10 is in the list").
