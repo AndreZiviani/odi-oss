@@ -157,12 +157,14 @@ Only one device can use a serial number at a time. Unplug the ISP's ONT
 from the fibre before the stick uses its serial number.
 
 These settings carry the **Interrupts internet** badge. The page asks you to
-tick a box before it changes one of them, because the stick cannot make these
-values up again. When you save, it asks **Try the new ISP login?** and, on
-**Try it**, joins the line with the new values without storing them. The
-internet drops meanwhile, typically under a minute. If the line comes up, the
-stick watches it for 10 minutes and then stores the values; otherwise it goes
-back to the old ones by itself. A bar at the top shows this, with **Keep now**
+tick a box before it changes the serial number or the PLOAM password, because
+the stick cannot make these values up again. When you save, it asks **Try the
+new ISP login?** and, on **Try it**, joins the line with the new values without
+storing them. The internet drops meanwhile, typically under a minute. If the
+line comes up, the stick watches it for 10 minutes and then stores the values;
+otherwise it goes back to the old ones by itself. Save these four on their own:
+with other changes, the page saves the others first and asks you to press Save
+again. A bar at the top shows this, with **Keep now**
 and **Go back now**. With no light from the OLT, or in the safe mode, the
 values are saved without a trial. Take a backup first
 ([Backup, restore and reset](#backup-restore-and-reset)).

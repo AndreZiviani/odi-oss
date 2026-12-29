@@ -166,7 +166,7 @@ no MIB reset loop has started for 600 s. A refusal, no light, no O5, no
 services, a new reset loop or a line that is down at the end of the 600 s puts
 the stored identity back by itself, and so does a reboot.
 The web UI uses the trial when you save one of these keys under Config, Line
-("Try the new ISP login?").
+("Try the new ISP login?"). The Setup wizard stores them without a trial.
 
 **Every REBOOT also interrupts internet.** A reboot takes the ONU off the
 line: on ISP1, 75 to 81 s from `reboot` until userland confirms (the
