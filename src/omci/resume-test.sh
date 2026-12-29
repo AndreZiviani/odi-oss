@@ -27,10 +27,11 @@
 #      second instance must hold not one `drv ` line -- the switch was
 #      never touched.
 #
-# Then four more: a wide row comes back whole, the wide slots go back to
+# Then five more: a wide row comes back whole, the wide slots go back to
 # the rows that had them, an omcid killed between
 # the answer to a Set and the rebuild that programs it leaves that rebuild
-# to the respawned one, and a save that fails leaves no snapshot to resume
+# to the respawned one, a delete after a resume finds the rate limiters set
+# before it, and a save that fails leaves no snapshot to resume
 # from.
 #
 # Run from src/omci, inside the toolchain image (make test-omci-resume):
@@ -419,6 +420,38 @@ if grep -q 'resume: onu state 5, snapshot loaded' "$olog3" &&
 else
 	echo "FAIL  pending rebuild: the snapshot saved after the rebuild still has one pending, or was not resumed"
 	sed -n '1,20p' "$olog3"
+	fail=$((fail + 1))
+fi
+omcid_stop "$pid"
+
+# ------------------------------------------- the rate limiters of class 298
+# The driver finds a limiter by the slot omcid gave it, so the delete after a
+# resume has to name the slots of the sets before it.
+rlog1=/tmp/omcid-resume-rl-before.log
+rlog2=/tmp/omcid-resume-rl-after.log
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+: > "$rlog1"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/resume-gpon-isp2 > "$rlog1" 2>&1 &
+pid=$!
+omcid_up "$rlog1"
+inject_wait "$rlog1" "$(frame 0001 44 002d 0009 "")"
+inject_wait "$rlog1" "$(frame 0002 44 002f 0009 00090101010100000000)"
+inject_wait "$rlog1" "$(frame 0003 44 0118 8003 000186a000000000000007d0)"
+inject_wait "$rlog1" "$(frame 0004 44 012a 0001 00090180038003)"
+sets=$(grep '^drv 59 ' "$rlog1" | cut -c8-34)
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+: > "$rlog2"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -s 5 -g /tmp/resume-gpon-isp2 > "$rlog2" 2>&1 &
+pid=$!
+omcid_up "$rlog2"
+inject_wait "$rlog2" "$(frame 0005 46 012a 0001 "")"
+dels=$(grep '^drv 60 ' "$rlog2" | cut -c8-34)
+if grep -q 'resume: onu state 5, snapshot loaded' "$rlog2" && [ -n "$sets" ] &&
+   [ "$dels" = "$sets" ]; then
+	echo "ok    rate limiters: a delete after the resume names the slots of the sets"
+else
+	echo "FAIL  rate limiters: set '$sets', deleted after the resume '$dels'"
 	fail=$((fail + 1))
 fi
 omcid_stop "$pid"

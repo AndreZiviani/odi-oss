@@ -436,6 +436,8 @@ int bdgconn_add(int ingress, uint16_t gemPort, uint32_t dir, const struct omci_v
 void gen_no_vlan_filter_rule(struct omci_vlan_oper *vr);
 void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc, int any_pri);
 int manual_any_pri(void);
+int c84_vid_listed(uint16_t bp, int vid);
+int ev_admits(uint16_t bp, int tags, int vid, int pri);
 extern struct tcont_slot tcont_map[TCONT_MAX];
 void mib_reset_all(void);
 extern uint16_t alarm_snapshot;
@@ -507,8 +509,7 @@ int us_td_referenced(uint16_t td);
  * 278)? Only then can its Policy change what is programmed. */
 int us_scheduler_referenced(uint16_t ts);
 int flow_find(int ds, uint16_t port);
-void bc_gem_update(void);
-void bc_gem_withdraw(uint16_t going);
+void bc_gem_update(int going);
 void apply_priq(uint16_t inst);
 void apply_gem_ctp(const struct omci_class *c, const struct mib_row *r);
 /* A class 281 changed (`skip`: the instance being deleted, else -1): resend
@@ -524,6 +525,8 @@ uint32_t bridge_uni_port_mask(uint16_t bridge_id);
 /* Class 50: the table of a bridge port read from the switch (apply_uni.c);
  * the bytes written to out, never more than max, 0 without a driver. */
 uint16_t bridge_table_read(uint16_t inst, uint8_t *out, uint16_t max);
+void uni_td_changed(uint16_t td);
+void *uni_rl_state(uint32_t *len);
 void dot1rl_apply(const struct omci_class *c, uint16_t inst,
 		  const struct mib_row *r, int drop, int all);
 void apply_pptp_uni(const struct omci_class *c, uint16_t inst,
@@ -699,6 +702,7 @@ extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
 void pm_delete(uint16_t cls, uint16_t inst);
+void pm_resume(void);
 void pm_mib_reset(void);
 void pm_sync_time(unsigned hh, unsigned mm, unsigned ss);
 void pm_tick(void);

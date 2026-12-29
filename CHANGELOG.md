@@ -5,6 +5,73 @@ listed here.
 
 ## Unreleased
 
+- The management VLAN (`MGMT_VLAN`) also stands aside when its VLAN is one only
+  the VLAN filter of a multicast bridge port names. That VLAN was not counted
+  as one the OLT uses, so its frames went to the stick and not to the host.
+  (`docs/SWITCH.md`)
+
+- `diag`, `gpon get flows`: a flow the OLT deleted is no longer listed as GEM
+  port 0, and GEM port 4095 is no longer called the OMCI channel. A multicast
+  GEM port is marked `(multicast)`.
+
+- Tools: `src/omci/tools/session-from-log.py` reads an omcid log with a Get
+  current data message. It stopped with `unknown message type` before.
+
+- Tests: the fuzzer of omcid no longer reports a crash when the input itself
+  brings a config file that allows the reboot from the OLT.
+
+- After a restart of omcid the OLT can still take off a storm or rate limit it
+  had set before. The OLT got a success and the limit stayed in the switch.
+
+- Tests: `make selftest` in `src/diag` compares the module values (power,
+  temperature, voltage, bias) the MIPS build prints with those of the host
+  build. It only printed them before, so a wrong one passed.
+
+- After a restart of omcid the performance alarms work from the start: one that
+  was raised is told as over, and a new one is raised when its count is
+  reached. Before, an old alarm stayed and new ones were missing until the OLT
+  first read the performance counters.
+
+- omcid read the file of its running settings one byte past the end of its own
+  buffer when that file was longer than expected. It now reads no more than
+  the buffer holds.
+
+- A LAN port rate or a storm limit follows when the OLT changes the traffic
+  descriptor it uses. It kept the old value before. (`docs/SWITCH.md`)
+
+- The MAC learning limit the OLT set for a LAN port stays when the OLT changes
+  the limit of the bridge. The bridge's limit replaced it before. A limit
+  the OLT sets back to 0 ("no limit") is taken off. It stayed in the switch
+  before.
+
+- An OLT that clears the DSCP-to-priority table of an extended VLAN rule set
+  (all zero) gets it cleared in the switch. The old priorities stayed before.
+  A table that was never set is still left alone.
+
+- `omcli flows` keeps naming the right downstream broadcast flow when the OLT
+  has two bridge ports that lead to one, or deletes one of them. It could lose
+  it, or name the two in turn. Only this display changes: the switch driver
+  does nothing with it.
+
+- `omcli voip` said `voice vlan: untagged` when the OLT named the voice VLAN
+  only in a filter on the GEM side of the bridge. It now lists the VLANs those
+  filters let through, leaving out the GEM ports that carry nothing upstream
+  and the manual tag VID. A filter that does not go by VID names no VLAN, and
+  one that also discards untagged frames no longer reads `untagged`. Only this
+  display changes. (`docs/TOOLS.md`)
+
+- Upload works on a T-CONT whose queues the OLT never wrote. When the OLT gave
+  a GEM port a queue of another T-CONT and set none of the port's own T-CONT,
+  the port had no upload at all (`has no queue`). It now uses the queue of the
+  same priority that the stick created on that T-CONT. A T-CONT that already
+  has a queue in use is built as before. Two T-CONTs whose ports name the
+  queues of each other are both served. Seen in a replay only, not on a line.
+  (`docs/SWITCH.md`)
+
+- An upload that runs on the stand-in queue of its T-CONT (the OLT named a
+  queue of another one) follows when the OLT moves that queue to another
+  T-CONT. The upload stayed on the moved queue before.
+
 - NIC driver: the receive trace of `odi_nic.debug` (off by default) shows bytes
   12 to 23 of the frame, as its text says. It showed the 12 bytes that start two
   bytes earlier.

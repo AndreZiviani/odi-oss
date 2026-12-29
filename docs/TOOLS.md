@@ -1353,7 +1353,11 @@ and prints, per phone port: the SIP user (number and display name), the login
 (username, realm), the SIP agent (proxy, outbound proxy, registrar, host part,
 port and protocol, DNS, registration expiry), the media profile (codecs and
 packet periods, DTMF mode, RTP ports and DSCP), the voice service profile, the
-voice VLAN and priority the OLT sets for the IP host the voice rides on, and
+voice VLAN and priority the OLT sets for the IP host the voice rides on (with
+no tag set there, the VLANs the filters on the GEM side of its bridge let
+through by VID, from the GEM ports that carry upstream and without the manual
+tag VID: the voice VLAN is one of them, or the voice is untagged; `names none`
+when there is no such VLAN and a filter discards untagged frames), and
 the line status the stick reports to the OLT ("config done", never
 "registered": the stick does not register). Server URLs are printed without
 any `user:password@`. By default the number, the display name and the login

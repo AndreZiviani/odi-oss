@@ -231,6 +231,10 @@ check "#652, VLAN_CFG_TYPE 0: VLAN 1300 is the add-tag rule and tagged frames ge
 check "and the log says where the tag came from" \
 	"$(grep -c 'untagged frames get VLAN 1300 pri 0 from the OLT' /tmp/omcid-171-652.log)" "1"
 check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-652.log)" "0"
+session "$DISCTAG" > /tmp/s171-652c.txt
+run171 652c /tmp/s171-652c.txt
+got=$(rebuild /tmp/omcid-171-652c.log 0)
+check "that discard alone is not a table to apply: transparent" "$got" "$TRANSPARENT"
 session "$ADD1300" > /tmp/s171-652b.txt
 run171 652b /tmp/s171-652b.txt
 check "without the discard row the tagged frames pass beside it" \
@@ -2717,6 +2721,19 @@ check "OMCI_MCAST_VID invalid: the list is the one of the key unset" \
 	"$(listed /tmp/omcid-guard-mcvbad.log 1)" "$(listed /tmp/omcid-guard-mcvoff.log 1)"
 check "and with the key unset the list holds the unicast VIDs only" \
 	"$(listed /tmp/omcid-guard-mcvoff.log 1 | tr ',' '\n' | grep -c '^2104$')" "0"
+
+# h. A VID only the VLAN filter (class 84) of the multicast bridge port names:
+#    the port passes that VLAN alone, so it is one of the OLT too.
+store78 isp2 0 0
+{ cat /tmp/s-guard-mcvb.txt
+  frame 44 0054 0ffe "0838$(printf '%044d' 0)1001"; } > /tmp/s-guard-mc84.txt
+guard mc84 2104 /tmp/s-guard-mc84.txt
+check "class 84 list of the multicast port, VID 2104: a rule on it" \
+	"$(rebuild /tmp/omcid-guard-mc84.log 0 | grep '47/0ffe')" "47/0ffe gem 4094 rule vid-filter vid 2104 pri -1"
+check "and the VID is in the list" \
+	"$(listed /tmp/omcid-guard-mc84.log 1 | tr ',' '\n' | grep -c '^2104$')" "1"
+check "MGMT_VLAN 2104 on it: suspended" \
+	"$(grep -c '^event=mgmt_vlan vid=2104 action=suspended ' /tmp/omcid-guard-mc84.log)" "1"
 
 # ---- the S-VLAN TPID at 0x8100 (SVLAN_TPID_8100) -----------------------------
 #

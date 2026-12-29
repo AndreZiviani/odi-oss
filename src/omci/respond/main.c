@@ -401,6 +401,7 @@ int main(int argc, char **argv)
 		if (resumed) {
 			ev_refused = -1;
 			ev_set_resumed();
+			pm_resume();
 		} else {
 			uni_start();
 		}

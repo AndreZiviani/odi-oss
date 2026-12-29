@@ -190,8 +190,8 @@
  *
  * Not kept across a respawn of omcid: an entity the MIB snapshot brings back
  * starts counting at the first look, with Interval end time 0, as one just
- * created would. The OLT sees a PM entity whose history began again, which
- * is true of it.
+ * created would, and an alarm it had is told as over (pm_resume()). The OLT
+ * sees a PM entity whose history began again, which is true of it.
  *
  * Time comes from CLOCK_MONOTONIC, or from the -t file in tests, so a test
  * moves the 15 minutes by writing a number.
@@ -948,6 +948,21 @@ void pm_create(uint16_t cls, uint16_t inst)
 		gem_refresh();
 	if (eth_class(cls) && !eth_seeded)
 		eth_refresh();
+}
+
+/* After a resume: a slot for every PM entity of the MIB, so that a Delete and
+ * Synchronize time find it, and its thresholds are watched, before the OLT
+ * first asks for it. Its interval starts here, which ends an alarm that was
+ * standing. */
+void pm_resume(void)
+{
+	look();                          /* the totals the counts start from */
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+
+		if (r && pm_class(r->classId))
+			(void)ent_get(r->classId, r->inst);
+	}
 }
 
 void pm_delete(uint16_t cls, uint16_t inst)

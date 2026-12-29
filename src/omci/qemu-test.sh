@@ -598,6 +598,9 @@ check "the DSCP map unpacks three bits per code point, MSB first" \
       "$got" "dscp remap 0 1 2 3 ... 7"
 got=$(grep -c 'dscp remap' /tmp/omcid2.log)
 check "an all-zero map is not programmed at all" "$got" "1"
+inject_wait /tmp/omcid2.log "$(printf '0032480a00ab00010100%076d' 0)"
+got=$(grep -c 'dscp remap 0 0 0 0 ... 0' /tmp/omcid2.log)
+check "unless it replaces another map" "$got" "1"
 
 # ------------------------------------------------------------------- alarms
 #
@@ -1081,6 +1084,24 @@ got=$(grep -o 'set slot 2 mask 1 kind 2 cir 1000 cbs 2000 -> 0' /tmp/omcid2.log 
 check "a later Set allocates the third slot" \
       "$got" "set slot 2 mask 1 kind 2 cir 1000 cbs 2000 -> 0"
 
+# The traffic descriptor itself changes: the limiters that name it follow, and
+# so does the rate of the bridge port that names it. The same Set again moves
+# nothing and sends nothing.
+inject_wait /tmp/omcid2.log "$(printf '0088480a002f000300108003%072d' 0)"
+rates() { grep -cE 'set slot . mask 1|uni port 0 dir . rate' /tmp/omcid2.log; }
+before=$(rates)
+inject_wait /tmp/omcid2.log "$(printf '0089480a01188003c000000007d000020000%060d' 0)"
+got=$(grep -E 'set slot . mask 1|uni port 0 dir . rate' /tmp/omcid2.log |
+      tail -n +$((before + 1)) | sed 's/^ *//' | sort)
+check "a changed traffic descriptor reaches the limiters and the port rate" "$got" \
+"[dry 298/0001] set slot 0 mask 1 kind 0 cir 2000 cbs 2000 -> 0
+[dry 298/0001] set slot 1 mask 1 kind 1 cir 3000 cbs 4000 -> 0
+[dry 298/0001] set slot 2 mask 1 kind 2 cir 2000 cbs 2000 -> 0
+[dry 47/0003] uni port 0 dir 1 rate 1024 kbit/s (td 8003) -> 0"
+before=$(rates)
+inject_wait /tmp/omcid2.log "$(printf '008a480a01188003c000000007d000020000%060d' 0)"
+check "and one Set to the values it has sends nothing" "$(($(rates) - before))" "0"
+
 # The two refusals the handler opens with, both logged and neither programmed.
 for f in 0085440a012a000200020280030000000000000000000000000000000000000000000000000000000000002835c88250 \
          0086440a012a0003009901800300000000000000000000000000000000000000000000000000000000000028f05d5327; do
@@ -1119,6 +1140,25 @@ check "and setting it again to the same value sends nothing" "$got" "1"
 got=$(grep -o '\[dry 45/0002\] mac learn limit port 0 = 9 -> 0' /tmp/omcid2.log | head -1)
 check "a changed MacLearningDepth sets the single UNI's limit" \
       "$got" "[dry 45/0002] mac learn limit port 0 = 9 -> 0"
+# The port gets a limit of its own (class 47 attribute 13), which a later
+# change of the limit of the bridge leaves alone.
+inject_wait /tmp/omcid2.log "$(printf '0093480a002f0003000804%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0094480a002d000200800c%074d' 0)"
+got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -1)
+check "and a port with its own limit keeps it" \
+      "$got" "mac learn limit port 0 = 4 -> 0"
+# 0 is no limit of its own: the one of the bridge, and with that 0 too the
+# whole table (1088), as at boot. The driver refuses a 0.
+inject_wait /tmp/omcid2.log "$(printf '0095480a002f0003000800%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0096480a002d0002008000%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0097480a002f0003000804%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0098480a002f0003000800%074d' 0)"
+got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -4)
+check "a limit of 0 takes the limit off" "$got" \
+"mac learn limit port 0 = 12 -> 0
+mac learn limit port 0 = 1088 -> 0
+mac learn limit port 0 = 4 -> 0
+mac learn limit port 0 = 1088 -> 0"
 
 # --------------------------------------------------- respawn: reclaiming 0x800
 #

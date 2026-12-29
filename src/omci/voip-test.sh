@@ -516,6 +516,72 @@ send "$log" 0101 48 009d 0004 "c00002$(part "$OUTBX" 1)"
 send "$log" 0102 48 009d 0004 "2000$(part "$OUTBX" 2)"
 send "$log" 0103 48 0096 0001 "40000004"                  # outbound proxy -> 4
 send "$log" 0104 48 0088 0001 "10000001"                  # TCP/UDP -> IP host 1
+# No tag on the IP host: the filters on the GEM side of its bridge (1) say what
+# passes. Port 4 is on another bridge, and the filter of port 3 passes all.
+vlan_line() { $Q cli/build/omcli voip 2>&1 | sed -n 's/^  voice vlan//p'; }
+send "$log" 0120 44 002f 0001 "000101040001"
+check "voip: no tag and no filter: untagged" "$(vlan_line)" ": untagged (IP host 0x1)"
+send "$log" 0121 44 002f 0002 "000102030001"
+send "$log" 0122 44 0054 0002 "$(pad 0064a0c80064 24)1003"
+send "$log" 0123 44 002f 0003 "000103050001"
+send "$log" 0124 44 0054 0003 "$(pad 012d 24)0001"
+send "$log" 0125 44 002f 0004 "000204030002"
+send "$log" 0126 44 0054 0004 "$(pad 012c 24)1001"
+check "voip: the VLANs a GEM-side filter of the same bridge lets through" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 (IP host 0x1)"
+# What cannot go up is left out: the broadcast GEM (interworking option 6), a
+# GEM port CTP that is downstream only, and a mapper pointing at nothing else.
+send "$log" 0140 44 002f 0005 "000105050012"              # port 5: GEM IW TP 0x12
+send "$log" 0141 44 0054 0005 "$(pad 0190 24)1001"        #   VID 400
+send "$log" 0142 44 010a 0012 "000306000000000000000000"  # option 6
+check "voip: the filter of the broadcast GEM does not count" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 (IP host 0x1)"
+send "$log" 0143 46 010a 0012 ""
+send "$log" 0144 44 010c 0021 "00c8000002000000000000"    # CTP 0x21: downstream
+send "$log" 0145 44 010a 0012 "002101000000000000000000"
+check "voip: nor does the filter of a downstream GEM port" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 (IP host 0x1)"
+# Port 6 is on mapper 0x30: unused pointers, and one to the downstream TP 0x12.
+send "$log" 0146 44 002f 0006 "000106030030"
+send "$log" 0147 44 0054 0006 "$(pad 01f4 24)1001"        # VID 500
+send "$log" 0148 44 0082 0030 "ffff0012ffffffffffffffffffffffffffff000000"
+check "voip: nor does a mapper port whose GEM ports are all downstream" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 (IP host 0x1)"
+send "$log" 0149 48 0082 0030 "20000013"                  # p-bit 1: not created yet
+check "voip: one upstream GEM port of the mapper is enough" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 500 (IP host 0x1)"
+# The filter on the port of the IP host, by priority alone, names no VLAN.
+send "$log" 014a 44 0054 0001 "$(pad 012e 24)0701"
+check "voip: the IP host's own filter that does not go by VID names no VLAN" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 200 500 (IP host 0x1)"
+# Filters that name no VLAN and let no untagged frame by: not untagged.
+send "$log" 014b 46 0054 0001 ""
+send "$log" 0156 46 0054 0002 ""
+send "$log" 0157 46 0054 0004 ""
+send "$log" 0158 46 0054 0006 ""
+send "$log" 014c 48 0054 0003 "400002"                    # all tagged, no untagged
+check "voip: tagged frames alone, by no VID, is not untagged" "$(vlan_line)" \
+      ": not set on the IP host, its bridge names none (IP host 0x1)"
+send "$log" 014d 48 0054 0003 "400012"                    # by priority alone
+check "voip: by priority alone, no untagged, is not untagged" "$(vlan_line)" \
+      ": not set on the IP host, its bridge names none (IP host 0x1)"
+send "$log" 014e 48 0054 0003 "400011"                    # and untagged let by
+check "voip: by priority alone, untagged let by, is untagged" "$(vlan_line)" \
+      ": untagged (IP host 0x1)"
+send "$log" 0159 44 0054 0001 "$(pad 012e 24)0201"        # own port: no untagged
+check "voip: nor when the IP host's own filter lets no untagged frame by" "$(vlan_line)" \
+      ": not set on the IP host, its bridge names none (IP host 0x1)"
+send "$log" 015a 46 0054 0001 ""
+for t in "0150 002f 0005" "0151 002f 0006" "0152 0054 0005" "0153 010a 0012" \
+         "0154 010c 0021" "0155 0082 0030"; do
+	set -- $t
+	send "$log" "$1" 46 "$2" "$3" ""
+done
+for t in "0127 002f 0001" "0128 002f 0002" "0129 002f 0003" "012a 002f 0004" \
+         "012b 0054 0002" "012c 0054 0003" "012d 0054 0004"; do
+	set -- $t
+	send "$log" "$1" 46 "$2" "$3" ""
+done
 send "$log" 0105 44 00ab 0001 ""
 send "$log" 0106 48 00ab 0001 "800003"                    # association: IP host
 send "$log" 0107 48 00ab 0001 "02000001"                  #   of IP host 1
@@ -709,8 +775,31 @@ check "with the Set made after the first resume" \
 check "and the rows the first resume brought back" \
       "$(table "$log3" b14 0091 0001 0400)" "$DIAL3$DIAL2"
 
+# The manual tag takes the place of its entry in a filter of the GEM side, so
+# that VID is not named. The class 171 rule goes first.
+send "$log3" 0160 46 00ab 0001 ""
+send "$log3" 0161 44 002f 0001 "000101040001"
+send "$log3" 0162 44 002f 0002 "000102050010"
+send "$log3" 0163 44 0054 0002 "$(pad 00c80064 24)1002"    # VIDs 200, 100
+vlan_line() { $Q cli/build/omcli voip 2>&1 | sed -n 's/^  voice vlan//p'; }
+check "voip: with no manual tag both are named" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 200 100 (IP host 0x1)"
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+sed 's/"VLAN_MANU_TAG_VID" Value="[0-9]*"/"VLAN_MANU_TAG_VID" Value="200"/' \
+	../../test/fixtures/omci-store-isp2.xml > /var/config/lastgood.xml
+# A respawn keeps the config the last omcid ran with; take it from the store.
+rm -f /var/run/omcid-applied
+log4=/tmp/omcid-voip4.log
+$Q respond/build/omcid -d -s 5 -g /tmp/voip-gpon > "$log4" 2>&1 &
+pid=$!
+omcid_up "$log4"
+check "voip: the manual VID is not named" "$(vlan_line)" \
+      ": not set on the IP host, its bridge passes 100 (IP host 0x1)"
+rm -f /var/config/lastgood.xml
+
 # A MIB reset drops every one of them, and the snapshot.
-send "$log3" 00f0 4f 0002 0000 ""
+send "$log4" 00f0 4f 0002 0000 ""
 for c in 58 139 145 150 153; do
 	check "after a MIB reset class $c holds nothing" \
 	      "$($Q cli/build/omcli mib get "$c" 2>&1 | tail -1)" "0 rows"
@@ -718,11 +807,11 @@ done
 check "and the snapshot is gone" "$([ -e /var/run/omcid-mib.snap ] && echo there)" ""
 check "after a MIB reset omcicli voip finds no voice" \
       "$($Q cli/build/omcli voip 2>&1)" "no voice provisioned"
-send "$log3" 00f1 49 008d 0201 4000
+send "$log4" 00f1 49 008d 0201 4000
 check "the POTS UNI and its line status stay, the ONU's own: port not configured" \
-      "$(answer "$log3" 00f1 | cut -c1-8)" "0040000d"
+      "$(answer "$log4" 00f1 | cut -c1-8)" "0040000d"
 omcid_stop "$pid"
 
-[ "$fail" -eq 0 ] || { keep_log "$log" voip-test.log; keep_log "${log2:-$log}" voip-test2.log; keep_log "${log3:-$log}" voip-test3.log; }
+[ "$fail" -eq 0 ] || { keep_log "$log" voip-test.log; keep_log "${log2:-$log}" voip-test2.log; keep_log "${log3:-$log}" voip-test3.log; keep_log "${log4:-$log}" voip-test4.log; }
 if [ "$fail" -eq 0 ]; then echo "voip-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 suite_exit

@@ -65,7 +65,8 @@ $(BIN): $(CORE) $(BUILD)/hw.o
 # The exporter contract test: the real binary, with the accessors the
 # exporter's commands reach answered by test/hw_fake.c instead.
 FAKE_WRAP := hw_transceiver_get hw_transceiver_alarms_get hw_transceiver_block_get hw_gpon_status_get \
-             hw_gpon_alarms_get hw_stat_port_get hw_l2_mode hw_l2_get hw_l2_next
+             hw_gpon_alarms_get hw_stat_port_get hw_l2_mode hw_l2_get hw_l2_next \
+             hw_gpon_flows_get
 
 $(BUILD)/diag_fake: $(CORE) $(BUILD)/hw.o test/hw_fake.c test/hw_fake_common.inc | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(foreach f,$(FAKE_WRAP),-Wl,--wrap=$(f)) \
@@ -97,7 +98,7 @@ $(BUILD)/%.o: src/%.S | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/ddm_selftest: $(BUILD)/start.o $(BUILD)/io.o $(BUILD)/ddm.o \
-                       test/ddm_selftest.c | $(BUILD)
+                       test/ddm_selftest.c test/ddm_cases.h | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test/ddm_selftest.c \
 	      $(BUILD)/start.o $(BUILD)/io.o $(BUILD)/ddm.o
 
@@ -131,7 +132,7 @@ else
 # the netlink transport from ../omci.
 RUN := docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -v $(CURDIR)/../..:/src -w /src/src/diag $(IMAGE)
 
-.PHONY: all image diag test selftest ssp-test exporter-test exporter-optics-test l2-test transceiver-test run verify size clean help
+.PHONY: all image diag test selftest ssp-test exporter-test exporter-optics-test l2-test transceiver-test flows-test run verify size clean help
 
 all: diag
 
@@ -235,6 +236,15 @@ transceiver-test: image
 	  || { diff -u test/transceiver.golden $(BUILD)/transceiver.out; exit 1; }
 	@echo "transceiver limits: output byte-identical to test/transceiver.golden"
 
+# The GEM flows odi_switch recorded, a deleted flow and a multicast one among
+# them: test/flows.txt, against test/flows.golden.
+flows-test: image
+	$(RUN) make IN_CONTAINER=1 $(BUILD)/diag_fake
+	@$(RUN) sh -c 'qemu-mips-static $(BUILD)/diag_fake < test/flows.txt' > $(BUILD)/flows.out
+	@cmp $(BUILD)/flows.out test/flows.golden \
+	  || { diff -u test/flows.golden $(BUILD)/flows.out; exit 1; }
+	@echo "gem flows: output byte-identical to test/flows.golden"
+
 # The L2 table listing: test/l2.txt through the same fake-hardware binary,
 # the table answered by test/hw_fake.c, diffed against test/l2.golden. The
 # first two listings must be identical: one is our spelling, the other the
@@ -259,9 +269,13 @@ ssp-test: image
 	$(RUN) make IN_CONTAINER=1 $(BUILD)/ssp_selftest $(BUILD)/ssp_selftest_off
 	@$(RUN) sh test/ssp-test.sh
 
-selftest: image exporter-test exporter-optics-test l2-test transceiver-test ssp-test
+selftest: image exporter-test exporter-optics-test l2-test transceiver-test flows-test ssp-test
 	$(RUN) make IN_CONTAINER=1 $(BUILD)/ddm_selftest
-	@$(RUN) qemu-mips-static $(BUILD)/ddm_selftest
+	@cc -std=c11 -Wall -Isrc -o $(BUILD)/ddm_ref test/ddm_test.c src/ddm.c -lm
+	@$(BUILD)/ddm_ref vectors > $(BUILD)/ddm_ref.out
+	@$(RUN) qemu-mips-static $(BUILD)/ddm_selftest > $(BUILD)/ddm_got.out
+	@diff -u $(BUILD)/ddm_ref.out $(BUILD)/ddm_got.out \
+	  && echo "ddm conversions: the target gives the text of the host on all $$(wc -l < $(BUILD)/ddm_ref.out | tr -d ' ') vectors"
 	$(RUN) make IN_CONTAINER=1 $(BUILD)/fmt_selftest
 	@cc -std=c11 -Wall -Itest -o $(BUILD)/fmt_ref test/fmt_ref.c
 	@$(BUILD)/fmt_ref > $(BUILD)/fmt_ref.out
@@ -299,6 +313,7 @@ help:
 	@echo "  make exporter-optics-test  the same batch, three scripted optics scenarios"
 	@echo "  make l2-test        the l2-table listing against its golden file, under qemu"
 	@echo "  make transceiver-test  the module monitoring type and limits against their golden file"
+	@echo "  make flows-test     the recorded GEM flows against their golden file"
 	@echo "  make ssp-test       the stack protector: seeded guard, overrun aborts, ELF check"
 	@echo "  make selftest       exporter-test, ssp-test and the conversion vectors, under qemu"
 	@echo "  make run ARGS='pon get transceiver rx-power'"

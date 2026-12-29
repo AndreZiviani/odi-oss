@@ -629,6 +629,11 @@ T=$(tci)
 send "$T" 5c 010b 0001 be00
 check "Get current data past 25 bytes: result 9, mask answered bc00" \
       "$(answer "$T" | cut -c1-6)" "09bc00"
+# tools/session-from-log.py makes the request again from the log.
+sed -n '/^<- get-current-data /,/, mask /p' "$log" | tail -4 | sed -n '/^<- /,$p' > /tmp/pm-cur.log
+check "session-from-log.py: a Get current data comes back as it was sent" \
+      "$(python3 tools/session-from-log.py /tmp/pm-cur.log 2>&1 | tail -1)" \
+      "$(frame "$T" 5c 010b 0001 be00)"
 # Attribute 16 is past the class's last: unsupported, the rest answered.
 T=$(tci)
 send "$T" 49 010b 0001 8001
@@ -644,6 +649,30 @@ need /var/log/omcid-unknown.txt '^rejected class=267 op=get ' 10
 check "a split Get is not counted as rejected, an unsupported attribute is" \
       "$(grep '^rejected class=267 ' /var/log/omcid-unknown.txt | sed 's/ first_uptime_s=[0-9]*$//')" \
       "rejected class=267 op=get mt=9 result=attr_failed attrs=0x0001 count=1"
+
+# A respawned omcid that resumes with an alarm standing: the interval starts
+# again, so the alarm is told as over, and the threshold is watched, with no
+# Get, Delete or Synchronize time of the OLT before.
+n=$(note $C24 $U 80)
+eth etherStatsCRCAlignErrors+3
+waitnote $C24 $U 80 $((n + 1))
+send "$(tci)" 44 $CLS 8000 000a
+send "$(tci)" 49 010b 0001 0200           # answered once the alarm is saved
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+log=/tmp/omcid-pm-resume.log
+: > "$log"
+$Q respond/build/omcid -d -c "$CAPS" -s 5 -g /tmp/pm-gpon -n /tmp/pm-ctr -p /tmp/pm-flows -t /tmp/pm-clk -u /tmp/pm-eth > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+check "resume: the snapshot is loaded" "$(grep -c 'resume: onu state 5, snapshot loaded' "$log")" "1"
+waitnote $C24 $U 00
+check "resume: the FEC counts start at the resume, not at the boot" \
+      "$(get 8000 cur)" "00${Z}${Z}${Z}${Z}0000"
+check "resume: the standing alarm is told as over, once" "$(note $C24 $U 00)" "1"
+eth etherStatsCRCAlignErrors+3
+waitnote $C24 $U 80
+check "resume: and raised again by a new count" "$(note $C24 $U 80)" "1"
 omcid_stop "$pid"
 
 [ "$fail" -eq 0 ] || keep_log "$log" pm-test.log

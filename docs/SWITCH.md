@@ -571,7 +571,8 @@ chip:
 - **cmd 53**, `{port, limit}`: the limit field of the port, a
   read-modify-write (the other port of the word is kept). A limit at or past
   the table size is "none". 0 is refused, not taken as "learn nothing": it
-  is learning off, which nobody asked for. The action register is never
+  is learning off, which nobody asked for. An OLT that sets a limit back to
+  0 (G.988: no limit) gets the table size sent. The action register is never
   written, so a frame from an address past the limit is still forwarded,
   only not learned; a drop there would make the limit an outage. The PON and
   CPU ports are refused: a limit on either would cut OMCI or the stick's
@@ -630,7 +631,8 @@ chip:
 
 Commands 59 and 60 are ME 298, the Dot1 rate limiter: three upstream rates a
 bridge (unknown-unicast flood, broadcast, multicast), each the CIR of a
-traffic descriptor. The chip has a storm control block per ingress port, so
+traffic descriptor, sent again when the OLT changes the descriptor (the UNI
+rate of cmd 67 too). The chip has a storm control block per ingress port, so
 no ACL rule is involved: each class has an enable word (one bit a port) and a
 meter-select word (four bits a port), and one of sixteen shared meters does
 the policing. The registers are another open implementation's measurements of
@@ -973,9 +975,16 @@ type and the same priority (strict) or weight (WRR), here 0x8009, priority 6
 of 0x8001, and omcid logs `event=us_queue ... result=other_tcont` once. The
 priority is kept because it is the only property of the named queue that
 means anything on another T-CONT, and it is the match the rebuild already
-makes for a flow whose queue is not programmed. When no queue of the T-CONT
-matches, the flow is left without one, as before. `omcli check` applies the
-same choice.
+makes for a flow whose queue is not programmed. The queues the OLT wrote are
+searched first. A queue the ONU created and the OLT never wrote is taken only
+for a T-CONT of which no CTP would have a queue otherwise, by its priority alone,
+since its type is the one of its T-CONT and its weight the default. Such a
+T-CONT is built after all others, since eight T-CONTs share 32 queues, and is
+taken down and built again when one of the others has to be built, so those
+find the free queues they would find without it. One with the Alloc-ID of
+another T-CONT gets no such queue. A T-CONT that already has a queue gets no
+other one for this, once a CTP of it has one. When no queue matches, the flow is left without one, as
+before. `omcli check` applies the same choice.
 
 `/proc/odi_gpon/ponq` reads these registers back (every one above but
 `DRN_CMD`, plus `US_GEM_PORT_MAP`) next to what cmd 21 and 25 recorded,
@@ -1237,7 +1246,7 @@ read has measured.
 | entry that discards the C-tagged frames of one VID (RemoveTags 3, not a default rule), the priority named or not | done, one ACL row on the UNI ports (a row for each priority when the table has an entry of that VID naming some: those priorities are left out, since the ACL decides first); nothing downstream | the ACL drop above |
 | discard of untagged frames of one EtherType, of one priority of every VID, of S-tagged or double-tagged frames, one of tagged frames that names an EtherType, or in a table that acts on S-tags, or with a rule of the same filter or of a priority only beside it | refused | the C-tag field behind an S-tag is not known; nothing orders two rules of one filter |
 | default rules: single-tag discard | done: tagged frames the table does not name are not passed | no row matches them, so they have no stream and are dropped |
-| a row that discards every single-tagged frame (outer not examined, inner priority 8, VID 4096, no TPID or EtherType filter, RemoveTags 3; [odi-oss #652](https://github.com/AndreZiviani/odi-oss/issues/652)) | done as the single-tag default discard: no rule is built for it, and the tagged frames no other row names are not passed. It is not an ACL discard: the ACL cannot name every VID, and does not need to, since a frame no row matches has no stream (above). It ranks behind every single-tag row that names a VID or a priority, as the default rule does, so those rows keep their frames. A single-tag row that sorts behind it (one that names a TPID) would never be reached, and refuses the table. Nothing downstream, as for every discard | the row above |
+| a row that discards every single-tagged frame (outer not examined, inner priority 8, VID 4096, no TPID or EtherType filter, RemoveTags 3; [odi-oss #652](https://github.com/AndreZiviani/odi-oss/issues/652)) | done as the single-tag default discard: no rule is built for it, and the tagged frames no other row names are not passed. It is not an ACL discard: the ACL cannot name every VID, and does not need to, since a frame no row matches has no stream (above). It ranks behind every single-tag row that names a VID or a priority, as the default rule does, so those rows keep their frames. A single-tag row that sorts behind it (one that names a TPID) would never be reached, and refuses the table. Nothing downstream, as for every discard A table with this row (or the default rules) and nothing else to apply leaves the port transparent: the OLT only asked for less, and a router that tags for itself would lose the line | the row above |
 | a row that discards every untagged frame (outer and inner priority 15, no EtherType, RemoveTags 3; the VID and TPID of the tag that is not there are not read; [odi-oss #669](https://github.com/AndreZiviani/odi-oss/issues/669)) | done, by building no rule for untagged frames. It is not an ACL discard: the ACL reads VID 0 where there is no tag, so its row would take the priority-tagged frames too. What the table and the class 84 plan leave to other frames is unchanged: a forward-all becomes `tagged`, which compares a C-tag, as below. An entry for the untagged frames of one EtherType keeps them, as beside an entry that tags the rest. An entry that tags the untagged frames with the same filter refuses the table. Nothing else brings them back: the class 78 tag is not read beside an applied table (the discard of a VEIP yields to it, [below](#a-table-each-for-the-uni-and-the-veip)), `VLAN_EAPOL_UNTAGGED` has no rule to follow and builds none, every other GEM port of the bridge gets the same plan, and frames for the stick itself (its address, the management VLAN) go to the CPU port and never to the PON. Downstream no row of the table takes untagged frames; one of a port with no table does, the forward-all of a multicast GEM port among them. The log says once that untagged frames are discarded | no row matches them, so they have no stream and are dropped ([facts](#extended-vlan-rules) above); **not run on a stick with a table from an OLT** |
 | default rules: single-tag pass (or none) | done: the tagged frames the table does not name get the pass rule of the class 84 plan; when an entry for untagged frames names no EtherType that rule is `tagged`, which compares a C-tag, never forward-all: a forward-all (and the untagged row it gets on a mapper that splits the priorities) goes in after the table rules, in the bottom region, and would rank ahead of the table rule for the untagged frames whose EtherType no entry names (REST) (`test/odi_switch_bdgconn_extvlan_test.c`). When every entry for untagged frames names an EtherType there is no such rule and it stays forward-all: the EtherType rows sit in the second layout, ahead of it, and the untagged frames of the other EtherTypes pass as they come, as the G.988 default rule passes them | the bottom region fills down, so of two rows there the later wins |
 | default rules: double-tag discard, or a default that adds or removes a tag | discard ignored (not enforced); the other refused | |
@@ -2928,8 +2937,8 @@ away from the services, the last one independent of the other two:
 - omcid writes the VIDs its bridge rules name to `odi_switch.service_vids`
   at the end of every rebuild of the bridge connections (a list with ranges,
   `2,100-110`; empty for none): the filters, the tags the rules add or
-  rewrite to, the tag a rule leaves on the PON side, and the VLANs of the
-  multicast profile, both the one a multicast rule matches and the one a
+  rewrite to, the tag a rule leaves on the PON side, the VLAN filter of a
+  multicast bridge port, and the VLANs of the multicast profile, both the one a multicast rule matches and the one a
   replace rule writes, and the VID of the `OMCI_MCAST_VID` rule while that
   rule is applied (docs/SETTINGS.md, "`OMCI_MCAST_VID`"). `[hw] service VIDs: ...` in its log says what it wrote.
 - `network.sh` (and so `apply.sh mgmt-vlan`) and the web UI refuse a

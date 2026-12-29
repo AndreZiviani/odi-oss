@@ -457,7 +457,15 @@ outer_reload ''
 outer_reload 1001
 kill -9 "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
+# The file of the running values, one byte longer: the read of it asks for no
+# more than the buffer holds.
+applied=$(wc -c < /var/run/omcid-applied | tr -d ' ')
+printf 'x' >> /var/run/omcid-applied
+export QEMU_STRACE=1
 start_omcid /tmp/rl-outer-resume.log -s 5 -g /tmp/rl-gpon-isp2 -o /tmp/rl-odi_omci
+unset QEMU_STRACE
+check "the running values are read into no more than their buffer" "$applied" \
+	"$(sed -n '/open.*omcid-applied"/,/close(/s/.*read([^)]*,\([0-9]*\)).*/\1/p' "$log" | head -1)"
 check_grep "OUTER_VID 1001: a respawned omcid resumes" "snapshot loaded" "$log"
 check "OUTER_VID 1001, respawned: omcli vlan says it is applied" \
 	"outer tag   applied: vid 1001 pri 0, in front of vid 10" \

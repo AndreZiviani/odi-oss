@@ -182,6 +182,10 @@ def local_seeds():
         out["respawn-patch-" + name] = (
             isp2 + secs(3) + local_record(7, patch) + omcli("state")
             + omcli("mib", "all") + omcli("flows") + omcli("check") + secs(2))
+    # A config file that allows the Reboot, and the Reboot: omcid signals init.
+    reboot = bytes.fromhex("8001590a01000000") + bytes(32) + bytes([0, 0, 0, 0x28]) + bytes(4)
+    out["reboot-allowed"] = (local_record(0, bytes([2]) + b"OMCI_ACCEPT_REBOOT=1\n")
+                             + frames_of(reboot) + secs(3))
     # With no netlink, as under qemu: answers are printed, not sent.
     out["no-netlink"] = (local_record(6, bytes([0, 0, 0, 1])) + isp2 + secs(2)
                          + omcli("state") + omcli("mib", "all"))
