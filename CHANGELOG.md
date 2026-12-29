@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
+  sends the inner one) has now been run on a real line too, like adding both
+  (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
+  tried.
+
 - Releases: confd v1.29.0, metricsd v1.14.0. The Status page starts with the
   answer and with what to set on the router, and *Watch live* reads the light
   once a second while you clean a connector. Config > VLAN asks one question,
