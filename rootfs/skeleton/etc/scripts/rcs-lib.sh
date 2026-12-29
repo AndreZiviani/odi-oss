@@ -62,13 +62,26 @@ cs_value() {
 		sed -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
 }
 
+# trial_value <key>: the value of <key> in the RAM file of an identity trial
+# (identity-trial.sh), which omcid reads over the store while it is there
+# (cfgstore.c, trial_overlay): the driver has to be given the same one. An
+# empty value is a value; fails when there is no file or it has no such line.
+# The file is put in place by rename and gone after a reboot.
+IDENTITY_TRIAL=${IDENTITY_TRIAL:-/var/run/identity-trial.conf}
+trial_value() {
+	_tv=$(sed -n "/^$1=/{p;q;}" "$IDENTITY_TRIAL" 2>/dev/null)
+	[ -n "$_tv" ] || return 1
+	printf '%s\n' "${_tv#*=}"
+}
+run_sn() { trial_value GPON_SN || store_sn; }
+
 # omci_reactivate <t0> <register_wait> <deact_hold>
 #
 # The tail of the hardware-proven re-provisioning sequence: wait for
 # whatever omcid is currently running to register with odi_omci (redirect
 # type 1), re-apply the serial number and the PLOAM password from the config
-# store, hold until <deact_hold> seconds have passed since <t0>, then
-# reactivate (gponact).
+# store, or from an identity trial, hold until <deact_hold> seconds have
+# passed since <t0>, then reactivate (gponact).
 # The caller must already have written gpondeact -- this only covers the
 # part downstream of it. Its one caller is omci-respawn-reprovision.sh, the
 # automatic re-provisioning after a respawn (docs/BOOT.md, "Respawn
@@ -105,9 +118,9 @@ omci_reactivate() {
 	# last given, and a store that changed since (a change omcid deferred, or
 	# one saved while it was down) would otherwise range with the old serial
 	# number and the new password.
-	sn=$(store_sn)
+	sn=$(run_sn)
 	[ -n "$sn" ] && { write_proc_bounded "$odi_init" "gponsn $sn" 2>/dev/null || true; }
-	pw=$(cs_value "$cs" GPON_PLOAM_PASSWD)
+	pw=$(trial_value GPON_PLOAM_PASSWD || cs_value "$cs" GPON_PLOAM_PASSWD)
 	# An empty password is written too, as the bare verb: the driver keeps
 	# the one it was last given across gpondeact, and a key emptied and saved
 	# without an apply would otherwise go on being sent after the respawn,

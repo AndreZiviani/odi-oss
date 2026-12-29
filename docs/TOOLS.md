@@ -2125,8 +2125,8 @@ ends the trial.
 A reboot, a watchdog reset or a power cut undoes a trial: the RAM file is gone
 and the boot reads the store. An omcid respawned during the watch that resumes
 leaves the ONU, and the trial, as they are; one that does not resume registers
-the ONU with the stored identity (`docs/BOOT.md`, "Respawn re-provisioning"),
-so the trial goes back.
+the ONU again, with the trial values (`docs/BOOT.md`, "Respawn
+re-provisioning"), and the trial goes back.
 
 The values are stored with one `flash set`, which writes all of them or none,
 but for one case: the serial number is in another file than the password and

@@ -15,8 +15,10 @@
 # 3 s hold, and the wait for O5 is 150 s, moved out while the line is dark, up
 # to 600 s. It takes no second signal before the first reload is done, and a
 # new one starts from the store and the RAM file, with the driver given the
-# store alone, as omci-respawn-reprovision.sh does ("reprovision"), or left as
-# it is ("resumed").
+# same by omci-respawn-reprovision.sh ("reprovision"), or left as it is
+# ("resumed"). That helper activates the ONU at its end, 2 s into the hold of a
+# reload that does not wait for it, and the driver of an active ONU takes no
+# serial number (-EBUSY).
 #
 # Time is $T/clock: the sleep stub adds to it and returns, so 600 s pass in
 # seconds, and the model only looks at it. $T/line is the line: dark, noreg
@@ -83,6 +85,11 @@ cat > "$T/bin/pidof" <<EOF
 #!/bin/sh
 p=\$(cat "$T/omcid.pid" 2>/dev/null) && kill -0 "\$p" 2>/dev/null && echo "\$p"
 EOF
+# The helper runs for as long as the model says.
+cat > "$T/bin/pgrep" <<EOF
+#!/bin/sh
+[ "\$*" = "-f  /etc/scripts/omci-respawn-reprovision.sh" ] && [ -f "$T/helper" ] && echo 1
+EOF
 # sleep N: N seconds of the clock, one step at a time. Each waits until the
 # model has looked at it: on a busy machine the 5 s apply.sh gives omcid to
 # answer went by before the model ran at all. Bounded, and no wait without one.
@@ -142,13 +149,15 @@ def show():
        % (5 if up else 1))
     wr("gpon", "state %d\nlast_los_ms 5 state %d\n" % (5 if up else 1, dark))
 base = config()
-seq, phase, up, seen = 0, "idle", False, 0
+seq, phase, up, seen, busy = 0, "idle", False, 0, False
+helper = clock() + 8 if mode == "reprovision" else 0
 try:
     os.unlink(os.path.join(T, "status"))
 except OSError:
     pass
 if mode == "reprovision":
-    driver(kv("store"))
+    wr("helper", "")
+    driver(config())
 elif mode == "resumed":
     base = kv("driver")
 else:
@@ -164,6 +173,9 @@ def status(state, changed, result):
 while True:
     time.sleep(0.002)
     now = clock()
+    if helper and now >= (t0 + 2 if phase == "hold" else helper):
+        helper, busy = 0, phase == "hold"
+        os.unlink(os.path.join(T, "helper"))
     if phase == "idle":
         up = registers()
         if hup:
@@ -177,7 +189,7 @@ while True:
                 status("running", "identity", "deactivated")
     elif phase == "hold":
         if now - t0 >= HOLD:
-            driver(base)
+            driver(dict(base, GPON_SN=kv("driver")["GPON_SN"]) if busy else base)
             status("running", "identity", "activated")
             phase, last, deadline, cap = "wait", now, now + WAIT, now + CAP
     elif now != last:
@@ -188,7 +200,8 @@ while True:
         if registers():
             up, phase = True, "idle"
             show()
-            status("done", "identity", "ok")
+            status("done", "identity", "sn_not_applied" if busy else "ok")
+            busy = False
         elif now >= deadline:
             phase = "idle"
             status("done", "identity", "no_light" if dark and now >= cap else "timeout")
@@ -199,7 +212,7 @@ while True:
 EOF
 
 omcid_start() {   # omcid_start first|resumed|reprovision
-	rm -f "$T/omcid.pid" "$T/decision" "$T/seen"
+	rm -f "$T/omcid.pid" "$T/decision" "$T/seen" "$T/helper"
 	python3 -I "$T/omcid.py" "$T" "$1" > /dev/null 2>> "$T/omcid.err" &
 	disown $!
 	for _ in $(seq 200); do [ -s "$T/omcid.pid" ] && return 0; "$REAL_SLEEP" 0.05; done
@@ -354,8 +367,8 @@ omcid_kill
 omcid_start reprovision
 back "omcid restarted while it registers" no_answer
 
-# during the watch, without a resume: the driver has the stored identity, the
-# line is up with that one, and nothing of the trial is stored
+# during the watch, without a resume: the way back waits for the helper, and
+# nothing of the trial is stored
 fresh any
 run try GPON_SN=$NEW GPON_PLOAM_PASSWD=newsecret > /dev/null
 until_phase watching

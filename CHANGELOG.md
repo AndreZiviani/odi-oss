@@ -11,6 +11,13 @@ listed here.
   still prints the stock keys then, and exits 1, so a config backup without the
   odi-only keys fails and is not kept as a whole one.
 
+- Identity trial: an `omcid` that restarts without resuming registers the ONU
+  with the trial values, the ones it answers the OLT with. The driver got the
+  stored serial number and PLOAM password before, also after a trial that could
+  not be stored (`store_failed`), and the line could stay down. A trial that
+  goes back after such a restart waits for that registration: the two at once
+  could end in `revert_failed`.
+
 - IGMP snooping: a channel that the OLT grants while its preview runs is no
   longer cut when the preview time ends.
 
