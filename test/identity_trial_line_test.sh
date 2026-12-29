@@ -83,14 +83,20 @@ cat > "$T/bin/pidof" <<EOF
 #!/bin/sh
 p=\$(cat "$T/omcid.pid" 2>/dev/null) && kill -0 "\$p" 2>/dev/null && echo "\$p"
 EOF
-# sleep N: N seconds of the clock, one step at a time. The two processes a
-# step costs are the time the model has to look at it.
+# sleep N: N seconds of the clock, one step at a time. Each waits until the
+# model has looked at it: on a busy machine the 5 s apply.sh gives omcid to
+# answer went by before the model ran at all. Bounded, and no wait without one.
 cat > "$T/bin/sleep" <<EOF
 #!/bin/sh
 n=\$1
 while [ "\$n" -gt 0 ]; do
 	read -r c _ < "$T/clock"
 	echo "\$((\${c%%.*} + 1)).00 0.00" > "$T/clock.\$\$" && mv "$T/clock.\$\$" "$T/clock"
+	i=0
+	while [ \$i -lt 300000 ] && [ -s "$T/omcid.pid" ]; do
+		read -r s < "$T/seen" && [ "\$s" -gt "\${c%%.*}" ] && break
+		i=\$((i + 1))
+	done 2>/dev/null
 	n=\$((n - 1))
 done
 EOF
@@ -136,7 +142,7 @@ def show():
        % (5 if up else 1))
     wr("gpon", "state %d\nlast_los_ms 5 state %d\n" % (5 if up else 1, dark))
 base = config()
-seq, phase, up = 0, "idle", False
+seq, phase, up, seen = 0, "idle", False, 0
 try:
     os.unlink(os.path.join(T, "status"))
 except OSError:
@@ -187,10 +193,13 @@ while True:
             phase = "idle"
             status("done", "identity", "no_light" if dark and now >= cap else "timeout")
     show()
+    if now != seen:
+        seen = now
+        wr("seen", "%d\n" % now)
 EOF
 
 omcid_start() {   # omcid_start first|resumed|reprovision
-	rm -f "$T/omcid.pid" "$T/decision"
+	rm -f "$T/omcid.pid" "$T/decision" "$T/seen"
 	python3 -I "$T/omcid.py" "$T" "$1" > /dev/null 2>> "$T/omcid.err" &
 	disown $!
 	for _ in $(seq 200); do [ -s "$T/omcid.pid" ] && return 0; "$REAL_SLEEP" 0.05; done
