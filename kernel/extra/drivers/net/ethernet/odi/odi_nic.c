@@ -1041,7 +1041,7 @@ static int odi_rx(int budget)
 		if (dev) {
 			skb->dev = dev;
 			dev->stats.rx_packets++;
-			dev->stats.rx_bytes += len;
+			dev->stats.rx_bytes += len - ETH_FCS_LEN;
 			/* Hooks see the frame at the MAC header, as the stock
 			 * callers expect it; eth_type_trans pulls the header and is
 			 * only right for the net device path.

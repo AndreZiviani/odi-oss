@@ -418,6 +418,18 @@ static void bdgconn_derive(const struct omci_bdgconn *b, struct odi_sw_cf_leg *u
 			      act_pri(&r->inner_act.set_tag), csact_of(r->outer_act.tag_op),
 			      act_vid(&r->outer_act.set_tag), act_pri(&r->outer_act.set_tag));
 		cf_act_ds_fwd(ds, pmsk);
+
+		/* The VID it matches needs its VLAN row too: no other rule may
+		 * name it (rule_passes_any_vid()). Members only: the row above
+		 * takes the tag off, and an untag bit would also strip the tag
+		 * for a two-way rule of the same VID.
+		 */
+		if ((r->filter.inner_mode & (OMCI_TAGF_VID | OMCI_TAGF_TCI)) &&
+		    r->filter.inner.vid >= 2U && r->filter.inner.vid <= 4094U) {
+			*vlan_vid = r->filter.inner.vid;
+			*vlan_val = ODI_SW_VLAN_ROW((uni ? uni : ODI_SW_BOARD_UNI_PORTS) |
+						    (1U << ODI_SW_PON_PORT), 0);
+		}
 	}
 }
 
@@ -667,7 +679,7 @@ static void cf_set(uint32_t idx, const struct odi_sw_cf_leg *l)
 		row->act[i] = l->act[i];
 }
 
-/* The slot owning CF row idx gets told it moved to idx + 1. */
+/* The slot owning CF row `from` gets told it moved to `to`. */
 static void cf_moved(uint32_t from, uint32_t to)
 {
 	unsigned int i;
@@ -682,17 +694,58 @@ static void cf_moved(uint32_t from, uint32_t to)
 	}
 }
 
+/* The insert at p that takes the nearest free row below p: the rows between
+ * move down by one, the lowest first, and the new one goes where the last of
+ * them was. The EtherType rows stay, they belong to the second layout. Only
+ * when h, the free row above, is past the first layout or there is none.
+ * Returns the row, or -1 with nothing changed.
+ */
+static int cf_insert_below(const struct odi_sw_cf_leg *l, uint32_t p, uint32_t h,
+			   uint32_t limit, uint32_t *top)
+{
+	uint32_t gap, to, r, layout1;
+
+	for (gap = p; gap > ODI_SW_CF_SORTED_BASE && odi_sw_cf[gap - 1U].used; gap--)
+		;
+	if (gap == ODI_SW_CF_SORTED_BASE)
+		return -1;
+	gap--;
+	layout1 = odi_sw_cf_layout1_row();
+	if (h < limit && h < layout1)
+		return -1;
+	if (l->tmpl && p > layout1)
+		return -1;	/* see cf_insert(): not in the second layout */
+	to = gap;
+	for (r = gap + 1U; r < p; r++) {
+		if (odi_sw_cf[r].et)
+			continue;
+		odi_sw_cf[to] = odi_sw_cf[r];
+		cf_moved(r, to);
+		cf_emit(to, to == gap);
+		to = r;
+	}
+	cf_set(to, l);
+	cf_emit(to, to == gap);
+	*top = gap;
+	return (int)to;
+}
+
 /* Place a new row, keeping the ordered region ordered: after the last row
  * of the same or a lower class; if that row is taken, every row from
  * there to the next free one moves up by one, the topmost first (ISP1
  * calls 5, 7 and 11 are exactly this). Returns the row, or -1 when full,
- * which changes nothing. *top is the highest row the insert filled: the
- * new row itself, or the free row the move ended on.
+ * which changes nothing. *top is the free row the insert used up: the new
+ * row itself, or the one the move ended on.
+ *
+ * A rule that is replaced leaves its old row free, so the ordered region
+ * creeps up with every change. An insert that would end in the second rule
+ * layout takes the nearest free row below instead (cf_insert_below()): that
+ * half is for the EtherType rows and the bottom region.
  */
 static int cf_insert(const struct odi_sw_cf_leg *l, uint32_t *top)
 {
 	uint32_t limit = ODI_SW_CF_BOTTOM + 1U, r, p, h;
-	int last = -1;
+	int last = -1, below;
 
 	if (l->key == ODI_SW_CF_KEY_BOTTOM) {
 		for (r = ODI_SW_CF_BOTTOM; r >= ODI_SW_CF_SORTED_BASE; r--) {
@@ -741,6 +794,9 @@ static int cf_insert(const struct odi_sw_cf_leg *l, uint32_t *top)
 	p = last < 0 ? ODI_SW_CF_SORTED_BASE : (uint32_t)last + 1U;
 	for (h = p; h < limit && odi_sw_cf[h].used; h++)
 		;
+	below = cf_insert_below(l, p, h, limit, top);
+	if (below >= 0)
+		return below;
 	if (h >= limit)
 		return -1;
 	/* The S-tag template is not known to work on a row matched with the
@@ -777,18 +833,25 @@ static int cf_insert(const struct odi_sw_cf_leg *l, uint32_t *top)
 
 /* Takes back a cf_insert() of this call whose rows are still only queued:
  * row p leaves the software table, and the rows the insert moved up, p + 1
- * to top, move back down with their owners: cf_moved() only sees rows
- * above p, those of other services and the other leg of this slot, if it
- * went in above p. The caller has already taken p out of its slot, so the
+ * to top, move back down with their owners, or those it moved down, top to
+ * p - 1, back up: cf_moved() only sees rows other than p, those of other
+ * services and of the other leg of this slot. The caller has already taken p out of its slot, so the
  * release of the slot that follows has no row there to delete on the chip.
  */
 static void cf_uninsert(uint32_t p, uint32_t top)
 {
-	uint32_t r;
+	uint32_t r, to = p;
 
 	for (r = p; r < top; r++) {
 		odi_sw_cf[r] = odi_sw_cf[r + 1U];
 		cf_moved(r + 1U, r);
+	}
+	for (r = p; r > top; r--) {
+		if (odi_sw_cf[r - 1U].et)
+			continue;
+		odi_sw_cf[to] = odi_sw_cf[r - 1U];
+		cf_moved(r - 1U, to);
+		to = r - 1U;
 	}
 	odi_sw_cf[top].used = 0;
 }
@@ -1157,7 +1220,7 @@ int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 				ODI_SW_CMD_LOG("bdgconn: no free row of the second layout for an EtherType rule\n");
 			else
 				ODI_SW_CMD_LOG("bdgconn: classification table full\n");
-			/* The leg that did go in, and the rows it moved up,
+			/* The leg that did go in, and the rows it moved,
 			 * are so far only in the software table: the chip
 			 * writes are still queued. Take it back out there, the
 			 * last insert first, so the table is again what the

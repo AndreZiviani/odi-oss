@@ -54,6 +54,62 @@ listed here.
 - linux 6.18.70 -> 6.18.71
 - iproute2 7.3.0 -> 7.4.0
 
+- Fix: the switch ran out of rule rows on a line whose VLAN rules the OLT
+  changed many times without a new start (about 90 changes with two services),
+  and the changed service stopped until the OLT started over or the stick was
+  restarted. A changed rule left its old row unused. Those rows are used again. (`docs/SWITCH.md`)
+
+- Multicast: when the OLT puts the multicast stream on a VLAN that no other
+  service uses, that VLAN now has its entry in the switch VLAN table. Without
+  one the switch may drop the stream. Lines whose multicast rule names VLAN 0,
+  or a VLAN of a data service, are not changed. (`docs/SWITCH.md`)
+
+- Tests of the kernel drivers: six checks that passed with the fault they are
+  written for (the OMCI frame offset and length limit, two network error
+  counters swapped, a GEM port meant for another ONU, the default of
+  `ds_steer`, the downstream drop action) fail with it now. Nothing changes on
+  the stick.
+
+- Watchdog: the name of the program that missed its check goes with the reset
+  reason whatever compiler builds the driver. No change with the compiler the
+  releases use.
+
+- The boot reads the laser driver id from another page of the module EEPROM and
+  selects the old page again. When that fails or cannot be checked, the kernel
+  log says so now: the router can read wrong values in A2h 128-255 until the
+  next power cycle.
+  (`docs/BOOT.md`)
+
+- `rx_bytes` of the CPU port devices (`/proc/net/dev`, `ip -s link`) no longer
+  counts the 4 bytes of each frame's checksum, so it compares with `tx_bytes`,
+  which never did.
+
+- A switch ACL rule that could not be deleted (the write timed out twice, never
+  seen on a stick) keeps doing what it did. Its action words were cleared and
+  every action class turned on while it still matched frames.
+
+- `gponhold 0` after `gpondeact` watches the fibre again. With
+  `GPON_KEEP_DISABLE=1` and the ONU disabled by the OLT, this pair of commands
+  brought the ONU up without the 100 ms check of the light, so a fibre pulled
+  later did not take it out of O5. An omcid restart was not affected.
+
+- `/proc/odi_gpon/drops`: the age of a drop (`age_s`) is right after 49.7 days
+  too. The first drop of the boot is kept until the reboot, and on a stick that
+  runs for months its age started again from 0. (`docs/TOOLS.md`)
+
+- When the ONU leaves O5 for less than a second, signal degrade (SD) and signal
+  fail (SF) are cleared and the errors counted before are dropped, as after a
+  longer loss. A short one went unseen, so an alarm of the old session could
+  stay up.
+
+- Signal degrade (SD) and signal fail (SF) use the exact limits. At the default
+  threshold SD was raised at 24 bit errors in 10 s, just below the limit of
+  24.9, and two errors in 10 s did not clear it. Now 25 raise it and 2 clear
+  it.
+
+- An ONU left in O5 without grants: the wait before the driver gives up is
+  back to 30 s after 30 s of grants, as documented. It took 31 s.
+
 - Identity trial: `try` refuses on a working line while the store holds a serial number, password or LOID that
   was saved and never applied, or that the driver refused when it was. A trial that failed went back to that
   one, and not to the one the line ran. It also refuses while the line runs the values of a trial that could

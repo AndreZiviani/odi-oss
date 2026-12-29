@@ -6,10 +6,12 @@
  */
 #ifdef __KERNEL__
 #include <linux/kernel.h>
+#include <linux/math64.h>
 #include <linux/string.h>
 #else
 #include <stdio.h>
 #include <string.h>
+#define div_u64(a, b)	((a) / (b))
 #endif
 
 #include "odi_gpon_drop.h"
@@ -100,7 +102,7 @@ void odi_gpon_drop_note(struct odi_gpon_drop *d, uint32_t now_ms,
  * slot 0 and stays; the later ones take slots 1.. in turn. The ring's last
  * ODI_GPON_DROP_PRE_MS goes in first, oldest first.
  */
-static void odi_gpon_drop_freeze(struct odi_gpon_drop *d, uint32_t now_ms, unsigned int to,
+static void odi_gpon_drop_freeze(struct odi_gpon_drop *d, uint64_t now_ms, unsigned int to,
 				 const char *cause, const char *side)
 {
 	struct odi_gpon_drop_rec *r;
@@ -123,7 +125,7 @@ static void odi_gpon_drop_freeze(struct odi_gpon_drop *d, uint32_t now_ms, unsig
 	r->used = 1;
 	r->collecting = 1;
 	r->at_ms = now_ms;
-	r->until_ms = now_ms + ODI_GPON_DROP_POST_MS;
+	r->until_ms = (uint32_t)now_ms + ODI_GPON_DROP_POST_MS;
 	r->seq = d->drops;
 	r->to = (uint8_t)to;
 	r->cause = cause;
@@ -132,14 +134,14 @@ static void odi_gpon_drop_freeze(struct odi_gpon_drop *d, uint32_t now_ms, unsig
 	for (i = 0; i < d->count; i++) {
 		const struct odi_gpon_drop_ev *e = &d->ring[(first + i) % ODI_GPON_DROP_RING];
 
-		if ((uint32_t)(now_ms - e->ms) > ODI_GPON_DROP_PRE_MS)
+		if ((uint32_t)now_ms - e->ms > ODI_GPON_DROP_PRE_MS)
 			continue;	/* older than the window */
 		odi_gpon_drop_add(r, e);
 	}
 	d->open = slot;
 }
 
-void odi_gpon_drop_state(struct odi_gpon_drop *d, uint32_t now_ms, unsigned int from,
+void odi_gpon_drop_state(struct odi_gpon_drop *d, uint64_t now_ms, unsigned int from,
 			 unsigned int to, const char *cause, const char *side)
 {
 	struct odi_gpon_drop_ev e;
@@ -154,10 +156,10 @@ void odi_gpon_drop_state(struct odi_gpon_drop *d, uint32_t now_ms, unsigned int 
 	 * with what led up to it, and the change itself is its first event
 	 * at offset 0.
 	 */
-	odi_gpon_drop_close(d, now_ms);
+	odi_gpon_drop_close(d, (uint32_t)now_ms);
 	if (from == ODI_GPON_DROP_O5 && to != ODI_GPON_DROP_O5)
 		odi_gpon_drop_freeze(d, now_ms, to, cause, side);
-	odi_gpon_drop_note(d, now_ms, &e);
+	odi_gpon_drop_note(d, (uint32_t)now_ms, &e);
 }
 
 /* Milliseconds from the drop, signed, as "-12.345" or "+0.020". */
@@ -174,7 +176,7 @@ static const char *odi_gpon_drop_str(const char *s)
 	return s ? s : "-";
 }
 
-void odi_gpon_drop_show(const struct odi_gpon_drop *d, uint32_t now_ms,
+void odi_gpon_drop_show(const struct odi_gpon_drop *d, uint64_t now_ms,
 			const char *(*state_name)(unsigned int state),
 			odi_gpon_drop_put_fn put, void *ctx)
 {
@@ -201,14 +203,15 @@ void odi_gpon_drop_show(const struct odi_gpon_drop *d, uint32_t now_ms,
 
 		snprintf(line, sizeof(line),
 			 "drop %u at_ms %u age_s %u to %s cause %s side %s events %u lost %u more %u %s\n",
-			 r->seq, r->at_ms, (now_ms - r->at_ms) / 1000U, state_name(r->to),
+			 r->seq, (uint32_t)r->at_ms,
+			 (uint32_t)div_u64(now_ms - r->at_ms, 1000U), state_name(r->to),
 			 odi_gpon_drop_str(r->cause), odi_gpon_drop_str(r->side), r->n, r->lost,
 			 r->more, r->collecting ? "collecting" : "done");
 		put(ctx, line);
 		for (i = 0; i < r->n; i++) {
 			const struct odi_gpon_drop_ev *e = &r->ev[i];
 
-			odi_gpon_drop_rel(rel, sizeof(rel), r->at_ms, e->ms);
+			odi_gpon_drop_rel(rel, sizeof(rel), (uint32_t)r->at_ms, e->ms);
 			switch (e->kind) {
 			case ODI_GPON_DROP_PLOAM:
 				snprintf(line, sizeof(line),
