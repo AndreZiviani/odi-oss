@@ -231,6 +231,10 @@ check "#652, VLAN_CFG_TYPE 0: VLAN 1300 is the add-tag rule and tagged frames ge
 check "and the log says where the tag came from" \
 	"$(grep -c 'untagged frames get VLAN 1300 pri 0 from the OLT' /tmp/omcid-171-652.log)" "1"
 check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-652.log)" "0"
+session "$DISCTAG" > /tmp/s171-652c.txt
+run171 652c /tmp/s171-652c.txt
+got=$(rebuild /tmp/omcid-171-652c.log 0)
+check "that discard alone is not a table to apply: transparent" "$got" "$TRANSPARENT"
 session "$ADD1300" > /tmp/s171-652b.txt
 run171 652b /tmp/s171-652b.txt
 check "without the discard row the tagged frames pass beside it" \
