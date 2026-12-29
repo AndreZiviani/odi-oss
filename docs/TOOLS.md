@@ -1298,6 +1298,11 @@ setter omcid carries out. `test/omcli_table_test.sh` compares the marks with
 `omcicli get tables` is safe against our omcid (it has no lock to deadlock
 on), but the stock daemon wedges on it, so the web UI refuses it outright.
 
+The commands of this list that print through a file (`get sn`, `mib get`, the
+`dump`s) all use one file, so `omcli` runs them one at a time (a lock,
+`/var/run/omcli.lock`): a second call waits up to 5 s, then says so and exits 1
+without sending.
+
 Secrets in the MIB dump: the username, password and realm of an
 authentication security method (class 148), and the parts of a large string
 (157, which can hold a URL with `user:password@` in it) or an octet string
@@ -1334,8 +1339,8 @@ in the TR-069 server, IP host, LOID authentication, SIP user and private
 WAN connection classes,
 every attribute value a frame carries is overwritten with `0xee`, and so are
 the logical ONU id and password of ONU-G, the serial number (ONU-G and the
-circuit packs), the bridge and port MAC addresses and the MACs a bridge
-port learned (class 50). Headers, attribute
+circuit packs), the bridge and port MAC addresses, the MACs a bridge
+port learned (class 50) and the answers of `OMCI_FIXED_ME`. Headers, attribute
 masks and result codes stay, so the capture still decodes. A frame whose
 values are masked has its CRC zeroed too: the original checksum can reveal
 hidden values. `--full` preserves the original CRC. A frame that is not a

@@ -5,6 +5,29 @@ listed here.
 
 ## Unreleased
 
+- NIC driver: the receive trace of `odi_nic.debug` (off by default) shows bytes
+  12 to 23 of the frame, as its text says. It showed the 12 bytes that start two
+  bytes earlier.
+
+- Two `omcli` (`omcicli`) commands run at the same time each print their own answer. They share one answer file, so
+  one could get the output of the other (clear values of a `--secrets` call included), or nothing. A second call now
+  waits for the first, up to 5 s.
+
+- `omcli voip` also strips the login from a SIP server URL whose user part holds a `/` or `?`. It was printed
+  in clear and left out of `--secrets-list`, so the diagnostics bundle did not remove it either.
+  A password with an unescaped `@`, or with a `/` or `?` in a URL with `://`, is stripped whole too: a part of it, or
+  all of it, was printed.
+
+- `omcli frames`, its pcap and so the diagnostics bundle mask the designated root of the bridge as well. It holds
+  the bridge MAC address, which was masked only in the attribute of its own.
+
+- `omcli frames`, its pcap and so the diagnostics bundle mask the answers of `OMCI_FIXED_ME`. The bundle already hid the
+  key, whose bytes come from another ONU. The class, instance, mask and result of such an answer stay.
+
+- Developer tool `session-from-log.py`: `--accept` and `--fill` by TCI now refuse a TCI that names different messages
+  in the log. An OLT reuses its TCIs, so `--accept` skipped the check for printable text for more than the one
+  message looked at.
+
 - A read error on `odi.conf` is reported as a failed read, not as an unset
   value: applying the DNS servers no longer removes them then. The error is not
   `GET fail.`, which means that the image does not know the key. `flash all cs`

@@ -301,6 +301,37 @@ static int find_dump(char *path, int max)
 	return found;
 }
 
+/* The answer file is one for every client: its name and place are a contract
+ * (omci_tmpfile.h). So one client at a time between the send of a command
+ * that answers through it and the open of the answer. A client that dies lets
+ * the lock go with it. */
+#define DUMP_LOCK_PATH "/var/run/omcli.lock"
+#define DUMP_LOCK_MS   5000     /* omcid writes an answer in milliseconds */
+
+static long dump_lock_fd = -1;
+
+/* -1 when another client kept the lock all that time. A lock file that cannot
+ * be made is no reason to refuse the command. */
+static int dump_lock(void)
+{
+	dump_lock_fd = sys_create(DUMP_LOCK_PATH, O_WRONLY | O_CREAT, 0600);
+	if (dump_lock_fd < 0)
+		return 0;
+	for (int ms = 0; ms < DUMP_LOCK_MS; ms += 10) {
+		if (sys_flock((int)dump_lock_fd, LOCK_EX | LOCK_NB) == 0)
+			return 0;
+		sys_nanosleep(0, 10 * 1000 * 1000);
+	}
+	return -1;
+}
+
+static void dump_unlock(void)
+{
+	if (dump_lock_fd >= 0)
+		sys_close((int)dump_lock_fd);
+	dump_lock_fd = -1;
+}
+
 static void print_dump(void)
 {
 	char path[128];
@@ -315,10 +346,13 @@ static void print_dump(void)
 		out_fmt("%% cannot open %s\n", path);
 		return;
 	}
+	/* Ours from here on whoever runs next, and printed without the lock:
+	 * a slow reader of our output holds up nobody. */
+	sys_unlink(path);
+	dump_unlock();
 	while ((n = sys_read((int)fd, filebuf, sizeof filebuf)) > 0)
 		out_n(filebuf, (int)n);
 	sys_close((int)fd);
-	sys_unlink(path);
 }
 
 /* --------------------------------------------------------------- the answers */
@@ -1201,6 +1235,12 @@ int main(int argc, char **argv)
 
 	msg_init(&req, id, answer == ANS_QUEUE ? replykey : 0);
 	if (c && fill_args(c, argc, argv, first) < 0) {
+		mq_remove(replyq);
+		out_flush();
+		return 1;
+	}
+	if (answer == ANS_FILE && dump_lock() != 0) {
+		out("% another omcli is still waiting for its answer; nothing was sent\n");
 		mq_remove(replyq);
 		out_flush();
 		return 1;

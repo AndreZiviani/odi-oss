@@ -208,6 +208,7 @@ test-host:
 	bash test/omci_respawn_test.sh
 	bash test/omcli_table_test.sh
 	bash test/omci_defaults_test.sh
+	sh test/session_from_log_test.sh
 	bash test/omci_mib_gen_test.sh
 	bash test/rcs_cs_value_test.sh
 	bash test/rcs_kmsg_level_test.sh

@@ -955,15 +955,17 @@ static int odi_rx(int budget)
 		skb = odi.rx_skb[odi.rx_head];
 
 		/* odi_nic.debug: the first descriptors, raw. The bytes shown
-		 * start after the two MAC addresses (12 bytes): a log line is
+		 * start after the two MAC addresses (12 bytes, and the offset
+		 * the frame has in the buffer): a log line is
 		 * collected by diag-bundle, which masks a MAC only in the
 		 * spellings it knows, and these would not be one of them. */
 		if (odi_nic_debug && odi_rx_log_count < 6) {
+			const unsigned char *b = skb->data + ODI_NIC_RX_OFFSET + 12;
+
 			pr_info(DRV_NAME ": rx ring desc[%u] opts1=0x%08x opts2=0x%08x opts3=0x%08x len=%u src_port=%u bytes 12-23 %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x\n",
 				odi.rx_head, d->opts1, d->opts2, d->opts3, len, src_port,
-				skb->data[12], skb->data[13], skb->data[14], skb->data[15],
-				skb->data[16], skb->data[17], skb->data[18], skb->data[19],
-				skb->data[20], skb->data[21], skb->data[22], skb->data[23]);
+				b[0], b[1], b[2], b[3], b[4], b[5],
+				b[6], b[7], b[8], b[9], b[10], b[11]);
 			odi_rx_log_count++;
 		}
 
