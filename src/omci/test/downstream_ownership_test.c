@@ -88,7 +88,7 @@ static void bcport(unsigned inst, unsigned type, unsigned to)
 	r = mib_add(47, inst);
 	put(r, 3, type);
 	put(r, 4, inst);
-	bc_gem_update();
+	bc_gem_update(-1);
 }
 
 static int used_flows(void)
@@ -163,7 +163,7 @@ int main(void)
 		put(r, 3, 5);
 		put(r, 4, i);
 	}
-	bc_gem_update();
+	bc_gem_update(-1);
 	if (bc_flow != flow_find(1, 200))
 		return failed("the first candidate is the broadcast flow");
 	del(4);
@@ -190,7 +190,10 @@ int main(void)
 	if (bc_flow < 0 || bc_flow != flow_find(1, 200) || clears)
 		return failed("a multicast bridge port keeps the broadcast flow");
 	bcport(3, 5, 5);
-	bc_flow = flow_find(1, 200);
+	conn_dirty = 0;
+	bc_gem_update(-1);
+	if (bc_flow < 0 || bc_flow != flow_find(1, 200) || conn_dirty)
+		return failed("a second broadcast port does not take the flow");
 	del_me(47, 2);
 	if (bc_flow < 0 || bc_flow != flow_find(1, 300) || clears)
 		return failed("deleting a multicast bridge port moves it to the other");

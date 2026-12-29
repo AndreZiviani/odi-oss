@@ -716,32 +716,16 @@ static void bc_flow_set(int id, uint16_t port)
 	conn_dirty = 1;
 }
 
-void bc_gem_update(void)
-{
-	for (int i = 0; i < MIB_ROWS; i++) {
-		uint16_t port;
-		int id = bc_flow_of(&mib[i], &port);
-
-		if (id < 0 || id == bc_flow)
-			continue;
-		bc_flow_set(id, port);
-		return;
-	}
-}
-
-/* The other half: a class 47 delete. The broadcast flow stays while another
- * class 47 row leads to it, moves to the flow of another broadcast port when
- * there is one, and is withdrawn with 0xffffffff otherwise. `going` is the
- * entity being deleted; its row is still in the store, so it is skipped
- * explicitly.
- */
-void bc_gem_withdraw(uint16_t going)
+/* Point the broadcast flow at a row that leads to one. The flow stays while
+ * any row does: with two such ports of different flows it must not go back
+ * and forth on every update. `going` is the class 47 instance being deleted,
+ * whose row is still in the store, or -1; only a delete withdraws the flow,
+ * with 0xffffffff, when no other row leads to one. */
+void bc_gem_update(int going)
 {
 	uint16_t port = 0;
 	int other = -1;
 
-	if (bc_flow < 0)
-		return;
 	for (int i = 0; i < MIB_ROWS; i++) {
 		uint16_t p;
 		int id;
@@ -749,9 +733,11 @@ void bc_gem_withdraw(uint16_t going)
 		if (mib[i].inst == going)
 			continue;
 		id = bc_flow_of(&mib[i], &p);
+		if (id < 0)
+			continue;
 		if (id == bc_flow)
 			return;
-		if (id >= 0 && other < 0) {
+		if (other < 0) {
 			other = id;
 			port = p;
 		}
@@ -760,6 +746,8 @@ void bc_gem_withdraw(uint16_t going)
 		bc_flow_set(other, port);
 		return;
 	}
+	if (going < 0 || bc_flow < 0)
+		return;
 	out_fmt("   [%s 47/%04x] last broadcast bridge port -> withdraw ds flow "
 		"%d\n", apply_hw ? "hw" : "dry", (long)going, (long)bc_flow);
 	if (!apply_hw || omci_setDsBcGemFlow(OMCI_BC_FLOW_NONE) == 0)
@@ -1825,7 +1813,7 @@ void apply_gem_ctp(const struct omci_class *c, const struct mib_row *r)
 		qos_dirty = 1;   /* rebuilt OLT_QUIET_MS after the last frame */
 	/* A multicast GEM IW TP pointing here may already name more ports. */
 	mcast_extra_refresh(-1, -1, -1);
-	bc_gem_update();
+	bc_gem_update(-1);
 }
 
 /* The QoS state a MIB reset throws away (mib_reset_all()). */

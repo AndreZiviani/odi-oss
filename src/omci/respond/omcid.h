@@ -508,8 +508,7 @@ int us_td_referenced(uint16_t td);
  * 278)? Only then can its Policy change what is programmed. */
 int us_scheduler_referenced(uint16_t ts);
 int flow_find(int ds, uint16_t port);
-void bc_gem_update(void);
-void bc_gem_withdraw(uint16_t going);
+void bc_gem_update(int going);
 void apply_priq(uint16_t inst);
 void apply_gem_ctp(const struct omci_class *c, const struct mib_row *r);
 /* A class 281 changed (`skip`: the instance being deleted, else -1): resend

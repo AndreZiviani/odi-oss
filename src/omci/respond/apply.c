@@ -272,7 +272,7 @@ void apply_entity(const struct omci_class *c, uint16_t inst,
 		/* Its address tables decide the multicast flag of the CTP's
 		 * downstream flow (apply_qos.c, ctp_mcast_rows). */
 		mcast_flag_refresh(-1);
-		bc_gem_update();
+		bc_gem_update(-1);
 		return;
 	case 309:
 		/* Its access control rows name the multicast GEM ports too
@@ -282,7 +282,7 @@ void apply_entity(const struct omci_class *c, uint16_t inst,
 	case OMCI_ME_GEM_IW_TP:
 		/* A step on the way to the broadcast flow; the OLT creates
 		 * these and class 47 in no fixed order. */
-		bc_gem_update();
+		bc_gem_update(-1);
 		return;
 	case OMCI_ME_DOT1_RATE_LIMITER:
 		/* A create sends all three rates, a Set only the ones it moved. */
