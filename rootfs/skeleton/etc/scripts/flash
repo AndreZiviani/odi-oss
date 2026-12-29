@@ -161,6 +161,14 @@ odi_value_of() {
 	sed -n "s/^$1=\(.*\)\$/\1/p" "$ODI_CONF" 2>/dev/null | head -n 1
 }
 
+# odi_readable: fails, and says so, when odi.conf is there and cannot be read.
+# No odi.conf is no key set, and no failure.
+odi_readable() {
+	[ ! -e "$ODI_CONF" ] || cat "$ODI_CONF" > /dev/null 2>&1 && return 0
+	echo "flash: cannot read $ODI_CONF" >&2
+	return 1
+}
+
 # The odi keys that hold a value, as XML lines in the shape of the stock ones,
 # so confd (which parses `flash all cs` by that shape) sees them. In ODI_KEYS
 # order, and the first line of a key wins, as odi_value_of reads it.
@@ -240,11 +248,9 @@ get)
 	[ $# -eq 2 ] || usage
 	if is_odi_key "$2"; then
 		# A file that cannot be read is not an unset key: no KEY= line
-		# then, so dns.sh keeps the resolver file it has.
-		if [ -e "$ODI_CONF" ] && ! cat "$ODI_CONF" > /dev/null 2>&1; then
-			echo "GET fail." >&2
-			exit 1
-		fi
+		# then, so dns.sh keeps the resolver file it has. Nor is it
+		# "GET fail.", which confd takes as an image without the key.
+		odi_readable || exit 1
 		printf '%s=%s\n' "$2" "$(odi_value_of "$2")"
 		exit 0
 	fi

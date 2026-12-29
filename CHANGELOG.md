@@ -6,7 +6,8 @@ listed here.
 ## Unreleased
 
 - A read error on `odi.conf` is reported as a failed read, not as an unset
-  value: applying the DNS servers no longer removes them then.
+  value: applying the DNS servers no longer removes them then. The error is not
+  `GET fail.`, which means that the image does not know the key.
 
 - IGMP snooping: a channel that the OLT grants while its preview runs is no
   longer cut when the preview time ends.
