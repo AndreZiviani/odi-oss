@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Docs: the guides and `docs/SETTINGS.md` follow the current web UI: the new
+  Status page and *Watch live*, the VLAN question under Config > VLAN and the
+  outer VLAN fields, the *Rarely needed* folds, the trial of a new ISP login,
+  SGMII under Host port, and the OMCI > Services page.
+
 - The management VLAN (`MGMT_VLAN`) also stands aside when its VLAN is one only
   the VLAN filter of a multicast bridge port names. That VLAN was not counted
   as one the OLT uses, so its frames went to the stick and not to the host.

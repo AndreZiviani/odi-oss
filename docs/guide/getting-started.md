@@ -332,7 +332,9 @@ In the wizard's "Your ISP login" step, or under Config > Line:
 
 Applying a change to any of these makes the stick register again with the
 OLT. The internet drops for that time: about ten seconds, then as long as
-the OLT takes, typically under a minute. The settings guide says more about
+the OLT takes, typically under a minute. On a line that works, change the
+login under Config > Line instead: the page tries it first and goes back by
+itself if the line does not come up. The settings guide says more about
 these fields under ["Join the line"](settings.md#join-the-line).
 
 **When the OLT also checks versions.** Some OLTs give service only to a
@@ -390,11 +392,12 @@ The stick climbs a ladder of states, O1 to O5, each time it joins the line:
 | O7 | Emergency stop | the OLT disabled this device |
 
 The names are those of the GPON standard. For O5 the web UI says
-"Operational", and "In service" in the drawing at the top of the Status
-page. The [glossary](glossary.md#joining-the-line) has all seven states.
+"In service" in the drawing of the stick on the Status page. The
+[glossary](glossary.md#joining-the-line) has all seven states.
 
-Under the ladder, the **link check** goes through five stages and says in
-one sentence where it stops:
+At the top of the Status page a headline and a sentence say where the line
+stands, and an *On your router* line says which VLAN to set. Under the ladder,
+the **link check** goes through five stages:
 
 | stage | passes when |
 |---|---|
@@ -404,15 +407,15 @@ one sentence where it stops:
 | Services set up | the OLT has set up at least one service |
 | Traffic | data crosses the fibre port |
 
-When all five pass, the page says "Operational. The line is registered,
-provisioned and carrying traffic." Now check your router: it should log in
+When all five pass, the headline says "The line is up". Now check your
+router: it should log in
 to the ISP as it did before (PPPoE or DHCP) and the internet should work.
 
 What the common results mean:
 
 | what you see | what it usually means | what to do |
 |---|---|---|
-| Light fails | no usable light on the fibre | check the connector, that the fibre is in the right port, and that it is clean |
+| Light fails | no usable light on the fibre | check the connector, that the fibre is in the right port, and that it is clean; **Watch live** on the Receive meter shows the level once a second |
 | Stays in O1 although there is light | the stick may have kept its laser off because it does not know the laser chip | see "Check the laser on the trial" in [FLASHING.md](../FLASHING.md#trial-booting-it) |
 | Stays in O2 or O3 | the OLT does not know this serial number | check the serial number with your ISP |
 | Reaches O5 and drops again at once, over and over | the OLT refuses the PLOAM password | check the password. On one reported line the OLT wanted the line's LOID as the PLOAM password |

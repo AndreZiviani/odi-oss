@@ -165,8 +165,8 @@ RAM, and they are stored only once the ONU is back in O5 with services and
 no MIB reset loop has started for 600 s. A refusal, no light, no O5, no
 services, a new reset loop or a line that is down at the end of the 600 s puts
 the stored identity back by itself, and so does a reboot.
-The web UI still saves these keys and runs `apply.sh omci`; using the trial
-from the UI is an odi-ui change.
+The web UI uses the trial when you save one of these keys under Config, Line
+("Try the new ISP login?").
 
 **Every REBOOT also interrupts internet.** A reboot takes the ONU off the
 line: on ISP1, 75 to 81 s from `reboot` until userland confirms (the
@@ -786,6 +786,10 @@ The stick itself answers where it did before: on its untagged address from the
 router side, not inside VLAN 100. A router that sends only VLAN 100 needs an
 untagged address on that port as well to reach the web UI and ssh.
 
+The web UI does the same under Config, VLAN ("Tagged, and the stick adds an
+outer VLAN" or "Untagged, the stick adds both VLANs"), and sets
+`SVLAN_TPID_8100` itself; the stick still needs the restart.
+
 Later edits of `VLAN_MANU_OUTER_VID` and the manual keys need only `apply.sh
 omci`. `omcli vlan` prints an `outer tag` line with `applied`, or `not applied`
 and the reason.
@@ -1194,8 +1198,10 @@ speaks. `HOST_SERDES` picks another:
   `fiber1g` (`docs/SWITCH.md`, "Host port SerDes mode"). On this image,
   trials passed frames on that stick and host, and one left unconfirmed went
   back by itself. **As a boot setting it has
-  not been run on a stick yet**, so start with a trial. The web UI does not offer it: `host-serdes.sh try sgmii` over ssh,
-  then `host-serdes.sh confirm`. The way back is Fiber 1G here too, so a
+  not been run on a stick yet**, so start with a trial. In the web UI it is
+  "SGMII" under Config, Network, Host port; over ssh it is
+  `host-serdes.sh try sgmii`, then `host-serdes.sh confirm`. The way back is
+  Fiber 1G here too, so a
   host that links in SGMII only does not reach the stick after a fallback
   or in the safe mode; the safe mode keeps the key, so the next boot runs
   `sgmii` again. The boot watch takes bit 17 of 0x214 as the link,
@@ -1866,7 +1872,7 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 
 | control (tab) | on this image | apply |
 |---|---|---|
-| Save changes (Config) | writes the keys, reads each back, then applies LIVE ones and offers the rest | per key, above |
+| Save changes (Config) | writes the keys, reads each back, then applies LIVE ones and offers the rest. `GPON_SN`, `GPON_PLOAM_PASSWD`, `LOID` and `LOID_PASSWD` are not written first: the page runs them as a trial (`identity-trial.sh`, "The identity as a trial" above), except with no light from the OLT or in a safe-mode boot | per key, above |
 | Apply now (the save bar; the ONU identity switch) | `apply.sh omci`, after a confirmation: omcid re-registers the ONU | INTERRUPTS INTERNET |
 | Reboot (the save bar, and System > Firmware) | reboots, after a confirmation naming the slot it comes back on | REBOOT |
 | Save of a management address key (Config, Network) | `mgmt-addr.sh try KEY=VALUE...`, then a dialog counting down the 90 s with the new address to open: Keep (on the new address) runs `confirm` and stores the keys, Revert runs `revert`; no confirm reverts by itself. Not used in a safe-mode boot | LIVE (a trial) |
