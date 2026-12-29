@@ -127,8 +127,9 @@ in TOOLS.md.
 
 **What you see.** The headline says "No usable light on the fibre" and the
 link check stops at **Light**. The stick falls back to
-O1. With no light at all the Receive meter says "No reading". A red note on
-the Status tab starts with "Loss of signal".
+O1. With no light at all the Receive meter says "No reading". A red note under
+**Registration** says that many routers switch the port off while there is no
+light.
 
 **What it means.** The stick does not receive the OLT. Without light it
 cannot register, and no setting changes that.
@@ -193,8 +194,8 @@ first.
 | what you see | what it usually means | what to do |
 |---|---|---|
 | Stays in O2 or O3. The link check says the OLT "most likely does not know this serial number" | The serial number is not the one the ISP registered for your line. Or the fibre belongs to another ISP | Check "ONU serial number" under Config > Line against the label of the ISP's box. Then ask the ISP |
-| Reaches O4 or O5 and falls back at once, after a fraction of a second, again and again. The link check says the OLT "ranges this stick and then drops it again" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
-| Stays in O5 for some seconds, then falls back, again and again. The link check says the same | The OLT does not accept what the stick says it is. On two reported lines it dropped the stick after 3 to 17 seconds: one over the vendor id, one over the software version | Copy the values of the ISP's ONT under [Config > ONU identity](settings.md#tell-the-olt-what-the-stick-is), and turn the identity switch on |
+| Reaches O4 or O5 and falls back at once, after a fraction of a second, again and again. The page says the OLT "ranges this stick and drops it again in less than a second" | The OLT refuses the PLOAM password | Check "PLOAM password" under Config > Line. On one reported line the OLT wanted the line's LOID as the PLOAM password |
+| Stays in O5 for some seconds, then falls back, again and again. The page says the OLT "registers this stick and drops it again after about" so many seconds | The OLT does not accept what the stick says it is. On two reported lines it dropped the stick after 3 to 17 seconds: one over the vendor id, one over the software version | Copy the values of the ISP's ONT under [Config > ONU identity](settings.md#tell-the-olt-what-the-stick-is), and turn the identity switch on |
 | Stays in O4 | Rare, and usually not a setting | Take the diagnostics bundle and open an issue |
 | O7. The link check says "The OLT disabled this ONU" | The ISP's equipment switched the stick off. It is the ISP's decision, not a setting | Ask the ISP. The stick's laser stays off until the OLT enables it again |
 
@@ -663,9 +664,10 @@ the web UI.
 
 1. **Take the diagnostics bundle while the problem is there**, before any
    reboot or power cycle: System > Logs & tools > **Download diagnostics**.
-   When the Status page shows a fault, it links to that page. The page also
-   has a link that opens a bug report on GitHub with the versions and the
-   state filled in; you attach the file yourself.
+   When the Status page shows a fault, it links to that page.
+   After the download, the page offers a link that opens a bug report on
+   GitHub with the versions and the state filled in; you attach the file
+   yourself.
 2. **Look the file over before you post it.** Passwords are removed, and
    the serial number, the MAC addresses, the LOID and SSH key fingerprints
    are masked. IP addresses, VLAN IDs, the ONU-ID, the Alloc-IDs, traffic
