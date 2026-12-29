@@ -274,8 +274,8 @@ there has the same checks with more detail.
    card, or set that VLAN in the router and choose "My router tags the
    VLAN".
 
-A VLAN change is applied at once and the stick stays in O5, so you can
-try, test and change back. The full rules are in
+A change between these three choices is applied at once and the stick stays in
+O5, so you can try, test and change back. The full rules are in
 ["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)
 in SETTINGS.md.
 

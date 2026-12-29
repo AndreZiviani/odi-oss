@@ -205,8 +205,9 @@ look at the card "VLANs this line allows". Under Config > VLAN, the "Service
 VLAN ID" field of "Untagged, the stick adds the VLAN" shows the same list as a
 hint ("The OLT allows VLAN ...").
 
-A VLAN change is applied at once. The stick stays registered and the fibre
-does not drop. So you can try a choice, test, and change it again.
+A change between these three choices is applied at once. The stick stays
+registered and the fibre does not drop. So you can try a choice, test, and
+change it again. The two choices with an outer VLAN need a restart.
 
 ### Signs of a wrong choice
 

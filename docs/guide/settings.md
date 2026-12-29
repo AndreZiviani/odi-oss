@@ -225,10 +225,9 @@ on the Status page:** the stick stays registered and looks healthy, and
 there is no internet. See
 ["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice).
 
-The VLAN settings carry the **Live** badge, except the two answers with an
-outer VLAN and **S-VLAN TPID 0x8100** (below), which need a restart. A Live
-change applies at once and the stick
-stays on the line. One catch: while a change to the line identity (the
+The VLAN settings carry the **Live** badge. Turning an outer VLAN (the two
+answers for a line with two VLANs) or **S-VLAN TPID 0x8100** (below) on or off
+needs a restart. A Live change applies at once and the stick stays on the line. One catch: while a change to the line identity (the
 serial number, a password or the identity fields) is saved and not yet
 applied, a VLAN change waits too. Press **Apply now** for the identity
 change first.
