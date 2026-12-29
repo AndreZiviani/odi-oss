@@ -125,6 +125,7 @@ cat > "$W/bin/ip" <<'STUB'
 #!/bin/sh
 d=$FAKE_SYS/class/net
 echo "ip $*" >> "$FAKE_STATE/log"
+[ "${FAKE_IP_DEAD:-0}" = 0 ] || case "$*" in "link show "*|"link del "*) exit 124 ;; esac
 case "$*" in
 "link add link "*) mkdir -p "$d/$6/statistics"; echo 0 > "$d/$6/statistics/rx_packets"; echo 0 > "$d/$6/statistics/tx_packets" ;;
 "link del "*) [ -d "$d/$3" ] && rm -rf "${d:?}/$3" ;;
@@ -272,6 +273,14 @@ grep -q '^restore INCOMPLETE' "$W/out/results.txt" && ! grep -q '^restored' "$W/
 rm -f "$W/state/noread"
 if sh "$SCRIPT" restore > "$W/restore.log" 2>&1; then ok "restore then ends with status 0"; else bad "restore failed"; cat "$W/restore.log"; fi
 [ "$(row 1_4000)" = 0x00000000 ] && ok "and puts the row back" || bad "row is $(row 1_4000)"
+
+# 3c. ip does not answer when the device is to go: not reported as restored.
+setup
+FAKE_IP_DEAD=1 sh "$SCRIPT" > "$W/run.log" 2>&1 || true
+[ -d "$W/sys/class/net/vprobe" ] && grep -q '^restore INCOMPLETE: vprobe' "$W/out/results.txt" && [ -f "$W/out/state" ] &&
+	ok "a device that could not be removed is not reported as gone" || { bad "device left"; cat "$W/run.log"; }
+if sh "$SCRIPT" restore > "$W/restore.log" 2>&1; then ok "restore then ends with status 0"; else bad "restore failed"; cat "$W/restore.log"; fi
+[ ! -d "$W/sys/class/net/vprobe" ] && ok "and removes the device" || bad "vprobe is still there"
 
 # 4. Refusals, before anything is written.
 for c in igmpd entry template service tagged; do
