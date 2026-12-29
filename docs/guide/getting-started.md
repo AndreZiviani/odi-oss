@@ -396,7 +396,7 @@ The names are those of the GPON standard. For O5 the web UI says
 [glossary](glossary.md#joining-the-line) has all seven states.
 
 At the top of the Status page a headline and a sentence say where the line
-stands, and an *On your router* line says which VLAN to set. Under the ladder,
+stands, and, when the stick can tell, an *On your router* line says which VLAN to set. Under the ladder,
 the **link check** goes through five stages:
 
 | stage | passes when |

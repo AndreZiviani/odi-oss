@@ -198,8 +198,8 @@ flowchart TD
 ```
 
 If you need the VLAN ID and do not have it, the stick can often show it.
-Once the stick is in O5, the *On your router* line at the top of the Status
-page says what to set on the router. The list of VLANs the OLT allows is on
+Once the stick is in O5, an *On your router* line at the top of the Status
+page says what to set on the router, when the stick can tell. The list of VLANs the OLT allows is on
 OMCI > Services: open *The setup with your provider, table by table* and
 look at the card "VLANs this line allows". Under Config > VLAN, the "Service
 VLAN ID" field of "Untagged, the stick adds the VLAN" shows the same list as a
@@ -415,8 +415,7 @@ stick passes it on", save, and restart the stick. Over ssh:
 ## Where to see what the stick did
 
 - **OMCI > Services** in the web UI. The card "What the stick does with each
-  service" shows each service from the fibre to the router, and starts with
-  what to set on the router. The fold "Every rule omcid installed" under it
+  service" shows each service from the fibre to the router. The fold "Every rule omcid installed" under it
   lists the rules one by one. A rule that is installed does not prove that
   traffic passes. The card "VLANs this line allows", in the fold *The setup
   with your provider, table by table*, lists the VLAN IDs in the OLT's

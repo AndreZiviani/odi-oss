@@ -254,7 +254,8 @@ and everything looks healthy. The [VLAN guide](vlans.md) explains the three
 choices; ["Signs of a wrong choice"](vlans.md#signs-of-a-wrong-choice)
 there has the same checks with more detail.
 
-1. Read the *On your router* line at the top of the Status page. Then open
+1. Read the *On your router* line at the top of the Status page, if there is
+   one. Then open
    OMCI > Services, open *The setup with your provider, table by table* and
    read the card **VLANs this line allows**. It
    lists the VLAN IDs the OLT accepts. Traffic with another VLAN is
