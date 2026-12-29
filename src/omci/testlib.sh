@@ -167,7 +167,22 @@ settled() {
 	# session.
 	_st_n=$(rebuilt "$1")
 	sync_send "$1"
-	wait_for "$1" 'bridge connections rebuilt' "${WAIT_S:-30}" $((_st_n + 1))
+	wait_for "$1" 'bridge connections rebuilt' "${WAIT_S:-30}" $((_st_n + 1)) || return 1
+	# When the injector stalled for a second in the middle of the session,
+	# that rebuild can be the one of the first half, which ended after the
+	# count was read. All frames are handled now, so omcid knows whether
+	# another one is due.
+	_st_i=0
+	while [ "$_st_i" -lt "${WAIT_S:-30}" ]; do
+		case $($Q cli/build/omcli services 2>/dev/null) in
+		*rebuild_pending=0*) return 0;;
+		esac
+		sleep 1.2
+		_st_i=$((_st_i + 1))
+	done
+	echo "FAIL  TIMEOUT waiting for the last rebuild (omcli services: rebuild_pending)"
+	fail=$((fail + 1))
+	return 1
 }
 
 # keep_log <file> <name>: a daemon log kept past the container, in out/test-logs
