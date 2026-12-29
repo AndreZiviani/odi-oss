@@ -28,7 +28,7 @@ GPON, O5 and the others in one or two sentences each.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-status-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/ui-status-light.png">
-    <img alt="The web UI's Status page: the stick drawn from fibre to router, receive and transmit power on the class B+ window, the registration ladder at O5 with every link check passed, and the transceiver readings" src="docs/images/ui-status-dark.png" width="900">
+    <img alt="The web UI's Status page: a headline that says the line is up and what to set on the router, receive and transmit power on the class B+ window, the registration ladder at O5 with every link check passed, and the stick drawn from fibre to router" src="docs/images/ui-status-dark.png" width="900">
   </picture>
 </p>
 
@@ -548,7 +548,7 @@ the stick itself. The Status page is at the top of this README.
 
 | Config: every setting with what applying it costs | OMCI: what the OLT provisioned, from the fibre to the ports |
 |---|---|
-| <img alt="Config, VLAN subtab: each setting tagged Live, Service restart, Interrupts internet or Reboot" src="docs/images/ui-config-vlan.png" width="440"> | <img alt="OMCI topology: T-CONTs, GEM ports, interworking points, 802.1p mappers, bridge ports and UNIs, linked as the MIB pointers connect them" src="docs/images/ui-omci-topology.png" width="440"> |
+| <img alt="Config, VLAN subtab: the question What does your router send, with one answer picked, and what each answer puts on the fibre and at the router" src="docs/images/ui-config-vlan.png" width="440"> | <img alt="OMCI topology: T-CONTs, GEM ports, interworking points, 802.1p mappers, bridge ports and UNIs, linked as the MIB pointers connect them" src="docs/images/ui-omci-topology.png" width="440"> |
 | **A trial boot: Commit, or reboot back** | **`diag` over ssh** |
 | <img alt="Firmware page during a trial: the banner on every page, the running and the committed partition, Commit to this image" src="docs/images/ui-firmware-trial.png" width="440"> | <img alt="diag output: optics readings, ONU state O5, all GPON alarms clear" src="docs/images/term-diag.png" width="300"> |
 

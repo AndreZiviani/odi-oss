@@ -8,7 +8,8 @@ listed here.
 - Docs: the guides and `docs/SETTINGS.md` follow the current web UI: the new
   Status page and *Watch live*, the VLAN question under Config > VLAN and the
   outer VLAN fields, the *Rarely needed* folds, the trial of a new ISP login,
-  SGMII under Host port, and the OMCI > Services page.
+  SGMII under Host port, and the OMCI > Services page. New screenshots of the
+  Status and VLAN pages in the README.
 
 - The management VLAN (`MGMT_VLAN`) also stands aside when its VLAN is one only
   the VLAN filter of a multicast bridge port names. That VLAN was not counted
