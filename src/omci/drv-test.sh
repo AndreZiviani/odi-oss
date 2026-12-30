@@ -1165,6 +1165,34 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	check_n "a full table: the rules failed" \
 		"$([ "$(grep -c '^drvtrace: cmd 51 failed$' "$log")" -ge 1 ] && echo yes)" yes
 	check_n "a full table: nothing is sent again" "$(grep -c '^setup: ' "$log")" 0
+
+	# The two failures no rebuild repeats are not announced as sent again:
+	# the first cmd 23 of the ISP1 session, a downstream queue, and the
+	# delete of an upstream flow, the second cmd 25 after the CTP delete.
+	cp "$FIX/omci-store-isp1.xml" /var/config/lastgood.xml
+	rm -f /var/run/omcid-mib.snap
+	echo '23 1 1' > /tmp/omcid-fail
+	log=/tmp/omcid-drv-fail-norepeat.log
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -w 20 -c "$CAPS" -g /tmp/gpon-isp1 > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+	$Q cli/build/omcli --inject-file "$FIX/omci-session-isp1.txt" > /dev/null 2>&1
+	settled "$log"
+	sleep 6
+	check_n "a downstream queue that failed" "$(grep -c '^drvtrace: cmd 23 failed$' "$log")" 1
+	check_n "is not announced as sent again" "$(grep -c '^setup: ' "$log")" 0
+	n=$(($(grep -c '^drv 25 ' "$log") + 2))
+	echo "25 $n $n" > /tmp/omcid-fail
+	printf 'f001460a010c0002%064d00000028%08d\n' 0 0 > /tmp/session-ctpdel.txt
+	$Q cli/build/omcli --inject-file /tmp/session-ctpdel.txt > /dev/null 2>&1
+	need "$log" '^drvtrace: cmd 25 failed$' 15
+	sleep 6
+	check_n "the upstream flow delete is the one that failed" \
+		"$(grep -c '^   \[hw\] us flow [0-9]* delete -> -1$' "$log")" 1
+	check_n "and it is not announced as sent again" "$(grep -c '^setup: ' "$log")" 0
+	omcid_stop "$pid"
+	rm -f /tmp/omcid-fail /var/run/omcid-mib.snap
 fi
 
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED ($fail)"; fi

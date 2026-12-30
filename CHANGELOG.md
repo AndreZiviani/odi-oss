@@ -5,7 +5,7 @@ listed here.
 
 ## Unreleased
 
-- OMCI: a T-CONT, queue, GEM flow or VLAN rule whose driver command fails for a
+- OMCI: a T-CONT, upstream queue, GEM flow or VLAN rule whose driver command fails for a
   moment (the answer lost, a table write that times out) is sent again, up to
   three times, 5 seconds apart. Before, it stayed missing, and the service with
   it, until the OLT changed something or the stick restarted. What the driver

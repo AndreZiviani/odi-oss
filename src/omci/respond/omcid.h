@@ -420,7 +420,7 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len);
  * has no handler for (-EOPNOTSUPP), 0 for success or any other failure. */
 int omci_drv_last_refused(void);
 /* The setup commands that failed since the caller last cleared it: a T-CONT,
- * queue or upstream flow (SETUP_US), a downstream flow (SETUP_DS), a bridge
+ * upstream queue or upstream flow (SETUP_US), a downstream flow (SETUP_DS), a bridge
  * connection (SETUP_CONN). A command the kernel refuses, or has no room in a
  * table for, is not in it: the same request would get the same answer. */
 #define SETUP_US   1u

@@ -333,21 +333,34 @@ static int trace_refused(uint32_t cmd)
 
 unsigned setup_failed;
 
-/* A full table is a refusal too: the same request finds it as full. */
+/* A full table is a refusal too: the same request finds it as full. Noted is
+ * only what setup_retry() sends again: not the scheduler of a downstream
+ * queue and not the delete of an upstream flow, which no rebuild repeats. */
 static void setup_note_failed(uint32_t cmd, const void *buf, uint32_t len,
 			      int status)
 {
 	if (status == OMCI_DRV_EOPNOTSUPP || status == OMCI_DRV_ENOSPC)
 		return;
 	switch (cmd) {
-	case OMCI_TCONT_CMD: case OMCI_PRIQ_CMD:
+	case OMCI_TCONT_CMD:
 		setup_failed |= SETUP_US;
 		break;
-	case OMCI_GEMFLOW_CMD:
-		setup_failed |= len >= sizeof(struct omci_gemflow) &&
-				((const struct omci_gemflow *)buf)->dir == OMCI_GEMFLOW_DS ?
-				SETUP_DS : SETUP_US;
+	case OMCI_PRIQ_CMD:
+		if (len >= sizeof(struct omci_priq) &&
+		    ((const struct omci_priq *)buf)->dir == OMCI_GEMFLOW_US)
+			setup_failed |= SETUP_US;
 		break;
+	case OMCI_GEMFLOW_CMD: {
+		const struct omci_gemflow *g = buf;
+
+		if (len < sizeof *g)
+			break;
+		if (g->dir == OMCI_GEMFLOW_DS)
+			setup_failed |= SETUP_DS;
+		else if (g->ena)
+			setup_failed |= SETUP_US;
+		break;
+	}
 	case OMCI_BDGCONN_CMD:
 		setup_failed |= SETUP_CONN;
 		break;
