@@ -12,7 +12,7 @@ listed here.
   laser calibration: the lab sticks have no calibration file. The
   procedure says that the stock firmware ignores `optics.off`, and includes every step of
   "Before anything", the tarball copy too, and what to do when the trial
-  cannot be reached.
+  cannot be reached, and not to force a laser that stays off.
 
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both

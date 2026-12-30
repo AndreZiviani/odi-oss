@@ -310,7 +310,9 @@ to recover.
    not arm the trial again; say in your issue what happened.
 7. Only then: `reboot` (back to the stock firmware),
    `rm /var/config/optics.off`, arm the trial again, and connect the fibre.
-   [Check the laser](#trial-booting-it) before you commit.
+   [Check the laser](#trial-booting-it) before you commit. If it stays off,
+   do not set `ODI_LASER_UNVERIFIED`: unplug the fibre again and post what
+   you see.
 
 ## Before anything
 
