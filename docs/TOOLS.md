@@ -1479,10 +1479,12 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   or the complete resulting switch configuration.
 - `refused=N` counts the VLAN tables of the OLT (class 171) that the last
   rebuild could not apply; `/var/log/omcid.log` says why. Entries left
-  out of a table that applies are not counted. Nor is a table omcid does not read: with `VLAN_CFG_TYPE` 1
-  every one but that of a voice IP host (`OMCI_POTS_PORTS`), a table for a
-  port omcid builds no rule for, and, when the table of the Ethernet port
-  only adds one tag to untagged frames, the one of the VEIP. A rule the
+  out of a table that applies are not counted. A table on the GEM side or on
+  a port no bridge has is not applied and is counted, unless it holds default
+  rules alone. A table omcid does not read is not counted: with `VLAN_CFG_TYPE` 1
+  every one but that of a voice IP host (`OMCI_POTS_PORTS`), and, when the
+  table of the Ethernet port only adds one tag to untagged frames, the one of
+  the VEIP. A rule the
   switch driver refused is not counted either. `refused=?` means omcid
   resumed after a respawn and has not rebuilt the rules since.
 
@@ -2588,6 +2590,9 @@ In `status` (the live bits are absent before the first sample):
                                       10 s of O5, from DSF_BIP_ERR_BITS, set
                                       at >= 10^-threshold, cleared below
                                       10^-(threshold+1), both 0 outside O5;
+                                      thresholds 3 and 4, which BIP-8 cannot
+                                      tell apart, both set at a BER of 5e-5
+                                      and clear below 1e-5;
                                       threshold from the OLT's ANI-G (cmd 11),
                                       defaults 5 and 9
     signal_events sf 0                clear -> set, per signal
