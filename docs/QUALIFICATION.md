@@ -288,8 +288,10 @@ type one line at a time. Do not pipe commands into the stock `diag`: it
 | `diag 'pon get transceiver vendor-name'` | the optics maker |
 | `diag 'pon get transceiver part-number'` | the optics model |
 
-Run these four only if the chip line said `RTL9602C`. On another chip a
-register read can stall the stick. They show how the pins are set up:
+Run these four only if the `Chip probe result` line of
+`debug get version detail` says `RTL9602C` (the line under it may say
+`RTL9601D`, the same chip). On another chip a register read can stall the
+stick. They show how the pins are set up:
 
     diag 'register get 0x48 1'
     diag 'register get 0x4c 1'

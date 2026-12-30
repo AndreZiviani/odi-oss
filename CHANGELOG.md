@@ -14,6 +14,7 @@ listed here.
   "Before anything", the tarball copy too, and what to do when the trial
   cannot be reached, and not to force a laser that stays off.
   The full `nv getenv` output is for your own record, not for the issue.
+  The chip check names the line to read.
 
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
