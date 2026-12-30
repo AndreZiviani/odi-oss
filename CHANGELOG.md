@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Docs: what to collect on the stock firmware before flashing a board that is
+  not listed (`docs/QUALIFICATION.md`), and a first-trial procedure for it with
+  the fibre unplugged and the laser held off (`docs/FLASHING.md`, "A board that
+  is not listed"). Corrected the sentence about where the stock firmware keeps
+  laser calibration: the lab sticks have no calibration file.
+
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not

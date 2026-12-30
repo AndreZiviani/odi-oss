@@ -116,9 +116,11 @@ What the stick then has:
 
 What is lost for good: the identity, the host keys and ssh authorized keys,
 the web UI password and every setting of `odi.conf` (each falls back to its
-default when the file is missing). The stock firmware also keeps its laser
-calibration on this partition (`rtl-3320-backup.bin`), which only the stock
-slot reads.
+default when the file is missing). On some boards the stock firmware loads
+laser calibration from a file on this partition (`rtl-3320-backup.bin`, for
+one kind of laser driver), which this image does not read. The lab sticks
+have no such file. Run `ls /var/config` on the stock firmware to see if yours
+does, and keep a backup if so.
 
 The recreation is logged once in the kernel log (`config-reseed:
 event=config_reseeded`) and recorded in `/etc/config/config-reseeded` until
@@ -266,6 +268,42 @@ as the snapshot" on the Config, ONU identity page or over ssh:
 Until then, "Restore first captured identity" would write the stock
 defaults back. An erase under this image leaves `GPON_SN` empty, and no
 snapshot is taken before the first boot after a serial is set.
+
+## A board that is not listed
+
+For a board that is not in the README,
+"[Supported hardware](../README.md#supported-hardware)". The image sets pins
+as it boots, before it knows the board. A board that differs could stop
+answering, and could need a serial (UART) connection or a flash programmer
+to recover.
+
+1. Post what
+   [Before you flash a board that is not listed](QUALIFICATION.md#before-you-flash-a-board-that-is-not-listed)
+   asks for, and wait for an answer.
+2. **Unplug the fibre.** Leave it unplugged until the last step. This is the
+   real guard against a laser that shines when it should not.
+3. On the stock firmware, hold the laser off:
+
+       touch /var/config/optics.off
+
+   This image then never drives the laser's transmit-disable line, and
+   refuses GPON activation. Whether that leaves the laser dark depends on
+   how the board is wired.
+4. Check the way back before you flash. `nv getenv sw_commit` must name the
+   running slot ([Before anything](#before-anything)), and
+   `nv getenv sw_tryactive` must print a value (`2` means no trial is
+   waiting). If either prints nothing, stop and say so in your issue.
+   `fwu.sh` only warns when the stock `nv` cannot read `sw_commit`.
+5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
+   from the stock web page, which
+   [commits what it writes](#the-stock-web-page-commits-what-it-writes). Then
+   [trial it](#trial-booting-it). Do not commit.
+6. Log in within five minutes ([The trial guard](#the-trial-guard)) and
+   download the [diagnostics bundle](DIAGNOSTICS.md). No service and
+   `laser on 0` are expected here. Post the bundle and wait for an answer.
+7. Only then: `reboot` (back to the stock firmware),
+   `rm /var/config/optics.off`, arm the trial again, and connect the fibre.
+   [Check the laser](#trial-booting-it) before you commit.
 
 ## Before anything
 

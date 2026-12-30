@@ -306,6 +306,10 @@ board it will at best not boot and at worst leave it unreachable.
 | Luleey LL-XS2510 | Community-reported | `HOST_SERDES=2500basex` before the first boot: its host side runs at 2.5 Gb/s (what the reports up to v1.16.0 ran). Fiber 1G works in a UniFi Cloud Gateway Fiber with the defaults (auto-negotiation on, no `HOST_*` keys), reported on v1.21.0 | [#302](https://github.com/AndreZiviani/odi-oss/issues/302), [#319](https://github.com/AndreZiviani/odi-oss/issues/319), [#321](https://github.com/AndreZiviani/odi-oss/issues/321#issuecomment-6771622410) (v1.15.0 and v1.16.0-beta.1 on trial; tagged PPPoE from v1.16.0-beta.1 on), [#637](https://github.com/AndreZiviani/odi-oss/issues/637) (v1.21.0, Fiber 1G) |
 | anything else (other ODI models, other RTL9601/RTL9602C sticks, rebrands with a different board) | Untested | | no run of any kind |
 
+**Is your board not in the table?**
+[Collect this first](docs/QUALIFICATION.md#before-you-flash-a-board-that-is-not-listed),
+then follow [A board that is not listed](docs/FLASHING.md#a-board-that-is-not-listed).
+
 The states are those of [`docs/QUALIFICATION.md`](docs/QUALIFICATION.md):
 **Maintainer-tested** means the maintainer ran it on a stick;
 **Community-reported** means a user ran it on their own stick and wrote it
