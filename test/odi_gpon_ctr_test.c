@@ -323,8 +323,9 @@ static uint32_t run_secs(uint32_t t, unsigned int n, unsigned int st, uint32_t b
 
 /* SF and SD (G.984.3 11.1.2): over 10 s of O5, set at BER >= 10^-x,
  * cleared below 10^-(x+1), kept in between. 10 s at 2.48832 Gbit/s is
- * 24883200000 bits: 10^-9 is 24.9 errors, 10^-10 is 2.5; 10^-5 is 248832,
- * 10^-6 is 24883.2.
+ * 24883200000 bits: 10^-9 is 24.9 errors, 10^-10 is 2.5; 10^-6 is
+ * 24883.2; 10^-5 is 172960 (BIP-8 shows 2.162 a frame, not the 248832 bits in
+ * error).
  */
 static void test_signal(void)
 {
@@ -359,7 +360,18 @@ static void test_signal(void)
 	t = run_secs(t + 1000U, 9, O5, 0U);
 	CHECK(!c.signal_on[1], "2 errors are below 10^-10: SD cleared");
 
-	t = run_secs(t, 10, O5, 30000U);		/* 300000 >= 248832 */
+	/* The most a BER of 10^-5 shows in BIP-8 is 2.162 a frame, 172960 in
+	 * the 80000 frames of 10 s, not the 248832 bits in error. */
+	t = run_secs(t, 10, O5, 17295U);
+	CHECK(!c.signal_on[0], "172950 errors: below 10^-5, not SF");
+	t = run_secs(t, 10, O5, 17296U);
+	CHECK(c.signal_on[0], "172960 errors: SF at 10^-5");
+	t = run_secs(t, 10, O5, 0U);
+	CHECK(!c.signal_on[0] && !c.signal_on[1], "clean again: both cleared");
+	c.signal_events[0] = 0U;
+	c.signal_events[1] = 2U;
+
+	t = run_secs(t, 10, O5, 30000U);		/* 300000 >= 172960 */
 	CHECK(c.signal_on[0] && c.signal_on[1], "300000 errors: SF and SD");
 	t = run_secs(t, 10, O5, 3000U);			/* 30000: >= 24883, < 248832 */
 	CHECK(c.signal_on[0] && c.signal_on[1], "30000: SF kept, SD kept");
@@ -391,6 +403,21 @@ static void test_signal(void)
 
 	/* The OLT's thresholds (cmd 11), G.988 ranges. */
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 0, 3) == 0 && c.signal_exp[0] == 3U, "SF 3 accepted");
+	/* 10^-3 and 10^-4: 3.9 a frame sets, below 2.162 clears. */
+	t = run_secs(t, 1, O5, 0U);			/* the window started above */
+	CHECK(c.signal_ms == 0U, "a new window starts");
+	for (unsigned int exp = 3U; exp <= 4U; exp++) {
+		(void)odi_gpon_ctr_signal_threshold_set(&c, 0, exp);
+		t = run_secs(t, 10, O5, 31199U);
+		CHECK(!c.signal_on[0], "311990 errors: below 3.9 a frame, not SF");
+		t = run_secs(t, 10, O5, 31200U);
+		CHECK(c.signal_on[0], "312000 errors: SF at 10^-3 and 10^-4");
+		t = run_secs(t, 10, O5, 17296U);
+		CHECK(c.signal_on[0], "172960 errors: kept");
+		t = run_secs(t, 10, O5, 17295U);
+		CHECK(!c.signal_on[0], "172950 errors: cleared");
+	}
+	(void)odi_gpon_ctr_signal_threshold_set(&c, 0, 3);
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 0, 9) != 0 && c.signal_exp[0] == 3U, "SF 9 refused, kept");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 1, 10) == 0, "SD 10 accepted");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 1, 3) != 0, "SD 3 refused");

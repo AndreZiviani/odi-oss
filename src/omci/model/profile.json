@@ -1,6 +1,6 @@
 {
  "source": {"revision": "f19959c513dad16f9cf41c134245f780c35fa433", "sha256": "c7111608e37095e2010a32f6fd216440f710e05784984e1e87edbe1d73d073d3"},
- "classOrder": [263, 148, 5, 6, 298, 334, 89, 296, 321, 322, 24, 11, 171, 250, 65531, 65408, 312, 272, 266, 268, 341, 267, 280, 308, 330, 134, 157, 83, 65530, 253, 50, 47, 45, 79, 49, 52, 130, 309, 310, 311, 242, 243, 350, 370, 373, 65282, 65294, 281, 137, 307, 131, 65527, 287, 257, 2, 244, 240, 256, 65529, 65528, 133, 158, 277, 255, 65534, 65535, 284, 7, 278, 340, 262, 136, 273, 274, 264, 329, 84, 78, 245, 248, 249, 46, 290, 53, 58, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 150, 151, 152, 153],
+ "classOrder": [263, 148, 5, 6, 298, 334, 89, 296, 321, 322, 24, 11, 171, 250, 65531, 65408, 312, 272, 266, 268, 341, 267, 280, 308, 330, 134, 157, 83, 65530, 253, 50, 47, 45, 79, 49, 52, 130, 309, 310, 311, 242, 243, 350, 370, 373, 65282, 65294, 281, 137, 307, 131, 65527, 287, 257, 2, 244, 240, 256, 65529, 65528, 133, 158, 277, 255, 65534, 65535, 284, 7, 278, 340, 262, 136, 273, 274, 264, 329, 84, 78, 245, 248, 249, 46, 290, 53, 58, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 150, 151, 152, 153, 51, 135, 276, 292, 425, 426],
  "classes": [
   {
    "classId": 2,
@@ -2377,6 +2377,143 @@
       {"field": "optionType", "value": 257, "class": "SUSPECT", "reason": "The existing model differs from the cited clause without a documented operational justification; preserve it."}
      ]
     }
+   ]
+  },
+  {
+   "classId": 51,
+   "ident": "MacBriPmData",
+   "stockBacked": false,
+   "name": "MacBriPmData",
+   "shortName": "MACBRIPM",
+   "desc": "MAC bridge performance monitoring history data",
+   "entrySize": 16,
+   "stdType": 2,
+   "attrs": [
+    {"index": 0, "name": "EntityId", "mibSave": 1, "outStyle": 2},
+    {"index": 1, "name": "IntEndTime", "mibSave": 1, "outStyle": 1},
+    {"index": 2, "name": "ThresholdID", "mibSave": 1, "outStyle": 2},
+    {"index": 3, "name": "LearnDiscards", "mibSave": 0, "outStyle": 1}
+   ]
+  },
+  {
+   "classId": 135,
+   "ident": "IpHostPmData",
+   "stockBacked": false,
+   "name": "IpHostPmData",
+   "shortName": "IPHOSTPM",
+   "desc": "IP host performance monitoring history data",
+   "entrySize": 24,
+   "stdType": 2,
+   "attrs": [
+    {"index": 0, "name": "EntityId", "mibSave": 1, "outStyle": 2},
+    {"index": 1, "name": "IntEndTime", "mibSave": 1, "outStyle": 1},
+    {"index": 2, "name": "ThresholdID", "mibSave": 1, "outStyle": 2},
+    {"index": 3, "name": "IcmpErrors", "mibSave": 0, "outStyle": 1},
+    {"index": 4, "name": "DnsErrors", "mibSave": 0, "outStyle": 1},
+    {"index": 5, "name": "DhcpTimeouts", "mibSave": 0, "outStyle": 1},
+    {"index": 6, "name": "IpAddrConflict", "mibSave": 0, "outStyle": 1},
+    {"index": 7, "name": "OutOfMemory", "mibSave": 0, "outStyle": 1},
+    {"index": 8, "name": "InternalError", "mibSave": 0, "outStyle": 1}
+   ]
+  },
+  {
+   "classId": 276,
+   "ident": "GalEthPmData",
+   "stockBacked": false,
+   "name": "GalEthPmData",
+   "shortName": "GALETHPM",
+   "desc": "GAL Ethernet performance monitoring history data",
+   "entrySize": 16,
+   "stdType": 2,
+   "attrs": [
+    {"index": 0, "name": "EntityId", "mibSave": 1, "outStyle": 2},
+    {"index": 1, "name": "IntEndTime", "mibSave": 1, "outStyle": 1},
+    {"index": 2, "name": "ThresholdID", "mibSave": 1, "outStyle": 2},
+    {"index": 3, "name": "DsDiscards", "mibSave": 0, "outStyle": 1},
+    {"index": 4, "name": "UsDiscards", "mibSave": 0, "outStyle": 1}
+   ]
+  },
+  {
+   "classId": 292,
+   "ident": "Dot1xPmData",
+   "stockBacked": false,
+   "name": "Dot1xPmData",
+   "shortName": "DOT1XPM",
+   "desc": "Dot1X performance monitoring history data",
+   "entrySize": 56,
+   "stdType": 2,
+   "attrs": [
+    {"index": 0, "name": "EntityId", "mibSave": 1, "outStyle": 2},
+    {"index": 1, "name": "IntEndTime", "mibSave": 1, "outStyle": 1},
+    {"index": 2, "name": "ThresholdID", "mibSave": 1, "outStyle": 2},
+    {"index": 3, "name": "EapolRx", "mibSave": 0, "outStyle": 1},
+    {"index": 4, "name": "EapolTx", "mibSave": 0, "outStyle": 1},
+    {"index": 5, "name": "EapolStartRx", "mibSave": 0, "outStyle": 1},
+    {"index": 6, "name": "EapolLogoffRx", "mibSave": 0, "outStyle": 1},
+    {"index": 7, "name": "EapolInvalidRx", "mibSave": 0, "outStyle": 1},
+    {"index": 8, "name": "EapRespIdRx", "mibSave": 0, "outStyle": 1},
+    {"index": 9, "name": "EapResponseRx", "mibSave": 0, "outStyle": 1},
+    {"index": 10, "name": "EapInitReqTx", "mibSave": 0, "outStyle": 1},
+    {"index": 11, "name": "EapRequestTx", "mibSave": 0, "outStyle": 1},
+    {"index": 12, "name": "EapLengthErrRx", "mibSave": 0, "outStyle": 1},
+    {"index": 13, "name": "EapSuccessLocal", "mibSave": 0, "outStyle": 1},
+    {"index": 14, "name": "EapFailureLocal", "mibSave": 0, "outStyle": 1}
+   ]
+  },
+  {
+   "classId": 425,
+   "ident": "EthExtPm64Data",
+   "stockBacked": false,
+   "name": "EthExtPm64Data",
+   "shortName": "ETHFRAMEEXTPM64",
+   "desc": "Ethernet frame extended PM 64 bit",
+   "entrySize": 136,
+   "stdType": 2,
+   "attrs": [
+    {"index": 0, "name": "EntityId", "mibSave": 1, "outStyle": 2},
+    {"index": 1, "name": "IntEndTime", "mibSave": 1, "outStyle": 1},
+    {"index": 2, "name": "ControlBlock", "mibSave": 1, "outStyle": 2, "overrides": [{"field": "type", "value": "u8", "class": "REPRESENTATION", "reason": "Sixteen bytes on the wire either way; as octets a Get would be diverted to Get-Next, which G.988 does not ask of this attribute."}]},
+    {"index": 3, "name": "DropEvents", "mibSave": 0, "outStyle": 1},
+    {"index": 4, "name": "Octets", "mibSave": 0, "outStyle": 1},
+    {"index": 5, "name": "Frames", "mibSave": 0, "outStyle": 1},
+    {"index": 6, "name": "BroadcastPackets", "mibSave": 0, "outStyle": 1},
+    {"index": 7, "name": "MulticastPackets", "mibSave": 0, "outStyle": 1},
+    {"index": 8, "name": "CrcErrPackets", "mibSave": 0, "outStyle": 1},
+    {"index": 9, "name": "UndersizePackets", "mibSave": 0, "outStyle": 1},
+    {"index": 10, "name": "OversizePackets", "mibSave": 0, "outStyle": 1},
+    {"index": 11, "name": "Octets64", "mibSave": 0, "outStyle": 1},
+    {"index": 12, "name": "Octets65to127", "mibSave": 0, "outStyle": 1},
+    {"index": 13, "name": "Octets128to255", "mibSave": 0, "outStyle": 1},
+    {"index": 14, "name": "Octets256to511", "mibSave": 0, "outStyle": 1},
+    {"index": 15, "name": "Octets512to1023", "mibSave": 0, "outStyle": 1},
+    {"index": 16, "name": "Octets1024to1518", "mibSave": 0, "outStyle": 1}
+   ]
+  },
+  {
+   "classId": 426,
+   "ident": "ThresholdData64",
+   "stockBacked": false,
+   "name": "ThresholdData64",
+   "shortName": "TH64",
+   "desc": "Threshold data 64 bit",
+   "entrySize": 120,
+   "stdType": 1,
+   "attrs": [
+    {"index": 0, "name": "EntityId", "mibSave": 1, "outStyle": 2},
+    {"index": 1, "name": "ThresholdValue1", "mibSave": 1, "outStyle": 1},
+    {"index": 2, "name": "ThresholdValue2", "mibSave": 1, "outStyle": 1},
+    {"index": 3, "name": "ThresholdValue3", "mibSave": 1, "outStyle": 1},
+    {"index": 4, "name": "ThresholdValue4", "mibSave": 1, "outStyle": 1},
+    {"index": 5, "name": "ThresholdValue5", "mibSave": 1, "outStyle": 1},
+    {"index": 6, "name": "ThresholdValue6", "mibSave": 1, "outStyle": 1},
+    {"index": 7, "name": "ThresholdValue7", "mibSave": 1, "outStyle": 1},
+    {"index": 8, "name": "ThresholdValue8", "mibSave": 1, "outStyle": 1},
+    {"index": 9, "name": "ThresholdValue9", "mibSave": 1, "outStyle": 1},
+    {"index": 10, "name": "ThresholdValue10", "mibSave": 1, "outStyle": 1},
+    {"index": 11, "name": "ThresholdValue11", "mibSave": 1, "outStyle": 1},
+    {"index": 12, "name": "ThresholdValue12", "mibSave": 1, "outStyle": 1},
+    {"index": 13, "name": "ThresholdValue13", "mibSave": 1, "outStyle": 1},
+    {"index": 14, "name": "ThresholdValue14", "mibSave": 1, "outStyle": 1}
    ]
   }
  ],

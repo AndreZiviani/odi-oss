@@ -2385,6 +2385,8 @@ store78() {
 SAID78='vlan tag 78'
 UNI78=0101
 HOST78=0000
+VEIP78=0601
+VEIPPORT78=0005
 
 # 1. Mode 0x0f on the UNI, VID 100 priority 0: the add-tag rule, the rule
 #    downstream, and the log says where the tag came from. With no class 84
@@ -2518,6 +2520,52 @@ session78 isp2 $HOST78 "0f00c800010000" $UNI78 "0f006400000101" > /tmp/s78-both.
 run171 m78-both /tmp/s78-both.txt
 check "class 78 on the IP host and the UNI: the UNI tag" "$(rebuild /tmp/omcid-171-m78-both.log 0 | sed -n 2p)" \
 	"47/1002 gem 657 rule manual-add vid 100 pri 0"
+
+# 6b. The other ways to name the port: the Ethernet UNI by pointer (type 10)
+#     or by its bridge port (3), and the VEIP (11), which is the only ingress
+#     of this session. ISP2 has a class 171 on that VEIP, left out here.
+WANT78=$(rebuild /tmp/omcid-171-m78-0f.log 0)
+for body in "0f0064000a0101" "0f0064000b$VEIP78" "0f00640003$VEIPPORT78"; do
+	session78 isp2 $UNI78 "$body" > /tmp/s78-assoc.txt
+	run171 m78-assoc /tmp/s78-assoc.txt
+	check "class 78 body $body: the same tag" "$(rebuild /tmp/omcid-171-m78-assoc.log 0)" "$WANT78"
+done
+# The UNI goes before the VEIP, whichever was created first.
+session78 isp2 0601 "0f00c8000b$VEIP78" $UNI78 "0f0064000a0101" > /tmp/s78-order.txt
+run171 m78-order /tmp/s78-order.txt
+check "class 78 on the VEIP and the UNI: the UNI tag" "$(rebuild /tmp/omcid-171-m78-order.log 0)" "$WANT78"
+# On the GEM side (the mapper, a GEM interworking point) or on a VEIP no
+# bridge has: transparent, and the log says why.
+for body in "0f006400020101" "0f006400050101" "0f0064000b0901"; do
+	session78 isp2 $UNI78 "$body" > /tmp/s78-away.txt
+	run171 m78-away /tmp/s78-away.txt
+	check "class 78 body $body: transparent" "$(rebuild /tmp/omcid-171-m78-away.log 0)" "$TRANSPARENT"
+	check "and said once" \
+		"$(grep -c "$SAID78: OLT tag not applied (it is not on the Ethernet port or a bridged VEIP)" /tmp/omcid-171-m78-away.log)" "1"
+done
+# A class 171 on the same VEIP wins over the class 78 there.
+{ cat /tmp/s171-nuv.txt; frame 44 004e $UNI78 "0f00c8000b$VEIP78"; } > /tmp/s78-171w.txt
+run171 m78-171w /tmp/s78-171w.txt
+check "class 171 and class 78 on one VEIP: no class 78 tag" \
+	"$(rebuild /tmp/omcid-171-m78-171w.log 0 | grep -c 'vid 200')" "0"
+
+# 6c. A class 171 table on the GEM side is not applied, which the log and the
+#     refused count say; one of default rules alone asks for nothing.
+{
+	session78 isp2
+	frame 44 00ab 0005 "018001"
+	set171 0005 "$ADD100"
+	set171 0005 "$DEF1"
+} > /tmp/s171-ani.txt
+run171 ani /tmp/s171-ani.txt
+check "class 171 on the mapper: transparent" "$(rebuild /tmp/omcid-171-ani.log 0)" "$TRANSPARENT"
+check "and said once, with its association" \
+	"$(grep -c 'ext vlan 171/0005: not applied, it is not on the Ethernet port or a bridged VEIP (association type 1, 8001)' /tmp/omcid-171-ani.log)" "1"
+check "and counted as refused" "$(cat /tmp/omcid-171-ani.refused)" "1"
+{ session78 isp2; frame 44 00ab 0005 "018001"; set171 0005 "$DEF1"; } > /tmp/s171-anid.txt
+run171 anid /tmp/s171-anid.txt
+check "class 171 on the mapper with default rules alone: nothing said" \
+	"$(grep -c 'ext vlan 171/0005: not applied' /tmp/omcid-171-anid.log) $(cat /tmp/omcid-171-anid.refused)" "0 0"
 
 # 7. The manual tag wins, and transparent mode reads no class 78 either.
 store78 isp2 1 1

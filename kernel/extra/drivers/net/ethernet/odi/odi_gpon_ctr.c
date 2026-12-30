@@ -207,16 +207,35 @@ static uint64_t ctr_div_pow10(uint64_t bits, unsigned int exp)
 	return bits;
 }
 
-/* One whole window: the BIP bit errors against the bits received in it. */
+/* The BIP-8 bit errors a window holds at a BER of 10^-exp, rounded up.
+ *
+ * BIP-8 says for each of the 8 bit columns of a frame whether its parity is
+ * wrong, so a frame counts 8 at the most and, at a high BER, 4 on average: a
+ * column with an even number of errors counts none. With 38880 bits a column
+ * the mean is 4 * (1 - e^(-77760 * BER)) a frame: 4.000 at 10^-3, 3.998 at
+ * 10^-4, 2.162 at 10^-5, and from 10^-6 on the bits in error themselves
+ * (0.299 against 0.311). Taken as bits, 10^-5 would ask for 3.11 a frame,
+ * which a BER of 10^-5 never gives, and 10^-4 for 31, which nothing gives.
+ */
+static uint64_t ctr_signal_errors(uint32_t ms, unsigned int exp)
+{
+	if (exp <= 5U)
+		return ctr_div_pow10((uint64_t)ms * 8U * (exp == 5U ? 2162U : 3900U), 3U);
+	return ctr_div_pow10(ODI_GPON_DS_BITS_PER_MS * ms, exp);
+}
+
+/* One whole window: the BIP bit errors against those of the threshold. 10^-3
+ * and 10^-4 look the same to BIP-8, so both are set at 3.9 a frame (a BER of
+ * 5 * 10^-5) and cleared below the errors of 10^-5.
+ */
 static void ctr_signal_evaluate(struct odi_gpon_ctr *c)
 {
-	uint64_t bits = ODI_GPON_DS_BITS_PER_MS * c->signal_ms;
 	unsigned int k;
 
 	for (k = 0; k < ODI_GPON_SIGNALS; k++) {
-		/* BER >= 10^-x: errors >= bits / 10^x. */
-		uint64_t set = ctr_div_pow10(bits, c->signal_exp[k]);
-		uint64_t clear = ctr_div_pow10(bits, c->signal_exp[k] + 1U);
+		unsigned int x = c->signal_exp[k];
+		uint64_t set = ctr_signal_errors(c->signal_ms, x);
+		uint64_t clear = ctr_signal_errors(c->signal_ms, x < 4U ? 5U : x + 1U);
 
 		if (c->signal_bits >= set) {
 			if (!c->signal_on[k])
