@@ -68,6 +68,13 @@ section() {
 getflags() {   # getflags <tci> <inst>: attributes 2-4 of the software image
 	frame "$1" 49 0007 "$2" 7000
 }
+getsync() {    # getsync <tci>: MIB data sync, attribute 1 of ONT data
+	frame "$1" 49 0002 0000 8000
+}
+syncof() {     # the counter a getsync <tci> read, decimal
+	v=$(answer "$1" "$2" | cut -c23-24)
+	printf '%d' "0x${v:-ff}"
+}
 answer() {     # the logged answer to a tci, from the byte after the class
 	grep -- "^-> $2" "$1" | tail -1 | cut -c4-
 }
@@ -94,7 +101,10 @@ S=/tmp/swdl-accept.txt
 	frame 170a 15 0100 0000 ""
 	getflags 0a01 0001
 	# Start: window size 2 (sent as 1), 100 bytes, one image, ME 7/1.
+	getsync 0c00
 	frame 0a02 53 0007 0001 0100000064010001
+	frame 0a02 53 0007 0001 0100000064010001
+	getsync 0c01
 	getflags 0a03 0001
 	# Window 1, complete.
 	section 0a10 14 0001 0 0
@@ -106,20 +116,28 @@ S=/tmp/swdl-accept.txt
 	section 0a14 54 0001 1 93
 	section 0a14 54 0001 1 93
 	# End: the CRC and the size.
+	getsync 0c02
 	frame 0a20 55 0007 0001 f2653e8200000064010001
+	getsync 0c03
 	getflags 0a21 0001
 	frame 0a22 56 0007 0001 00
+	getsync 0c04
 	getflags 0a23 0000
 	getflags 0a24 0001
 	frame 0a25 57 0007 0001 ""
+	frame 0a25 57 0007 0001 ""
+	getsync 0c05
 	getflags 0a26 0000
 	getflags 0a27 0001
 	# A download to the image now active and committed is refused.
 	frame 0a30 53 0007 0001 0100000064010001
+	getsync 0c06
 	# Image 0 is neither any more: one window, a wrong CRC.
 	frame 0a31 53 0007 0000 000000001f010000
 	section 0a32 54 0000 0 0
+	getsync 0c07
 	frame 0a33 55 0007 0000 deadbeef0000001f010000
+	getsync 0c08
 	getflags 0a34 0000
 	# A window of 256 sections is more than is granted.
 	frame 0a35 53 0007 0000 ff0000001f010000
@@ -191,6 +209,17 @@ check "and leaves image 0 invalid" \
 got=$(grep -c '^event=sw_image op=\(activate\|commit\) inst=1 result=ok$' "$log")
 check "activate and commit each log one line" "$got" "2"
 
+# The MIB data sync counts the steps G.988 lists, once each: Start, End,
+# Activate and Commit that succeeded. Not a section, a refusal, a wrong CRC
+# or a repeat of the same request.
+base=$(syncof "$log" 0c00)
+got=
+for t in 0c01 0c02 0c03 0c04 0c05 0c06 0c07 0c08; do
+	got="$got $(($(syncof "$log" "$t") - base))"
+done
+check "MIB data sync after: Start and its repeat, the sections, End, Activate, Commit and its repeat, a refused Start, a Start, an End with a wrong CRC" \
+      "$got" " 1 1 2 3 4 4 5 5"
+
 # Nothing but omcid own files, and the proof the trace saw them.
 got=$(grep -c '/var/run/omcid-swimage' "$trace")
 check "the trace sees the state file written (it captures opens at all)" \
@@ -202,13 +231,18 @@ check "no execve, fork, clone or reboot syscall" "$got" "0"
 
 # The flags hold across a respawn, for the rest of the boot.
 : > /tmp/omcid-swdl2.log
-$Q respond/build/omcid -w 12 -c "$CAPS" > /tmp/omcid-swdl2.log 2>&1 &
+$Q respond/build/omcid -w 12 -s 5 -c "$CAPS" > /tmp/omcid-swdl2.log 2>&1 &
 pid=$!
 omcid_up /tmp/omcid-swdl2.log
 inject_wait /tmp/omcid-swdl2.log "$(getflags 0a40 0001)"
+inject_wait /tmp/omcid-swdl2.log "$(getsync 0c40)"
 omcid_stop "$pid"
 check "a respawned omcid reports the flags of this boot" \
       "$(answer /tmp/omcid-swdl2.log 0a40 | cut -c1-28)" "0a40290a00070001007000010101"
+
+# And the counter, with the last Start of the accept run (0a35) in it.
+check "a respawned omcid keeps the counted steps" \
+      "$(($(syncof /tmp/omcid-swdl2.log 0c40) - base))" "6"
 
 # ---------------------------------------------------------------- reject
 rm -f /var/run/omcid-swimage
@@ -216,12 +250,14 @@ echo "OLT_SW_DOWNLOAD=reject" > /var/config/odi.conf
 log=/tmp/omcid-swdl-reject.log
 R=/tmp/swdl-reject.txt
 {
+	getsync 0c4f
 	frame 0b01 53 0007 0001 0100000064010001
 	section 0b10 14 0001 0 0
 	section 0b11 54 0001 1 31
 	frame 0b20 55 0007 0001 f2653e8200000064010001
 	frame 0b22 56 0007 0001 00
 	frame 0b25 57 0007 0001 ""
+	getsync 0c50
 	getflags 0b26 0000
 	getflags 0b27 0001
 } > "$R"
@@ -240,6 +276,8 @@ check "reject: commit is not supported" "$(answer "$log" 0b25 | cut -c1-18)" "0b
 got=$(grep '^event=sw_image ' "$log" | tr '\n' ';')
 check "reject: every step logged not_supported, the sections counted" "$got" \
       "event=sw_image op=download_start inst=1 result=not_supported;event=sw_image op=download_end inst=1 sections=2 result=not_supported;event=sw_image op=activate inst=1 result=not_supported;event=sw_image op=commit inst=1 result=not_supported;"
+check "reject: nothing is counted in the MIB data sync" \
+      "$(syncof "$log" 0c50)" "$(syncof "$log" 0c4f)"
 check "reject: image 0 still committed, active and valid" \
       "$(answer "$log" 0b26 | cut -c1-28)" "0b26290a00070000007000010101"
 check "reject: image 1 still only valid" \

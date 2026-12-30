@@ -1,0 +1,13 @@
+# A host port with no link when the ONU is up: omcid tells the OLT the LAN-LOS
+# alarm of the Ethernet UNI, a message of its own. The checks of such a message
+# in fakeos.c (transaction 0, AR and AK clear) run on no other input here.
+#
+# A file record (kind 0) that puts "0" in the host_link of the switch driver
+# (path 13 of stick_paths[]), then four times two seconds (kind 4).
+#
+# expect: => 0000100a000b0101
+0003000d300a
+04010002
+04010002
+04010002
+04010002

@@ -1504,10 +1504,12 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   or the complete resulting switch configuration.
 - `refused=N` counts the VLAN tables of the OLT (class 171) that the last
   rebuild could not apply; `/var/log/omcid.log` says why. Entries left
-  out of a table that applies are not counted. Nor is a table omcid does not read: with `VLAN_CFG_TYPE` 1
-  every one but that of a voice IP host (`OMCI_POTS_PORTS`), a table for a
-  port omcid builds no rule for, and, when the table of the Ethernet port
-  only adds one tag to untagged frames, the one of the VEIP. A rule the
+  out of a table that applies are not counted. A table on the GEM side or on
+  a port no bridge has is not applied and is counted, unless it holds default
+  rules alone. A table omcid does not read is not counted: with `VLAN_CFG_TYPE` 1
+  every one but that of a voice IP host (`OMCI_POTS_PORTS`), and, when the
+  table of the Ethernet port only adds one tag to untagged frames, the one of
+  the VEIP. A rule the
   switch driver refused is not counted either. `refused=?` means omcid
   resumed after a respawn and has not rebuilt the rules since.
 
@@ -2312,7 +2314,7 @@ Collects what a bug report needs into one tar.gz, `odi-diag/` inside, and
 prints OUT: the previous boot ramlog (`/proc/odi_ramlog_prev`), the tail of
 every `/var/log` file (256 KB each, 1 MB in all), `dmesg`, `/etc/odi-build`,
 `/etc/version`, `/proc/odi_wdt/{watchdog_flag,userland_ok,clients}`,
-`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, `ps`,
+`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, the board facts below, `ps`,
 the resident memory of each process from `/proc/PID/status` (`rss.txt`), `df`,
 `sw_active`, `sw_commit`, `sw_tryactive` and `sw_version0/1` from both
 environment copies (`nv getenv` and `nv fallback`), one scrape of the
@@ -2321,6 +2323,14 @@ exit status and size, which keys were redacted, and whether the identity
 was masked. The web UI serves the same file as "Download a diagnostics
 bundle" on System > Logs & tools (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
+
+The board facts are for a report from a board that is not the reference one:
+`/proc/mtd` (`mtd.txt`), `/proc/cpuinfo` (`cpuinfo.txt`), the pin words 0x48,
+0x2ac and 0x23018 (`board-regs.txt`, one `diag` run; the host-side SFP EEPROM,
+while it is on, reads the same three every second), and, in `board-files.txt`, whether the
+config store has each of `rtl-3320-backup.bin`, `bosa_calibrate.bin`,
+`europa.data` and `rtl8290b.data`. Only the names: the files are never read.
+The command line (`cmdline.txt`) and the optics (`module/`) complete them.
 
 The MACs of the stick are masked in every spelling the store uses: with or
 without `:`, `-` or `.`, in groups of two or four digits, either case, and
@@ -2605,6 +2615,9 @@ In `status` (the live bits are absent before the first sample):
                                       10 s of O5, from DSF_BIP_ERR_BITS, set
                                       at >= 10^-threshold, cleared below
                                       10^-(threshold+1), both 0 outside O5;
+                                      thresholds 3 and 4, which BIP-8 cannot
+                                      tell apart, both set at a BER of 5e-5
+                                      and clear below 1e-5;
                                       threshold from the OLT's ANI-G (cmd 11),
                                       defaults 5 and 9
     signal_events sf 0                clear -> set, per signal

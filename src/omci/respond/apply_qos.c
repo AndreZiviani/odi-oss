@@ -1897,6 +1897,42 @@ void mcast_flag_refresh(int skip)
 	mcast_extra_refresh(skip, -1, -1);
 }
 
+/* After a downstream flow command that failed: every CTP and extra multicast
+ * port whose flow is missing, or was last sent with another queue or
+ * multicast flag, is sent again, and a flow nothing owns is withdrawn again.
+ * After a resume the queues last sent are not known, and every flow is sent
+ * once more: the same rows in the switch, but the frame and byte counters of
+ * the flow start again at 0. */
+void ds_flows_retry(void)
+{
+	const struct omci_class *c = find_class(OMCI_ME_GEM_PORT_CTP);
+
+	if (!c)
+		return;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+		struct omci_gemflow f;
+		uint32_t dir;
+		int id;
+
+		if (!r || r->classId != OMCI_ME_GEM_PORT_CTP)
+			continue;
+		dir = row_u32(r, c, 3);
+		if (dir != 2 && dir != 3)
+			continue;
+		id = flow_find(1, (uint16_t)row_u32(r, c, 1));
+		for (unsigned k = 0; k < sizeof f / 4; k++)
+			((uint32_t *)&f)[k] = 0;
+		ds_queue_words(&f, (uint16_t)row_u32(r, c, 7));
+		if (id >= 0 && id < FLOW_MAX && flow_ds_queue[id] == ds_queue_key(&f) &&
+		    flow_ds[id].mcast == ctp_mcast_rows(r->inst, -1))
+			continue;
+		ds_flow_send(c, r, -1);
+	}
+	mcast_extra_refresh(-1, -1, -1);
+	bc_gem_update(-1);
+}
+
 /* Class 268, a GEM port network CTP: the downstream flow now, the upstream
  * one through the reconciler, and the broadcast flow lookup. */
 void apply_gem_ctp(const struct omci_class *c, const struct mib_row *r)
@@ -1943,6 +1979,7 @@ void qos_reset(void)
 		prog.f[i].live = 0;
 	qos_dirty = 0;
 	qos_full = 0;
+	setup_failed = 0;
 	bc_flow = -1;
 }
 
