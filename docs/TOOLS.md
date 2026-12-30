@@ -2287,7 +2287,7 @@ Collects what a bug report needs into one tar.gz, `odi-diag/` inside, and
 prints OUT: the previous boot ramlog (`/proc/odi_ramlog_prev`), the tail of
 every `/var/log` file (256 KB each, 1 MB in all), `dmesg`, `/etc/odi-build`,
 `/etc/version`, `/proc/odi_wdt/{watchdog_flag,userland_ok,clients}`,
-`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, `ps`,
+`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, the board facts below, `ps`,
 the resident memory of each process from `/proc/PID/status` (`rss.txt`), `df`,
 `sw_active`, `sw_commit`, `sw_tryactive` and `sw_version0/1` from both
 environment copies (`nv getenv` and `nv fallback`), one scrape of the
@@ -2296,6 +2296,14 @@ exit status and size, which keys were redacted, and whether the identity
 was masked. The web UI serves the same file as "Download a diagnostics
 bundle" on System > Logs & tools (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
+
+The board facts are for a report from a board that is not the reference one:
+`/proc/mtd` (`mtd.txt`), `/proc/cpuinfo` (`cpuinfo.txt`), the pin words 0x48,
+0x2ac and 0x23018 (`board-regs.txt`, one `diag` run; the host-side SFP EEPROM
+reads the same three every second), and, in `board-files.txt`, whether the
+config store has each of `rtl-3320-backup.bin`, `bosa_calibrate.bin`,
+`europa.data` and `rtl8290b.data`. Only the names: the files are never read.
+The command line (`cmdline.txt`) and the optics (`module/`) complete them.
 
 The MACs of the stick are masked in every spelling the store uses: with or
 without `:`, `-` or `.`, in groups of two or four digits, either case, and
