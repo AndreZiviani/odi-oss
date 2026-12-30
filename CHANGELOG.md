@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Tests: the fuzzer of omcid also checks the header of every message omcid
+  sends: each OMCI message that asks for an answer gets exactly one, with its
+  own transaction, type, class and instance, and alarms and value changes go
+  out with transaction 0. (`src/omci/fuzz/README.md`)
+
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not

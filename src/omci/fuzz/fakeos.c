@@ -42,8 +42,8 @@
  *
  * The model also refuses a few things outright, with abort(), because each
  * is a defect in omcid that no sanitizer would report: a frame put on the
- * line that is not 48 bytes with a correct CRC, a signal sent to a process
- * group, and a receive that would block for good (AGENTS.md, every wait is
+ * line that is not 48 bytes with a correct CRC, or that breaks the rules of
+ * an OMCI message (line_rules_check()), a signal sent to a process group, and a receive that would block for good (AGENTS.md, every wait is
  * bounded).
  */
 #include <stdint.h>
@@ -57,6 +57,7 @@
 #include "fakeos.h"
 #include "../nl.h"
 #include "../omci_msgq.h"
+#include "../omci.h"
 #include "../omci_tmpfile.h"
 #include "omci_caps.h"
 
@@ -129,6 +130,8 @@ static struct {
 	long next_qid;
 	unsigned next_gen;
 	int line_fd;               /* the socket registered for OMCI frames */
+	uint8_t req[8];            /* the header of the last OMCI frame omcid took */
+	int req_answers;           /* the answers it may still get: 1 or 0 */
 	uint64_t now_ns;           /* CLOCK_MONOTONIC */
 	uint64_t alarm_ns;         /* 0: none pending */
 	void (*handler[FK_SIGS])(int);
@@ -323,6 +326,7 @@ void fk_respawn(void)
 	memset(fk.handler, 0, sizeof fk.handler);
 	fk.line_fd = -1;
 	fk.alarm_ns = 0;
+	fk.req_answers = 0;
 	fk.strikes = 0;
 	fk.settle = 0;
 	fk.stats.respawn = 0;
@@ -612,6 +616,29 @@ static void raise_sig(int sig)
 		fk.handler[sig](sig);
 }
 
+/* The last request has had its turn: the frame after it is on its way, or
+ * the script is done. The OLT waits for the answer it asked for, so none
+ * at all is a defect. */
+static void req_done(void)
+{
+	if (fk.req_answers)
+		die("omcid did not answer an OMCI message that asked for it");
+}
+
+/* omcid is about to take an OMCI frame of n bytes, off the line or injected
+ * on its queue: keep what the answer has to repeat. A frame omcid drops
+ * (short, another device id, a wrong CRC) must get no answer, nor one that
+ * asks for none. With no line side omcid prints its answers and sends
+ * nothing, so there is nothing to hold it to. */
+static void req_note(const uint8_t *f, uint32_t n)
+{
+	req_done();
+	if (n < 48 || f[3] != OMCI_DEVICE_ID || nl_get32(f + 44) != fk_crc32(f, 44))
+		return;
+	memcpy(fk.req, f, sizeof fk.req);
+	fk.req_answers = fk.line_fd >= 0 && (f[2] & OMCI_AR);
+}
+
 /* One step of the script, taken when omcid waits for input and none of the
  * kind it asked for is next. `line` is the socket omcid is receiving OMCI
  * frames on, when that is where it waits. Returns the length of a frame put
@@ -625,6 +652,7 @@ static long fk_step(struct fk_fd *line, struct msghdr *msg)
 		raise_sig(14);
 	}
 	if (fk.pos >= fk.nev) {
+		req_done();
 		/* The script is done: let the daemon settle, then stop it as
 		 * init would. A handler that returns, or none, ends the run
 		 * here. */
@@ -668,6 +696,7 @@ static long fk_step(struct fk_fd *line, struct msghdr *msg)
 		nl_put32(dg, total);
 		if (n)
 			memcpy(dg + NLMSG_HDR + NL_FRAME_OFF, e->data, n);
+		req_note(e->data, n);
 		if (total > msg->iov[0].len)
 			total = msg->iov[0].len;
 		memcpy(msg->iov[0].base, dg, total);
@@ -797,6 +826,14 @@ static long mq_rcv(long id, unsigned long n, int flags, struct ipc_kludge *k)
 			len = n;
 		}
 		memcpy(k->msgp, e->data, 4 + len);
+		if (q->key == OMCI_MQ_KEY) {
+			/* An OMCI frame injected here is answered like one off
+			 * the line. */
+			const struct omci_msg *m = k->msgp;
+
+			if (len >= OMCI_MQ_HDR - 4 && m->msgType == OMCI_MQ_TYPE_FRAME)
+				req_note(m->p, m->len);
+		}
 		return (long)len;
 	}
 	if (!(flags & IPC_NOWAIT))
@@ -895,6 +932,38 @@ static int drv_model(uint32_t cmd, uint8_t *b, uint32_t len)
 	return 0;
 }
 
+/* What G.988 says of the header of every message an ONU sends (11.2): DB is
+ * always 0 and AR is never set. With AK it is the answer to the message
+ * omcid took last, which asked for one: the same transaction, type, class
+ * and instance, once. Without AK it is a message of its own: an alarm or an
+ * attribute value change, both with transaction 0, or the result of a Test,
+ * with the transaction of the Test. */
+static void line_rules_check(const uint8_t *f)
+{
+	uint8_t mt = OMCI_MT(f[2]);
+
+	if (f[2] & (OMCI_DB | OMCI_AR))
+		die("omcid put a frame on the line with DB or AR set");
+	if (f[2] & OMCI_AK) {
+		if (!fk.req_answers)
+			die("omcid answered a message that asked for no answer, or answered twice");
+		if (memcmp(f, fk.req, 2) || mt != OMCI_MT(fk.req[2]) ||
+		    memcmp(f + 4, fk.req + 4, 4))
+			die("omcid answered with another transaction, type, class or instance than it was asked");
+		fk.req_answers = 0;
+		return;
+	}
+	if (mt == OMCI_MT_TEST_RESULT) {
+		if (OMCI_MT(fk.req[2]) != OMCI_MT_TEST ||
+		    memcmp(f, fk.req, 2) || memcmp(f + 4, fk.req + 4, 4))
+			die("omcid sent the result of a Test nobody asked for");
+	} else if (mt != 16 && mt != OMCI_MT_AVC) {
+		die("omcid sent a message of its own that is no notification");
+	} else if (f[0] || f[1]) {
+		die("omcid sent a notification with a transaction id");
+	}
+}
+
 static void line_frame_check(const uint8_t *f, uint32_t len)
 {
 	if (fk.opts.echo) {
@@ -909,6 +978,7 @@ static void line_frame_check(const uint8_t *f, uint32_t len)
 		die("omcid put a frame on the line with a wrong CRC");
 	if (f[3] != 0x0a || nl_get32(f + 40) != 0x28)
 		die("omcid put a frame on the line with a wrong device id or trailer");
+	line_rules_check(f);
 	mix(f, 48);
 	fk.stats.frames_sent++;
 }
