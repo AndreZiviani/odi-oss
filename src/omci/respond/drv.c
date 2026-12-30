@@ -255,6 +255,44 @@ int omci_drv_last_refused(void)
  * omcid sends that the kernel refuses, and for 51, a bridge rule, which the
  * kernel refuses when it cannot carry it out. */
 #define ODI_REFUSE_STUB_PATH "/tmp/omcid-refuse"
+/* A command that fails without being refused, as one whose answer is lost or
+ * whose table write times out: "<cmd> <first> <last>" in this file fails the
+ * calls first to last of that command, counted from the start of the
+ * process. Lines are separated by a newline. */
+#define ODI_FAIL_STUB_PATH "/tmp/omcid-fail"
+
+static int trace_failed(uint32_t cmd)
+{
+	static uint32_t calls[128];
+	char b[96];
+	uint32_t v[3] = { 0, 0, 0 }, call;
+	unsigned k = 0;
+	long fd, n;
+	int hit = 0;
+
+	if (cmd >= 128)
+		return 0;
+	call = ++calls[cmd];
+	fd = sys_open(ODI_FAIL_STUB_PATH, O_RDONLY);
+	if (fd < 0)
+		return 0;
+	n = sys_read((int)fd, b, sizeof b);
+	sys_close((int)fd);
+	for (long i = 0; i < n; i++) {
+		if (b[i] >= '0' && b[i] <= '9') {
+			v[k] = v[k] * 10 + (uint32_t)(b[i] - '0');
+		} else if (b[i] == ' ' && k < 2) {
+			k++;
+		} else if (b[i] == '\n') {
+			hit |= k == 2 && v[0] == cmd && call >= v[1] && call <= v[2];
+			v[0] = v[1] = v[2] = 0;
+			k = 0;
+		}
+	}
+	if (hit)
+		out_fmt("drvtrace: cmd %u failed\n", cmd);
+	return hit;
+}
 
 static int trace_refused(uint32_t cmd)
 {
@@ -288,6 +326,27 @@ static int trace_refused(uint32_t cmd)
 }
 #endif
 
+unsigned setup_failed;
+
+static void setup_note_failed(uint32_t cmd, const void *buf, uint32_t len)
+{
+	switch (cmd) {
+	case OMCI_TCONT_CMD: case OMCI_PRIQ_CMD:
+		setup_failed |= SETUP_US;
+		break;
+	case OMCI_GEMFLOW_CMD:
+		setup_failed |= len >= sizeof(struct omci_gemflow) &&
+				((const struct omci_gemflow *)buf)->dir == OMCI_GEMFLOW_DS ?
+				SETUP_DS : SETUP_US;
+		break;
+	case OMCI_BDGCONN_CMD:
+		setup_failed |= SETUP_CONN;
+		break;
+	default:
+		break;
+	}
+}
+
 int omci_drv_call(uint32_t cmd, void *buf, uint32_t len)
 {
 	omci_drv_refused = 0;
@@ -299,6 +358,10 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len)
 			omci_drv_refused = 1;
 			return -1;
 		}
+		if (rc == 0 && trace_failed(cmd)) {
+			setup_note_failed(cmd, buf, len);
+			return -1;
+		}
 		return rc;
 	}
 #endif
@@ -308,6 +371,9 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len)
 		int status = omci_drv_call_netlink(cmd, buf, len);
 
 		omci_drv_refused = status == OMCI_DRV_EOPNOTSUPP;
+		/* Not when no driver answers at all: nothing can be set up. */
+		if (status != 0 && !omci_drv_refused && omci_drv_netlink_state != 0)
+			setup_note_failed(cmd, buf, len);
 		return status == 0 ? 0 : -1;
 	}
 }

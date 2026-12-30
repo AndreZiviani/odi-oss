@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a T-CONT, queue, GEM flow or VLAN rule whose driver command fails for a
+  moment (the answer lost, a table write that times out) is sent again, up to
+  three times, 5 seconds apart. Before, it stayed missing, and the service with
+  it, until the OLT changed something or the stick restarted. What the driver
+  refuses is not sent again. When the last try fails too, the log says so.
+
+- The signal fail and signal degrade alarms at thresholds 3, 4 and 5 are now
+  raised. The limits were computed from the bits in error, but the BIP-8 check
+  they are measured with shows about 4 errors a frame at the most: at 3 and 4
+  the alarm could never be raised, and at 5, the signal fail default, only at
+  about twice the error rate it stands for.
+
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not

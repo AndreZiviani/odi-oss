@@ -2580,6 +2580,9 @@ In `status` (the live bits are absent before the first sample):
                                       10 s of O5, from DSF_BIP_ERR_BITS, set
                                       at >= 10^-threshold, cleared below
                                       10^-(threshold+1), both 0 outside O5;
+                                      thresholds 3 and 4, which BIP-8 cannot
+                                      tell apart, both set at a BER of 5e-5
+                                      and clear below 1e-5;
                                       threshold from the OLT's ANI-G (cmd 11),
                                       defaults 5 and 9
     signal_events sf 0                clear -> set, per signal

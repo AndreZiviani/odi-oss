@@ -39,6 +39,9 @@
  * persistent send failure costs a log line every few seconds, short enough
  * that a transient one is gone before the next provisioning. */
 #define PENDING_RETRY_S 5
+/* How many times what a failed setup command left out is sent again
+ * (setup_retry(), main.c), one try every PENDING_RETRY_S. */
+#define SETUP_RETRY_MAX 3
 #define CLI_RETRIES    100
 #define CLI_RETRY_NS   (5 * 1000 * 1000)
 #define DRV_OPT        0x310au
@@ -416,6 +419,14 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len);
 /* 1 when the last omci_drv_call() was refused by the kernel as a command it
  * has no handler for (-EOPNOTSUPP), 0 for success or any other failure. */
 int omci_drv_last_refused(void);
+/* The setup commands that failed since the caller last cleared it: a T-CONT,
+ * queue or upstream flow (SETUP_US), a downstream flow (SETUP_DS), a bridge
+ * connection (SETUP_CONN). A command the kernel refuses is not in it: the
+ * same request would be refused again. */
+#define SETUP_US   1u
+#define SETUP_DS   2u
+#define SETUP_CONN 4u
+extern unsigned setup_failed;
 /* After a driver call that failed: say once per class and command, in an
  * event line, that the OLT asked for something the hardware path does not
  * build, if the kernel refused it. `what` names the request. */
@@ -520,6 +531,8 @@ void mcast_flag_refresh(int skip);
  * class being deleted, else -1). */
 void mcast_extra_refresh(int skip281, int skip309, int skip268);
 void qos_reset(void);
+/* apply_qos.c: send again the downstream flows the driver does not hold. */
+void ds_flows_retry(void);
 /* apply_uni.c */
 uint32_t bridge_uni_port_mask(uint16_t bridge_id);
 /* Class 50: the table of a bridge port read from the switch (apply_uni.c);

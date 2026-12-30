@@ -148,7 +148,8 @@ struct odi_gpon_ctr {
 
 	/* Signal fail and signal degrade (G.984.3 11.1.2, ONU side): the
 	 * downstream BER over windows of ODI_GPON_SIGNAL_WINDOW_MS of O5,
-	 * from DSF_BIP_ERR_BITS. Set when the BER is >= 10^-exp, cleared when
+	 * from DSF_BIP_ERR_BITS (what BIP-8 can show of a high BER:
+	 * ctr_signal_errors()). Set when the BER is >= 10^-exp, cleared when
 	 * it is < 10^-(exp+1), kept in between; both cleared outside O5,
 	 * where nothing is measured. exp is the ANI-G threshold the OLT set
 	 * (cmd 11), defaults 5 (SF) and 9 (SD).

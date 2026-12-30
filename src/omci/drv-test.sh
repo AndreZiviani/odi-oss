@@ -1092,5 +1092,71 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	        "$(grep -c '^drv 257 256 000000020000001e' "$log")" 1
 fi
 
+# ------------------------------------------------- a driver command that fails
+#
+# A T-CONT, queue, flow or bridge rule whose command failed (not refused: the
+# answer was lost, or the table write timed out) is sent again within
+# PENDING_RETRY_S, three times at the most. /tmp/omcid-fail names the calls that
+# fail, "<cmd> <first> <last>". After the ISP2 session every setup command has to
+# end as in the run without failures. The ids may differ: a flow that failed
+# takes the next free one when it is sent again.
+if [ "${UPDATE:-0}" != 1 ]; then
+	# held <log>: the T-CONTs, queues and flows whose command worked, a flow
+	# without its id (the first word), and the bridge rules of the last plan.
+	held() {
+		awk '/^drv 25 /{ $4 = substr($4, 9) }
+		     /^drv (21|23|25) /{ l = $0; next }
+		     /^drvtrace: cmd [0-9]+ failed/{ l = ""; next }
+		     l != "" { print l; l = "" }' "$1" | sort -u
+		grep 'bridge connections rebuilt' "$1" | tail -1
+	}
+	cp "$FIX/omci-store-isp2.xml" /var/config/lastgood.xml
+	rm -f /var/config/odi.conf /var/run/omcid-mib.snap
+	for run in none once always; do
+		log=/tmp/omcid-drv-fail-$run.log
+		case $run in
+		none)   rm -f /tmp/omcid-fail ;;
+		once)   printf '21 1 1\n25 1 1\n51 1 1\n' > /tmp/omcid-fail ;;
+		always) printf '51 1 9999\n' > /tmp/omcid-fail ;;
+		esac
+		: > "$log"
+		$Q respond/build/omcid-drvtrace -a -w 60 -c "$CAPS" -g /tmp/gpon-isp2 > "$log" 2>&1 &
+		pid=$!
+		omcid_up "$log"
+		$Q cli/build/omcli --inject-file "$FIX/omci-session-isp2.txt" > /dev/null 2>&1
+		settled "$log"
+		case $run in
+		once)
+			n=$(grep -c 'bridge connections rebuilt' "$log")
+			need "$log" '^setup: a driver command failed' 10
+			need "$log" 'bridge connections rebuilt' 15 $((n + 1))
+			;;
+		always)
+			need "$log" '^setup: a driver command still fails' 40
+			;;
+		esac
+		omcid_stop "$pid"
+		rm -f /tmp/omcid-fail /var/run/omcid-mib.snap
+	done
+	log=/tmp/omcid-drv-fail-once.log
+	check_n "failed once: a T-CONT, a downstream flow and a rule failed" \
+		"$(grep -c '^drvtrace: cmd [0-9]* failed$' "$log")" 3
+	check_n "failed once: the first try names all three" \
+		"$(grep -c '^setup: a driver command failed ( upstream downstream bridge), sending again, try 1 of 3$' "$log")" 1
+	check_n "failed once: no second try" "$(grep -c '^setup: ' "$log")" 1
+	held /tmp/omcid-drv-fail-none.log > /tmp/held-none
+	held "$log" > /tmp/held-once
+	check_n "without a failure the setup sends something to compare" \
+		"$([ "$(wc -l < /tmp/held-none)" -ge 4 ] && echo yes)" yes
+	check_n "failed once: what the clean run set up is set up, and nothing else" \
+		"$(cat /tmp/held-once)" "$(cat /tmp/held-none)"
+	check_n "no failure, no try" "$(grep -c '^setup: ' /tmp/omcid-drv-fail-none.log)" 0
+	log=/tmp/omcid-drv-fail-always.log
+	check_n "failing for good: three tries" \
+		"$(grep -c '^setup: a driver command failed ( bridge), sending again' "$log")" 3
+	check_n "and one line that says so" \
+		"$(grep -c '^setup: a driver command still fails after 3 more tries' "$log")" 1
+fi
+
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED ($fail)"; fi
 suite_exit
