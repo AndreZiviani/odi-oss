@@ -304,6 +304,10 @@ to recover.
 6. Log in within five minutes ([The trial guard](#the-trial-guard)) and
    download the [diagnostics bundle](DIAGNOSTICS.md). No service and
    `laser on 0` are expected here. Post the bundle and wait for an answer.
+   If you cannot reach the stick, wait ten minutes: the watchdog or the trial
+   guard should bring the stock firmware back. If it does not, unplug the
+   stick and plug it in again, which boots the committed slot. Either way, do
+   not arm the trial again; say in your issue what happened.
 7. Only then: `reboot` (back to the stock firmware),
    `rm /var/config/optics.off`, arm the trial again, and connect the fibre.
    [Check the laser](#trial-booting-it) before you commit.
