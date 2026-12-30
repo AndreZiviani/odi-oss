@@ -373,6 +373,10 @@ Use it only if you know why your board differs and can recover it (UART or a
 flash programmer). `FWU_FORCE=1` does not skip this check, and
 `FWU_FORCE_BOARD=1` skips no other one.
 
+The web UI Firmware page and the stock web page have no way to set it. A
+write started from the web UI is refused with nothing erased, and the log on
+the page says why. To override, flash from a shell, as above.
+
 Clean up afterward:
 
     rm /tmp/<version>.tar /tmp/fwu.sh /tmp/md5.txt
