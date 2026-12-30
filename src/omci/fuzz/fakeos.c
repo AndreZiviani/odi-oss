@@ -671,7 +671,10 @@ static long fk_step(struct fk_fd *line, struct msghdr *msg)
 		return -MQ_EAGAIN;
 	}
 	if (e->kind == FK_RESPAWN) {
-		/* Killed where it waits: no handler runs, nothing is flushed. */
+		/* Killed where it waits: no handler runs, nothing is flushed.
+		 * The answer to the last message went out before that wait,
+		 * so fk_respawn() has none to forget. */
+		req_done();
 		fk.pos++;
 		fk.strikes = 0;
 		fk.stats.respawn = 1;
