@@ -248,10 +248,11 @@ static int suppressed_by_lock(uint8_t slot)
 }
 
 /* A class whose bitmap is made by pm.c: the threshold crossing alerts of the
- * Ethernet PM history data (24, 296, 321, 322, 334). */
+ * Ethernet PM history data (24, 296, 321, 322, 334, 425). */
 static int alm_is_pm(uint16_t cls)
 {
-	return cls == 24 || cls == 296 || cls == 321 || cls == 322 || cls == 334;
+	return cls == 24 || cls == 296 || cls == 321 || cls == 322 || cls == 334 ||
+	       cls == 425;
 }
 
 static int alarm_suppressed(const struct alm *a)

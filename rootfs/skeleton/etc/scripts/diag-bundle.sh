@@ -18,7 +18,10 @@
 # (/proc/odi_ramlog_prev), /var/log/*, dmesg, the syslog ring (logread:
 # the event= lines omcid sends only to syslog), /etc/odi-build, /etc/version,
 # the readable /proc/odi_wdt files, the host-link state (host-link.txt),
-# uptime, /proc/meminfo, /proc/mounts, /proc/cmdline, ps, each process's resident
+# uptime, /proc/meminfo, /proc/mounts, /proc/cmdline, the board facts
+# (/proc/mtd, /proc/cpuinfo, the pin words in board-regs.txt and, in
+# board-files.txt, which stock calibration files the config store has, by name
+# only), ps, each process's resident
 # memory (rss.txt), df, the U-Boot slot variables from both environment copies
 # (nv getenv and nv fallback), a scrape of the exporter, the config store
 # (lastgood.xml, lastgood_hs.xml, odi.conf) with every secret value
@@ -189,7 +192,8 @@ SHORT_LEN=8
 OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310 329 171 245 248 249 65282"
 GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
 RAMLOG_PREV=${RAMLOG_PREV:-/proc/odi_ramlog_prev}
-# Where rss.txt reads /proc/PID/status from; the test points it at a fixture.
+# Where rss.txt reads /proc/PID/status from, and mtd.txt and cpuinfo.txt their
+# files; the test points it at a fixture.
 PROC_DIR=${PROC_DIR:-/proc}
 PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +328 (docs/SWITCH.md)
 PONQ_WORDS=329
@@ -217,6 +221,14 @@ FUSE_WORDS="0 1 2"
 # A read clears them and nothing else does, not even a boot: the first read
 # can be garbage, so it is dropped, and only the second goes into the bundle.
 IDLE_REGS="0x706c00 34"
+# The words that say how the pins are set up, for a board that is not the
+# reference one: PIN_GPIO_SELECT, the SFP slave control and IO_MODE_ENABLE.
+# The host-side SFP EEPROM, while it is on (the default), reads all three every
+# second (odi_sfp_mirror.c), so reading them changes nothing.
+BOARD_REGS="0x48 0x2ac 0x23018"
+# The files in the config store where the stock firmware keeps a laser
+# calibration. Only whether each is there is recorded, never what is in it.
+CALIB_FILES="rtl-3320-backup.bin bosa_calibrate.bin europa.data rtl8290b.data"
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
 I2C_PAGES="2 3 0 4 5 6"
@@ -333,6 +345,16 @@ step uptime.txt uptime
 grab meminfo.txt /proc/meminfo
 grab mounts.txt /proc/mounts
 grab cmdline.txt /proc/cmdline
+grab mtd.txt "$PROC_DIR/mtd"
+grab cpuinfo.txt "$PROC_DIR/cpuinfo"
+for a in $BOARD_REGS; do
+	echo "register get $a 1"
+done | timeout "$STEP_TIMEOUT_S" diag > "$b/board-regs.txt" 2>&1
+manifest "$?" "$(size_of "$b/board-regs.txt")" board-regs.txt
+step board-files.txt sh -c 'd=$1; shift
+for f; do
+	if [ -e "$d/$f" ]; then echo "$f present"; else echo "$f absent"; fi
+done' sh "$CONFIG_DIR" $CALIB_FILES
 step ps.txt ps
 step df.txt df
 
@@ -1290,6 +1312,7 @@ readme() {
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| the host link to the router | host-link.txt |
+	| the board: flash layout, CPU, pin setup, stock calibration files | mtd.txt, cpuinfo.txt, board-regs.txt, board-files.txt, cmdline.txt, module/ |
 	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
 	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |
 	| packets lost downstream | SUMMARY.txt, downstream; pon/diag.txt, the 0x00f0a060 line: dropped, errors |

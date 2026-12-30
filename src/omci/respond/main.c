@@ -117,6 +117,45 @@ static void usage(void)
 	    "  -h          this text; starts nothing\n");
 }
 
+/* What a setup command that failed left out, sent again: called every
+ * PENDING_RETRY_S. A T-CONT, queue, flow or bridge connection the driver did
+ * not take is otherwise missing until the OLT next changes something, which
+ * may be never. The rebuilds compare with what the driver holds, so what is in
+ * place is not sent again, with one exception: a T-CONT that lacks a queue is
+ * torn down and built again, its working flows with it (us_qos_rebuild()).
+ * SETUP_RETRY_MAX tries, then one line and no more until the next failure. */
+static void setup_retry(void)
+{
+	static int tries;
+	unsigned failed = setup_failed;
+
+	if (!failed) {
+		/* Not while the rebuild of the last try is still to run. */
+		if (!qos_dirty && !conn_dirty)
+			tries = 0;
+		return;
+	}
+	setup_failed = 0;
+	if (tries >= SETUP_RETRY_MAX) {
+		out_fmt("setup: a driver command still fails after %d more tries; the "
+			"line may lack a service until the OLT changes it or the "
+			"stick restarts\n", (long)tries);
+		tries = 0;
+		return;
+	}
+	tries++;
+	out_fmt("setup: a driver command failed (%s%s%s), sending again, try %d of %d\n",
+		failed & SETUP_US ? " upstream" : "",
+		failed & SETUP_DS ? " downstream" : "",
+		failed & SETUP_CONN ? " bridge" : "", (long)tries, (long)SETUP_RETRY_MAX);
+	if (failed & SETUP_DS)
+		ds_flows_retry();
+	if (failed & SETUP_US)
+		qos_dirty = 1;
+	/* The bridge connections name the flows. */
+	conn_dirty = 1;
+}
+
 int main(int argc, char **argv)
 {
 	uint32_t tid = 0, plen;
@@ -622,6 +661,7 @@ int main(int argc, char **argv)
 				had += servtab[i].in_use == SERV_PENDING;
 			if (had && bdgconn_retry_pending() < had)
 				snapshot_save();
+			setup_retry();
 		}
 		/* Whatever a rebuild marked dirty again is timed from the next
 		 * pass, not from the change that started this one. */

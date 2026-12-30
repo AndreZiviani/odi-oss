@@ -210,6 +210,18 @@
    ]
   },
   {
+   "classId": 51,
+   "clause": "9.3.3",
+   "createdBy": "olt",
+   "actions": ["create", "delete", "get", "get-current-data", "set"],
+   "attrs": [
+    {"index": 0, "size": 2, "access": ["R", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 1, "size": 1, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 2, "size": 2, "access": ["R", "W", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 3, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"}
+   ]
+  },
+  {
    "classId": 52,
    "clause": "9.3.9",
    "createdBy": "olt",
@@ -415,6 +427,23 @@
     {"index": 14, "size": 25, "access": ["R"], "requirement": "M", "avc": true, "table": false, "pm": false, "kind": "string"},
     {"index": 15, "size": 25, "access": ["R"], "requirement": "M", "avc": true, "table": false, "pm": false, "kind": "string"},
     {"index": 16, "size": 2, "access": ["R", "W"], "requirement": "O", "avc": false, "table": false, "pm": false, "kind": "pointer"}
+   ]
+  },
+  {
+   "classId": 135,
+   "clause": "9.4.2",
+   "createdBy": "olt",
+   "actions": ["create", "delete", "get", "get-current-data", "set"],
+   "attrs": [
+    {"index": 0, "size": 2, "access": ["R", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 1, "size": 1, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 2, "size": 2, "access": ["R", "W", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 3, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 4, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 5, "size": 2, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 6, "size": 2, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 7, "size": 2, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 8, "size": 2, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": true, "kind": "uint"}
    ]
   },
   {
@@ -953,6 +982,19 @@
    ]
   },
   {
+   "classId": 276,
+   "clause": "9.2.8",
+   "createdBy": "olt",
+   "actions": ["create", "delete", "get", "get-current-data", "set"],
+   "attrs": [
+    {"index": 0, "size": 2, "access": ["R", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 1, "size": 1, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 2, "size": 2, "access": ["R", "W", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 3, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 4, "size": 4, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": true, "kind": "uint"}
+   ]
+  },
+  {
    "classId": 277,
    "clause": "9.2.10",
    "createdBy": "onu",
@@ -1082,6 +1124,29 @@
     {"index": 10, "size": 2, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": false, "kind": "uint"},
     {"index": 11, "size": 1, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": false, "kind": "uint"},
     {"index": 12, "size": 1, "access": ["R", "W"], "requirement": "O", "avc": false, "table": false, "pm": false, "kind": "uint"}
+   ]
+  },
+  {
+   "classId": 292,
+   "clause": "9.3.16",
+   "createdBy": "olt",
+   "actions": ["create", "delete", "get", "get-current-data", "set"],
+   "attrs": [
+    {"index": 0, "size": 2, "access": ["R", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 1, "size": 1, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 2, "size": 2, "access": ["R", "W", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 3, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 4, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 5, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 6, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 7, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 8, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 9, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 10, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 11, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 12, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 13, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 14, "size": 4, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"}
    ]
   },
   {
@@ -1358,6 +1423,54 @@
     {"index": 5, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
     {"index": 6, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
     {"index": 7, "size": 4, "access": ["R"], "requirement": "O", "avc": false, "table": false, "pm": true, "kind": "uint"}
+   ]
+  },
+  {
+   "classId": 425,
+   "clause": "9.3.34",
+   "createdBy": "olt",
+   "actions": ["create", "delete", "get", "get-current-data", "set"],
+   "attrs": [
+    {"index": 0, "size": 2, "access": ["R", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 1, "size": 1, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 2, "size": 16, "access": ["R", "W", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 3, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 4, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 5, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 6, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 7, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 8, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 9, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 10, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 11, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 12, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 13, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 14, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 15, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"},
+    {"index": 16, "size": 8, "access": ["R"], "requirement": "M", "avc": false, "table": false, "pm": true, "kind": "uint"}
+   ]
+  },
+  {
+   "classId": 426,
+   "clause": "9.12.17",
+   "createdBy": "olt",
+   "actions": ["create", "delete", "get", "set"],
+   "attrs": [
+    {"index": 0, "size": 2, "access": ["R", "SBC"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "pointer"},
+    {"index": 1, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 2, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 3, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 4, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 5, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 6, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 7, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 8, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 9, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 10, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 11, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 12, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 13, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"},
+    {"index": 14, "size": 8, "access": ["R", "W"], "requirement": "M", "avc": false, "table": false, "pm": false, "kind": "uint"}
    ]
   }
  ]

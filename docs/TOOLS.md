@@ -416,6 +416,23 @@ control fields (1 is downstream). Any other control block, and every other
 parent (the GEM ports have no counter of this kind), answers 0. A Set of the
 control block starts the entity again.
 
+ME 425 (Ethernet frame extended PM 64 bit) is ME 334 with counts of 8 bytes:
+the same control block, sources, directions and limits, and its thresholds in
+ME 426 (threshold data 64 bit) instead of ME 273. omcid keeps all these counts
+in 64 bits; a 4-byte attribute of the other classes stops at 4 294 967 295. A
+Get has room for 25 bytes of values, so three of the fourteen counts at a
+time: an OLT asks for the rest again.
+
+Some classes are kept and answered with their 15-minute intervals, but
+**every count is always 0**, because nothing on the stick measures it:
+
+| class | counts | why 0 |
+|---|---|---|
+| 51 MAC bridge PM | learning entries discarded | the discard counter of a switch port (`dot1dTpPortInDiscards`) counts discarded frames, VLAN rule drops among them, not learning entries lost |
+| 135 IP host PM | ICMP and DNS errors, DHCP timeouts, address conflicts, out of memory, internal errors | the stick runs no IP host of its own for these |
+| 276 GAL Ethernet PM | GEM frames discarded, downstream and upstream | no counter is known to mean this per interworking termination point |
+| 292 Dot1X PM | the twelve EAPOL and EAP counts | the stick is no 802.1X authenticator: it forwards EAPOL frames |
+
 Left at 0 for want of a counter whose meaning is the attribute's: in 24, frames
 too long (the oversize counter counts tagged frames of 1522 octets too, and no
 counter holds the maximum frame size of the port), the buffer overflows, SQE,
@@ -437,19 +454,27 @@ bucket holds the oversize and jabber frames (its description says it holds bad
 frames), and that the octet counters include the FCS. A wrong sum would be an
 over- or under-count of bad frames only.
 
-**Threshold crossing alerts.** For 24, 296, 321, 322 and 334, the count of the
+At most 64 PM entities count at once. One created past that is accepted and
+answers 0 to every count, with its interval number at 0, and `omcid.log` says
+so once.
+
+**Threshold crossing alerts.** For 24, 296, 321, 322, 334 and 425, the count of the
 interval in progress is compared, every second, with the threshold of the same
 position in the threshold data the entity points to (ME 273 holds thresholds 1
 to 7, ME 274 8 to 14, both of the same instance id; ME 334 takes the id from its
-control block). A count that has reached it sets the alarm of that attribute in
+control block; ME 425 takes all of them from the one ME 426 its control block
+names). A count that has reached it sets the alarm of that attribute in
 the entity's alarm bitmap and omcid sends the alarm notification; the alarms
 end with the interval and on Synchronize time, as a notification with the bit
-cleared. A threshold of 0 or 4 294 967 295 is off, as in the stock stack. The
+cleared. A threshold of 0 or all ones (4 294 967 295, or 2^64 - 1 in ME 426,
+which is also what ME 426 holds until it is set) is off. The
 alarms: ME 24, alarm n is attribute n + 3; ME 296, 0 drop events, 1 undersize, 2
 fragments, 3 jabbers; ME 321 and 322, 0 drop events, 1 CRC errored frames, 2
-undersize, 3 oversize; ME 334 the same four numbered 1 to 4. An ME 334 whose TCA
-disable word is not 0 raises nothing. The attributes left at 0 never cross, and
-the GEM classes and ME 312 raise no alert.
+undersize, 3 oversize; ME 334 and 425 the same four numbered 1 to 4. An ME 334
+or 425 whose TCA disable word is not 0 raises nothing. The attributes left at 0
+never cross, and the GEM classes and ME 312, 51, 135, 276 and 292 raise no
+alert. omcid holds alarm bitmaps for 16 entities in all, the optics and UNI
+alarms included: an alert of a further entity is not sent.
 
 ### `confd` -- the web UI
 
@@ -1479,10 +1504,12 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   or the complete resulting switch configuration.
 - `refused=N` counts the VLAN tables of the OLT (class 171) that the last
   rebuild could not apply; `/var/log/omcid.log` says why. Entries left
-  out of a table that applies are not counted. Nor is a table omcid does not read: with `VLAN_CFG_TYPE` 1
-  every one but that of a voice IP host (`OMCI_POTS_PORTS`), a table for a
-  port omcid builds no rule for, and, when the table of the Ethernet port
-  only adds one tag to untagged frames, the one of the VEIP. A rule the
+  out of a table that applies are not counted. A table on the GEM side or on
+  a port no bridge has is not applied and is counted, unless it holds default
+  rules alone. A table omcid does not read is not counted: with `VLAN_CFG_TYPE` 1
+  every one but that of a voice IP host (`OMCI_POTS_PORTS`), and, when the
+  table of the Ethernet port only adds one tag to untagged frames, the one of
+  the VEIP. A rule the
   switch driver refused is not counted either. `refused=?` means omcid
   resumed after a respawn and has not rebuilt the rules since.
 
@@ -1720,7 +1747,9 @@ Travels inside the image tarball, not in the rootfs:
     tar xf <version>.tar fwu.sh md5.txt
     ./fwu.sh <slot> <version>.tar
 
-Refuses the running slot, checks both members' md5 and sizes before erasing
+Refuses a board whose flash partitions or RAM size are not those of the
+reference board (`FWU_FORCE_BOARD=1` overrides it; `FWU_FORCE=1` does not),
+refuses the running slot, checks both members' md5 and sizes before erasing
 anything, streams them out of the tarball, and never touches the config
 partition. It needs only `tar`, `sed`, `cksum`, `md5sum` and `cmp` (no `cut`,
 which some stock images lack, so the first flash can run on stock firmware)
@@ -2287,7 +2316,7 @@ Collects what a bug report needs into one tar.gz, `odi-diag/` inside, and
 prints OUT: the previous boot ramlog (`/proc/odi_ramlog_prev`), the tail of
 every `/var/log` file (256 KB each, 1 MB in all), `dmesg`, `/etc/odi-build`,
 `/etc/version`, `/proc/odi_wdt/{watchdog_flag,userland_ok,clients}`,
-`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, `ps`,
+`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, the board facts below, `ps`,
 the resident memory of each process from `/proc/PID/status` (`rss.txt`), `df`,
 `sw_active`, `sw_commit`, `sw_tryactive` and `sw_version0/1` from both
 environment copies (`nv getenv` and `nv fallback`), one scrape of the
@@ -2296,6 +2325,14 @@ exit status and size, which keys were redacted, and whether the identity
 was masked. The web UI serves the same file as "Download a diagnostics
 bundle" on System > Logs & tools (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
+
+The board facts are for a report from a board that is not the reference one:
+`/proc/mtd` (`mtd.txt`), `/proc/cpuinfo` (`cpuinfo.txt`), the pin words 0x48,
+0x2ac and 0x23018 (`board-regs.txt`, one `diag` run; the host-side SFP EEPROM,
+while it is on, reads the same three every second), and, in `board-files.txt`, whether the
+config store has each of `rtl-3320-backup.bin`, `bosa_calibrate.bin`,
+`europa.data` and `rtl8290b.data`. Only the names: the files are never read.
+The command line (`cmdline.txt`) and the optics (`module/`) complete them.
 
 The MACs of the stick are masked in every spelling the store uses: with or
 without `:`, `-` or `.`, in groups of two or four digits, either case, and
@@ -2580,6 +2617,9 @@ In `status` (the live bits are absent before the first sample):
                                       10 s of O5, from DSF_BIP_ERR_BITS, set
                                       at >= 10^-threshold, cleared below
                                       10^-(threshold+1), both 0 outside O5;
+                                      thresholds 3 and 4, which BIP-8 cannot
+                                      tell apart, both set at a BER of 5e-5
+                                      and clear below 1e-5;
                                       threshold from the OLT's ANI-G (cmd 11),
                                       defaults 5 and 9
     signal_events sf 0                clear -> set, per signal
