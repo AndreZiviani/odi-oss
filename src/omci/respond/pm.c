@@ -198,8 +198,8 @@
  * ME 51 (MAC bridge PM, 9.3.3), ME 135 (IP host PM, 9.4.2), ME 276 (GAL
  * Ethernet PM, 9.2.8) and ME 292 (Dot1X PM, 9.3.16) keep the intervals and
  * answer 0 for every count, so they raise no alert: nothing here counts
- * learning entries discarded (the forwarding database discard counter of the
- * switch is another thing), the stick runs no IP host and no 802.1X
+ * learning entries discarded (dot1dTpPortInDiscards of a switch port counts
+ * discarded frames, not entries), the stick runs no IP host and no 802.1X
  * authenticator, and no counter is known to mean GEM frames discarded per
  * interworking termination point.
  *

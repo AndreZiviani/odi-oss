@@ -428,7 +428,7 @@ Some classes are kept and answered with their 15-minute intervals, but
 
 | class | counts | why 0 |
 |---|---|---|
-| 51 MAC bridge PM | learning entries discarded | the switch counts frames discarded by the forwarding database, not learning entries lost |
+| 51 MAC bridge PM | learning entries discarded | the discard counter of a switch port (`dot1dTpPortInDiscards`) counts discarded frames, VLAN rule drops among them, not learning entries lost |
 | 135 IP host PM | ICMP and DNS errors, DHCP timeouts, address conflicts, out of memory, internal errors | the stick runs no IP host of its own for these |
 | 276 GAL Ethernet PM | GEM frames discarded, downstream and upstream | no counter is known to mean this per interworking termination point |
 | 292 Dot1X PM | the twelve EAPOL and EAP counts | the stick is no 802.1X authenticator: it forwards EAPOL frames |
