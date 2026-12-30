@@ -301,9 +301,10 @@ if you have it open.
 
 **Do not send** serial numbers, MAC addresses, the PLOAM password, the
 registration ID, `lastgood*.xml` or any other file from `/var/config`, or
-host keys. Cover the label in photos. Do not run `nv getenv` with no name:
-it prints the whole bootloader environment, which can hold a MAC address. Do
-not use `devmem`, and do not read addresses that are not listed here.
+host keys. Cover the label in photos. Do not post the output of `nv getenv`
+with no name: it prints the whole bootloader environment, which can hold a
+MAC address. Do not use `devmem`, and do not read addresses that are not
+listed here.
 
 Then see [A board that is not listed](FLASHING.md#a-board-that-is-not-listed)
 before you flash.
