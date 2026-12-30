@@ -462,8 +462,8 @@ with the class 78 tag below, beside the rule that tags the untagged frames
 the tag in the VLAN tagging operation configuration data (class 78), as an
 older OMCI profile does. When no class 171 table is applied, the instance
 on the Ethernet UNI is read (association type 0 or 10, or 3 with its bridge
-port), or else the one on a bridged VEIP (type 11, or 3 with its bridge port)
-that no class 171 instance names: upstream mode
+port), or else, when none there asks for a tag, the one on a bridged VEIP
+(type 11, or 3 with its bridge port) that no class 171 instance names: upstream mode
 1 (add the tag in `UsTagTci`) with downstream mode 1 (remove it), or upstream
 mode 0x0f, which is not a G.988 value and which one OLT make provisions for
 the same thing, gives the same rule as the manual tag with that VID and
@@ -481,8 +481,8 @@ service ([VLANs of other services](SWITCH.md#vlans-of-other-services)). Mode
 other mode, a VID outside 1 to 4094, a drop-eligible
 tag, or a downstream mode that keeps the tag leaves the stick transparent,
 and omcid logs once `vlan tag 78: OLT tag not applied (<reason>),
-transparent`; it says the same of an instance anywhere else, on the GEM side
-for one. An instance associated with an IP host (type 1) is the
+transparent`. When no instance on either gives a tag, it says the same of one
+anywhere else, on the GEM side for one. An instance associated with an IP host (type 1) is the
 management path and is never read. A class 171 instance on the UNI wins over
 class 78, whether or not its table is applied, and the manual tag wins over
 both. omcid logs `untagged frames get VLAN <vid> pri <p> from the OLT` with
@@ -1061,8 +1061,9 @@ inside the ISP image, which is discarded unread.
 Start, End, Activate and Commit each count as one change in the MIB data sync
 when they succeed, as G.988 has it and as the stock firmware does: the OLT
 counts them too, and a counter that differs makes it reset the MIB and
-provision the line again. A repeat of the same request is answered again and
-not counted.
+provision the line again. A repeat of the same request (the same frame within
+10 seconds, among the last four answers kept) is answered again and not
+counted.
 
 What the OLT does next is its own business, and untested on any line: an OLT
 that expects the ONU to reboot into the new image after Activate, and to

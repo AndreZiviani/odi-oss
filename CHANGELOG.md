@@ -15,9 +15,10 @@ listed here.
   the default form (type 0) was read, and the others were ignored without a
   word. (`docs/SETTINGS.md`)
 
-- omcid says in its log when the OLT puts a VLAN table (class 171 or 78) where
-  it is not applied, on the GEM side for one, and `omcli services` counts a
-  class 171 one as refused.
+- omcid says in its log when the OLT puts a class 171 VLAN table where it is
+  not applied, on the GEM side for one, and `omcli services` counts it as
+  refused. It says the same of a class 78 tag there when it finds none on the
+  Ethernet port or the VEIP.
 
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both

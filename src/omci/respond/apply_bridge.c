@@ -774,8 +774,8 @@ static int me78_logged_vid = -1, me78_logged_pri = -1;
 enum { ME78_UNI, ME78_VEIP, ME78_IPHOST, ME78_ELSEWHERE };
 
 /* The port a class 78 instance is on. A type 10 instance counts as the UNI
- * whatever port it points at, as a class 171 one does (ev_match(), `legacy`):
- * the stick has one. */
+ * whatever port it points at, as a class 171 table on an Ethernet UNI does
+ * (ev_match(), `legacy`): the stick has one. */
 static int me78_place(uint32_t type, uint32_t point, const int *ingress,
 		      const int *bport, const int *iphost, int ning)
 {
