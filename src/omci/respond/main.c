@@ -137,8 +137,8 @@ static void setup_retry(void)
 	setup_failed = 0;
 	if (tries >= SETUP_RETRY_MAX) {
 		out_fmt("setup: a driver command still fails after %d more tries; the "
-			"line may lack a service until the OLT changes it or omcid "
-			"restarts\n", (long)tries);
+			"line may lack a service until the OLT changes it or the "
+			"stick restarts\n", (long)tries);
 		tries = 0;
 		return;
 	}
