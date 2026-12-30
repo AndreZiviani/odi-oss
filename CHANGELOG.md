@@ -10,6 +10,8 @@ listed here.
   three times, 5 seconds apart. Before, it stayed missing, and the service with
   it, until the OLT changed something or the stick restarted. What the driver
   refuses is not sent again. When the last try fails too, the log says so.
+  For a queue that was missing, the other queues and flows of its T-CONT are
+  built again with it, a short interruption of their upstream traffic.
 
 - The signal fail and signal degrade alarms at thresholds 3, 4 and 5 are now
   raised. The limits were computed from the bits in error, but the BIP-8 check

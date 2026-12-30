@@ -121,8 +121,9 @@ static void usage(void)
  * PENDING_RETRY_S. A T-CONT, queue, flow or bridge connection the driver did
  * not take is otherwise missing until the OLT next changes something, which
  * may be never. The rebuilds compare with what the driver holds, so what is in
- * place is not sent again. SETUP_RETRY_MAX tries, then one line and no more
- * until the next failure. */
+ * place is not sent again, with one exception: a T-CONT that lacks a queue is
+ * torn down and built again, its working flows with it (us_qos_rebuild()).
+ * SETUP_RETRY_MAX tries, then one line and no more until the next failure. */
 static void setup_retry(void)
 {
 	static int tries;

@@ -1901,7 +1901,8 @@ void mcast_flag_refresh(int skip)
  * port whose flow is missing, or was last sent with another queue or
  * multicast flag, is sent again, and a flow nothing owns is withdrawn again.
  * After a resume the queues last sent are not known, and every flow is sent
- * once more, which changes nothing in the switch. */
+ * once more: the same rows in the switch, but the frame and byte counters of
+ * the flow start again at 0. */
 void ds_flows_retry(void)
 {
 	const struct omci_class *c = find_class(OMCI_ME_GEM_PORT_CTP);
