@@ -62,7 +62,9 @@ static long now_s(void)
 
 static int retx_kind(uint8_t mt)
 {
-	return mt == OMCI_MT_CREATE || mt == OMCI_MT_SET || mt == OMCI_MT_DELETE;
+	return mt == OMCI_MT_CREATE || mt == OMCI_MT_SET || mt == OMCI_MT_DELETE ||
+	       mt == OMCI_MT_START_SW_DOWNLOAD || mt == OMCI_MT_END_SW_DOWNLOAD ||
+	       mt == OMCI_MT_ACTIVATE_SW || mt == OMCI_MT_COMMIT_SW;
 }
 
 void retx_clear(void)
