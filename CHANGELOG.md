@@ -20,6 +20,30 @@ listed here.
   the alarm could never be raised, and at 5, the signal fail default, only at
   about twice the error rate it stands for.
 
+- omcid no longer answers a MIB upload next that asks for no answer. It
+  answered one whose sequence number was past 2 and before the last record;
+  every other message without the acknowledge request already got none.
+
+- Tests: the fuzzer of omcid also checks the header of every message omcid
+  sends: each OMCI message that asks for an answer gets exactly one, with its
+  own transaction, type, class and instance, and alarms and value changes go
+  out with transaction 0. (`src/omci/fuzz/README.md`)
+
+- A firmware download, an activate or a commit from the OLT now counts in the
+  MIB data sync, as G.988 has it and as on the stock firmware. The OLT counts
+  them too, so its next check could find a difference, reset the service and
+  provision it again. (`docs/SETTINGS.md`)
+
+- The VLAN an OLT names in class 78 is also applied when the OLT names the
+  Ethernet port or the VEIP explicitly (association types 10, 11 and 3). Only
+  the default form (type 0) was read, and the others were ignored without a
+  word. (`docs/SETTINGS.md`)
+
+- omcid says in its log when the OLT puts a class 171 VLAN table where it is
+  not applied, on the GEM side for one, and `omcli services` counts it as
+  refused. It says the same of a class 78 tag there when it finds none on the
+  Ethernet port or the VEIP.
+
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
