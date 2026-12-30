@@ -192,8 +192,10 @@ The commands, with what each guards against, are in FLASHING.md:
     reboot
 
 - `fwu.sh` refuses to write the slot that is running and the slot the
-  stick starts by default, or a board whose flash or memory differs from
-  ours, and it checks the image before it erases anything. If it refuses, read its message; do not force it.
+  stick starts by default. It also refuses a stick whose flash partitions
+  or memory size differ from the board this image is built for, and it
+  checks the image before it erases anything. If it refuses, read its
+  message; do not force it.
 - `nv setenv sw_tryactive` is the trial: that slot starts once. Do not set
   anything else by hand.
 - Log in again within five minutes, by ssh or in the web UI. The login
