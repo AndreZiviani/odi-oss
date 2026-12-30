@@ -12,6 +12,7 @@
 #include "omcid.h"
 
 #define OMCI_DRV_EOPNOTSUPP (-95)   /* the kernel has no handler for a command */
+#define OMCI_DRV_ENOSPC (-28)       /* a table of the switch is full */
 #define NL_POLL_US     2000    /* see nl_open: this paces the CLI too */
 
 /* The command socket is its own, not the one main.c holds for OMCI frames
@@ -258,14 +259,17 @@ int omci_drv_last_refused(void)
 /* A command that fails without being refused, as one whose answer is lost or
  * whose table write times out: "<cmd> <first> <last>" in this file fails the
  * calls first to last of that command, counted from the start of the
- * process. Lines are separated by a newline. */
+ * process. A fourth number is the error the kernel answers them with (28,
+ * a full table), without one the answer is lost. Lines are separated by a
+ * newline. */
 #define ODI_FAIL_STUB_PATH "/tmp/omcid-fail"
 
+/* 0 for a call that is not to fail, else its negative status. */
 static int trace_failed(uint32_t cmd)
 {
 	static uint32_t calls[128];
 	char b[96];
-	uint32_t v[3] = { 0, 0, 0 }, call;
+	uint32_t v[4] = { 0, 0, 0, 0 }, call;
 	unsigned k = 0;
 	long fd, n;
 	int hit = 0;
@@ -281,11 +285,12 @@ static int trace_failed(uint32_t cmd)
 	for (long i = 0; i < n; i++) {
 		if (b[i] >= '0' && b[i] <= '9') {
 			v[k] = v[k] * 10 + (uint32_t)(b[i] - '0');
-		} else if (b[i] == ' ' && k < 2) {
+		} else if (b[i] == ' ' && k < 3) {
 			k++;
 		} else if (b[i] == '\n') {
-			hit |= k == 2 && v[0] == cmd && call >= v[1] && call <= v[2];
-			v[0] = v[1] = v[2] = 0;
+			if (k >= 2 && v[0] == cmd && call >= v[1] && call <= v[2])
+				hit = v[3] ? -(int)v[3] : -1;
+			v[0] = v[1] = v[2] = v[3] = 0;
 			k = 0;
 		}
 	}
@@ -328,8 +333,12 @@ static int trace_refused(uint32_t cmd)
 
 unsigned setup_failed;
 
-static void setup_note_failed(uint32_t cmd, const void *buf, uint32_t len)
+/* A full table is a refusal too: the same request finds it as full. */
+static void setup_note_failed(uint32_t cmd, const void *buf, uint32_t len,
+			      int status)
 {
+	if (status == OMCI_DRV_EOPNOTSUPP || status == OMCI_DRV_ENOSPC)
+		return;
 	switch (cmd) {
 	case OMCI_TCONT_CMD: case OMCI_PRIQ_CMD:
 		setup_failed |= SETUP_US;
@@ -358,8 +367,8 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len)
 			omci_drv_refused = 1;
 			return -1;
 		}
-		if (rc == 0 && trace_failed(cmd)) {
-			setup_note_failed(cmd, buf, len);
+		if (rc == 0 && (rc = trace_failed(cmd)) != 0) {
+			setup_note_failed(cmd, buf, len, rc);
 			return -1;
 		}
 		return rc;
@@ -372,8 +381,8 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len)
 
 		omci_drv_refused = status == OMCI_DRV_EOPNOTSUPP;
 		/* Not when no driver answers at all: nothing can be set up. */
-		if (status != 0 && !omci_drv_refused && omci_drv_netlink_state != 0)
-			setup_note_failed(cmd, buf, len);
+		if (status != 0 && omci_drv_netlink_state != 0)
+			setup_note_failed(cmd, buf, len, status);
 		return status == 0 ? 0 : -1;
 	}
 }

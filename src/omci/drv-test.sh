@@ -1112,12 +1112,13 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	}
 	cp "$FIX/omci-store-isp2.xml" /var/config/lastgood.xml
 	rm -f /var/config/odi.conf /var/run/omcid-mib.snap
-	for run in none once always; do
+	for run in none once always full; do
 		log=/tmp/omcid-drv-fail-$run.log
 		case $run in
 		none)   rm -f /tmp/omcid-fail ;;
 		once)   printf '21 1 1\n25 1 1\n51 1 1\n' > /tmp/omcid-fail ;;
 		always) printf '51 1 9999\n' > /tmp/omcid-fail ;;
+		full)   printf '51 1 9999 28\n' > /tmp/omcid-fail ;;
 		esac
 		: > "$log"
 		$Q respond/build/omcid-drvtrace -a -w 60 -c "$CAPS" -g /tmp/gpon-isp2 > "$log" 2>&1 &
@@ -1133,6 +1134,10 @@ if [ "${UPDATE:-0}" != 1 ]; then
 			;;
 		always)
 			need "$log" '^setup: a driver command still fails' 40
+			;;
+		full)
+			# Two periods of the retry: no try is to start.
+			sleep 11
 			;;
 		esac
 		omcid_stop "$pid"
@@ -1156,6 +1161,10 @@ if [ "${UPDATE:-0}" != 1 ]; then
 		"$(grep -c '^setup: a driver command failed ( bridge), sending again' "$log")" 3
 	check_n "and one line that says so" \
 		"$(grep -c '^setup: a driver command still fails after 3 more tries' "$log")" 1
+	log=/tmp/omcid-drv-fail-full.log
+	check_n "a full table: the rules failed" \
+		"$([ "$(grep -c '^drvtrace: cmd 51 failed$' "$log")" -ge 1 ] && echo yes)" yes
+	check_n "a full table: nothing is sent again" "$(grep -c '^setup: ' "$log")" 0
 fi
 
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED ($fail)"; fi
