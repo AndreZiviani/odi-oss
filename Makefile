@@ -5,8 +5,11 @@
 #
 # Read README.md and docs/FLASHING.md before expecting a working image.
 
+# The parts of test-host (below).
+HOST_PARTS := 1 2 3
+
 .PHONY: help kernel-tree toolchain toolchain-audit kernel packages busybox \
-	src releases image image-all clean distclean lint test test-host test-host-asan test-omci \
+	src releases image image-all clean distclean lint test test-host $(HOST_PARTS:%=test-host-%) test-host-asan test-omci \
 	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets cppcheck \
 	fuzz-omci fuzz-omci-replay
 
@@ -107,8 +110,8 @@ image-all:
 # QEMU system harnesses under test/ that need a staged rootfs or a built kernel
 # stay manual; each says so in its header.
 #
-# The legs of `make test` -- lint, test-host, test-diag and one per OMCI suite
-# -- run side by side (tools/test-legs.sh, which says why that is not `make
+# The legs of `make test` -- lint, the parts of test-host, test-diag and one per
+# OMCI suite -- run side by side (tools/test-legs.sh, which says why that is not `make
 # -j`): each is its own docker container or its own host process and writes
 # nothing in common (the OMCI suites keep /tmp, /var/config and the SysV queues
 # inside their container; a failed one leaves its daemon log in out/test-logs/).
@@ -119,7 +122,7 @@ image-all:
 # `make test TEST_JOBS=1` runs them one by one. `make test-<leg>` runs one leg
 # on its own, its output streaming.
 OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services
-TEST_LEGS := lint test-host test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
+TEST_LEGS := lint $(HOST_PARTS:%=test-host-%) test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
 TEST_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
 test:
@@ -157,7 +160,13 @@ test-host-asan:
 	[ $$fail = 0 ] || { echo "test-host-asan: failures above" >&2; exit 1; }; \
 	echo "test-host-asan: ok"
 
-test-host:
+# In three parts of about the same length, for the legs of `make test` and the
+# host job of ci.yml, where one job no longer fitted its 15 minutes. No two
+# parts write the same path. The slow scripts: slot_state, apply (1),
+# host_serdes, identity_trial (2), diag_summary, diag_scrub, vlan_probe (3).
+test-host: $(HOST_PARTS:%=test-host-%)
+
+test-host-1:
 	sh src/omci/testlib-test.sh
 	bash test/root_pw_test.sh
 	bash test/image_modes_test.sh
@@ -189,6 +198,8 @@ test-host:
 	bash test/network_vlan_test.sh
 	bash test/apply_test.sh
 	bash test/host_autoneg_test.sh
+
+test-host-2:
 	bash test/host_serdes_test.sh
 	bash test/sfp_host_ddm_test.sh
 	bash test/host_pause_test.sh
@@ -206,6 +217,8 @@ test-host:
 	bash test/gponact_retry_test.sh
 	bash test/svc_igmpd_test.sh
 	bash test/omci_respawn_test.sh
+
+test-host-3:
 	bash test/omcli_table_test.sh
 	bash test/omci_defaults_test.sh
 	sh test/session_from_log_test.sh

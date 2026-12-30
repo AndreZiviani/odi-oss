@@ -31,6 +31,15 @@ for n in $needs; do
 	esac
 done
 
+# The host job runs every part of make test-host.
+parts=$(sed -n 's/^HOST_PARTS := //p' Makefile)
+legs=$(sed -n 's/^ *part: \[\(.*\)\]$/\1/p' "$Y" | tr -d ,)
+[ -n "$parts" ] && [ "$parts" = "$legs" ] && ok "the host job runs every part of test-host" \
+	|| no "HOST_PARTS is $parts, the host job runs $legs"
+for p in $parts; do
+	grep -q "^test-host-$p:" Makefile && ok "test-host-$p exists" || no "no target test-host-$p"
+done
+
 gate=$(mktemp)
 trap 'rm -f "$gate"' EXIT
 awk '/^  ci:[[:space:]]*$/{f=1} f&&/run: \|/{r=1;next} r&&/^  [a-z]/{exit} r{sub(/^          /,"");print}' "$Y" > "$gate"
