@@ -10,8 +10,8 @@
 # rather than asserted, which is exactly what the old comment did while the
 # check itself did not exist.
 #
-# /proc/mtd and /proc/cmdline are real files on the stick and variables here,
-# and the fixtures are the verbatim captures from the reference sticks.
+# /proc/mtd, /proc/meminfo and /proc/cmdline are real files on the stick and
+# variables here; test/fixtures/fwu-* hold what the reference sticks report.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 FWU=image/fwu.sh
@@ -19,17 +19,8 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 
-cat > "$T/mtd" <<'EOF'
-dev:    size   erasesize  name
-mtd0: 00040000 00001000 "boot"
-mtd1: 00002000 00001000 "env"
-mtd2: 00002000 00001000 "env2"
-mtd3: 0003c000 00001000 "config"
-mtd4: 0014c000 00001000 "k0"
-mtd5: 00274000 00001000 "r0"
-mtd6: 0014c000 00001000 "k1"
-mtd7: 00274000 00001000 "r1"
-EOF
+cp test/fixtures/fwu-proc-mtd.txt "$T/mtd"
+cp test/fixtures/fwu-meminfo.txt "$T/meminfo"
 # A tarball and an md5.txt only have to exist to get past the early checks.
 : > "$T/md5.txt"
 : > "$T/img.tar"
@@ -95,7 +86,7 @@ run() {   # run <cmdline> <slot> [env...]
 	cl=$1; slot=$2; shift 2
 	echo "$cl" > "$T/cmdline"
 	( cd "$T" && env PATH="$T:$PATH" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
-	    "$@" \
+	    PROC_MEMINFO="$T/meminfo" "$@" \
 	    sh "$OLDPWD/$FWU" "$slot" "$T/img.tar" 2>&1 )
 	echo $? > "$T/rc"
 }
@@ -288,6 +279,64 @@ check "FWU_FORCE=1 overrides only the unknown case" \
 check "FWU_FORCE=1 does NOT override a known running slot" \
       "RUNNING FROM" \
       "$(run "console=ttyS0,115200 root=31:5" 0 FWU_FORCE=1)"
+# The board: partitions and RAM of the reference stick, before any erase.
+CL="console=ttyS0,115200 root=31:5"
+MTD=test/fixtures/fwu-proc-mtd.txt
+refused="not those of the reference board"
+board() {   # board [env...]: slot 1, the guards after the board check all pass
+	run "$CL" 1 NV_COMMIT=0 "$@" | tr '\n' ' '
+}
+check_passes "board: the stock stick passes" "$(board)"
+for kb in 26548 26984; do
+	echo "MemTotal:          $kb kB" > "$T/meminfo.v"
+	check_passes "board: MemTotal $kb kB (this image) passes" "$(board PROC_MEMINFO="$T/meminfo.v")"
+done
+# The partitions this check must not depend on, gone and renumbered.
+sed -e '/Partition_\|"linux"\|"rootfs"/d' -e 's/^mtd\([4-7]\):/mtd1\1:/' "$MTD" > "$T/mtd.v"
+check_passes "board: other partitions and mtd numbers do not matter" \
+      "$(run "console=ttyS0,115200 root=31:15" 1 NV_COMMIT=0 PROC_MTD="$T/mtd.v")"
+for p in boot env env2 config k0 r0 k1 r1; do
+	sed "/\"$p\"/d" "$MTD" > "$T/mtd.v"
+	check_stops "board: $p missing is refused" "$refused.*REFUSING. Nothing has been touched" \
+	      "$(board PROC_MTD="$T/mtd.v")"
+	sed "s/: [0-9a-f]* \(.*\"$p\"\)\$/: 00100000 \1/" "$MTD" > "$T/mtd.v"
+	check_stops "board: $p of another size is refused" "found:.* $p:00100000.*REFUSING" \
+	      "$(board PROC_MTD="$T/mtd.v")"
+done
+# env and env2 change places, names and sizes intact.
+sed -e 's/"env"$/"envX"/' -e 's/"env2"$/"env"/' -e 's/"envX"$/"env2"/' "$MTD" > "$T/mtd.v"
+check_stops "board: partitions in another order are refused" "found:.* env2:00002000 env:00002000.*REFUSING" \
+      "$(board PROC_MTD="$T/mtd.v")"
+check_stops "board: a /proc/mtd that cannot be read is refused" "found: none.*REFUSING" \
+      "$(board PROC_MTD="$T/nothing")"
+for kb in 13000 19999 32769 61000; do
+	echo "MemTotal:          $kb kB" > "$T/meminfo.v"
+	check_stops "board: MemTotal $kb kB is refused" "found $kb kB.*REFUSING" \
+	      "$(board PROC_MEMINFO="$T/meminfo.v")"
+done
+for kb in 20000 32768; do
+	echo "MemTotal:          $kb kB" > "$T/meminfo.v"
+	check_passes "board: MemTotal $kb kB is within the limits" "$(board PROC_MEMINFO="$T/meminfo.v")"
+done
+: > "$T/meminfo.v"
+for f in "$T/meminfo.v" "$T/nothing"; do
+	out=$(board PROC_MEMINFO="$f")
+	check "board: no MemTotal (${f##*/}) is warned about" "RAM size NOT checked" "$out"
+	check_passes "board: and does not refuse (${f##*/})" "$out"
+done
+echo "MemTotal:          61000 kB" > "$T/meminfo.v"
+check_stops "board: FWU_FORCE=1 does not override it" "REFUSING" \
+      "$(board PROC_MEMINFO="$T/meminfo.v" FWU_FORCE=1)"
+sed '/"config"/d' "$MTD" > "$T/mtd.v"
+out=$(board PROC_MEMINFO="$T/meminfo.v" PROC_MTD="$T/mtd.v" FWU_FORCE_BOARD=1)
+check "board: FWU_FORCE_BOARD=1 says what differs and goes on" \
+      "expected, in this order.*found 61000 kB.*FWU_FORCE_BOARD=1 -- going on" "$out"
+check_passes "board: and reaches the end of the guards" "$out"
+check_stops "board: FWU_FORCE_BOARD=1 does not override the running slot" "RUNNING FROM" \
+      "$(run "$CL" 0 FWU_FORCE_BOARD=1 PROC_MTD="$T/mtd.v")"
+check_stops "board: nor the sw_commit refusal" "sw_commit is 1, the slot being written" \
+      "$(run "$CL" 1 NV_COMMIT=1 FWU_FORCE_BOARD=1 PROC_MTD="$T/mtd.v")"
+
 check "rejects a slot that is not 0 or 1" \
       "usage:" \
       "$(run "console=ttyS0,115200 root=31:5" 2)"

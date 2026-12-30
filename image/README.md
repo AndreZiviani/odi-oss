@@ -80,6 +80,9 @@ What it does differently from the stock one:
 7. It does not record `sw_version<slot>` unless `FWU_RECORD_VERSION=1`:
    that is an erase-and-rewrite of the environment for a cosmetic string.
 
+8. It refuses a board whose flash partitions or RAM size are not those of the
+   reference board, before erasing anything (`FWU_FORCE_BOARD=1` overrides).
+
 It never writes `sw_tryactive` or `sw_commit`, and never touches the config
 partition. `/etc/scripts/fwu_starter.sh` (in the rootfs) is what the web
 UI's firmware write runs: it checks the target is the inactive slot,

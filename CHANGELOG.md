@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- `fwu.sh` refuses to flash a board that does not look like the reference
+  board: other flash partitions, sizes or order, or a `MemTotal` outside 20000
+  to 32768 kB. It refuses before anything is erased and says what differs.
+  `FWU_FORCE_BOARD=1` goes on anyway; `FWU_FORCE=1` does not
+  (`docs/FLASHING.md`).
+
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
