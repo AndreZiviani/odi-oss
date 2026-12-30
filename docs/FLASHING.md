@@ -290,11 +290,13 @@ to recover.
    This image then never drives the laser's transmit-disable line, and
    refuses GPON activation. Whether that leaves the laser dark depends on
    how the board is wired.
-4. Check the way back before you flash. `nv getenv sw_commit` must name the
-   running slot ([Before anything](#before-anything)), and
-   `nv getenv sw_tryactive` must print a value (`2` means no trial is
-   waiting). If either prints nothing, stop and say so in your issue.
-   `fwu.sh` only warns when the stock `nv` cannot read `sw_commit`.
+4. Do all the steps of [Before anything](#before-anything): find the slot to
+   flash, record the environment (keep that output to yourself) and copy the
+   tarball to the stick. Check the way back: `nv getenv sw_commit` must name
+   the running slot, and `nv getenv sw_tryactive` must print a value (`2`
+   means no trial is waiting). If either prints nothing, stop and say so in
+   your issue. `fwu.sh` only warns when the stock `nv` cannot read
+   `sw_commit`.
 5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
    from the stock web page, which
    [commits what it writes](#the-stock-web-page-commits-what-it-writes). Then

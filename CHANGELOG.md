@@ -10,7 +10,8 @@ listed here.
   the fibre unplugged and the laser held off (`docs/FLASHING.md`, "A board that
   is not listed"). Corrected the sentence about where the stock firmware keeps
   laser calibration: the lab sticks have no calibration file. The
-  procedure says that the stock firmware ignores `optics.off`.
+  procedure says that the stock firmware ignores `optics.off`, and includes every step of
+  "Before anything", the tarball copy too.
 
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
