@@ -128,6 +128,7 @@ enum omci_me_class {
 	OMCI_ME_DOT1_RATE_LIMITER             = 298, /* dot1 rate limiter */
 	OMCI_ME_VEIP                          = 329, /* virtual Ethernet interface point */
 	OMCI_ME_TR069_MGMT_SERVER             = 340, /* TR-069 management server params */
+	OMCI_ME_THRESHOLD_DATA_64             = 426, /* threshold data 64 bit */
 	/* A private class of some vendor firmware, not G.988: a WAN connection
 	 * in detail, as generated/omci_mib.c names it ("WANConfigCataDeti"). */
 	OMCI_ME_PRIVATE_WAN_DETAIL            = 249,

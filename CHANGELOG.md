@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI: an OLT that creates the 64-bit Ethernet statistics (class 425) with
+  their thresholds (426), or the performance monitoring of the MAC bridge (51),
+  IP host (135), GAL Ethernet (276) or 802.1X (292), is no longer answered
+  "unknown entity". 425 counts the Ethernet port like class 334, without
+  stopping at 4 294 967 295. Every count of 51, 135, 276 and 292 is always 0,
+  since nothing on the stick measures it. Up to 64 performance entities count
+  at once, 32 before. The MIB upload of a line whose OLT creates none of them is
+  the same; the list of classes in the OMCI entity (287) names the new ones.
+
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not

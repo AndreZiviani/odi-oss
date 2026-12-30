@@ -416,6 +416,23 @@ control fields (1 is downstream). Any other control block, and every other
 parent (the GEM ports have no counter of this kind), answers 0. A Set of the
 control block starts the entity again.
 
+ME 425 (Ethernet frame extended PM 64 bit) is ME 334 with counts of 8 bytes:
+the same control block, sources, directions and limits, and its thresholds in
+ME 426 (threshold data 64 bit) instead of ME 273. omcid keeps all these counts
+in 64 bits; a 4-byte attribute of the other classes stops at 4 294 967 295. A
+Get has room for 25 bytes of values, so three of the fourteen counts at a
+time: an OLT asks for the rest again.
+
+Some classes are kept and answered with their 15-minute intervals, but
+**every count is always 0**, because nothing on the stick measures it:
+
+| class | counts | why 0 |
+|---|---|---|
+| 51 MAC bridge PM | learning entries discarded | the switch counts frames discarded by the forwarding database, not learning entries lost |
+| 135 IP host PM | ICMP and DNS errors, DHCP timeouts, address conflicts, out of memory, internal errors | the stick runs no IP host of its own for these |
+| 276 GAL Ethernet PM | GEM frames discarded, downstream and upstream | no counter is known to mean this per interworking termination point |
+| 292 Dot1X PM | the twelve EAPOL and EAP counts | the stick is no 802.1X authenticator: it forwards EAPOL frames |
+
 Left at 0 for want of a counter whose meaning is the attribute's: in 24, frames
 too long (the oversize counter counts tagged frames of 1522 octets too, and no
 counter holds the maximum frame size of the port), the buffer overflows, SQE,
@@ -437,19 +454,27 @@ bucket holds the oversize and jabber frames (its description says it holds bad
 frames), and that the octet counters include the FCS. A wrong sum would be an
 over- or under-count of bad frames only.
 
-**Threshold crossing alerts.** For 24, 296, 321, 322 and 334, the count of the
+At most 64 PM entities count at once. One created past that is accepted and
+answers 0 to every count, with its interval number at 0, and `omcid.log` says
+so once.
+
+**Threshold crossing alerts.** For 24, 296, 321, 322, 334 and 425, the count of the
 interval in progress is compared, every second, with the threshold of the same
 position in the threshold data the entity points to (ME 273 holds thresholds 1
 to 7, ME 274 8 to 14, both of the same instance id; ME 334 takes the id from its
-control block). A count that has reached it sets the alarm of that attribute in
+control block; ME 425 takes all of them from the one ME 426 its control block
+names). A count that has reached it sets the alarm of that attribute in
 the entity's alarm bitmap and omcid sends the alarm notification; the alarms
 end with the interval and on Synchronize time, as a notification with the bit
-cleared. A threshold of 0 or 4 294 967 295 is off, as in the stock stack. The
+cleared. A threshold of 0 or all ones (4 294 967 295, or 2^64 - 1 in ME 426,
+which is also what ME 426 holds until it is set) is off. The
 alarms: ME 24, alarm n is attribute n + 3; ME 296, 0 drop events, 1 undersize, 2
 fragments, 3 jabbers; ME 321 and 322, 0 drop events, 1 CRC errored frames, 2
-undersize, 3 oversize; ME 334 the same four numbered 1 to 4. An ME 334 whose TCA
-disable word is not 0 raises nothing. The attributes left at 0 never cross, and
-the GEM classes and ME 312 raise no alert.
+undersize, 3 oversize; ME 334 and 425 the same four numbered 1 to 4. An ME 334
+or 425 whose TCA disable word is not 0 raises nothing. The attributes left at 0
+never cross, and the GEM classes and ME 312, 51, 135, 276 and 292 raise no
+alert. omcid holds alarm bitmaps for 16 entities in all, the optics and UNI
+alarms included: an alert of a further entity is not sent.
 
 ### `confd` -- the web UI
 
