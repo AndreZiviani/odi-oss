@@ -299,7 +299,11 @@ to recover.
    `sw_commit`.
 5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
    from the stock web page, which
-   [commits what it writes](#the-stock-web-page-commits-what-it-writes). Then
+   [commits what it writes](#the-stock-web-page-commits-what-it-writes). If
+   `fwu.sh` says that the flash partitions or the RAM are not those of the
+   reference board, nothing has been written: post its message and wait. Do
+   not set `FWU_FORCE_BOARD=1` unless you are told to and can recover the
+   board (UART or a flash programmer). When it has written the slot,
    [trial it](#trial-booting-it). Do not commit.
 6. Log in within five minutes ([The trial guard](#the-trial-guard)) and
    download the [diagnostics bundle](DIAGNOSTICS.md). No service and

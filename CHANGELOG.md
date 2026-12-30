@@ -15,6 +15,7 @@ listed here.
   cannot be reached, and not to force a laser that stays off.
   The full `nv getenv` output is for your own record, not for the issue.
   The chip check names the line to read.
+  It says what to do when `fwu.sh` refuses the board.
 
 - `fwu.sh` refuses to flash a board that does not look like the reference
   board: other flash partitions, sizes or order, or a `MemTotal` outside 20000
