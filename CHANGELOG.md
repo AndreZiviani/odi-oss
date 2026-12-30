@@ -12,6 +12,7 @@ listed here.
   refuses is not sent again. When the last try fails too, the log says so.
   For a queue that was missing, the other queues and flows of its T-CONT are
   built again with it, a short interruption of their upstream traffic.
+  (`docs/COMPARISON.md`)
 
 - The signal fail and signal degrade alarms at thresholds 3, 4 and 5 are now
   raised. The limits were computed from the bits in error, but the BIP-8 check
