@@ -9,7 +9,8 @@ listed here.
   not listed (`docs/QUALIFICATION.md`), and a first-trial procedure for it with
   the fibre unplugged and the laser held off (`docs/FLASHING.md`, "A board that
   is not listed"). Corrected the sentence about where the stock firmware keeps
-  laser calibration: the lab sticks have no calibration file.
+  laser calibration: the lab sticks have no calibration file. The
+  procedure says that the stock firmware ignores `optics.off`.
 
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
   sends the inner one) has now been run on a real line too, like adding both

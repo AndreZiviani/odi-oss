@@ -282,7 +282,8 @@ to recover.
    asks for, and wait for an answer.
 2. **Unplug the fibre.** Leave it unplugged until the last step. This is the
    real guard against a laser that shines when it should not.
-3. On the stock firmware, hold the laser off:
+3. On the stock firmware, tell this image to leave the laser off (the stock
+   firmware itself ignores the file and keeps its laser as it was):
 
        touch /var/config/optics.off
 
