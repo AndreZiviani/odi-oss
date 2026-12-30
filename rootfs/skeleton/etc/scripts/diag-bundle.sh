@@ -223,8 +223,8 @@ FUSE_WORDS="0 1 2"
 IDLE_REGS="0x706c00 34"
 # The words that say how the pins are set up, for a board that is not the
 # reference one: PIN_GPIO_SELECT, the SFP slave control and IO_MODE_ENABLE.
-# The host-side SFP EEPROM reads all three every second (odi_sfp_mirror.c),
-# so reading them changes nothing.
+# The host-side SFP EEPROM, while it is on (the default), reads all three every
+# second (odi_sfp_mirror.c), so reading them changes nothing.
 BOARD_REGS="0x48 0x2ac 0x23018"
 # The files in the config store where the stock firmware keeps a laser
 # calibration. Only whether each is there is recorded, never what is in it.

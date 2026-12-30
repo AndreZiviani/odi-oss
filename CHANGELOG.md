@@ -7,7 +7,7 @@ listed here.
 
 - The diagnostics bundle records the board, for a report from a stick that is
   not the reference board: the flash partitions, the CPU, three pin setup
-  registers and which stock laser calibration files are in the config store
+  registers (read only) and which stock laser calibration files are in the config store
   (names only, never their contents).
 
 - Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that

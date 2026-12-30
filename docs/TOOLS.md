@@ -2299,8 +2299,8 @@ streams the result).
 
 The board facts are for a report from a board that is not the reference one:
 `/proc/mtd` (`mtd.txt`), `/proc/cpuinfo` (`cpuinfo.txt`), the pin words 0x48,
-0x2ac and 0x23018 (`board-regs.txt`, one `diag` run; the host-side SFP EEPROM
-reads the same three every second), and, in `board-files.txt`, whether the
+0x2ac and 0x23018 (`board-regs.txt`, one `diag` run; the host-side SFP EEPROM,
+while it is on, reads the same three every second), and, in `board-files.txt`, whether the
 config store has each of `rtl-3320-backup.bin`, `bosa_calibrate.bin`,
 `europa.data` and `rtl8290b.data`. Only the names: the files are never read.
 The command line (`cmdline.txt`) and the optics (`module/`) complete them.
