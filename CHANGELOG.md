@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- omcid no longer answers a MIB upload next that asks for no answer. It
+  answered one whose sequence number was past 2 and before the last record;
+  every other message without the acknowledge request already got none.
+
 - Tests: the fuzzer of omcid also checks the header of every message omcid
   sends: each OMCI message that asks for an answer gets exactly one, with its
   own transaction, type, class and instance, and alarms and value changes go
