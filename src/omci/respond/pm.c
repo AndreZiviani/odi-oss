@@ -204,7 +204,7 @@
  * interworking termination point.
  *
  * Counts stop at the most their attribute holds (4 294 967 295, 65 535 for
- * FEC seconds and the 16-bit counts of ME 135) rather than wrap.
+ * FEC seconds) rather than wrap.
  *
  * Not kept across a respawn of omcid: an entity the MIB snapshot brings back
  * starts counting at the first look, with Interval end time 0, as one just
