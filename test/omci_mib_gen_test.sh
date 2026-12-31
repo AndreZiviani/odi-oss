@@ -27,7 +27,7 @@ spec.loader.exec_module(gen)
 facts = gen.read_json(gen.MODEL / 'g988.json')
 profile = gen.read_json(gen.MODEL / 'profile.json')
 model, identifiers = gen.build_model(facts, profile)
-assert len(model) == 105 and sum(len(e['attrs']) for e in model) == 1006
+assert len(model) == 105 and sum(len(e['attrs']) for e in model) == 1005
 assert len(facts['classes']) == 81
 assert len(profile['legacyClasses']) == 1
 assert len(profile['privateClasses']) == 23
@@ -36,11 +36,11 @@ assert sum(len(c.get('privateAttrs', [])) for c in profile['classes']) == 12
 # The reference revision supplies hashes, not a second copy of model tables.
 c = (generated / 'omci_mib.c').read_bytes().split(b'*/', 1)[1]
 h = re.sub(rb'/\*.*?\*/', b'', (generated / 'omci_mib.h').read_bytes(), flags=re.S)
-assert hashlib.sha256(c).hexdigest() == '489112259ac4018b66760e9829c73f80d121874050e032c50ec3624ce8c08d40'
+assert hashlib.sha256(c).hexdigest() == '79c8200fcb1e9625e59773dd8a15f4f876e4e22ed1b65e39713fbd23e18c6b9a'
 assert hashlib.sha256(h).hexdigest() == '09f7bcd635864686004b4b596e33073a6aed45273f1a3e5b2230967e47e2d5b6'
 # Raw bytes also pin key order and formatting, not only values.
 j = (generated / 'omci_mib.json').read_bytes()
-assert hashlib.sha256(j).hexdigest() == 'f4dc9b2d2e524766187df77857fbf6e7259e3b01c40f4e920d09459844cc5b5b'
+assert hashlib.sha256(j).hexdigest() == '3bc3ca8d6bb0402e0289e8c80ffba89fb1c2086a44d64627aa414adb5d76cf45'
 print('ok    model tables, ABI and JSON contract match the pinned reference')
 
 with tempfile.TemporaryDirectory() as tmp:

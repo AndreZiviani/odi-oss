@@ -1108,6 +1108,8 @@ extern int pots_slot_key;
 extern int pots_slot;
 void cfg_load_pots_ports(void);
 int voip_class(uint16_t cls);
+/* The vendor-private classes OMCI_PRIVATE_ME is about (mibstore.c). */
+int private_class(uint16_t cls);
 unsigned cfg_snap_diff(const struct cfg_snap *old, const struct cfg_snap *cur);
 /* The store key names of a diff mask, comma separated, into out. */
 void cfg_diff_names(unsigned mask, char *out, int max);

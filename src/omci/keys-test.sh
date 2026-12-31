@@ -100,11 +100,12 @@ check "no key: the circuit pack is at 0x0106" "$(inst 6)" "257,262,384,"
 check "no key: and the cardholder" "$(inst 5)" "257,262,384,"
 check "no key: ME 373 is created" "$(inst 373)" "0,"
 base=$(upload /tmp/keys-1.log)
-# 399 records, as the stock firmware's own upload of this configuration
-# (a decoded ISP2 session of the stock image: 205 entities, 399 records).
+# 385 records. The stock firmware's own upload of this configuration (a
+# decoded ISP2 session of the stock image: 205 entities) has 399: it packs the
+# private entity 373 into fifteen records where one holds it.
 # Without bit 64 of OMCI_CUSTOM_ME there is no CTC ONU capability entity
 # (class 65529), as on the stock firmware.
-check "no key: the MIB upload announces 399 records, as the stock ONU" "$base" "399"
+check "no key: the MIB upload announces 385 records" "$base" "385"
 # ONU2-G (class 257) is records 51 and 52; the second carries what the
 # first has no room for -- queue, scheduler and GEM port counts, uptime,
 # connectivity and QoS flexibility -- under its own mask, as the stock
@@ -153,16 +154,55 @@ for bad in 128 1 255 0 abc 300; do
 done
 
 # ---------------------------------------------------------- the private MEs
+# pfr <tid> <type> <class> <inst> <contents>: a frame; pans <log> <tid>
+# [bytes]: the contents of its answer, from the result byte on
+pfr() { printf '%s%s0a%s%s%s%0*d00000028%08d' "$1" "$2" "$3" "$4" "$5" $((64 - ${#5})) 0 0; }
+pans() { sed -n "s/^-> $2....\(.\{8\}\)\(.\{$((${3:-1} * 2))\}\).*/\2/p" "$1" | head -1; }
+
+store "" ""
+rm -f /var/config/odi.conf
+run /tmp/keys-p.log
+# What the OLTs of the maker that defined them read: odi-oss issue 552.
+inject_wait /tmp/keys-p.log "$(pfr 0e31 49 015e 0000 0200)"
+check "ME 350 attribute 7 reads 1, one byte" "$(pans /tmp/keys-p.log 0e31 5)" "0002000100"
+inject_wait /tmp/keys-p.log "$(pfr 0e32 49 0175 0000 0004)"
+check "ME 373 attribute 14 reads 3, one byte" "$(pans /tmp/keys-p.log 0e32 5)" "0000040300"
+inject_wait /tmp/keys-p.log "$(pfr 0e33 49 0175 0000 fff8)"
+check "ME 373 attributes 1 to 13 are 17 bytes" "$(pans /tmp/keys-p.log 0e33 21)" \
+      "00fff80101000001010101ff808000e000c0000100"
+# What they write: one byte each, so the attribute after it must not change.
+inject_wait /tmp/keys-p.log "$(pfr 0e34 48 015e 0000 200002)"
+inject_wait /tmp/keys-p.log "$(pfr 0e35 49 015e 0000 f000)"
+check "a Set of ME 350 attribute 3 is one byte" "$(pans /tmp/keys-p.log 0e35 7)" "00f00000020202"
+inject_wait /tmp/keys-p.log "$(pfr 0e36 48 015e 0000 018007ea0c180f240600)"
+inject_wait /tmp/keys-p.log "$(pfr 0e37 49 015e 0000 0180)"
+check "a Set of ME 350 attributes 8 and 9 keeps date and time" \
+      "$(pans /tmp/keys-p.log 0e37 11)" "00018007ea0c180f240600"
+inject_wait /tmp/keys-p.log "$(pfr 0e38 48 0172 0101 400003)"
+inject_wait /tmp/keys-p.log "$(pfr 0e39 49 0172 0101 c000)"
+check "a Set of ME 370 attribute 2 is one byte" "$(pans /tmp/keys-p.log 0e39 5)" "00c0000003"
+stop
+
 store "" ""
 printf 'OMCI_PRIVATE_ME=0\n' > /var/config/odi.conf
 run /tmp/keys-4.log
 check "OMCI_PRIVATE_ME=0: no ME 373" "$(inst 373)" ""
 check "OMCI_PRIVATE_ME=0: no ME 350" "$(inst 350)" ""
 check "OMCI_PRIVATE_ME=0: no ME 370" "$(inst 370)" ""
-# 350 takes two records, 370 one, 373 fifteen (its fifteen 25-byte parts).
-check "OMCI_PRIVATE_ME=0: the MIB upload announces their 18 records fewer" \
-      "$(upload /tmp/keys-4.log)" "$((base - 18))"
+# 350 takes two records, 370 and 373 one each.
+check "OMCI_PRIVATE_ME=0: the MIB upload announces their 4 records fewer" \
+      "$(upload /tmp/keys-4.log)" "$((base - 4))"
+inject_wait /tmp/keys-4.log "$(pfr 0e41 49 015e 0000 0200)"
+check "OMCI_PRIVATE_ME=0: a Get of ME 350 is refused as an unknown entity" \
+      "$(pans /tmp/keys-4.log 0e41)" "04"
 check "OMCI_PRIVATE_ME=0: the VEIP is untouched" "$(inst 329)" "1537,"
+stop
+
+printf 'OMCI_PRIVATE_ME=0\nOMCI_FIXED_ME=350:0:7:05\n' > /var/config/odi.conf
+run /tmp/keys-4.log
+inject_wait /tmp/keys-4.log "$(pfr 0e42 49 015e 0000 0200)"
+check "OMCI_PRIVATE_ME=0: OMCI_FIXED_ME can answer ME 350" \
+      "$(pans /tmp/keys-4.log 0e42 4)" "00020005"
 stop
 
 for v in 1 "" yes; do

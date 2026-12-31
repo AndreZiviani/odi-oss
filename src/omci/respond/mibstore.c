@@ -191,7 +191,7 @@ static int slot_port_class(uint16_t cls)
 {
 	return cls == 264 || cls == OMCI_ME_VEIP || cls == OMCI_ME_TR069_MGMT_SERVER;
 }
-static int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
+int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
 
 /* The cardholder and circuit pack id of the phone ports' slot. */
 static int pots_card(uint16_t inst)
@@ -390,7 +390,7 @@ static uint8_t wide_pool[MIB_WIDE_ROWS][MIB_WIDE_MAX - MIB_ROW_MAX];
 /* Whether the model packs more than MIB_ROW_MAX bytes of attributes for the
  * class, computed from the model rather than listed: a class a later model
  * adds, or a wider one, is covered without anyone remembering this. Today it
- * is the large strings (157, 373, 307), the authentication method (148), the
+ * is the large strings (157, 307), the authentication method (148), the
  * IP host (134), the extended multicast profile (65531), 65534 and the
  * 64-bit threshold data (426). */
 static unsigned class_bytes(const struct omci_class *c)
@@ -1720,7 +1720,8 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
  *
  * The stock firmware's own upload on ISP2 (a decoded session of the stock
  * image) is exactly this: 205 entities in 399 records, ONU2-G in two, ONU-G
- * in four, each priority queue in two. omcid used to send one record per
+ * in four, each priority queue in two (ours has 14 fewer: the stock one packs
+ * the private class 373 into fifteen, model/profile.json into one). omcid used to send one record per
  * entity and drop whatever did not fit in it -- the ONU2-G queue, scheduler
  * and GEM port counts among them. */
 struct upl_rec { uint16_t cls, inst, mask; };
