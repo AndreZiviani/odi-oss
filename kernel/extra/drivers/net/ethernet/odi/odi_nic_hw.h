@@ -263,9 +263,12 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
  * stock firmware leaves it, a frame of more than 1806 bytes never goes out
  * and no later one does either, with no error counted, until the MAC is
  * reset: one such OMCI reply took the stick off the network. Measured on a
- * stick, one frame at a time: 1806 bytes left, 1807 did not, whatever the
- * FIFO threshold or the DMA burst size. Set, 31 frames of 1980 bytes in a row
- * went out with no underrun, and ordinary traffic was as fast as before.
+ * stick with OMCI frames from the CPU: a single frame of 1806 bytes left and
+ * one of 1807 did not, at each of the four FIFO thresholds and with the two
+ * other DMA burst settings tried. With the word as the stock firmware has it,
+ * twelve frames of 1806 bytes back to back jammed it too. Set, 31 frames of
+ * 1980 bytes in a row went out with no underrun, and flood pings showed the
+ * same latency as before and no loss.
  */
 #define ODI_NIC_RUN_EARLY_TX	(1U << 28)
 /* The full start word: the value the register holds on a stick running the
