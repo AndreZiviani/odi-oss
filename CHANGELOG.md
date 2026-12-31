@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- omcid no longer answers a MIB upload next that asks for no answer. It
+  answered one whose sequence number was past 2 and before the last record;
+  every other message without the acknowledge request already got none.
+
+- Tests: the fuzzer of omcid also checks the header of every message omcid
+  sends: each OMCI message that asks for an answer gets exactly one, with its
+  own transaction, type, class and instance, and alarms and value changes go
+  out with transaction 0. (`src/omci/fuzz/README.md`)
+
 - A firmware download, an activate or a commit from the OLT now counts in the
   MIB data sync, as G.988 has it and as on the stock firmware. The OLT counts
   them too, so its next check could find a difference, reset the service and

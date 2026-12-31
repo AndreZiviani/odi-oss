@@ -656,8 +656,8 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 	omci_frames_handled++;
 	if (mt == OMCI_MT_MIB_UPLOAD_NEXT)
 		ev_mib_upload_next(nl_get16(f + 8));
-	if (mt == OMCI_MT_MIB_UPLOAD_NEXT && nl_get16(f + 8) > 2 &&
-	    (unsigned)nl_get16(f + 8) + 1 < upl_total) {
+	if (mt == OMCI_MT_MIB_UPLOAD_NEXT && (f[2] & OMCI_AR) &&
+	    nl_get16(f + 8) > 2 && (unsigned)nl_get16(f + 8) + 1 < upl_total) {
 		handle_upload_next(fd, tid, f);   /* ~400 of these; do not log */
 		return;
 	}
