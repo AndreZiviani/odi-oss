@@ -198,6 +198,8 @@ check "OMCI_PRIVATE_ME=0: the MIB upload announces their 4 records fewer" \
 inject_wait /tmp/keys-4.log "$(pfr 0e41 49 015e 0000 0200)"
 check "OMCI_PRIVATE_ME=0: a Get of ME 350 is refused as an unknown entity" \
       "$(pans /tmp/keys-4.log 0e41)" "04"
+check "OMCI_PRIVATE_ME=0: and not counted as a refusal of a modelled entity" \
+      "$(grep -c '^event=rejected class=350 ' /tmp/keys-4.log)" "0"
 check "OMCI_PRIVATE_ME=0: the VEIP is untouched" "$(inst 329)" "1537,"
 stop
 
