@@ -29,6 +29,7 @@ CLAUSES = {2: '9.1.3',
  47: '9.3.4',
  49: '9.3.6',
  50: '9.3.8',
+ 51: '9.3.3',
  52: '9.3.9',
  53: '9.9.1',
  58: '9.9.6',
@@ -41,6 +42,7 @@ CLAUSES = {2: '9.1.3',
  131: '9.12.2',
  133: '9.1.7',
  134: '9.4.1',
+ 135: '9.4.2',
  136: '9.4.3',
  137: '9.12.3',
  138: '9.9.18',
@@ -71,6 +73,7 @@ CLAUSES = {2: '9.1.3',
  272: '9.2.7',
  273: '9.12.6',
  274: '9.12.7',
+ 276: '9.2.8',
  277: '9.2.10',
  278: '9.2.11',
  280: '9.2.12',
@@ -78,6 +81,7 @@ CLAUSES = {2: '9.1.3',
  284: '9.8.7',
  287: '9.12.8',
  290: '9.3.14',
+ 292: '9.3.16',
  296: '9.5.4',
  298: '9.3.18',
  307: '9.12.11',
@@ -92,7 +96,9 @@ CLAUSES = {2: '9.1.3',
  330: '9.12.14',
  334: '9.3.32',
  340: '9.12.16',
- 341: '9.2.13'}
+ 341: '9.2.13',
+ 425: '9.3.34',
+ 426: '9.12.17'}
 
 def parse_text(text):
     text=text.replace('\f','\n')
@@ -171,7 +177,9 @@ def facts(clause,title,body):
         records=records[:2]
         for i in range(2,17):
             records.append({'index':i,'size':25,'access':['R','W'],'requirement':'M' if clause=='9.12.5' or i==2 else 'O','avc':False,'table':False,'pm':False,'kind':'string' if clause=='9.12.5' else 'octets','_label':'','_size':'25','_text':''})
-    act=body.split('\nActions',1)[1].split('\nNotifications',1)[0] if '\nActions' in body else ''
+    # Some clauses indent the headings (9.12.17).
+    parts=re.split(r'(?m)^[ \t]*Actions[ \t]*$',body,maxsplit=1)
+    act=re.split(r'(?m)^[ \t]*Notifications[ \t]*$',parts[1])[0] if len(parts)>1 else ''
     actions=set()
     for line in act.splitlines():
         label=line.strip().split(':')[0].split('(')[0].strip().lower()

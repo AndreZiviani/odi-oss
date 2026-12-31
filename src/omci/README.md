@@ -44,7 +44,7 @@ behind it.
 ## The MIB model is data
 
 `tools/mib-gen.py` emits `generated/omci_mib.[ch]` and `omci_mib.json`
--- 99 managed entities, 941 attributes, each with name, type, width, OLT
+-- 105 managed entities, 1006 attributes, each with name, type, width, OLT
 access and index -- from two checked-in sources, without a stock root
 filesystem:
 
