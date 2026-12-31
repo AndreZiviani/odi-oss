@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Docs: the web UI of v1.26.0 can download the whole flash as one file (System, Backup & reset), the same bytes as the
+  `ssh` recipe in `docs/FLASHING.md`; the md5 check is still done over `ssh`. Refs #743
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`

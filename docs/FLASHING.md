@@ -142,6 +142,14 @@ login keys a stick in service does not carry (`USER_NAME`, `USER_PASSWORD`,
 `E8BDUSER_NAME`, `E8BDUSER_PASSWORD`) are left out; nothing in this image
 reads them.
 
+**From the web UI.** The web UI of v1.26.0 can download the same file: System,
+Backup & reset, "Download whole flash". It finds the eight partitions by name
+in `/proc/mtd` and reads them from the `...ro` nodes, so the file is what the
+`ssh` command below writes. It is refused until a password of your own is set.
+Keep it as private as the dump below, and check it against the stick over `ssh`
+("Check it"): the page compares only the size. There is no restore from the
+page.
+
 **Read it.** Read the partitions in order and stream them to the host; do not
 stage them on the stick, whose `/tmp` is RAM (a tmpfs capped at 8 MB) and cannot hold 8 MiB
 (`docs/ACCESS.md`, "Copying files: scp"). Reading the `...ro` nodes cannot
