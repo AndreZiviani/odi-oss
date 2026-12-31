@@ -1,5 +1,12 @@
 # What this firmware does differently from the stock image
 
+> **In short.** What this firmware does better than the one the stick
+> comes with, told as text, by theme. It is for anyone deciding whether
+> to install it; the file names in the text are for those who want to
+> check a claim. The short table is in the
+> [README](../README.md#compared-with-the-stock-firmware). To use the
+> stick, see the [guides](guide/README.md).
+
 The stock ODI DFP-34X-2C2 firmware works. This project does not repack it —
 it builds a complete replacement from source — and along the way that also
 fixes or improves a number of things the stock firmware gets wrong, leaves
@@ -106,6 +113,13 @@ drives the ONU state machine as G.984.3 Table 10-1 says (to O6, then O1
 when TO2 runs out, and back to O2 when the light returns), so the OLT ranges
 the stick again instead of finding it still in O5. `docs/TOOLS.md`, "Link and
 provisioning events"; `test/odi_gpon_los_test.c`.
+
+**An O5 the OLT abandoned is left.** An OLT can drop the stick without the
+stick seeing the message, and it then sat in O5, registered by its own
+account, until a reboot or a fibre pull. After 30 s with no upstream time
+granted it now goes back to O2 to be ranged again, waiting longer each time it
+happens in a row.
+`docs/TOOLS.md`, "O5 without grants"; `test/odi_gpon_ctr_test.c`.
 
 **The GPON tables are cleaned at every boot.** The GEM-port and Alloc-ID
 CAMs, the flow-type words and the downstream multicast filter come up full

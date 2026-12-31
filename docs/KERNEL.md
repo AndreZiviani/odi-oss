@@ -1,12 +1,19 @@
 # The kernel
 
-Linux **6.18.68**, the current longterm release, built for the RTL9602C.
+> **In short.** How Linux 6.18 was made to run on the chip in this stick:
+> the CPU, the board code, our drivers, the kernel config, and how to
+> build and check it. It is for people who change or review the kernel.
+> You do not need this page to use the stick; for that see the
+> [README](../README.md) and the [guides](guide/README.md). To build the
+> image as it is, [`BUILDING.md`](BUILDING.md) is enough.
+
+Linux **6.18.71**, the current longterm release, built for the RTL9602C.
 There is no dual-kernel build any more: `kernel/build.sh` builds 6.18 and
 nothing else, from a pristine `cdn.kernel.org` tree with our own patches and
 drivers on top — no vendor kernel tree is fetched, patched or linked at any
 point in this build.
 
-    kernel/618/fetch.sh    fetches and verifies linux-6.18.68.tar.xz
+    kernel/618/fetch.sh    fetches and verifies linux-6.18.71.tar.xz
     kernel/618/mainline/   the pristine tree it extracts, gitignored
     kernel/618/patches/    our edits to mainline files, applied in order
     kernel/618/debug/      debug-only edits, applied with CRUMBS_CORE=1
@@ -225,11 +232,14 @@ executing rather than trapping). `/proc/cpuinfo` does not list `ll/sc` among the
 is read with `rdhwr $3,$29` (hardware register 29, `ULR`). On our kernel it
 does not work: a user-mode `rdhwr $3,$29` on 6.18.57 dies with SIGSEGV at the
 instruction itself (`BadVA 00000000`, `epc` the `rdhwr`; measured on a stick,
-2026-10-20) instead of returning a thread pointer. Whether the core or our
-R3000-model kernel is to blame has not been investigated (the vendor's own
-kernel configuration for this core lists a TLS option). So nothing that
-needs `__thread`, C11 `thread_local` or NPTL can run here, since compiled TLS
-access starts with that instruction. The userland is single-threaded or uses
+2026-10-20) instead of returning a thread pointer. The core is why, not our
+kernel, by another open implementation's measurements: it has a store at that
+opcode, so the instruction writes `$3` to the address in the base register,
+which `rdhwr` encodes as 0, and a kernel gets no reserved instruction to
+emulate. A kernel could still catch it in the page fault path; ours does not,
+because nothing here needs it. So nothing that needs `__thread`, C11
+`thread_local` or NPTL can run here, since compiled TLS access starts with that
+instruction. The userland is single-threaded or uses
 processes, and the freestanding tools have no thread library at all.
 
 **The first KiB of the kernel image is an empty exception-vector area, which
@@ -535,9 +545,6 @@ TX-completion interrupt, and two delayed works cover an interrupt that
 does not come: one every 10 ms while a queue is stopped, one every 100 ms
 while frames are in flight; the queue wakes at half ring); and no DMA mapping was checked (`dma_mapping_error()` now
 guards all three). The init error path now unwinds in reverse.
-With `odi_nic.omci_ring=1` (off by default) the OMCI frames the switch
-traps to the CPU have a receive ring of their own, served first, so a
-flood from the host side cannot starve them of descriptors.
 `kernel/extra/drivers/net/ethernet/odi/README.md` has the rest.
 
 ### The L2 table
@@ -873,7 +880,8 @@ The NIC reboot notifier stops its DMA on these paths too.
 
 ## The DRAM ramlog console
 
-This device has no serial console, so a boot that never comes up on the
+This device has no serial console you can reach without opening it (its
+UART has no connector), so a boot that never comes up on the
 network leaves nothing to look at — unless something outside the network
 stack recorded it. `odi_ramlog.c` (`CONFIG_ODI_RAMLOG`) is a `struct console`
 driver that mirrors every kernel console line into two fixed physical DRAM

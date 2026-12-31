@@ -5,10 +5,11 @@
  * GPON MAC block, against ITU-T G.984.3 clause 10 (activation method; see
  * docs/REFERENCES.md for the edition and how to fetch a local copy).
  * Table 10-1 (clause 10.2.4) is this file's own primary source for every
- * state transition below, cited by clause where it matters. Two things
+ * state transition below, cited by clause where it matters. Three things
  * are this driver's own design, not G.984.3 itself: the switch-fabric
  * link-force-up/down calls (this SoC's own switch fabric is outside the
- * GTC/PLOAM layer the standard covers) and the driver-level ACTIVATE/
+ * GTC/PLOAM layer the standard covers), the way out of an O5 the OLT
+ * stopped granting (ODI_GPON_EVENT_NO_GRANTS), and the driver-level ACTIVATE/
  * DEACTIVATE commands (administrative actions, not G.984.3 protocol
  * events -- DEACTIVATE is implemented as exactly what a Deactivate_ONU-ID
  * PLOAM would do, restricted to the same O4/O5/O6 states the standard
@@ -60,6 +61,10 @@ enum odi_gpon_event {
 	ODI_GPON_EVENT_TO2_EXPIRE,	/* the O6 popup-window timer expired (G.984.3 clause 10.2.1) */
 	ODI_GPON_EVENT_LOS,		/* LOS or LOF detected (odi_gpon_fsm_line_event()) */
 	ODI_GPON_EVENT_LOS_CLEAR,	/* LOS and LOF both clear again */
+	ODI_GPON_EVENT_NO_GRANTS,	/* the OLT stopped granting an ONU in O5
+					 * (odi_gpon_ctr_grants_lost()): a Deactivate_ONU-ID
+					 * taken as sent; O5 only, not a G.984.3 event
+					 */
 };
 
 /* Every side effect the FSM can produce, as calls into this ops table.
@@ -70,7 +75,8 @@ enum odi_gpon_event {
  */
 struct odi_gpon_fsm_ops {
 	/* Write the O1-O7 state into the hardware-mirrored state register
-	 * (DSF_ONU_STATE.ACTIVATION_STATE).
+	 * (DSF_ONU_STATE.ACTIVATION_STATE). The laser follows it: the leaf
+	 * holds the TX-disable line in O7 and releases it in any other state.
 	 */
 	void (*set_state)(void *ctx, enum odi_gpon_state state);
 
@@ -81,7 +87,8 @@ struct odi_gpon_fsm_ops {
 	 * ODI_GPON_ONU_ID_BROADCAST discards the ID held: every state
 	 * change that gives up an assigned ONU-ID writes it (activate,
 	 * Deactivate_ONU-ID, Disable_Serial_Number, TO1 in O4, LOS/LOF in
-	 * O4, TO2), and the leaf releases what was tied to that ID.
+	 * O4, TO2, no grants in O5), and the leaf releases what was tied to
+	 * that ID.
 	 */
 	void (*set_onu_id)(void *ctx, uint8_t onu_id);
 
@@ -97,8 +104,8 @@ struct odi_gpon_fsm_ops {
 
 	/* Apply Upstream_Overhead burst timing/preamble config (G.984.3
 	 * clause 9.2.3.1) -- not itself a state transition (the O2->O3
-	 * transition and the TO1 start that go with receiving this message
-	 * are the FSM's own doing, not this leaf's own).
+	 * transition that goes with receiving this message is done by the
+	 * FSM, not by this leaf).
 	 *
 	 * preassigned_delay is the pre-assigned delay in 32-byte units, and
 	 * is 0 whenever the message's e flag is clear: the flag is folded
@@ -114,24 +121,6 @@ struct odi_gpon_fsm_ops {
 	 * already a complete wire message (onu_id/type/content).
 	 */
 	void (*send_us_ploam)(void *ctx, const struct odi_gpon_ploam *msg);
-
-	/* TO1 (recommended initial value 10 s, G.984.3 clause 10.2.1): bounds
-	 * O3 (waiting for Assign_ONU-ID) and O4 (waiting for Ranging_Time).
-	 */
-	void (*start_to1)(void *ctx);
-	void (*stop_to1)(void *ctx);
-
-	/* TO2 (recommended initial value 100 ms, G.984.3 clause 10.2.1):
-	 * bounds the O6 POPUP-state window.
-	 */
-	void (*start_to2)(void *ctx);
-	void (*stop_to2)(void *ctx);
-
-	/* Enable/disable the upstream laser (USF_LASER_MARGIN timing is a
-	 * later leaf concern; this is the on/off gate) -- on entering O2
-	 * (ready to range) and O7 (emergency stop), and back on leaving O7.
-	 */
-	void (*laser_enable)(void *ctx, int enable);
 
 	/* Fill key with a fresh 128-bit AES key, for one Request_Key: G.984.3
 	 * clause 12.3 has the ONU generate a cryptographically unpredictable
@@ -268,7 +257,8 @@ void odi_gpon_fsm_handle_event(struct odi_gpon_fsm *fsm, const struct odi_gpon_f
  *   olt    a downstream PLOAM message (Deactivate_ONU-ID, Disable_Serial_
  *          Number, Upstream_Overhead, ...)
  *   timer  TO1 or TO2 expired: the OLT stopped ranging this ONU, or the
- *          POPUP window closed without a POPUP message
+ *          POPUP window closed without a POPUP message; or the wait for a
+ *          grant in O5 ran out
  *   line   loss of signal or of framing (LOS, LOF), or its clearing
  *   local  a driver command from this side (gponact, gpondeact)
  *

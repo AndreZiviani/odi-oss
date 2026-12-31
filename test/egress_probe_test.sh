@@ -46,6 +46,8 @@ run() {
 	case "$1 ${2:-}" in
 	"register get")
 		a=$(( $3 )) i=0
+		# noread: the VLAN row cannot be read.
+		[ $(( $3 )) != $((0x1201c)) ] || [ ! -f "$S/noread" ] || return 0
 		while [ "$i" -lt "$4" ]; do
 			[ $((i % 4)) = 0 ] && printf '\n0x%08x ' "$a"
 			printf '%s ' "$(R "$a")"
@@ -242,6 +244,24 @@ if sh "$SCRIPT" > "$W/run2.log" 2>&1; then bad "a second run started over a stal
 if VID=10 sh "$SCRIPT" restore > "$W/restore.log" 2>&1; then ok "restore ends with status 0"; else bad "restore failed"; cat "$W/restore.log"; fi
 [ "$(row 2222)" = 0x000000f0 ] && keys_gone && ok "restore puts the row and the keys back, whatever the environment says" ||
 	{ bad "restore left something"; cat "$W/restore.log"; }
+
+# 8. The row cannot be read back: nothing says it is restored, the state
+# stays, and `restore` puts it back once it can be read.
+setup
+cat > "$W/bin/ping" <<'STUB'
+#!/bin/sh
+echo "ping $*" >> "$FAKE_STATE/log"
+grep -q '^W 1 2222' "$FAKE_STATE/log" && : > "$FAKE_STATE/noread"
+echo "6 packets transmitted, 0 packets received, 100% packet loss"
+STUB
+sh "$SCRIPT" > "$W/run.log" 2>&1 || true
+grep -q '^restore INCOMPLETE' "$W/out/results.txt" && ! grep -q '^restored' "$W/out/results.txt" &&
+	[ -f "$W/out/state" ] && grep -q '^ROW_OLD=' "$W/out/state" &&
+	ok "a row that cannot be read is not reported as restored" ||
+	{ bad "unread row"; cat "$W/run.log"; }
+rm -f "$W/state/noread"
+if sh "$SCRIPT" restore > "$W/restore.log" 2>&1; then ok "restore then ends with status 0"; else bad "restore failed"; cat "$W/restore.log"; fi
+[ "$(row 2222)" = 0x000000f0 ] && ok "and puts the row back" || bad "row is $(row 2222)"
 
 [ "$fail" = 0 ] && echo "egress_probe_test: all checks passed"
 exit "$fail"

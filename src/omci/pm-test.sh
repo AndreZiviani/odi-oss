@@ -41,7 +41,8 @@
 # again. Threshold crossing alerts: a count that reaches its threshold in ME
 # 273 or 274 sets the alarm of the attribute, as a notification; the bit goes
 # at the end of the interval and on Synchronize time; a threshold of 0 raises
-# nothing; a Delete removes the bitmap.
+# nothing; a Delete removes the bitmap. ME 425 is ME 334 with 8-byte counts
+# and ME 426 thresholds; 51, 135, 276 and 292 keep intervals and count 0.
 #
 # Run from src/omci, inside the toolchain image (make test-omci-pm):
 #   docker run --rm -v "$PWD/../..":/src -w /src/src/omci "$(../../toolchain/image.sh diag)" \
@@ -629,6 +630,11 @@ T=$(tci)
 send "$T" 5c 010b 0001 be00
 check "Get current data past 25 bytes: result 9, mask answered bc00" \
       "$(answer "$T" | cut -c1-6)" "09bc00"
+# tools/session-from-log.py makes the request again from the log.
+sed -n '/^<- get-current-data /,/, mask /p' "$log" | tail -4 | sed -n '/^<- /,$p' > /tmp/pm-cur.log
+check "session-from-log.py: a Get current data comes back as it was sent" \
+      "$(python3 tools/session-from-log.py /tmp/pm-cur.log 2>&1 | tail -1)" \
+      "$(frame "$T" 5c 010b 0001 be00)"
 # Attribute 16 is past the class's last: unsupported, the rest answered.
 T=$(tci)
 send "$T" 49 010b 0001 8001
@@ -644,6 +650,196 @@ need /var/log/omcid-unknown.txt '^rejected class=267 op=get ' 10
 check "a split Get is not counted as rejected, an unsupported attribute is" \
       "$(grep '^rejected class=267 ' /var/log/omcid-unknown.txt | sed 's/ first_uptime_s=[0-9]*$//')" \
       "rejected class=267 op=get mt=9 result=attr_failed attrs=0x0001 count=1"
+
+# A respawned omcid that resumes with an alarm standing: the interval starts
+# again, so the alarm is told as over, and the threshold is watched, with no
+# Get, Delete or Synchronize time of the OLT before.
+n=$(note $C24 $U 80)
+eth etherStatsCRCAlignErrors+3
+waitnote $C24 $U 80 $((n + 1))
+send "$(tci)" 44 $CLS 8000 000a
+send "$(tci)" 49 010b 0001 0200           # answered once the alarm is saved
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+log=/tmp/omcid-pm-resume.log
+: > "$log"
+$Q respond/build/omcid -d -c "$CAPS" -s 5 -g /tmp/pm-gpon -n /tmp/pm-ctr -p /tmp/pm-flows -t /tmp/pm-clk -u /tmp/pm-eth > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+check "resume: the snapshot is loaded" "$(grep -c 'resume: onu state 5, snapshot loaded' "$log")" "1"
+waitnote $C24 $U 00
+check "resume: the FEC counts start at the resume, not at the boot" \
+      "$(get 8000 cur)" "00${Z}${Z}${Z}${Z}0000"
+check "resume: the standing alarm is told as over, once" "$(note $C24 $U 00)" "1"
+eth etherStatsCRCAlignErrors+3
+waitnote $C24 $U 80
+check "resume: and raised again by a new count" "$(note $C24 $U 80)" "1"
+
+# ME 425, the 64-bit ME 334, with its threshold data 64 bit (ME 426), and the
+# classes that keep intervals and count nothing (51, 135, 276, 292).
+C425=01a9; C426=01aa; C51=0033; C135=0087; C276=0114; C292=0124
+# get_of <class> <inst> <mask> <bytes>: result, mask and values of a Get.
+get_of() {
+	_t=$(tci)
+	send "$_t" 49 "$1" "$2" "$3"
+	answer "$_t" | cut -c1-$((6 + $4 * 2))
+}
+h16() { printf '%016x' "$1"; }
+send "$(tci)" 4f 0002 0000 ""
+eth ifInOctets=0 etherStatsRxPkts64Octets=0 etherStatsRxUndersizePkts=0 \
+    etherStatsRxOversizePkts=0 etherStatsTxOctets=0 etherStatsTxPkts64Octets=0
+clock 20000
+send "$(tci)" 58 0100 0000 "07ea0a140a0000"          # intervals end at 20900
+
+send "$(tci)" 44 $C426 000d ""
+check "426: the thresholds start at all ones" \
+      "$(get_of $C426 000d e000 24)" "00e000ffffffffffffffffffffffffffffffffffffffffffffffff"
+# 1 drop events off, 2 CRC errored far, 3 undersize 3, 4 oversize 2^32.
+send "$(tci)" 48 $C426 000d "e000$(h16 0)$(h16 1000)$(h16 3)"
+send "$(tci)" 48 $C426 000d "1000$(h16 4294967296)"
+check "426: and hold what was set" "$(get_of $C426 000d 3000 16)" \
+      "003000$(h16 3)$(h16 4294967296)"
+send "$(tci)" 44 $C273 000e "00000000"
+send "$(tci)" 44 $C425 0001 "$(cb 000d 000b 0101 0000 0000 0000)"       # up
+send "$(tci)" 44 $C425 0002 "$(cb 000d 000b 0101 0000 0000 0002)"       # down
+send "$(tci)" 44 $C334 0011 "$(cb 000e 000b 0101 0000 0000 0000)"       # 32-bit, up
+CB1=$(cb 000d 000b 0101 0000 0000 0000)
+check "425: a Get of the control block answers its 16 bytes" \
+      "$(get_of $C425 0001 4000 16)" "004000$CB1"
+
+clock 20001
+eth ifInOctets+5000000000 etherStatsTxOctets+7000000000 \
+    etherStatsRxPkts64Octets+3000000000
+check "425: octets past 2^32, 3000000000 frames" \
+      "$(vals $C425 0001 cur 1800 16)" "$(h16 5000000000)$(h16 3000000000)"
+eth etherStatsRxPkts64Octets+3000000000
+check "425: frames past 2^32, from two looks of a 32-bit counter" \
+      "$(vals $C425 0001 cur 1800 16)" "$(h16 5000000000)$(h16 6000000000)"
+check "425 downstream: the transmitted octets" \
+      "$(vals $C425 0002 cur 1000 8)" "$(h16 7000000000)"
+check "334 beside it: the 32-bit attributes still stop at their most" \
+      "$(vals $C334 0011 cur 1800 8)" "ffffffffffffffff"
+check "425: the 64 octet bucket, the eleventh attribute" \
+      "$(vals $C425 0001 cur 0020 8)" "$(h16 6000000000)"
+
+# Alarm 3 (undersize, threshold 3) is 0x10, alarm 4 (oversize, 2^32) 0x08.
+eth etherStatsRxOversizePkts+1
+sleep 2
+check "425: nothing at its threshold yet, 2^32 is not 0" "$(nonotes $C425)" "0"
+eth etherStatsRxUndersizePkts+3
+waitnote $C425 0001 10
+eth etherStatsRxOversizePkts+3000000000
+vals $C425 0001 cur 0040 8 > /dev/null
+eth etherStatsRxOversizePkts+3000000000
+waitnote $C425 0001 18
+check "425: two alerts, both against ME 426" "$(nonotes $C425)" "2"
+o=$($Q cli/build/omcli mib get 425 2>&1)
+check "425: the CLI dump shows the counts past byte 96 of the entity" \
+      "$(echo "$o" | grep -c 'Octets1024to1518')" "2"
+
+# The interval ends.
+clock 20900
+waitnote $C425 0001 00
+check "425: interval end time 1 and the completed counts" \
+      "$(vals $C425 0001 hist 8000 1)-$(vals $C425 0001 hist 1000 8)" "01-$(h16 5000000000)"
+check "425: Get current data starts from 0" "$(vals $C425 0001 cur 1800 16)" "$(h16 0)$(h16 0)"
+
+# A Set of the control block: the entity starts again, the other way.
+eth etherStatsTxOctets+100
+vals $C425 0001 cur 1000 8 > /dev/null
+send "$(tci)" 48 $C425 0001 "4000$(cb 000d 000b 0101 0000 0000 0002)"
+clock 20901
+check "425: a Set of the control block starts again, interval 0" \
+      "$(vals $C425 0001 hist 8000 1)-$(vals $C425 0001 cur 1000 8)" "00-$(h16 0)"
+eth etherStatsTxOctets+300
+clock 20902
+check "425: and counts what was transmitted" "$(vals $C425 0001 cur 1000 8)" "$(h16 300)"
+send "$(tci)" 46 $C425 0001 ""
+send "$(tci)" 44 $C425 0001 "$(cb 000d 000b 0101 0000 0000 0002)"
+check "425: Delete then Create starts from 0" "$(vals $C425 0001 cur 1000 8)" "$(h16 0)"
+
+# A PM instance is a number the OLT chose, not a slot: a locked circuit pack
+# whose number its high byte spells does not silence it.
+send "$(tci)" 44 $C425 0101 "$(cb 000d 000b 0101 0000 0000 0000)"
+send "$(tci)" 48 0006 0101 "040001"                  # administrative state
+eth etherStatsRxUndersizePkts+3
+waitnote $C425 0101 10
+check "425: a locked circuit pack does not silence its alert" "$(note $C425 0101 10)" "1"
+send "$(tci)" 48 0006 0101 "040000"
+
+# The classes with no counter: the interval moves, every count is 0.
+send "$(tci)" 44 $C51 0001 000d
+send "$(tci)" 44 $C135 0001 000d
+send "$(tci)" 44 $C276 0001 000d
+send "$(tci)" 44 $C292 0101 000d
+eth etherStatsRxPkts64Octets+5
+clock 21800
+for p in "$C51 0001" "$C135 0001" "$C276 0001" "$C292 0101"; do
+	set -- $p
+	check "class $((0x$1)): created, a Get answers interval end time and zeros" \
+	      "$(get_of $1 $2 8000 1)" "00800001"
+done
+check "51: threshold id and the discard count" "$(get_of $C51 0001 6000 6)" "006000000d00000000"
+check "135: the six counts, 4+4+2+2+2+2 bytes" \
+      "$(get_of $C135 0001 3f00 16)" "003f00$(h16 0)$(h16 0)"
+check "276: the two discard counts" "$(get_of $C276 0001 3000 8)" "003000$(h16 0)"
+check "292: the first and the last of the twelve counts" \
+      "$(get_of $C292 0101 2004 8)" "002004$(h16 0)"
+check "no alert from any of them" \
+      "$(nonotes $C51)-$(nonotes $C135)-$(nonotes $C276)-$(nonotes $C292)" "0-0-0-0"
+send "$(tci)" 58 0100 0000 "07ea0a140a0000"
+check "Synchronize time clears their interval number" "$(get_of $C292 0101 8000 1)" "00800000"
+
+# Forty of ME 425, more than a PM table of 32 held, and none takes a slot of
+# the side pool the wide rows use: the threshold data created after them still
+# holds its fourteenth value, at byte 104.
+i=0
+while [ $i -lt 40 ]; do
+	send "$(tci)" 44 $C425 "$(printf '%04x' $((0x200 + i)))" \
+		"$(cb 000d 000b 0101 0000 0000 0000)"
+	i=$((i + 1))
+done
+send "$(tci)" 44 $C426 0099 ""
+send "$(tci)" 48 $C426 0099 "0004$(h16 77)"
+check "426 after 40 of 425: the fourteenth value holds" \
+      "$(get_of $C426 0099 0004 8)" "000004$(h16 77)"
+eth etherStatsRxPkts64Octets+9
+check "425: the fortieth counts" "$(vals $C425 0227 cur 0800 8)" "$(h16 9)"
+
+# The MIB upload lists the control blocks and the thresholds, no count.
+send "$(tci)" 4d 0002 0000 ""
+n=$((0x$(answer "$(printf '%04x' "$(cat /tmp/pm-n)")" | cut -c1-4)))
+: > /tmp/pm-upl
+i=0
+while [ $i -lt $n ]; do
+	_t=$(tci)
+	send "$_t" 4e 0002 0000 "$(printf '%04x' $i)"
+	answer "$_t" >> /tmp/pm-upl
+	i=$((i + 1))
+done
+check "upload: 425 control block, not its counts" \
+      "$(grep -c "^01a900014000$(cb 000d 000b 0101 0000 0000 0002)" /tmp/pm-upl)" "1"
+check "upload: no record of 425 carries another attribute" \
+      "$(grep '^01a9' /tmp/pm-upl | cut -c9-12 | sort -u)" "4000"
+check "upload: 426 thresholds, three 8-byte values a record" \
+      "$(grep -c '^01aa000de000' /tmp/pm-upl)-$(grep -c '^01aa000d' /tmp/pm-upl)" "1-5"
+
+# A respawn: the snapshot brings the entities and the thresholds back.
+send "$(tci)" 49 $C426 000d 1000              # answered once all is saved
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+log=/tmp/omcid-pm-resume64.log
+: > "$log"
+$Q respond/build/omcid -d -c "$CAPS" -s 5 -g /tmp/pm-gpon -n /tmp/pm-ctr -p /tmp/pm-flows -t /tmp/pm-clk -u /tmp/pm-eth > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+check "resume: the 64-bit thresholds are back" "$(get_of $C426 000d 1000 8)" \
+      "001000$(h16 4294967296)"
+check "resume: 426 past byte 96 too" "$(get_of $C426 0099 0004 8)" "000004$(h16 77)"
+check "resume: 425 starts at 0" "$(vals $C425 0227 cur 0800 8)" "$(h16 0)"
+eth etherStatsRxUndersizePkts+3
+waitnote $C425 0200 10
+check "resume: and raises its alert" "$(note $C425 0200 10)" "1"
 omcid_stop "$pid"
 
 [ "$fail" -eq 0 ] || keep_log "$log" pm-test.log

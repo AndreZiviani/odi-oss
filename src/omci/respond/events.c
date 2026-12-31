@@ -393,6 +393,26 @@ static struct {
 } mib_before[MIB_BEFORE_N];
 static int mib_before_n, mib_before_head;
 
+/* The last request of the OLT that was not a MIB reset, and the one held when
+ * its last MIB reset came, for `omcli state`: with the answer, which before=
+ * does not have, and with the upload Nexts and download sections, since an
+ * upload the OLT breaks off is one reason to start again. A reset right after
+ * a reset keeps the request before both. Not in the snapshot. */
+static struct ev_request {
+	uint8_t have, mt;
+	uint16_t cls, inst;
+	int result;                   /* a result code or EV_RES_* */
+	long at;
+} last_req, pre_reset;
+static long pre_reset_gap;
+static int ev_resumed;
+static int ident_unsure;              /* resumed, and no MIB reset since */
+
+void ev_set_resumed(void)
+{
+	ev_resumed = ident_unsure = 1;
+}
+
 static struct {
 	unsigned long olt, local;     /* since omcid started */
 	long at[MIBLOOP_KEEP];        /* the last OLT resets, seconds */
@@ -424,9 +444,106 @@ static const char *mib_before_op(uint8_t mt)
 	}
 }
 
+/* A request and its answer. handle() notes one that may get no answer, with
+ * EV_RES_NONE, and send_resp() every one that does. */
+void ev_request(uint8_t mt, uint16_t cls, uint16_t inst, int result)
+{
+	if (mt == OMCI_MT_MIB_RESET)
+		return;
+	last_req.have = 1;
+	last_req.mt = mt;
+	last_req.cls = cls;
+	last_req.inst = inst;
+	last_req.result = result;
+	last_req.at = ev_now().s;
+}
+
+/* The `pre-reset` line of `omcli state` (show.c). */
+void ev_pre_reset_show(void)
+{
+	const char *name;
+
+	out("pre-reset  : ");
+	if (!pre_reset.have) {
+		/* A resumed omcid holds the MIB of a reset it did not see. */
+		out(ev_resumed ? "?\n" : "none\n");
+		return;
+	}
+	name = mib_before_op(pre_reset.mt);
+	if (name)
+		out_fmt("op=%s", name);
+	else
+		out_fmt("op=mt%d", (long)pre_reset.mt);
+	out_fmt(" class=%d inst=%d result=", (long)pre_reset.cls, (long)pre_reset.inst);
+	name = pre_reset.result == OMCI_OK ? "success" :
+	       pre_reset.result == EV_RES_PARTIAL ? "partial" :
+	       pre_reset.result == EV_RES_NONE ? "none" :
+	       ev_rejected_name((unsigned)pre_reset.result);
+	if (name)
+		out(name);
+	else
+		out_fmt("%d", (long)pre_reset.result);
+	out_fmt(" gap_s=%d\n", pre_reset_gap);
+}
+
+/* The attributes that say which ONU this is, as attr_value() answers them,
+ * for the `olt read` line of `omcli state`: which ones the OLT was given since
+ * the last MIB reset, by a Get and by the MIB upload, never what they held.
+ * The PLOAM password is not among them: no attribute of the model carries it
+ * (it goes by PLOAM). */
+static const struct { uint16_t cls; uint8_t attr, name; } idents[] = {
+	{ OMCI_ME_ONU_G, 3, 0 }, { OMCI_ME_CIRCUIT_PACK, 3, 0 },
+	{ OMCI_ME_ONU_G, 1, 1 }, { OMCI_ME_CIRCUIT_PACK, 5, 1 },
+	{ OMCI_ME_ONU2_G, 1, 2 },
+	{ OMCI_ME_ONU2_G, 3, 3 },
+	{ OMCI_ME_ONU_G, 2, 4 },
+	{ OMCI_ME_SOFTWARE_IMAGE, 1, 5 }, { OMCI_ME_CIRCUIT_PACK, 4, 5 },
+	{ OMCI_ME_ONU2_G, 2, 6 },
+	{ OMCI_ME_ONU_G, 10, 7 }, { OMCI_ME_CTC_LOID_AUTH, 2, 7 },
+	{ OMCI_ME_ONU_G, 11, 8 }, { OMCI_ME_CTC_LOID_AUTH, 3, 8 },
+};
+static const char *const ident_names[] = {
+	"serial", "vendor_id", "equipment_id", "product_code", "hw_version",
+	"sw_version", "omcc_version", "loid", "loid_password",
+};
+/* One bit a name: [0] by a Get, [1] by the upload. */
+static uint16_t ident_read[2];
+
+/* The attributes `mask` of an entity went to the OLT. */
+void ev_attrs_read(int upload, uint16_t cls, uint16_t mask)
+{
+	for (unsigned i = 0; i < sizeof idents / sizeof idents[0]; i++)
+		if (idents[i].cls == cls && (mask & (1u << (16 - idents[i].attr))))
+			ident_read[upload] |= (uint16_t)(1u << idents[i].name);
+}
+
+/* The `olt read` line of `omcli state` (show.c). */
+void ev_ident_show(void)
+{
+	out("olt read   :");
+	for (int u = 0; u < 2; u++) {
+		const char *sep = u ? " upload=" : " get=";
+
+		for (unsigned i = 0; i < sizeof ident_names / sizeof ident_names[0]; i++) {
+			if (!(ident_read[u] & (1u << i)))
+				continue;
+			out_fmt("%s%s", sep, ident_names[i]);
+			sep = ",";
+		}
+		/* What a resumed omcid was asked before, it does not know. */
+		if (ident_unsure)
+			out_fmt("%s?", sep);
+		else if (!ident_read[u])
+			out_fmt("%snone", sep);
+	}
+	out_char('\n');
+}
+
 void ev_rx_msg(uint8_t mt, uint16_t cls, uint16_t inst)
 {
-	if (mt == OMCI_MT_MIB_RESET || mt == OMCI_MT_MIB_UPLOAD_NEXT)
+	ev_request(mt, cls, inst, EV_RES_NONE);
+	if (mt == OMCI_MT_MIB_RESET || mt == OMCI_MT_MIB_UPLOAD_NEXT ||
+	    mt == OMCI_MT_DOWNLOAD_SECTION)
 		return;
 	mib_before[mib_before_head].mt = mt;
 	mib_before[mib_before_head].cls = cls;
@@ -559,11 +676,16 @@ void ev_mib_reset(const char *side)
 		ev_before(&e);
 	}
 	ev_emit(&e, EV_SEV_NOTICE);
-	if (olt)
+	if (olt) {
 		mres_olt();
-	else
+		pre_reset = last_req;
+		pre_reset_gap = ev_now().s - last_req.at;
+	} else {
 		mres.local++;
+	}
 	mib_before_n = 0;
+	ident_read[0] = ident_read[1] = 0;
+	ident_unsure = 0;
 	reset_pending = 1;
 }
 
@@ -646,6 +768,18 @@ void ev_olt_command(uint8_t mt, uint16_t cls, uint16_t inst, const char *result)
 	ev_num(&e, "class", cls);
 	ev_num(&e, "inst", inst);
 	ev_str(&e, "result", result);
+	ev_emit(&e, EV_SEV_NOTICE);
+}
+
+void ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up)
+{
+	struct evline e;
+
+	ev_begin(&e, "alarm");
+	ev_num(&e, "class", cls);
+	ev_num(&e, "inst", inst);
+	ev_str(&e, "alarm", name);
+	ev_str(&e, "state", up ? "raised" : "cleared");
 	ev_emit(&e, EV_SEV_NOTICE);
 }
 
@@ -1154,8 +1288,9 @@ int ev_rejected_line(unsigned k, char *buf, unsigned size)
 	return 0;
 }
 
-/* A VLAN filter forward operation (class 84 FwdOp) omcid cannot build and
- * replaces (apply_bridge.c, bp_rules()). Once per code for the life of the
+/* A VLAN filter forward operation (class 84 FwdOp) omcid cannot build as it
+ * is, and the code whose rules it builds instead (apply_bridge.c,
+ * fwdop_decode()). Once per code for the life of the
  * process: the rebuild runs after every provisioning burst and would say it
  * again each time. The code is two hex digits, as G.988 prints it. */
 void ev_vlan_fwdop(uint16_t inst, uint8_t code, uint8_t used)
@@ -1206,6 +1341,36 @@ void ev_vlan_fwdop_override(uint16_t inst, uint8_t code, uint8_t used)
 	ev_num(&e, "inst", inst);
 	ev_str(&e, "result", "override");
 	ev_str(&e, "built_as", u);
+	ev_emit(&e, EV_SEV_NOTICE);
+}
+
+/* An upstream GEM CTP names a priority queue that hangs off another T-CONT
+ * than its own, and the flow was put on the queue of the T-CONT of the CTP in the
+ * same position (apply_qos.c, us_ctp_queue()). Once per GEM port and pair of
+ * queues per omcid run: the rebuild runs after every provisioning burst. */
+void ev_us_queue(uint16_t gem, uint16_t ctp, uint16_t tcont, uint16_t named,
+		 uint16_t used)
+{
+	static struct { uint16_t gem, named, used; } seen[32];
+	static int nseen;
+	struct evline e;
+
+	for (int k = 0; k < nseen; k++)
+		if (seen[k].gem == gem && seen[k].named == named && seen[k].used == used)
+			return;
+	if (nseen < 32) {
+		seen[nseen].gem = gem;
+		seen[nseen].named = named;
+		seen[nseen].used = used;
+		nseen++;
+	}
+	ev_begin(&e, "us_queue");
+	ev_num(&e, "gem", gem);
+	ev_num(&e, "ctp", ctp);
+	ev_num(&e, "tcont", tcont);
+	ev_num(&e, "named", named);
+	ev_num(&e, "used", used);
+	ev_str(&e, "result", "other_tcont");
 	ev_emit(&e, EV_SEV_NOTICE);
 }
 

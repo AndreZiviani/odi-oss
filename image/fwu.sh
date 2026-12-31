@@ -54,6 +54,7 @@ set -u
 # stick these are always the real files. See test/fwu_guard_test.sh.
 PROC_MTD=${PROC_MTD:-/proc/mtd}
 PROC_CMDLINE=${PROC_CMDLINE:-/proc/cmdline}
+PROC_MEMINFO=${PROC_MEMINFO:-/proc/meminfo}
 DEV_DIR=${DEV_DIR:-/dev}
 
 slot=${1:-}
@@ -106,6 +107,50 @@ done
 if [ -n "$missing" ]; then
 	echo "fwu: this image lacks:$missing. Nothing has been touched." >&2
 	exit 1
+fi
+
+# The board. This image has one flash map and one 32 MB RAM layout built in
+# and drives the pins of one board, so both are compared with that board
+# before anything is erased. The partitions named here are taken in /proc/mtd
+# order, which is their order in flash; other partitions and the mtd numbers
+# are not looked at. /proc/cmdline is not read for this: it has been seen with
+# flipped characters. MemTotal on 32 MB is 26548 to 27528 kB (stock firmware
+# and this image). The lower limit of 20000 leaves room for a larger kernel
+# reservation and is above anything 16 MB can report; more than 32768 kB is
+# more than 32 MB. A MemTotal that cannot be read is only warned about: the
+# flash map has been compared by then, and a refusal would block the update.
+board_want=" boot:00040000 env:00002000 env2:00002000 config:0003c000 k0:0014c000 r0:00274000 k1:0014c000 r1:00274000"
+board_got=
+while read -r _ size _ name; do
+	name=${name#\"}
+	name=${name%\"}
+	case "$board_want" in
+	*" $name:"*) board_got="$board_got $name:$size" ;;
+	esac
+done < "$PROC_MTD"
+mem=$(sed -n 's/^MemTotal: *\([0-9][0-9]*\) kB$/\1/p' "$PROC_MEMINFO" 2>/dev/null | sed -n '1p')
+board_differs=0
+if [ "$board_got" != "$board_want" ]; then
+	echo "fwu: the flash partitions (name:size) are not those of the reference board." >&2
+	echo "     expected, in this order:$board_want" >&2
+	echo "     found:${board_got:- none}" >&2
+	board_differs=1
+fi
+if [ -z "$mem" ]; then
+	echo "fwu: cannot read MemTotal in $PROC_MEMINFO -- RAM size NOT checked." >&2
+elif [ "$mem" -lt 20000 ] || [ "$mem" -gt 32768 ]; then
+	echo "fwu: the RAM is not that of the reference board (32 MB)." >&2
+	echo "     expected MemTotal from 20000 to 32768 kB, found $mem kB" >&2
+	board_differs=1
+fi
+if [ "$board_differs" = 1 ]; then
+	if [ "${FWU_FORCE_BOARD:-0}" != 1 ]; then
+		echo "fwu: REFUSING. Nothing has been touched. This image is built for one" >&2
+		echo "     board: see docs/QUALIFICATION.md in the odi-oss repository." >&2
+		echo "     FWU_FORCE_BOARD=1 goes on anyway." >&2
+		exit 1
+	fi
+	echo "fwu: FWU_FORCE_BOARD=1 -- going on with a board that differs" >&2
 fi
 
 # An nv read, bounded where the image has timeout: ours does, the stock
@@ -272,6 +317,17 @@ case "$commit" in
 	fi
 	;;
 esac
+
+# A slot armed for a trial is booted next, whatever it holds by then: a write
+# that failed or was cut short included. Only an answer naming this slot
+# refuses, so a variable that is not there changes nothing.
+try_out=$(nv_read getenv sw_tryactive 2>/dev/null) || try_out=
+if [ "$(printf '%s\n' "$try_out" | sed -n "s/^sw_tryactive=//p")" = "$slot" ]; then
+	echo "fwu: sw_tryactive is $slot: the next boot tries the slot being written. REFUSING." >&2
+	echo "     Cancel the trial first: nv setenv sw_tryactive 2" >&2
+	[ "${FWU_FORCE:-0}" = 1 ] || exit 1
+	echo "fwu: FWU_FORCE=1 -- writing the slot the next boot tries" >&2
+fi
 
 # The SECOND answer, and the one the check above cannot give. `nv getenv`
 # reports the copy U-Boot uses TODAY. If that copy is ever left invalid -- an
@@ -554,6 +610,40 @@ if [ "${FWU_RECORD_VERSION:-0}" = 1 ] &&
 		echo "fwu: no nv on this image; version $ver not recorded" >&2
 	fi
 	rm -f /tmp/fwu_ver
+fi
+
+# From the stock firmware only: /etc/odi-build is on every image of ours. The
+# stock LAN_SDS_MODE says which mode that firmware was set to for the host
+# port: 4 is HiSGMII and 6 is 2500BASE-X, both 2.5G; 7 is SGMII at 1G with no
+# negotiation, at the line rate of Fiber 1G. Our image starts in Fiber
+# 1G and a stick that ran Fiber 1G can hold another value, so this only prints
+# the line the owner may add. Nothing is set.
+ODI_BUILD=${ODI_BUILD:-/etc/odi-build}
+STOCK_CONF=${STOCK_CONF:-/var/config}
+if [ ! -f "$ODI_BUILD" ] &&
+   ! grep '^HOST_SERDES=.' "$STOCK_CONF/odi.conf" >/dev/null 2>&1; then
+	sds=$(sed -n 's/.*Name="LAN_SDS_MODE" Value="\([0-9]*\)".*/\1/p' "$STOCK_CONF/lastgood_hs.xml" 2>/dev/null | sed -n '1p')
+	serdes=
+	case $sds in
+	4) serdes=hisgmii name=HiSGMII ;;
+	6) serdes=2500basex name=2500BASE-X ;;
+	esac
+	if [ "$sds" = 7 ]; then
+		echo "fwu: hint: the stock LAN_SDS_MODE is 7, SGMII with no negotiation (1G). This"
+		echo "     image starts the host port in Fiber 1G and does not use that value. If"
+		echo "     your router port runs at 1G with auto-negotiation off, or has no link in"
+		echo "     Fiber 1G, add this line before the trial boot (a 1G port that"
+		echo "     auto-negotiates needs nothing):"
+		echo "       echo HOST_SERDES=sgmii >> $STOCK_CONF/odi.conf"
+	elif [ -n "$serdes" ]; then
+		echo "fwu: hint: the stock LAN_SDS_MODE is $sds, a 2.5G host link. This image starts"
+		echo "     the host port in Fiber 1G and does not use that value. If your router"
+		echo "     port runs in $name, add this line before the trial boot (a 1G"
+		echo "     port needs nothing):"
+		echo "       echo HOST_SERDES=$serdes >> $STOCK_CONF/odi.conf"
+		[ "$serdes" = 2500basex ] ||
+			echo "     HiSGMII is not 2500BASE-X: for a port in that mode use 2500basex."
+	fi
 fi
 
 echo "fwu: slot $slot written."

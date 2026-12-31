@@ -55,8 +55,8 @@ static struct mib_row *ctp(unsigned inst, unsigned port, unsigned dir)
 	return r;
 }
 
-/* Delete (0x46: Delete with the AR bit) of CTP `inst`, as a frame. */
-static void del(unsigned inst)
+/* Delete (0x46: Delete with the AR bit) of an entity, as a frame. */
+static void del_me(unsigned cls, unsigned inst)
 {
 	uint8_t f[OMCI_FRAME_LEN];
 
@@ -64,11 +64,31 @@ static void del(unsigned inst)
 		f[i] = 0;
 	f[2] = 0x46;
 	f[3] = 0x0a;
-	f[4] = CTP >> 8;
-	f[5] = CTP & 0xff;
+	f[4] = (uint8_t)(cls >> 8);
+	f[5] = (uint8_t)cls;
 	f[6] = (uint8_t)(inst >> 8);
 	f[7] = (uint8_t)inst;
 	handle(-1, 0, f);
+}
+
+static void del(unsigned inst)
+{
+	del_me(CTP, inst);
+}
+
+/* A bridge port of TP type 5 on a class 266 with interworking option 6, or
+ * of type 6 on a class 281, which leads to CTP `to`. */
+static void bcport(unsigned inst, unsigned type, unsigned to)
+{
+	struct mib_row *r = mib_add(type == 6 ? 281 : 266, inst);
+
+	put(r, 1, to);
+	if (type != 6)
+		put(r, 2, 6);
+	r = mib_add(47, inst);
+	put(r, 3, type);
+	put(r, 4, inst);
+	bc_gem_update(-1);
 }
 
 static int used_flows(void)
@@ -143,7 +163,7 @@ int main(void)
 		put(r, 3, 5);
 		put(r, 4, i);
 	}
-	bc_gem_update();
+	bc_gem_update(-1);
 	if (bc_flow != flow_find(1, 200))
 		return failed("the first candidate is the broadcast flow");
 	del(4);
@@ -153,6 +173,35 @@ int main(void)
 	del(5);
 	if (used_flows() || bc_flow != -1 || bad)
 		return failed("deleting the last CTP leaves no flow");
+
+	/* Bridge ports of either kind that lead to a broadcast flow: deleting
+	 * one leaves the flow while another leads to it, moves it to the flow
+	 * of another, and withdraws it with the last. */
+	for (unsigned i = 1; i <= 2; i++) {
+		mib_del(47, i);
+		mib_del(266, i);
+	}
+	ctp(4, 200, 2);
+	ctp(5, 300, 2);
+	bcport(1, 5, 4);
+	bcport(2, 6, 4);
+	clears = 0;
+	del_me(47, 1);
+	if (bc_flow < 0 || bc_flow != flow_find(1, 200) || clears)
+		return failed("a multicast bridge port keeps the broadcast flow");
+	bcport(3, 5, 5);
+	conn_dirty = 0;
+	bc_gem_update(-1);
+	if (bc_flow < 0 || bc_flow != flow_find(1, 200) || conn_dirty)
+		return failed("a second broadcast port does not take the flow");
+	del_me(47, 2);
+	if (bc_flow < 0 || bc_flow != flow_find(1, 300) || clears)
+		return failed("deleting a multicast bridge port moves it to the other");
+	del_me(47, 3);
+	if (bc_flow != -1 || clears != 1)
+		return failed("deleting the last bridge port withdraws it");
+	del(4);
+	del(5);
 
 	/* Only a downstream or bidirectional CTP owns a downstream flow:
 	 * an upstream-only one gets none, and a CTP that is Set to

@@ -17,12 +17,12 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DL=${DL:-$ROOT/dl}
 OUT=${OUT:-$ROOT/kernel/618/mainline}
 
-VERSION=6.18.68
+VERSION=6.18.71
 BASE=https://cdn.kernel.org/pub/linux/kernel/v6.x
 TARBALL="linux-$VERSION.tar.xz"
 SIGFILE="linux-$VERSION.tar.sign"
 # Verified 2026-09-23 against the file this URL actually served.
-SHA256_XZ=9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b
+SHA256_XZ=d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536
 GPG_FPR=647F28654894E3BD457199BE38DBBDC86092693E
 # The public key of GPG_FPR: keys/38DBBDC86092693E.asc of
 # https://git.kernel.org/pub/scm/docs/kernel/pgpkeys.git (the keyring

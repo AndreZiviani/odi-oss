@@ -1,5 +1,31 @@
 # The boot, stage by stage
 
+> **In short.** What the stick does from power-on until the internet
+> works, step by step, and why the steps are in this order. It is for
+> people who change the boot scripts. You do not need this page to use
+> the stick; see the [README](../README.md) and the
+> [getting started guide](guide/getting-started.md). If a new image did
+> not come up, the way back is in
+> [`FLASHING.md`](FLASHING.md), "If it does not come up", and in plain
+> words in the
+> [troubleshooting guide](guide/troubleshooting.md#after-an-update-the-stick-runs-the-previous-image-again).
+
+The boot chain, to place the stages below:
+
+```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
+flowchart TD
+    UB["U-Boot picks a slot:<br>the committed one, or a new one once, on trial"]
+    K["Linux kernel<br>(all drivers built in)"]
+    R["rcS, stages 1 to 10:<br>mounts, settings, switch init, management address"]
+    D["Daemons: web UI, ssh,<br>exporter, logs, OMCI"]
+    P["rcS.pon, stages 11 on:<br>confirms the boot to the watchdog,<br>brings the fibre side up"]
+    UB --> K --> R
+    R --> D
+    R --> P
+    P -. "not confirmed within 120 s:<br>the watchdog resets the board;<br>a trial goes back to the committed slot" .-> UB
+```
+
 What `/etc/init.d/rcS` (and, after it, `rcS.pon`) does and why each stage
 sits where it does. The scripts themselves say what each block does; this
 is the reasoning behind the order, for someone about to change it.
@@ -154,8 +180,8 @@ reset: a trial that never answered still says how far it got
    panic from outside. Its first step is the host SerDes mode
    (`host-serdes.sh boot`, `HOST_SERDES`, `docs/SETTINGS.md`): Fiber 1G
    unless the key says otherwise, nothing written when the registers
-   already hold the mode, and in 2500BASE-X a boot watch left running in
-   the background. Then the host-port auto-negotiation
+   already hold the mode, and in every other mode a boot watch left
+   running in the background. Then the host-port auto-negotiation
    (`/etc/scripts/host-autoneg.sh boot`), after `network.sh` has set the
    SerDes mode it changes one bit of: with `HOST_AUTONEG` unset it reads
    the key and returns; with it off it forces 1000BASE-X and leaves the boot watch running in the background
@@ -186,7 +212,9 @@ reset: a trial that never answered still says how far it got
 9. **The log trim**, a background loop: `/var` is tmpfs now, capped, but
    still not evicted on its own, and omcid logs every OMCI frame (about
    1.7 MB a day on a busy OLT). Past 256 KB each log is cut back to its
-   last 128 KB; the writers append, so they carry on at the new end. The
+   last 128 KB, less the line the cut falls in, whose rest could hold half a
+   password that the diagnostics bundle no longer finds to mask; the writers
+   append, so they carry on at the new end. The
    copy for the cut is written to `/var/tmp`, a tmpfs of its own, so a
    full `/var` keeps those 128 KB too; a log whose copy cannot be made
    whole there either is emptied (`log_trim`, `rcs-lib.sh`).
@@ -246,7 +274,11 @@ steps, running concurrently with the respawn entries just started.
 13. **The PON steps**, each one `/proc/odi_init` verb: `i2c 1`, `i2cen 1`,
     `laser`, then the host-side SFP EEPROM (not a verb), `gpon`, `rxsd`,
     `gpondrv`, `gpondev`, then the switch init, then `gponsn`, `gponpw` and
-    `gponact`.
+    `gponact`. Three more steps are in the list and do nothing unless their
+    key in `odi.conf` is `1` (`docs/SETTINGS.md`): `gpondg 1`
+    (`GPON_DYING_GASP`) and `gponkeep 1`, with `gponhold 1` when its marker
+    is there (`GPON_KEEP_DISABLE`), both between `gponpw` and `gponact`, and
+    `mcast-drop.sh boot` (`GPON_MCAST_DROP`, not a verb) after `gponact`.
 
     The host-side SFP EEPROM step runs `sfp-host-ddm.sh boot`: unless
     `SFP_HOST_DDM=0` or this is a safe-mode boot, it writes
@@ -258,7 +290,8 @@ steps, running concurrently with the respawn entries just started.
     `laser` (`odi_board.c`) needs the I2C controller, which answers only
     after `i2c` and `i2cen` (before them a read returns 0 with no error).
     It reads the laser driver chip's id (A2h page 2, byte 0xa0, putting
-    the page select back) and switches the laser on only for the Semtech
+    the page select back, with a log line when that fails: the host may
+    then read wrong bytes in A2h 128-255) and switches the laser on only for the Semtech
     GN25L95 (0x6a) this image is validated with: SoC GPIO 13, the
     TX-disable input of the module, as an output driven low, the level
     set before the direction. As an input, its reset default, the laser
@@ -280,7 +313,9 @@ steps, running concurrently with the respawn entries just started.
     write `laser unverified`, which lights the laser whatever the id says;
     `optics.off` skips the verb and leaves it off. `/proc/odi_gpon/status`
     shows the result as `laser on X ldd_id Y unverified Z` (`ldd_id` -1: no
-    answer). The order is fixed by the hardware.
+    answer). Once the laser is on, writing `laser` again does nothing, and
+    in Emergency Stop (O7) it does not switch the laser back on. The order
+    is fixed by the hardware.
     The switch init deactivates the ONU, so the activation steps come
     after it (with the switch init last, the ONU stayed in O1); the switch
     init is the `switch_init` write of `/proc/odi_omci`: the platform
@@ -340,8 +375,9 @@ and killing or starting one from this script would just trigger another
 respawn -- and another run of this script. It only drives `/proc/odi_init`:
 write `gpondeact`, wait (bounded) for the omcid that is now running to
 register with `/proc/odi_omci` (redirect type 1), re-apply the serial
-number and the PLOAM password from the config store, hold three seconds,
-then `gponact` --
+number and the PLOAM password from the config store (the values of an
+identity trial while its RAM file is there, as `omcid` reads them:
+`docs/TOOLS.md`, "`identity-trial.sh`"), hold three seconds, then `gponact` --
 `rcs-lib.sh`'s `omci_reactivate`. `apply.sh omci` no longer calls it: it
 used to stop omcid and start its own beside init's respawn entry, and each
 respawn then found that omcid still running, exited 1 and ran this script's

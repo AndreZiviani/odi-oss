@@ -1,5 +1,15 @@
 # Getting into the stick, and moving files
 
+> **In short.** How to reach the stick from your computer: the web UI,
+> ssh, and copying files. This is a page you follow: you need it the
+> first time you log in, and when you add an ssh key. See also
+> [Logging in, and getting back in](../README.md#logging-in-and-getting-back-in)
+> in the README. In plain words:
+> [Reach the stick](guide/getting-started.md#2-reach-the-stick) in the
+> getting started guide, and
+> [Cannot reach the web UI](guide/troubleshooting.md#cannot-reach-the-web-ui)
+> in the troubleshooting guide.
+
 How to reach a stick running this image, and how to copy things on and off
 it. The stock (OEM) image differs on every point below; `docs/FLASHING.md`
 covers the one moment you are on the stock image (flashing).
@@ -8,11 +18,13 @@ covers the one moment you are on the stock image (flashing).
 
 | port | what | on by default | off switch (on the jffs2 config partition) |
 |---|---|---|---|
-| 22 | ssh, dropbear 2026.94, user `root` | yes | `touch /etc/config/dropbear.off` |
-| 80 | the web UI (confd, HTTP Basic, default `admin` / `admin`; the same port the vendor Boa uses, so one URL fits both images) | yes | `touch /etc/config/confd.off` |
+| 22 | ssh, dropbear 2026.95, user `root` | yes | `touch /etc/config/dropbear.off` |
+| 80 | the web UI (confd: a browser signs in on its `/login` page and then carries a session cookie, scripts and `curl` send HTTP Basic; default `admin` / `admin`; the same port the vendor Boa uses, so one URL fits both images) | yes | `touch /etc/config/confd.off` |
 | 9100 | the Prometheus exporter (metricsd) | yes | `touch /etc/config/metricsd.off` |
 
-There is no serial console on the DFP-34X-2C2, so these are all the ways in.
+The DFP-34X-2C2 has no serial console you can reach without opening it (the
+UART is on the board, with no connector and nothing on the SFP edge), so
+these are all the ways in.
 Every one of them fails OPEN on purpose: a missing config file gives you the
 default credential, not a locked door.
 
@@ -46,7 +58,8 @@ Three ways to add one:
   once a password of your own is set on the same page (a confd newer than
   v1.19.0 refuses the key before that). The list shows what
   is in the file and removes by line.
-- **The API** the UI uses (HTTP Basic with the UI credential). A confd
+- **The API** the UI uses (from a script, HTTP Basic with the UI
+  credential, sent up front as `curl -u` does). A confd
   newer than v1.19.0 adds no key while no password is saved in
   `confd.auth`, so set your own password first. `stty -echo` keeps it off the
   screen, `read` keeps it out of the shell history, the second entry

@@ -61,7 +61,7 @@
 # The rows are written through the switch table engine with `diag register
 # set`, as odi_switch_table_write() does, one command at a time: the kernel
 # could write a table between two of them (omcid provisioning, a pin). So
-# it refuses to run beside igmpd, an ACL probe, a group counter or the
+# it refuses to run beside igmpd, a group counter or the
 # management VLAN of the image itself (MGMT_VLAN, whose rules hold entries
 # 6 and 7 and template 0; turn the key off first), every
 # row it writes is read back, and the omcid driver calls made during each
@@ -240,14 +240,21 @@ restore() {
 	[ -z "$TMPL_OLD" ] || setr $((ACL_TMPL + 8 * TMPL)) "$TMPL_OLD" || bad=1
 	if [ -n "$ROW_OLD" ]; then
 		now=$(tr_ $KIND_VLAN "$VID" 1)
-		if [ "$now" = "$ROW_NEW" ]; then
+		if [ -z "$now" ]; then
+			# Not read is not changed by someone else: the state is kept.
+			say "cannot read VLAN row $VID: not put back"
+			bad=1
+		elif [ "$now" = "$ROW_NEW" ]; then
 			tw $KIND_VLAN "$VID" "$ROW_OLD" || bad=1
 		else
 			# Rewritten by someone else since (a cmd 51): theirs now.
 			say "VLAN row $VID reads $now, not what w3 wrote: left as it is"
 		fi
 	fi
-	[ -z "$DEV" ] || ipr link del "$NETDEV" 2>/dev/null || bad=1
+	# A second restore finds the device gone already. Asked of sysfs: an ip
+	# call that failed or timed out does not say the device is gone.
+	[ -z "$DEV" ] || [ ! -d "$SYS/class/net/$NETDEV" ] ||
+		ipr link del "$NETDEV" 2>/dev/null || bad=1
 	if [ -n "$DEBUG_OLD" ]; then
 		timeout "$CAT_S" sh -c 'echo "$1" > "$2"' sh "$DEBUG_OLD" "$DEBUG_P" || bad=1
 	fi
@@ -259,7 +266,7 @@ restore() {
 	fi
 	[ -z "$CLASS_OLD" ] || [ "$(reg $((ACL_ACT_EN + 4 * ENTRY)))" = "$CLASS_OLD" ] || left="$left class"
 	[ -z "$TMPL_OLD" ] || [ "$(reg $((ACL_TMPL + 8 * TMPL)))" = "$TMPL_OLD" ] || left="$left template"
-	[ -z "$DEV" ] || ! ipr link show "$NETDEV" > /dev/null 2>&1 || left="$left $NETDEV"
+	[ -z "$DEV" ] || [ ! -d "$SYS/class/net/$NETDEV" ] || left="$left $NETDEV"
 	if [ "$bad" = 0 ] && [ -z "$left" ]; then
 		mv "$STATE" "$STATE.done"
 		say "restored: nothing left"
@@ -303,8 +310,6 @@ grep -q '^state 5 ' "$PROC/odi_gpon/status" 2>/dev/null ||
 if pidof igmpd > /dev/null 2>&1; then
 	die "igmpd is running: its rules and counters write the same tables; run this with IGMP_SNOOPING unset"
 fi
-printf 'acl-probe show %s\n' 0 1 2 3 4 5 6 7 | dg > "$OUT/probes.out" 2>&1
-[ "$(grep -c ' empty$' "$OUT/probes.out")" = 8 ] || die "an ACL probe is in (diag acl-probe show): remove it first"
 printf 'mc-count show %s\n' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 | dg > "$OUT/mcc.out" 2>&1
 [ "$(grep -c ' empty$' "$OUT/mcc.out")" = 16 ] || die "a group counter is in (diag mc-count show): remove it first"
 [ -d "$SYS/class/net/$PARENT" ] || die "no $PARENT"

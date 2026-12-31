@@ -59,13 +59,8 @@ STUB
 printf '#!/bin/sh\necho "flash_eraseall $*" >&2\nexit 1\n' > "$B/flash_eraseall"
 chmod +x "$B/nv" "$B/flash_eraseall"
 
-cat > "$T/mtd" <<'EOF2'
-dev:    size   erasesize  name
-mtd4: 0014c000 00001000 "k0"
-mtd5: 00274000 00001000 "r0"
-mtd6: 0014c000 00001000 "k1"
-mtd7: 00274000 00001000 "r1"
-EOF2
+cp "$ROOT/test/fixtures/fwu-proc-mtd.txt" "$T/mtd"
+cp "$ROOT/test/fixtures/fwu-meminfo.txt" "$T/meminfo"
 echo "console=ttyS0,115200 root=31:5" > "$T/cmdline"
 
 # Two members of known size, and the md5.txt the upgrade path unpacks.
@@ -75,7 +70,7 @@ head -c 70000 /dev/zero | tr '\0' 'r' > "$T/img/rootfs"
   for m in uImage rootfs; do "$B/md5sum" < "$m" | sed "s/ .*/  $m/"; done > md5.txt )
 
 run() {   # run <tarball> [PATH]
-	( cd "$T/img" && env -i PATH="${2:-$B}" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
+	( cd "$T/img" && env -i PATH="${2:-$B}" PROC_MTD="$T/mtd" PROC_MEMINFO="$T/meminfo" PROC_CMDLINE="$T/cmdline" \
 	    "$SH" "$FWU" 1 "$1" 2>&1 )
 }
 t() {   # t <name> <regex> <output>

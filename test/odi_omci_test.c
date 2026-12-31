@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../kernel/extra/drivers/net/ethernet/odi/odi_omci_wire.h"
+#include "nl_defs.inc"	/* the NL_ constants of src/omci/nl.h, cut out by the .sh */
 
 static int failures;
 
@@ -28,12 +29,12 @@ static int failures;
  */
 static void build_reg_msg(uint8_t *buf, uint32_t tid, unsigned type, unsigned action, unsigned mtu)
 {
-	uint8_t *b = buf + ODI_OMCI_NLMSG_HDR;
+	uint8_t *b = buf + NLMSG_HDR;
 
-	memset(buf, 0, ODI_OMCI_NLMSG_HDR + ODI_OMCI_NL_REG_BODY);
-	odi_omci_put32(buf + 0, ODI_OMCI_NLMSG_HDR + ODI_OMCI_NL_REG_BODY);
+	memset(buf, 0, NLMSG_HDR + NL_REG_BODY);
+	odi_omci_put32(buf + 0, NLMSG_HDR + NL_REG_BODY);
 	odi_omci_put32(buf + 12, tid);
-	odi_omci_put16(b + 0, ODI_OMCI_OP_REG);
+	odi_omci_put16(b + 0, NL_OP_REG);
 	odi_omci_put16(b + 2, (uint16_t)type);
 	odi_omci_put32(b + 4, tid);
 	b[8] = (uint8_t)action;
@@ -44,20 +45,20 @@ static void build_reg_msg(uint8_t *buf, uint32_t tid, unsigned type, unsigned ac
 static void build_send_msg(uint8_t *buf, uint32_t tid, unsigned type,
 			    const uint8_t *payload, uint32_t len)
 {
-	uint8_t *b = buf + ODI_OMCI_NLMSG_HDR;
-	uint32_t total = ODI_OMCI_NLMSG_HDR + ODI_OMCI_NL_BODY + len;
+	uint8_t *b = buf + NLMSG_HDR;
+	uint32_t total = NLMSG_HDR + NL_BODY + len;
 	uint32_t i;
 
-	memset(buf, 0, ODI_OMCI_NLMSG_HDR + ODI_OMCI_NL_BODY);
+	memset(buf, 0, NLMSG_HDR + NL_BODY);
 	odi_omci_put32(buf + 0, total);
 	odi_omci_put32(buf + 12, tid);
-	odi_omci_put16(b + 0, ODI_OMCI_OP_SEND);
+	odi_omci_put16(b + 0, NL_OP_SEND);
 	odi_omci_put16(b + 2, (uint16_t)type);
 	odi_omci_put32(b + 4, 0);
 	odi_omci_put32(b + 8, 0);
 	odi_omci_put32(b + 12, len);
 	for (i = 0; i < len; i++)
-		b[ODI_OMCI_NL_BODY + i] = payload[i];
+		b[NL_BODY + i] = payload[i];
 }
 
 static void test_reg_roundtrip(void)
@@ -108,10 +109,10 @@ static void test_send_overlong_len_rejected(void)
 	struct odi_omci_msg msg;
 
 	build_send_msg(buf, 1, ODI_OMCI_REDIRECT_TYPE, frame, sizeof frame);
-	/* Claim a dataLen the buffer does not actually hold -- a message this
+	/* Claim one byte more than the buffer holds -- a message this
 	 * transport must refuse rather than read past its own boundary.
 	 */
-	odi_omci_put32(buf + ODI_OMCI_NLMSG_HDR + 12, 9000);
+	odi_omci_put32(buf + ODI_OMCI_NLMSG_HDR + 12, sizeof frame + 1U);
 
 	CHECK(odi_omci_parse(buf, sizeof buf, &msg) == -1,
 	      "a dataLen exceeding the buffer is rejected, not truncated silently");
@@ -164,34 +165,34 @@ static void test_build_rx_matches_main_c_receive_offset(void)
 	/* src/omci/respond/main.c's own receive loop reads the frame from
 	 * exactly this offset: rxbuf + NLMSG_HDR + NL_FRAME_OFF.
 	 */
-	CHECK(memcmp(buf + ODI_OMCI_NLMSG_HDR + ODI_OMCI_FRAME_OFF, frame, sizeof frame) == 0,
-	      "the frame lands at NLMSG_HDR + FRAME_OFF, where main.c's receive loop reads it");
+	CHECK(memcmp(buf + NLMSG_HDR + NL_FRAME_OFF, frame, sizeof frame) == 0,
+	      "the frame lands at NLMSG_HDR + NL_FRAME_OFF, where main.c's receive loop reads it");
 }
 
 /* ---- ODI_OMCI_OP_CMD: both ends of this op
  * are ours (no vendor precedent), so build_cmd_req_msg() below restates
  * src/omci/nl.h own nl_cmd_call() request encoding directly rather than
  * calling it -- nl.h needs sys.h (the freestanding syscall layer), which
- * has no host build, only the cross toolchain own -- but every byte offset
- * matches nl_cmd_call() by inspection (odi_omci_wire.h own file-header
- * comment has the shared layout both files are hand-kept identical to).
+ * has no host build, only the cross toolchain own -- with the header sizes
+ * and the op number of nl.h itself; the field offsets inside the headers
+ * match nl_cmd_call() by inspection.
  */
 static void build_cmd_req_msg(uint8_t *buf, uint32_t tid, uint32_t cmd,
 			       const uint8_t *arg, uint32_t len)
 {
-	uint8_t *b = buf + ODI_OMCI_NLMSG_HDR;
-	uint32_t total = ODI_OMCI_NLMSG_HDR + ODI_OMCI_CMD_REQ_HDR + len;
+	uint8_t *b = buf + NLMSG_HDR;
+	uint32_t total = NLMSG_HDR + NL_CMD_REQ_HDR + len;
 	uint32_t i;
 
-	memset(buf, 0, ODI_OMCI_NLMSG_HDR + ODI_OMCI_CMD_REQ_HDR);
+	memset(buf, 0, NLMSG_HDR + NL_CMD_REQ_HDR);
 	odi_omci_put32(buf + 0, total);
 	odi_omci_put32(buf + 12, tid);
-	odi_omci_put16(b + 0, (uint16_t)ODI_OMCI_OP_CMD);
+	odi_omci_put16(b + 0, (uint16_t)NL_OP_CMD);
 	odi_omci_put16(b + 2, 0);
 	odi_omci_put32(b + 4, cmd);
 	odi_omci_put32(b + 8, len);
 	for (i = 0; i < len; i++)
-		b[ODI_OMCI_CMD_REQ_HDR + i] = arg[i];
+		b[NL_CMD_REQ_HDR + i] = arg[i];
 }
 
 static void test_cmd_req_roundtrip(void)
@@ -219,8 +220,10 @@ static void test_cmd_req_overlong_len_rejected(void)
 	struct odi_omci_msg msg;
 
 	build_cmd_req_msg(buf, 1, 62, arg, sizeof arg);
-	/* Claim a len the buffer does not hold. */
-	odi_omci_put32(buf + ODI_OMCI_NLMSG_HDR + 8, 9000);
+	/* Claim one byte more than the buffer holds: less than the largest
+	 * argument, which is refused for its own sake.
+	 */
+	odi_omci_put32(buf + ODI_OMCI_NLMSG_HDR + 8, sizeof arg + 1U);
 
 	CHECK(odi_omci_parse(buf, sizeof buf, &msg) == -1,
 	      "a CMD request claiming more argument bytes than the buffer holds is rejected");
@@ -258,7 +261,7 @@ static void test_cmd_reply_roundtrip(void)
 	CHECK(odi_omci_get32(buf + ODI_OMCI_NLMSG_HDR + 4) == 25, "the reply echoes the cmd number");
 	CHECK(odi_omci_get32(buf + ODI_OMCI_NLMSG_HDR + 8) == 0, "a success status is 0");
 	CHECK(odi_omci_get32(buf + ODI_OMCI_NLMSG_HDR + 12) == sizeof arg, "the reply carries the argument length");
-	CHECK(memcmp(buf + ODI_OMCI_NLMSG_HDR + ODI_OMCI_CMD_REPLY_HDR, arg, sizeof arg) == 0,
+	CHECK(memcmp(buf + NLMSG_HDR + NL_CMD_REPLY_HDR, arg, sizeof arg) == 0,
 	      "the reply argument bytes are unmodified");
 }
 

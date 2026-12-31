@@ -16,6 +16,10 @@
 #     flash set KEY VALUE   set one key, echo KEY=VALUE
 #     flash default cs      merge /etc/config_default.xml into CS
 #
+# set takes more pairs too, flash set KEY VALUE KEY VALUE..., for keys that
+# belong together (identity-trial.sh): all of them are checked before anything
+# is written, and those in one file go in with one rename. Stock keys only.
+#
 # It also implements `get KEY`, which the vendor has and our own boot scripts
 # can use rather than each carrying its own sed.
 #
@@ -63,7 +67,7 @@ FLASH_LOCK=${FLASH_LOCK:-$TMPDIR_/flash-writer.lock}
 # on a stick, so 3 s leaves room for the write itself.
 LOCK_S=${LOCK_S:-3}
 REREG_HOLD=${REREG_HOLD:-/var/run/omcid-reregister.hold}
-ODI_KEYS="SYSLOG_SERVER NTP_SERVER ONU_HW_VERSION ONU_VENDOR_ID OMCI_UNKNOWN_ME_OK OMCI_FIXED_ME OMCI_PRIVATE_ME OMCI_VEIP OMCI_POTS_PORTS OMCI_POTS_SLOT_ID OMCI_VOIP_LINE_REPORT OLT_SW_DOWNLOAD OMCI_ACCEPT_REBOOT OMCI_UNI_LOCK VLAN_EAPOL_UNTAGGED OMCI_MCAST_VID OMCI_TCONT_ALLOC_UNSET OMCI_GEM_US_RATE ODI_LASER_UNVERIFIED HOST_AUTONEG HOST_SERDES IGMP_SNOOPING IGMP_PON_DROP GPON_DYING_GASP GPON_KEEP_DISABLE GPON_MCAST_DROP MLD_SNOOPING SFP_HOST_DDM HOST_PAUSE SVLAN_TPID_8100 LAN_ROUTES MGMT_VLAN MGMT_VLAN_ADDR ODI_DEVICE_NAME DNS_SERVERS"
+ODI_KEYS="SYSLOG_SERVER NTP_SERVER ONU_HW_VERSION ONU_VENDOR_ID OMCI_UNKNOWN_ME_OK OMCI_FIXED_ME OMCI_PRIVATE_ME OMCI_VEIP OMCI_POTS_PORTS OMCI_POTS_SLOT_ID OMCI_VOIP_LINE_REPORT OLT_SW_DOWNLOAD OMCI_ACCEPT_REBOOT OMCI_UNI_LOCK VLAN_EAPOL_UNTAGGED VLAN_MANU_OUTER_VID OMCI_MCAST_VID OMCI_TCONT_ALLOC_UNSET OMCI_GEM_US_RATE ODI_LASER_UNVERIFIED HOST_AUTONEG HOST_SERDES IGMP_SNOOPING IGMP_PON_DROP GPON_DYING_GASP GPON_KEEP_DISABLE GPON_MCAST_DROP MLD_SNOOPING SFP_HOST_DDM HOST_PAUSE SVLAN_TPID_8100 LAN_ROUTES MGMT_VLAN MGMT_VLAN_ADDR ODI_DEVICE_NAME DNS_SERVERS"
 
 # The keys omcid presents to the OLT. While omcid holds a changed identity back
 # after refusals (REREG_HOLD is there, see "Re-registrations are counted" in
@@ -77,14 +81,14 @@ IDENTITY_KEYS="GPON_SN GPON_PLOAM_PASSWD LOID LOID_PASSWD LOID_OLD LOID_PASSWD_O
 # TMP, then renamed; TMP is removed either way. Returns non-zero, with
 # TARGET untouched, if any step fails.
 install_over() {
-	_new="$2.new.$$"
-	if cp "$1" "$_new" && cmp -s "$1" "$_new" && mv "$_new" "$2"; then
+	if copy_beside "$1" "$2" && mv "$2.new.$$" "$2"; then
 		rm -f "$1"
 		return 0
 	fi
-	rm -f "$1" "$_new"
+	rm -f "$1" "$2.new.$$"
 	return 1
 }
+copy_beside() { cp "$1" "$2.new.$$" && cmp -s "$1" "$2.new.$$"; }
 
 # take_lock: one writer at a time over the whole store, so two sets at once
 # cannot each read the old file and the second rename drop the first change.
@@ -103,14 +107,21 @@ take_lock() {
 		sleep 1
 		_i=$((_i + 1))
 	done
+	# What a killed writer, or a power cut, left behind: copies of the
+	# store, on a config partition of 240 KB or in RAM. No writer is using
+	# them while this shell holds the lock.
+	rm -f "$CS".new.* "$HS".new.* "$ODI_CONF".new.* "$ODI_CONF".tmp.* "$TMPDIR_"/flash.[0-9]*
 }
 
-# sed_set KEY ESCAPED_VALUE FILE: FILE with the value of KEY replaced. It is
+# set_expr KEY ESCAPED_VALUE: the sed command that replaces the value of KEY.
+set_expr() { printf '%s' "s/\(Name=\"$1\" Value=\"\)[^\"]*\"/\1$2\"/"; }
+
+# sed_set EXPRS FILE: FILE with those set_expr commands, one a line, run. It is
 # run twice for every rewrite, once into the new file and once into a pipe
 # that cmp compares with it, because a write error in the first run does not
 # always show in the exit status (BusyBox 1.36 sed and grep under /dev/full).
 sed_set() {
-	sed "s/\(Name=\"$1\" Value=\"\)[^\"]*\"/\1$2\"/" "$3"
+	sed "$1" "$2"
 }
 
 # add_default KEY VALUE FILE: FILE with KEY added right after the MIB_TABLE
@@ -129,7 +140,7 @@ add_default() {
 usage() {
 	echo "usage: flash all {cs|hs}" >&2
 	echo "       flash get KEY" >&2
-	echo "       flash set KEY VALUE" >&2
+	echo "       flash set KEY VALUE [KEY VALUE...]" >&2
 	echo "       flash default cs" >&2
 	exit 1
 }
@@ -148,6 +159,14 @@ is_odi_key() {
 # The key is a validated name from ODI_KEYS, so it is safe inside the pattern.
 odi_value_of() {
 	sed -n "s/^$1=\(.*\)\$/\1/p" "$ODI_CONF" 2>/dev/null | head -n 1
+}
+
+# odi_readable: fails, and says so, when odi.conf is there and cannot be read.
+# No odi.conf is no key set, and no failure.
+odi_readable() {
+	[ ! -e "$ODI_CONF" ] || cat "$ODI_CONF" > /dev/null 2>&1 && return 0
+	echo "flash: cannot read $ODI_CONF" >&2
+	return 1
 }
 
 # The odi keys that hold a value, as XML lines in the shape of the stock ones,
@@ -220,6 +239,9 @@ all)
 		"</"*) sed '$d' "$f"; odi_xml; printf '%s\n' "$last" ;;
 		*)     cat "$f"; odi_xml ;;
 		esac
+		# The stock keys are printed all the same, so the config page
+		# opens; the status tells a backup that keys are missing.
+		odi_readable || exit 1
 	else
 		cat "$f"
 	fi
@@ -228,6 +250,10 @@ all)
 get)
 	[ $# -eq 2 ] || usage
 	if is_odi_key "$2"; then
+		# A file that cannot be read is not an unset key: no KEY= line
+		# then, so dns.sh keeps the resolver file it has. Nor is it
+		# "GET fail.", which confd takes as an image without the key.
+		odi_readable || exit 1
 		printf '%s=%s\n' "$2" "$(odi_value_of "$2")"
 		exit 0
 	fi
@@ -242,30 +268,52 @@ get)
 	;;
 
 set)
-	[ $# -eq 3 ] || usage
-	key=$2
-	val=$3
-	# A key is a name, not a pattern: anything else would be interpreted by
-	# the sed below and could rewrite lines it was never meant to touch.
-	case "$key" in
-	*[!A-Za-z0-9_]*|"") echo "flash: refusing key \"$key\"" >&2; exit 1 ;;
-	esac
-	# The value lands inside an XML attribute delimited by double quotes.
-	# Rejecting the three characters that would break out is honest; quietly
-	# escaping them would store something the operator did not type.
-	case "$val" in
-	*[\"\<\&]*) echo "flash: value may not contain a quote, < or &" >&2; exit 1 ;;
-	*"
+	shift
+	[ $# -ge 2 ] && [ $(($# % 2)) -eq 0 ] || usage
+	pairs=$(($# / 2)) keys='' cs_set='' hs_set=''
+	while [ $# -gt 0 ]; do
+		key=$1
+		val=$2
+		shift 2
+		# A key is a name, not a pattern: anything else would be interpreted by
+		# the sed below and could rewrite lines it was never meant to touch.
+		case "$key" in
+		*[!A-Za-z0-9_]*|"") echo "flash: refusing key \"$key\"" >&2; exit 1 ;;
+		esac
+		# The value lands inside an XML attribute delimited by double quotes.
+		# Rejecting the three characters that would break out is honest; quietly
+		# escaping them would store something the operator did not type.
+		case "$val" in
+		*[\"\<\&]*) echo "flash: value may not contain a quote, < or &" >&2; exit 1 ;;
+		*"
 "*) echo "flash: value may not contain a newline" >&2; exit 1 ;;
-	esac
-	# It ALSO lands in a sed REPLACEMENT delimited by /, where \ and / are
-	# special: a value carrying / ends the replacement and everything after
-	# it is read as further sed commands, so one set on one key could rewrite
-	# a different key and still exit 0. Escaping here is the opposite trade
-	# to the rejection above -- it is what makes the byte stored in the file
-	# the byte the operator typed.
-	esc=$(printf '%s' "$val" | sed 's/[\\/]/\\&/g')
-	held "$key" "$val" && exit 1
+		esac
+		# It ALSO lands in a sed REPLACEMENT delimited by /, where \ and / are
+		# special: a value carrying / ends the replacement and everything after
+		# it is read as further sed commands, so one set on one key could rewrite
+		# a different key and still exit 0. Escaping here is the opposite trade
+		# to the rejection above -- it is what makes the byte stored in the file
+		# the byte the operator typed.
+		esc=$(printf '%s' "$val" | sed 's/[\\/]/\\&/g')
+		held "$key" "$val" && exit 1
+
+		if is_odi_key "$key"; then
+			[ "$pairs" = 1 ] && break
+			echo "flash: $key is kept in odi.conf: set it in a call of its own; nothing was stored" >&2
+			exit 1
+		fi
+		if has_key "$key" "$CS"; then
+			cs_set="$cs_set$(set_expr "$key" "$esc")
+"
+		elif has_key "$key" "$HS"; then
+			hs_set="$hs_set$(set_expr "$key" "$esc")
+"
+		else
+			echo "flash: no such key: $key" >&2
+			exit 1
+		fi
+		keys="$keys $key"
+	done
 
 	if is_odi_key "$key"; then
 		dir=$(dirname "$ODI_CONF")
@@ -306,39 +354,45 @@ set)
 		exit 0
 	fi
 
-	target=""
-	for f in "$CS" "$HS"; do
-		has_key "$key" "$f" && { target=$f; break; }
-	done
-	if [ -z "$target" ]; then
-		echo "flash: no such key: $key" >&2
-		exit 1
-	fi
-
 	take_lock
 	tmp="$TMPDIR_/flash.$$"
-	if ! sed_set "$key" "$esc" "$target" > "$tmp" 2>/dev/null; then
-		echo "flash: could not rewrite $target" >&2
+	# drop MESSAGE: no copy stays behind. Up to the first rename the store
+	# is as it was.
+	drop() {
+		echo "flash: $1" >&2
+		rm -f "$tmp" "$CS.new.$$" "$HS.new.$$"
+		exit 1
+	}
+	# Every new file is built, copied beside its target and checked before
+	# the first rename: what can fail for lack of room fails here.
+	for target in "$CS" "$HS"; do
+		if [ "$target" = "$CS" ]; then exprs=$cs_set; else exprs=$hs_set; fi
+		[ -n "$exprs" ] || continue
+		sed_set "$exprs" "$target" > "$tmp" 2>/dev/null ||
+			drop "could not rewrite $target"
+		# Never install an empty or truncated file over a good one -- a
+		# full jffs2 partition is the realistic way this goes wrong. The
+		# check is the same as for odi.conf: the file must equal what the
+		# rewrite gives again, which a short file does not.
+		[ -s "$tmp" ] && sed_set "$exprs" "$target" | cmp -s - "$tmp" ||
+			drop "rewrite produced an empty or short file, $target left alone"
+		copy_beside "$tmp" "$target" || drop "could not install the new $target"
 		rm -f "$tmp"
-		exit 1
+	done
+	if [ -n "$cs_set" ]; then
+		mv "$CS.new.$$" "$CS" || drop "could not install the new $CS"
 	fi
-	# Never install an empty or truncated file over a good one -- a full
-	# jffs2 partition is the realistic way this goes wrong. The check is
-	# the same as for odi.conf: the file must equal what the rewrite gives
-	# again, which a short file does not.
-	if [ ! -s "$tmp" ] || ! sed_set "$key" "$esc" "$target" | cmp -s - "$tmp"; then
-		echo "flash: rewrite produced an empty or short file, $target left alone" >&2
-		rm -f "$tmp"
-		exit 1
-	fi
-	if ! install_over "$tmp" "$target"; then
-		echo "flash: could not install the new $target" >&2
-		exit 1
+	if [ -n "$hs_set" ] && ! mv "$HS.new.$$" "$HS"; then
+		[ -z "$cs_set" ] || drop "could not install the new $HS, but $CS has its new values: only a part of$keys is stored"
+		drop "could not install the new $HS"
 	fi
 	# confd reads this line back and parses up to the = sign. printf, not
 	# echo: POSIX echo expands backslash escapes, so a value holding \b
 	# came back to confd with the b gone while the file held it correctly.
-	printf '%s=%s\n' "$key" "$(value_of "$key" "$target")"
+	for key in $keys; do
+		if has_key "$key" "$CS"; then target=$CS; else target=$HS; fi
+		printf '%s=%s\n' "$key" "$(value_of "$key" "$target")"
+	done
 	;;
 
 default)
@@ -378,8 +432,8 @@ default)
 			failed=1
 		elif has_key "$key" "$tmp"; then
 			esc=$(printf '%s' "$val" | sed 's/[\\/]/\\&/g')
-			if sed_set "$key" "$esc" "$tmp" > "$tmp.n" &&
-			   [ -s "$tmp.n" ] && sed_set "$key" "$esc" "$tmp" | cmp -s - "$tmp.n" &&
+			if sed_set "$(set_expr "$key" "$esc")" "$tmp" > "$tmp.n" &&
+			   [ -s "$tmp.n" ] && sed_set "$(set_expr "$key" "$esc")" "$tmp" | cmp -s - "$tmp.n" &&
 			   mv "$tmp.n" "$tmp"; then
 				printf '%s=%s\n' "$key" "$val"
 			else

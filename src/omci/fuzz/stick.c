@@ -138,8 +138,34 @@ static void snap_patch(const uint8_t *d, uint32_t len)
 	f[n - 1] = (uint8_t)at;
 }
 
+/* Whether the config the run had allows the Reboot: the first line of the key
+ * in odi.conf, as cfg_odi_get() reads it. A file record may have replaced the
+ * file, so the stick bytes do not say. */
+static int reboot_allowed(void)
+{
+	static const char key[] = "OMCI_ACCEPT_REBOOT=";
+	const size_t klen = sizeof key - 1;
+	size_t n = 0;
+	const char *p = (const char *)fk_file_data("/var/config/odi.conf", &n);
+
+	while (p && n) {
+		const char *nl = memchr(p, '\n', n);
+		size_t len = nl ? (size_t)(nl - p) : n;
+
+		if (len >= klen && !memcmp(p, key, klen)) {
+			if (len > klen && p[len - 1] == '\r')
+				len--;
+			return len == klen + 1 && p[klen] == '1';
+		}
+		len += nl != 0;
+		p += len;
+		n -= len;
+	}
+	return 0;
+}
+
 /* What a run must not have done, sanitizer or not. */
-static void stick_check(const struct stick *s, const struct fk_stats *st)
+static void stick_check(const struct fk_stats *st)
 {
 	/* omcid opens a file, reads or writes it and closes it, every time;
 	 * one still open when the daemon stops was lost on some path, and a
@@ -152,11 +178,11 @@ static void stick_check(const struct stick *s, const struct fk_stats *st)
 	/* The one signal omcid ever sends is the Reboot the owner allowed:
 	 * SIGTERM to init. The model never sends it; this checks that omcid
 	 * asked for no other. */
-	if (st->kills && (s->accept_reboot != 2 || st->kill_pid != 1 ||
+	if (st->kills && (!reboot_allowed() || st->kill_pid != 1 ||
 			  st->kill_sig != 15)) {
 		fprintf(stderr, "stick: kill(%ld, %d) with OMCI_ACCEPT_REBOOT %s\n",
 			st->kill_pid, st->kill_sig,
-			s->accept_reboot == 2 ? "1" : "not 1");
+			reboot_allowed() ? "1" : "not 1");
 		abort();
 	}
 }
@@ -223,7 +249,7 @@ void stick_run(const struct stick *s, const struct stick_file *files,
 				st->respawn ? "killed, exit" : "exit",
 				st->exit_status, st->frames_sent, st->drv_calls,
 				st->replies, st->skipped, nev);
-		stick_check(s, st);
+		stick_check(st);
 		if (!st->respawn)
 			break;
 		/* What init and svc-omcid.sh do next: a new process, started

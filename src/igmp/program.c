@@ -222,7 +222,7 @@ int igmp_hw_count_set(uint32_t slot, uint32_t group)
 	rc = igmp_sw_count(&c);
 	if (rc)
 		out_fmt("  count ioctl: %d (%s)\n", rc,
-			rc == -16 ? "busy: another process holds the counters, or an ACL probe is in" :
+			rc == -16 ? "busy: another process holds the counters" :
 			sw_err(rc));
 	else
 		out_fmt("  counting %02x:%02x:%02x:%02x:%02x:%02x in slot %d (entry %d)\n",

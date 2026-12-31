@@ -252,7 +252,8 @@ int main(void)
 		ok(a.add[1].vid == 400 && a.add[1].pri == 5, "add[1] is the inner");
 		evtocd_describe(&t, 0x8100, 0x8100, line, sizeof line);
 		out_fmt("      %s\n", line);
-		ok(str_eq(line, "double-tagged frames: remove 1 tag, add VLAN 300 "
+		ok(str_eq(line, "double-tagged frames with outer VLAN 100 pri 0, inner VLAN 200 pri 0: "
+				"remove 1 tag, add VLAN 300 "
 				"pri 3 tpid 0x8100 outside VLAN 400 pri 5 tpid 0x8100"),
 		   "and reads outer-outside-inner");
 
@@ -319,6 +320,137 @@ int main(void)
 		}
 	}
 
+	/* The line names what the row MATCHES, not only what it does (issue
+	 * #669: a table of 16 rows that each match VID 7 at another priority
+	 * read as 16 identical lines). Raw rows are from that bundle. */
+	{
+		static const char *const raw[3] = {
+			"f80000007003d000402f000000000622",
+			"7003d00088000000402f000000000623",
+			"f8000000f0005000c00f0000000f0002",
+		};
+		char lines[16][160];
+		uint8_t e[EVTOCD_ENTRY_LEN];
+		struct evtocd_entry t;
+		int distinct = 1;
+
+		for (int r = 0; r < 3; r++) {
+			for (int i = 0; i < 16; i++) {
+				int hi = raw[r][2 * i], lo = raw[r][2 * i + 1];
+
+				hi = hi <= '9' ? hi - '0' : hi - 'a' + 10;
+				lo = lo <= '9' ? lo - '0' : lo - 'a' + 10;
+				e[i] = (uint8_t)(hi << 4 | lo);
+			}
+			evtocd_decode(e, &t);
+			evtocd_describe(&t, 0x8100, 0x8100, lines[r], sizeof lines[r]);
+			out_fmt("      %s\n", lines[r]);
+		}
+		ok(str_eq(lines[0], "single-tagged frames with VLAN 7 pri 7: remove 1 tag, "
+				    "add VLAN 196 pri 0 tpid 0x8100"),
+		   "#669: the single-tag row names VLAN 7 and priority 7");
+		ok(str_eq(lines[1], "double-tagged frames with outer VLAN 7 pri 7: remove 1 tag, "
+				    "add VLAN 196 pri 0 tpid 0x8100"),
+		   "#669: the double-tag row names its outer filter, the inner is any");
+		ok(str_eq(lines[2], "untagged frames: DISCARD"),
+		   "#669: the untagged discard row has nothing to match on");
+
+		/* 8 rows of each shape, one priority each: all 16 lines differ. */
+		for (int k = 0; k < 16; k++) {
+			if (k < 8)
+				build(e, 15, 4096, 0,  (uint8_t)k, 7, 4, 0,
+				      1, 15, 4096, 0,  0, 196, 4);
+			else
+				build(e, (uint8_t)(k - 8), 7, 4,  8, 4096, 0, 0,
+				      1, 15, 4096, 0,  0, 196, 4);
+			evtocd_decode(e, &t);
+			evtocd_describe(&t, 0x8100, 0x8100, lines[k], sizeof lines[k]);
+		}
+		for (int a = 0; a < 16; a++)
+			for (int b = a + 1; b < 16; b++)
+				if (str_eq(lines[a], lines[b]))
+					distinct = 0;
+		ok(distinct, "#669: 16 rows of one VID at different priorities read as 16 different lines");
+		ok(str_eq(lines[3], "single-tagged frames with VLAN 7 pri 3: remove 1 tag, "
+				    "add VLAN 196 pri 0 tpid 0x8100"),
+		   "a single-tag row at priority 3");
+		ok(str_eq(lines[12], "double-tagged frames with outer VLAN 7 pri 4: remove 1 tag, "
+				     "add VLAN 196 pri 0 tpid 0x8100"),
+		   "a double-tag row at outer priority 4");
+
+		/* Only the priority, only the VID, both tags, an EtherType. */
+		build(e, 15, 4096, 0,  5, 4096, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "single-tagged frames with pri 5: "), "priority alone");
+		build(e, 0, 100, 4,  8, 200, 4, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "double-tagged frames with outer VLAN 100 pri 0, inner VLAN 200: "),
+		   "both tags of a double-tag row");
+		build(e, 15, 4096, 0,  15, 4096, 0, EVTOCD_F_ET_PPPOE,
+		      0, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(str_eq(lines[0], "untagged frames with EtherType PPPoE: add VLAN 9 pri 0 tpid 0x8100"),
+		   "an EtherType filter is named");
+		build(e, 15, 4096, 0,  8, 4096, 0, 0,  0, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(str_eq(lines[0], "single-tagged frames: pass through unchanged"),
+		   "a single-tag row that filters nothing names nothing");
+
+		/* The longest line a row can make: a double-tag row with both
+		 * filters and an EtherType, two added tags that copy and whose
+		 * TPID is unresolved. It must fit EVTOCD_DESCRIBE_MAX whole
+		 * (the show buffer), not be cut short. */
+		build(e, 0, 4094, 4,  7, 4094, 0, EVTOCD_F_ET_EAPOL_888E,
+		      2, 9, EVTOCD_T_VID_COPY_OUTER, EVTOCD_T_TPID_COPY_INNER,
+		      8, EVTOCD_T_VID_COPY_INNER, EVTOCD_T_TPID_COPY_INNER);
+		evtocd_decode(e, &t);
+		{
+			char big[EVTOCD_DESCRIBE_MAX];
+			int n = evtocd_describe(&t, 0x8100, 0x8100, big, sizeof big);
+
+			out_fmt("      %s\n", big);
+			ok(n > 255 && n < EVTOCD_DESCRIBE_MAX - 1 &&
+			   contains(big, "outside VLAN copied from the inner tag pri copied from the inner tag tpid"),
+			   "the longest line is longer than 255 and is not truncated in the show buffer");
+		}
+
+		/* Values the decoder refuses are shown, not dropped. */
+		build(e, 15, 4096, 0,  3, 4095, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "single-tagged frames with VLAN 4095 (undefined) pri 3: "),
+		   "a VID of 4095 is named and marked undefined");
+		build(e, 15, 4096, 0,  11, 4097, 0, 0,  1, 15, 4096, 0,  0, 9, 4);
+		evtocd_decode(e, &t);
+		evtocd_describe(&t, 0x8100, 0x8100, lines[0], sizeof lines[0]);
+		ok(contains(lines[0], "with VLAN 4097 (undefined) pri 11 (undefined): "),
+		   "so are a VID of 4097 and a priority of 11");
+
+		/* Every truncation length stays inside the buffer, terminated. */
+		build(e, 0, 100, 4,  1, 200, 4, EVTOCD_F_ET_IPV6_86DD,
+		      1, 3, 300, 4,  5, 400, 4);
+		evtocd_decode(e, &t);
+		{
+			int bounded = 1;
+
+			for (int m = 1; m < 130; m++) {
+				char tb[130];
+				int n;
+
+				for (int i = 0; i < 130; i++)
+					tb[i] = 'x';
+				n = evtocd_describe(&t, 0x8100, 0x8100, tb, m);
+				if (n >= m || tb[n] != 0 || tb[m] != 'x')
+					bounded = 0;
+			}
+			ok(bounded, "every buffer size from 1 up holds a terminated line and no more");
+		}
+	}
+
 	/* The one shape the datapath applies (evtocd_olt_tag). The tables are
 	 * what the OLTs provision: the OLT of issue #29, and ISP1's. */
 	{
@@ -359,6 +491,77 @@ int main(void)
 		build(tbl, 15, 4096, 0,  15, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
 		ok(evtocd_olt_tag(tbl, 3, 0x8100, &vid, &pri, 0) != 0, "untagged frames discarded is not applied");
 		ok(evtocd_olt_tag(tbl, 0, 0x8100, &vid, &pri, 0) != 0, "an empty table is not applied");
+	}
+
+	/* Issue #652: an OLT that discards every single-tagged frame with a row
+	 * of its own (outer not examined, inner priority 8, VID 4096, remove
+	 * tags 3) beside the untagged add of VLAN 1300, TPID copied from the
+	 * inner filter (code 0), which an untagged frame has none of. The rows
+	 * as the OLT provisioned them:
+	 *   f800000088000000c00f8000000f8000
+	 *   f8000000f8000000000f8000000028a0 */
+	{
+		uint8_t tbl[3 * EVTOCD_ENTRY_LEN];
+		int vid = 0, pri = 0, tp = -1;
+		const char *why;
+
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		build(tbl + 16, 15, 4096, 0,  15, 4096, 0, 0,  0, 15, 4096, 0,  0, 1300, 0);
+		{
+			static const uint8_t sent[2 * EVTOCD_ENTRY_LEN] = {
+				0xf8, 0x00, 0x00, 0x00, 0x88, 0x00, 0x00, 0x00,
+				0xc0, 0x0f, 0x80, 0x00, 0x00, 0x0f, 0x80, 0x00,
+				0xf8, 0x00, 0x00, 0x00, 0xf8, 0x00, 0x00, 0x00,
+				0x00, 0x0f, 0x80, 0x00, 0x00, 0x00, 0x28, 0xa0 };
+			int same = 1;
+
+			for (int b = 0; b < 2 * EVTOCD_ENTRY_LEN; b++)
+				same &= tbl[b] == sent[b];
+			ok(same, "the rows are the bytes the OLT sent (f800000088000000c00f8000000f8000, f8000000f8000000000f8000000028a0)");
+		}
+		evtocd_decode(tbl, &t);
+		ok(evtocd_discards_tagged(&t), "#652: row 0 discards every single-tagged frame");
+		ok(evtocd_default_rule_tags(&t) < 0, "and is not a default rule");
+		evtocd_decode(tbl + 16, &t);
+		ok(!evtocd_discards_tagged(&t), "row 1, the untagged add, is not a discard");
+		why = evtocd_olt_tag(tbl, 2, 0x8100, &vid, &pri, &tp);
+		ok(!why && vid == 1300 && pri == 0 && tp == 0,
+		   "#652: untagged frames get VLAN 1300 pri 0, tagged frames do not pass");
+
+		/* The same two rows without the discard: tagged frames pass. */
+		tp = -1;
+		why = evtocd_olt_tag(tbl + 16, 1, 0x8100, &vid, &pri, &tp);
+		ok(!why && tp == 1, "without the row, tagged frames pass");
+
+		/* What is not every single-tagged frame is not this row. */
+		build(tbl, 15, 4096, 0,  8, 100, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "a discard of VID 100 is not");
+		build(tbl, 15, 4096, 0,  3, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor a discard of priority 3");
+		build(tbl, 15, 4096, 0,  8, 4096, EVTOCD_F_TPID_8100, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor one that names a TPID");
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 1,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor one that names an EtherType");
+		build(tbl, 8, 4096, 0,  8, 4096, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor a discard of double-tagged frames");
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 0,  0, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(tbl, &t);
+		ok(!evtocd_discards_tagged(&t), "nor a row of that filter that does not discard");
+		/* A pass of every single-tagged frame beside the untagged add is a
+		 * rule for tagged frames, as before. */
+		build(tbl, 15, 4096, 0,  8, 4096, 0, 0,  0, 15, 4096, 0,  15, 4096, 0);
+		build(tbl + 16, 15, 4096, 0,  15, 4096, 0, 0,  0, 15, 4096, 0,  0, 1300, 0);
+		ok(evtocd_olt_tag(tbl, 2, 0x8100, &vid, &pri, 0) != 0,
+		   "a transparent row for every tagged frame is still not applied");
+		/* A discard of VID 100 beside it is not the all-tagged one. */
+		build(tbl, 15, 4096, 0,  8, 100, 0, 0,  3, 15, 4096, 0,  15, 4096, 0);
+		ok(evtocd_olt_tag(tbl, 2, 0x8100, &vid, &pri, 0) != 0,
+		   "a discard of one VID beside the untagged add is still not applied");
 	}
 
 	/* Whether single-tagged frames pass beside the added tag: the #29 table
@@ -654,6 +857,33 @@ int main(void)
 		ok(vr.filter.ethertype == (OMCI_ETHTYPE_LITERAL | 0x8864), "the descriptor carries one literal value");
 		evtocd_oper_rest(&vr);
 		ok(vr.filter.ethertype == OMCI_ETHTYPE_REST, "or says it is for the rest of the untagged frames");
+	}
+
+	/* --------------------- the discard of every untagged frame (#669) --- */
+	{
+		/* As the OLT sent it: the VID and TPID of the tag that is not
+		 * there are not zero. */
+		static const uint8_t row[EVTOCD_ENTRY_LEN] = {
+			0xf8, 0, 0, 0, 0xf0, 0, 0x50, 0, 0xc0, 0x0f, 0, 0, 0, 0x0f, 0, 2 };
+
+		evtocd_decode(row, &t);
+		ok(evtocd_discards_untagged(&t) && !evtocd_discards_tagged(&t),
+		   "#669: the row discards every untagged frame");
+		build(e, 15, 4096, 0,  15, 4096, 0, 0,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(evtocd_discards_untagged(&t), "and so does one with no VID in the filter");
+		build(e, 15, 4096, 0,  15, 4096, 0, 2,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "one that names PPPoE does not");
+		build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  0, 100, 4);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "nor a row that adds a tag");
+		build(e, 15, 4096, 0,  14, 4096, 0, 0,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "nor the single-tag default discard");
+		build(e, 15, 4096, 0,  8, 4096, 0, 0,   3, 15, 4096, 0,  15, 4096, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_discards_untagged(&t), "nor the discard of every tagged frame");
 	}
 
 	/* ----------------------------------------- an entry that discards --- */

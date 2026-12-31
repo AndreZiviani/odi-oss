@@ -62,7 +62,7 @@ struct odi_gpon_drop_ev {
 };
 
 struct odi_gpon_drop_rec {
-	uint32_t at_ms;		/* the drop: the exit from O5 */
+	uint64_t at_ms;		/* the drop: the exit from O5 */
 	uint32_t until_ms;	/* collecting until then */
 	uint32_t seq;		/* drops since boot, this one included */
 	uint32_t more;		/* further exits from O5 while it collected */
@@ -93,16 +93,18 @@ void odi_gpon_drop_note(struct odi_gpon_drop *d, uint32_t now_ms,
 			const struct odi_gpon_drop_ev *e);
 
 /* An ONU state change, noted as an event; from O5 to anything else also
- * freezes a record. cause and side are static strings.
+ * freezes a record. cause and side are static strings. now_ms is the event
+ * clock in 64 bits, here and in odi_gpon_drop_show(): the first record of the
+ * boot is kept for good, and its age must not wrap after 49.7 days.
  */
-void odi_gpon_drop_state(struct odi_gpon_drop *d, uint32_t now_ms, unsigned int from,
+void odi_gpon_drop_state(struct odi_gpon_drop *d, uint64_t now_ms, unsigned int from,
 			 unsigned int to, const char *cause, const char *side);
 
 /* The lines of /proc/odi_gpon/drops, each passed to put() whole, newline
  * included; state_name() names an ONU state. docs/TOOLS.md has the format.
  */
 typedef void (*odi_gpon_drop_put_fn)(void *ctx, const char *line);
-void odi_gpon_drop_show(const struct odi_gpon_drop *d, uint32_t now_ms,
+void odi_gpon_drop_show(const struct odi_gpon_drop *d, uint64_t now_ms,
 			const char *(*state_name)(unsigned int state),
 			odi_gpon_drop_put_fn put, void *ctx);
 

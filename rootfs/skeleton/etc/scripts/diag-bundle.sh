@@ -18,25 +18,30 @@
 # (/proc/odi_ramlog_prev), /var/log/*, dmesg, the syslog ring (logread:
 # the event= lines omcid sends only to syslog), /etc/odi-build, /etc/version,
 # the readable /proc/odi_wdt files, the host-link state (host-link.txt),
-# uptime, /proc/meminfo, /proc/mounts, /proc/cmdline, ps, each process's resident
+# uptime, /proc/meminfo, /proc/mounts, /proc/cmdline, the board facts
+# (/proc/mtd, /proc/cpuinfo, the pin words in board-regs.txt and, in
+# board-files.txt, which stock calibration files the config store has, by name
+# only), ps, each process's resident
 # memory (rss.txt), df, the U-Boot slot variables from both environment copies
 # (nv getenv and nv fallback), a scrape of the exporter, the config store
 # (lastgood.xml, lastgood_hs.xml, odi.conf) with every secret value
 # replaced by REDACTED, and under pon/ the GPON and OMCI state: diag (ONU
 # state, alarms, GEM flows, port counters, the PON queue registers that
-# cmd 23 and 25 write), /proc/odi_gpon/ (status, counters, flows, ploam,
-# cam, ponq), /proc/odi_omci, and omcli (state, provision, flows, tcont,
+# cmd 23 and 25 write with the buffer peak and the rate limits behind them,
+# DSF_LOS_SETUP, the COUNTER_REGS), /proc/odi_gpon/ (status, counters, flows, ploam,
+# cam, ponq, classifier), /proc/odi_omci, and omcli (state, provision, flows, tcont,
 # check (the MIB against the chip), conn, vlan (the VLAN handling and any
-# FwdOp override; numbers only), voip (masked), and the MIB
+# FwdOp override; numbers only), services (the installed VLAN rules and the
+# count of refused VLAN tables), voip (masked), and the MIB
 # classes in OMCI_CLASSES), and the last OMCI frames as pon/omci.pcap
 # (omcli frames, masked), and under module/ the optics module on /dev/i2c-0: A0h whole (a0.txt), A2h
 # with the page select as found (a2.txt), and in chip.txt the page select,
 # the laser driver identity (A2h page 2 byte 0xa0, 0x6a for a GN25L95;
 # bytes 0x80 and 0xdc, the UX3320 variant markers) and the UX3320
 # INIT_STATE (page 3 byte 0xf0), with the upper half of every page in
-# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page is the
-# one write the bundle makes anywhere; the page found is put back and read
-# back, and chip.txt records both. MANIFEST.txt lists each step, its exit
+# I2C_PAGES that could be selected (a2-p<N>.txt). Selecting a page and
+# asking for the FUSE_WORDS are the only writes the bundle makes; the page
+# found is put back and read back, and chip.txt records both. MANIFEST.txt lists each step, its exit
 # status and its size. README.md, at the top, says what the bundle is, what
 # was hidden and which file answers which question; SUMMARY.txt is one
 # screen of facts that diag-summary.sh takes from the files above.
@@ -50,10 +55,18 @@
 # shorter than SHORT_LEN is scrubbed only where it stands as a whole token,
 # so a USER_PASSWORD of "user" does not turn userland_ok into REDACTEDland_ok.
 # confd.auth, the dropbear keys and /etc/passwd are never collected at all.
+# SSH key fingerprints, which dropbear logs at every key login and which
+# name a key its owner may use elsewhere, read SHA256:MASKED (md5 MASKED and
+# sha1!! MASKED for the forms of older releases), in every file, unless
+# --full.
 #
-# What is masked: the serial number, the MACs, the LOID and the module
-# serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the interface MACs, A0h
-# bytes 68-83, which are also blanked in module/a0.txt). Many OLTs authenticate by
+# What is masked: the serial number, the board serial, the MACs, the LOID and
+# the module serial (IDENT_KEYS, the serial in /proc/odi_gpon/status, the
+# interface MACs, A0h bytes 68-83, which are also blanked in module/a0.txt,
+# with the module date code, bytes 84-91, and byte 95, the check byte over
+# bytes 64-94, which would give away part of what was blanked;
+# any of these values found elsewhere in a module dump is blanked there too).
+# Many OLTs authenticate by
 # serial number alone, so a bundle posted in a public issue would otherwise
 # hand out what it takes to clone the line. Each is replaced, in every file
 # and in every spelling (text, hex, MAC with and without separators), by
@@ -132,7 +145,13 @@ SECRET_KEYS="GPON_PLOAM_PASSWD LOID_PASSWD LOID_PASSWD_OLD USER_PASSWORD
 SUSER_PASSWORD E8BDUSER_PASSWORD SUPER_PASSWORD MAC_KEY HW_FON_KEYWORD
 OMCI_FIXED_ME"
 SECRET_WORDS="PASS PWD PSK SECRET TOKEN KEY COMMUNITY CRED"
-IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD"
+# HW_SERIAL_NO is the board serial of the stock hardware store (default
+# 000000000002, "serialNumber" of the hardware settings): on a stick that
+# keeps the factory value it is a serial of its own, made of the first bytes
+# of the ELAN MAC or a date and a counter, so it names the unit as the MAC
+# does. A value that is only zeros and at most one other digit, the factory
+# default, is not an identity and is left as it is.
+IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD HW_SERIAL_NO"
 # More keys that hold a MAC of the stick, which the config store writes
 # without a fixed spelling: MacAddr (the WAN entry, the base MAC plus one,
 # twelve hex digits run together), macAddr (each EPON_LLID_TBL entry, the
@@ -142,6 +161,12 @@ IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD"
 # any other value is left alone. MAC_DERIVED MACs after the ELAN one are
 # masked too: the stock store derives the LLID and WAN MACs from it by
 # counting up, and writes eight LLID entries.
+# A value in one of those keys, or in ELAN_MAC_ADDR, can also be longer than
+# one MAC (#530: the stock store writes 16 bytes for an LLID macAddr, two
+# MACs and the start of a third). Twelve hex digits followed by more, with
+# any separators, is masked whole, as MASKED- and the last four characters
+# of its first MAC (the tail of the value would be part of another MAC), and
+# every whole MAC inside it is masked wherever else it appears.
 MAC_KEYS="WLAN_MAC_ADDR MacAddr macAddr"
 MAC_DERIVED=7
 # Below SHORT_LEN characters a value is scrubbed as a whole token only: as
@@ -166,10 +191,44 @@ SHORT_LEN=8
 # (multicast tag strip).
 OMCI_CLASSES="256 257 11 45 47 78 84 130 262 263 266 268 277 278 280 281 309 310 329 171 245 248 249 65282"
 GPON_PROC_DIR=${GPON_PROC_DIR:-/proc/odi_gpon}
-# Where rss.txt reads /proc/PID/status from; the test points it at a fixture.
+RAMLOG_PREV=${RAMLOG_PREV:-/proc/odi_ramlog_prev}
+# Where rss.txt reads /proc/PID/status from, and mtd.txt and cpuinfo.txt their
+# files; the test points it at a fixture.
 PROC_DIR=${PROC_DIR:-/proc}
-PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +239 (docs/SWITCH.md)
-PONQ_WORDS=240
+PONQ_BASE=0xf020a8	# PONQ_COUNT_MASK +0, through +328 (docs/SWITCH.md)
+PONQ_WORDS=329
+# DSF_LOS_SETUP: which loss-of-signal sources count, their polarity, and the live
+# state (bit 8 the optics LOS, bit 10 the clock LOS), read in the same diag run.
+DSF_LOS_SETUP=0x701040
+# Counters and peaks no driver collects, address and words, read last in the
+# diag run of pon/diag.txt (docs/SWITCH.md, "Counters read by the bundle").
+# diag-summary.sh takes its omci frames, downstream and upstream lines from
+# them. The OMCI words stay last: /proc/odi_omci is read right after.
+COUNTER_REGS="0xf0a060 2
+0xf0a100 1
+0x23100 1
+0x2d028 4
+0x1c098 2
+0x706000 1
+0x703000 1
+0x329b8 6"
+# The one-time-programmed words that say whether this chip wants corrections
+# at boot (docs/SWITCH.md, "Chip corrections"). Each is asked for by a write
+# of its number with bit 16 (read) to FUSE_READ_CMD 0x1c, never bit 17 (write),
+# and answered in 0x20. Only the boot steps write 0x1c besides this.
+FUSE_WORDS="0 1 2"
+# The idle bytes in the grants of T-CONT 0 to 16, two words each, low first.
+# A read clears them and nothing else does, not even a boot: the first read
+# can be garbage, so it is dropped, and only the second goes into the bundle.
+IDLE_REGS="0x706c00 34"
+# The words that say how the pins are set up, for a board that is not the
+# reference one: PIN_GPIO_SELECT, the SFP slave control and IO_MODE_ENABLE.
+# The host-side SFP EEPROM, while it is on (the default), reads all three every
+# second (odi_sfp_mirror.c), so reading them changes nothing.
+BOARD_REGS="0x48 0x2ac 0x23018"
+# The files in the config store where the stock firmware keeps a laser
+# calibration. Only whether each is there is recorded, never what is in it.
+CALIB_FILES="rtl-3320-backup.bin bosa_calibrate.bin europa.data rtl8290b.data"
 # The A2h pages whose upper half module/ dumps, in this order: 2 and 3 first,
 # they carry the laser driver identity and state.
 I2C_PAGES="2 3 0 4 5 6"
@@ -180,15 +239,29 @@ if [ "$1" = --full ]; then
 	shift
 fi
 out=${1:-/tmp/odi-diag.tar.gz}
+# A bundle killed with SIGKILL runs no trap and leaves its work directory in
+# RAM, with nothing redacted in it yet. A bundle holds a lock on its own
+# directory (fd 8, which its commands inherit) until it and they are gone, so
+# one that can be locked here has no owner and is removed. The pattern is what
+# mktemp makes below: it does not match odi-diag.tar.gz. An empty one is left,
+# it may be of a bundle that has not taken its lock yet.
+c='[A-Za-z0-9]'
+for d in /tmp/odi-diag.$c$c$c$c$c$c; do
+	[ ! -L "$d" ] && [ -d "$d/odi-diag" ] && flock -n "$d" rm -rf "$d"
+done
 work=$(mktemp -d /tmp/odi-diag.XXXXXX) || { echo "diag-bundle: cannot create a work directory in /tmp" >&2; exit 1; }
 b=$work/odi-diag
+exec 8< "$work"
+flock -n 8
 mkdir "$b"
 # restore_page is set while the module section has a page selected that
 # is not the one it found (below): an exit then puts that page back.
 restore_page=
+# The archive while tar writes it: a bundle stopped then leaves no part of it.
+part=
 cleanup() {
 	[ -n "$restore_page" ] && timeout "$STEP_TIMEOUT_S" i2cset -y 0 0x51 0x7f "$restore_page" 2>/dev/null
-	rm -rf "$work"
+	rm -rf "$work" ${part:+"$part"}
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -210,21 +283,28 @@ size_of() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 
 # step NAME CMD ARGS...: run CMD under timeout into odi-diag/NAME, and
 # return its status.
+# fd 9 is closed for the command: it is the page lock of module_pages, and the
+# busybox timeout watcher would keep it held for up to a second after the
+# command exits, so a bundle started right after would find the lock taken.
 step() {
 	name=$1
 	shift
-	timeout "$STEP_TIMEOUT_S" "$@" > "$b/$name" 2>&1
+	timeout "$STEP_TIMEOUT_S" "$@" > "$b/$name" 2>&1 9>&-
 	rc=$?
 	manifest "$rc" "$(size_of "$b/$name")" "$name"
 	return "$rc"
 }
 
-# grab NAME FILE: copy one file, or /proc entry, bounded like a command.
+# grab NAME FILE [CMD ARGS...]: copy one file, or /proc entry, through CMD
+# (cat), bounded like a command.
 grab() {
-	if [ -e "$2" ]; then
-		step "$1" cat "$2"
+	gn=$1 gf=$2
+	shift 2
+	[ $# -gt 0 ] || set -- cat
+	if [ -e "$gf" ]; then
+		step "$gn" "$@" "$gf"
 	else
-		manifest - - "$1 (absent: $2)"
+		manifest - - "$gn (absent: $gf)"
 	fi
 }
 
@@ -234,15 +314,26 @@ grab() {
 	echo "uptime: $(cut -d' ' -f1 /proc/uptime 2>/dev/null) s"
 	echo "redacted keys: $(echo "$SECRET_KEYS" | tr '\n' ' ')and any key containing: $SECRET_WORDS"
 	if [ "$full" = 1 ]; then
-		echo "identity: kept (--full): $IDENT_KEYS, the serial and the MACs"
+		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	else
-		echo "identity: masked: $IDENT_KEYS, the serial and the MACs"
+		echo "identity: masked: $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	fi
 	echo
 	echo "rc      bytes  file"
 } > "$b/MANIFEST.txt"
 
-grab ramlog_prev.txt /proc/odi_ramlog_prev
+# The scrub finds whole values, so a line cut in the middle of one would go out
+# with the rest of it. The previous boot ramlog has two: page A ends where it
+# is full, from 3984 bytes on (when page B did not wrap, it has that line
+# whole), and page B begins anywhere once it wrapped. Both are left out. The
+# last line of a page A that is not full is whole, and stays.
+RAMLOG_AWK='/^---- page A: / { a = ($5 >= 3984) }
+	/^---- page B: last / { if (have && !a) print l; print; have = a = 0; skip = ($5 != $7); next }
+	skip { skip = 0; next }
+	have { print l }
+	{ l = $0; have = 1 }
+	END { if (have && !a) print l }'
+grab ramlog_prev.txt "$RAMLOG_PREV" awk "$RAMLOG_AWK"
 step dmesg.txt dmesg
 step syslog.txt logread
 grab odi-build.txt /etc/odi-build
@@ -254,6 +345,16 @@ step uptime.txt uptime
 grab meminfo.txt /proc/meminfo
 grab mounts.txt /proc/mounts
 grab cmdline.txt /proc/cmdline
+grab mtd.txt "$PROC_DIR/mtd"
+grab cpuinfo.txt "$PROC_DIR/cpuinfo"
+for a in $BOARD_REGS; do
+	echo "register get $a 1"
+done | timeout "$STEP_TIMEOUT_S" diag > "$b/board-regs.txt" 2>&1
+manifest "$?" "$(size_of "$b/board-regs.txt")" board-regs.txt
+step board-files.txt sh -c 'd=$1; shift
+for f; do
+	if [ -e "$d/$f" ]; then echo "$f present"; else echo "$f absent"; fi
+done' sh "$CONFIG_DIR" $CALIB_FILES
 step ps.txt ps
 step df.txt df
 
@@ -288,8 +389,9 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 # boot, the record, the boot count), then the words that decide the host link: the PCS
 # control word (HOST_FIBER_CTRL), the port ability the link runs with, the
 # forced-ability pair of port 0, the host SerDes lane's control and
-# in-band negotiation words, and the words the SerDes modes differ in. All
-# read before on a running stick.
+# in-band negotiation words, the words the SerDes modes differ in, and in
+# Fiber 1G the two configuration words of the auto-negotiation and the lane
+# state. All read before on a running stick.
 {
 	echo "# host-serdes.sh status"
 	timeout "$STEP_TIMEOUT_S" sh "$HOST_SERDES_SH" status 2>&1
@@ -298,14 +400,16 @@ manifest "$?" "$(size_of "$b/metrics.txt")" metrics.txt
 	echo "# safe-mode.sh status"
 	timeout "$STEP_TIMEOUT_S" sh "$SAFE_MODE_SH" status 2>&1
 	echo "# HOST_FIBER_CTRL 0x21c00, PORT_ABILITY(0) 0x198, PORT_FORCE_SELECT(0) 0x1b4, PORT_FORCE_ABILITY(0) 0x180,"
-	echo "# SDS_CTRL 0x214 (bit 17: the host lane receiver is in sync; bits 4:0 the lane mode, 4 = 1000BASE-X),"
-	echo "# SDS_AN_CTRL 0x21808 (bits 9:8 force in-band negotiation off, one bit per lane; bit 8 = the host lane)"
+	echo "# HOST_SERDES_MODE 0x214 (bit 17: the host lane receiver is in sync; bits 4:0 the lane mode, 4 = 1000BASE-X),"
+	echo "# HOST_LANE_AN_CTRL 0x21808 (bit 8 forces in-band negotiation of the host lane, bit 9 the forced value, 0 = off)"
 	echo "# SerDes pages, one word each, read-only: 0x214 host SerDes mode (bit 17 = in sync), 0x110 host port,"
 	echo "# 0x21500 RX enable, 0x2160x 0x2161x 0x2166x 0x2168x 0x2169x 1.25G page, 0x2170x 0x2171x 0x2176x 3.125G page,"
 	echo "# 0x215bx 0x215e4 analog, 0x21c04 fiber word 2, 0x22e4c"
+	echo "# Fiber 1G: 0x21c10 our config word, 0x21c14 the one received from the router, 0x21a74 lane state"
+	echo "# (0x111 = signal, link and sync; 0x100 = signal only), 0x21a00 symbol errors (low 16 bits)"
 	for a in 0x21c00 0x198 0x1b4 0x180 0x214 0x21808 0x110 0x21500 0x21600 0x2160c 0x21618 0x2166c \
 		0x21680 0x2168c 0x21698 0x21700 0x2170c 0x21718 0x2176c 0x215b4 0x215b8 0x215bc 0x215e4 \
-		0x21c04 0x22e4c; do
+		0x21c04 0x22e4c 0x21c10 0x21c14 0x21a74 0x21a00; do
 		echo "register get $a 1"
 	done | timeout "$STEP_TIMEOUT_S" diag 2>&1
 } > "$b/host-link.txt"
@@ -316,13 +420,24 @@ manifest - "$(size_of "$b/host-link.txt")" host-link.txt
 mkdir "$b/pon"
 # The transceiver reads are the ones the exporter makes on every scrape;
 # SUMMARY.txt takes the optics from them.
-printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" \
-	"mib dump counter port all" "register get $PONQ_BASE $PONQ_WORDS" \
-	"pon get transceiver rx-power" "pon get transceiver tx-power" \
-	"pon get transceiver temperature" "pon get transceiver bias-current" \
-	"pon get transceiver voltage" |
+# 0x16000 and 0x16004 describe the last packet the classifier saw, so they
+# are sampled a few times, spread between the other reads.
+last_cf="register get 0x16000 2"
+idle_read() { echo "register get $IDLE_REGS" | timeout "$STEP_TIMEOUT_S" diag 2>&1; }
+uptime_s() { cut -d' ' -f1 /proc/uptime 2>/dev/null; }
+idle_read > /dev/null
+idle_rc=$?
+idle_from=$(uptime_s)
+printf '%s\n' "gpon get onu-state" "gpon get alarm-status" "gpon get flows" "$last_cf" \
+	"mib dump counter port all" "$last_cf" "register get $PONQ_BASE $PONQ_WORDS" "register get $DSF_LOS_SETUP 1" \
+	"pon get transceiver rx-power" "$last_cf" "pon get transceiver tx-power" \
+	"pon get transceiver temperature" "$last_cf" "pon get transceiver bias-current" \
+	"pon get transceiver voltage" "$(for i in $FUSE_WORDS; do
+		echo "register set 0x1c 0x1000$i"
+		echo "register get 0x20 1"
+	done)" "$(echo "$COUNTER_REGS" | sed 's/^/register get /')" |
 	timeout "$STEP_TIMEOUT_S" diag > "$b/pon/diag.txt" 2>&1
-manifest "$?" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
+diag_rc=$?
 grab pon/odi_omci.txt /proc/odi_omci
 
 # The PLOAM ring prints ten bytes of each message body. Withheld always:
@@ -335,7 +450,7 @@ grab pon/odi_omci.txt /proc/odi_omci
 # status; the class and TOL stay.
 # drops (the records around each drop out of O5) has PLOAM types and
 # ONU-IDs only, never a body, so it is copied as it is.
-for f in status counters flows ploam drops cam ponq; do
+for f in status counters flows ploam drops cam ponq classifier; do
 	if [ -e "$GPON_PROC_DIR/$f" ]; then
 		timeout "$STEP_TIMEOUT_S" cat "$GPON_PROC_DIR/$f" > "$work/gpon-$f.raw" 2>&1
 		rc=$?
@@ -367,7 +482,7 @@ done
 # ok once omcid gave the SIP secret list (empty or not).
 sip_list=missing
 if step pon/omcli_state.txt omcli state; then
-	for c in provision flows tcont check conn vlan; do
+	for c in provision flows tcont check conn vlan services; do
 		step "pon/omcli_$c.txt" omcli "$c"
 	done
 	# The phone lines an OLT provisioned, in the view that masks the number,
@@ -404,7 +519,9 @@ step module/a2.txt i2cdump -y 0 0x51
 # padding, anything else unprintable is dropped. It joins the identity
 # below, and unless --full its 16 bytes are blanked in a0.txt, hex and
 # ASCII, as XX and X (how i2cdump shows a byte it could not read): the
-# dump splits it over two lines, where no scrub rule would find it.
+# dump splits it over two lines, where no scrub rule would find it. So are
+# the date code, bytes 84-91, and the check byte at 95 (SFF-8472: a sum over
+# bytes 64-94, so it would tell something of the blanked ones).
 awk '
 function h(c) { return index("0123456789abcdef", c) - 1 }
 $1 == "40:" { for (i = 6; i <= 17; i++) s = s " " $i }
@@ -435,10 +552,133 @@ if [ "$full" = 0 ]; then
 		return line
 	}
 	$1 == "40:" { $0 = blank($0, 4, 15) }
-	$1 == "50:" { $0 = blank($0, 0, 3) }
+	$1 == "50:" { $0 = blank(blank($0, 0, 11), 15, 15) }
 	{ print }' "$b/module/a0.txt" > "$work/a0.blank" && mv "$work/a0.blank" "$b/module/a0.txt" ||
 		fail "scrub failed: cannot mask the module serial in module/a0.txt"
 fi
+
+# DUMP_BLANK_AWK IDENTS DUMP: DUMP is i2cdump output (a header, then
+# "40: " and sixteen "hh " bytes, three spaces, sixteen ASCII characters), and
+# IDENTS holds the identity values, one a line. Every byte of the dump that is
+# part of a value of eight characters or more is blanked, as XX and X (how
+# i2cdump shows a byte it could not read). A value is looked for as the bytes
+# of its text in both cases, and, when it is a MAC (twelve hex digits, with or
+# without separators), a serial of sixteen hex digits or four letters or
+# digits and eight hex digits (the serial of /proc/odi_gpon/status and of
+# the config), as the raw bytes a module stores them in. The dump is read as
+# one run of bytes, so a value that crosses a line is found; a gap in the row
+# labels ends the run, and an unread byte matches nothing. IDENTS is never
+# empty here (an empty first file would be taken for the dump).
+DUMP_BLANK_AWK='
+function ishex(t) { return t != "" && t !~ /[^0-9a-fA-F]/ }
+function texthex(t,   i, c, out) {
+	out = ""
+	for (i = 1; i <= length(t); i++) {
+		c = substr(t, i, 1)
+		if (!(c in ord))
+			return ""
+		out = out ord[c]
+	}
+	return out
+}
+# A pattern is a run of at least six bytes that is not one byte repeated: a
+# serial of sixteen zeros (or ff) as a pattern would blank every long run of
+# 00 or ff of a real dump, which is data, not an identity.
+function add(p,   n, i, q, f) {
+	if (length(p) < 12)
+		return
+	n = length(p) / 2
+	f = substr(p, 1, 2)
+	q = ""
+	for (i = 0; i < n; i++)
+		q = q f
+	if (q != p)
+		pat[++np] = p
+}
+function groups(b, n, sep,   i, o) {
+	o = ""
+	for (i = 1; i <= length(b); i += n)
+		o = o (i > 1 ? sep : "") substr(b, i, n)
+	return o
+}
+function h(c) { return index("0123456789abcdef", c) - 1 }
+BEGIN { for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
+FNR == 1 { fileno++ }
+fileno == 1 {
+	v = $0
+	if (length(v) < 8)
+		next
+	add(texthex(v)); add(texthex(toupper(v))); add(texthex(tolower(v)))
+	b = tolower(v)
+	gsub(/[:.-]/, "", b)
+	if (length(b) == 12 && ishex(b)) {
+		add(b)
+		# The text spellings of a MAC that the scrub knows: either separator
+		# in groups of two, any of the three in groups of four, both cases.
+		for (sp = 1; sp <= 3; sp++) {
+			sep = substr(":-.", sp, 1)
+			if (sep != ".") {
+				add(texthex(groups(b, 2, sep))); add(texthex(toupper(groups(b, 2, sep))))
+			}
+			add(texthex(groups(b, 4, sep))); add(texthex(toupper(groups(b, 4, sep))))
+		}
+		add(texthex(toupper(b)))
+	}
+	if (length(v) == 16 && ishex(v))
+		add(tolower(v))
+	if (length(v) == 12 && ishex(substr(v, 5)) && texthex(substr(v, 1, 4)) != "") {
+		add(texthex(substr(v, 1, 4)) tolower(substr(v, 5)))
+		add(texthex(toupper(substr(v, 1, 4))) tolower(substr(v, 5)))
+		add(texthex(tolower(substr(v, 1, 4))) tolower(substr(v, 5)))
+		# The text spelling: vendor id as set or in one case, digits in either case.
+		add(texthex(substr(v, 1, 4) tolower(substr(v, 5))))
+		add(texthex(substr(v, 1, 4) toupper(substr(v, 5))))
+		add(texthex(toupper(substr(v, 1, 4)) tolower(substr(v, 5))))
+		add(texthex(tolower(substr(v, 1, 4)) toupper(substr(v, 5))))
+	}
+	next
+}
+/^[0-9a-f][0-9a-f]: / {
+	row = h(substr($0, 1, 1)) * 16 + h(substr($0, 2, 1))
+	if (nrows > 0 && row != lastrow + 16) {
+		s = s "gg"
+		npos++
+	}
+	lastrow = row
+	nrows++
+	rpos[NR] = npos
+	for (j = 0; j < 16; j++) {
+		t = substr($0, 5 + 3 * j, 2)
+		s = s (ishex(t) ? tolower(t) : "zz")
+	}
+	npos += 16
+	kind[NR] = 1
+}
+{ line[NR] = $0 }
+END {
+	for (k = 1; k <= np; k++) {
+		start = 1
+		while ((i = index(substr(s, start), pat[k])) > 0) {
+			at = start + i - 1
+			if (at % 2 == 1)
+				for (q = (at - 1) / 2; q < (at - 1) / 2 + length(pat[k]) / 2; q++)
+					mark[q] = 1
+			start = at + 1
+		}
+	}
+	for (n = 1; n <= NR; n++) {
+		if (!(n in line))
+			continue
+		l = line[n]
+		if (n in kind)
+			for (j = 0; j < 16; j++)
+				if ((rpos[n] + j) in mark) {
+					l = substr(l, 1, 4 + 3 * j) "XX" substr(l, 7 + 3 * j)
+					l = substr(l, 1, 55 + j) "X" substr(l, 57 + j)
+				}
+		print l
+	}
+}'
 
 # The paged tables, in one short block: note A2h byte 127 (the page
 # select), select each page in I2C_PAGES and read 127 back, since a chip
@@ -449,7 +689,7 @@ fi
 # the EXIT trap, which writes restore_page while it is set. The page
 # select is the only write the kernel accepts on this bus (docs/TOOLS.md),
 # and a flock keeps two bundles from interleaving their selects.
-i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1; }
+i2c() { timeout "$STEP_TIMEOUT_S" "$@" 2>&1 9>&-; }
 # gn25l95_table2: with page 2 selected on a GN25L95, the words of its
 # configuration table that set the modulation, decoded: ER_CTRL (0xa5; bit 0
 # is the automatic extinction-ratio loop, which lowers the modulation while
@@ -533,6 +773,17 @@ module_pages() {
 module_pages > "$b/module/chip.txt" 2>&1 9> /tmp/odi-diag-i2c.lock
 manifest "$?" "$(size_of "$b/module/chip.txt")" module/chip.txt
 
+# The second read of the idle bytes, now that the omcli and module steps have
+# taken some seconds. pon/diag.txt is listed here, whole.
+if [ "$idle_rc" = 0 ]; then
+	echo "# 0x706c00: idle bytes in the grants from uptime $idle_from s to $(uptime_s) s"
+	idle_read
+else
+	echo "# 0x706c00: not read, the read that clears it failed"
+	(exit "$idle_rc")
+fi >> "$b/pon/diag.txt" || diag_rc=$?
+manifest "$diag_rc" "$(size_of "$b/pon/diag.txt")" pon/diag.txt
+
 # /var/log: the tail of each file, newest lines being the ones that matter,
 # within a total budget.
 mkdir "$b/log"
@@ -546,7 +797,12 @@ for f in "$LOG_DIR"/*; do
 	fi
 	n=$LOG_FILE_MAX
 	[ "$n" -gt "$left" ] && n=$left
-	step "$name" tail -c "$n" "$f"
+	if [ "$(size_of "$f")" -gt "$n" ]; then
+		# Without the first line, which the cut left in pieces.
+		step "$name" sh -c 'tail -c "$1" "$2" | sed 1d' sh "$n" "$f"
+	else
+		step "$name" cat "$f"
+	fi
 	left=$((left - $(size_of "$b/$name")))
 done
 
@@ -655,9 +911,13 @@ fi
 # --full, which only skips the rules.
 idents=$work/idents
 : > "$idents"
+# The values longer than one MAC, one a line: the replacement, a blank, one
+# spelling of the value.
+longmacs=$work/longmacs
+: > "$longmacs"
 for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	[ -f "$CONFIG_DIR/$f" ] || continue
-	awk -v keys="$IDENT_KEYS" -v mkeys="$MAC_KEYS" -v nder="$MAC_DERIVED" '
+	awk -v keys="$IDENT_KEYS" -v mkeys="$MAC_KEYS" -v nder="$MAC_DERIVED" -v longf="$longmacs" '
 	# V as one run of lowercase hex when it is MAC-shaped and neither all
 	# zeros nor all ones, else "".
 	function macbits(v,   b) {
@@ -678,9 +938,54 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		}
 		return out
 	}
+	function mackey(name) {
+		return index(" " mkeys " ", " " name " ") || name == "ELAN_MAC_ADDR"
+	}
+	# V as one run of lowercase hex when it holds more than one MAC and is
+	# not all zeros or all ones, else "". Anything but a letter or a digit
+	# is a separator.
+	function longbits(v,   b) {
+		b = tolower(v)
+		gsub(/[^0-9a-z]/, "", b)
+		if (length(b) <= 12 || b ~ /[^0-9a-f]/ || b ~ /^0+$/ || b ~ /^f+$/)
+			return ""
+		return b
+	}
+	function groups(b, n, sep,   i, o) {
+		o = ""
+		for (i = 1; i <= length(b); i += n)
+			o = o (i > 1 ? sep : "") substr(b, i, n)
+		return o
+	}
+	# The whole value goes to the long list in its spellings; each whole MAC
+	# in it goes to the identity list, which gives it all of its own.
+	function longmac(name, v, b,   m, i, s, sep, c, k) {
+		m = "MASKED-" substr(b, 9, 4)
+		print m " " v >> longf
+		print m " " b >> longf
+		for (s = 1; s <= 4; s++) {
+			sep = substr(":-. ", s, 1)
+			print m " " groups(b, 2, sep) >> longf
+			print m " " groups(b, 4, sep) >> longf
+		}
+		for (i = 1; i + 11 <= length(b); i += 12) {
+			c = substr(b, i, 12)
+			if (c !~ /^0+$/ && c !~ /^f+$/) {
+				print c
+				if (i == 1 && name == "ELAN_MAC_ADDR")
+					for (k = 1; k <= nder; k++)
+						print plus(c, k)
+			}
+		}
+	}
 	function macs(name, v,   b, k) {
-		if (!index(" " mkeys " ", " " name " ") && name != "ELAN_MAC_ADDR")
+		if (!mackey(name))
 			return
+		b = longbits(v)
+		if (b != "") {
+			longmac(name, v, b)
+			return
+		}
 		b = macbits(v)
 		if (b == "")
 			return
@@ -699,7 +1004,8 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 		name = substr($0, RSTART + 6, RLENGTH - 7)
 		if (match($0, /Value="[^"]*"/)) {
 			v = substr($0, RSTART + 7, RLENGTH - 8)
-			if (index(" " keys " ", " " name " ")) {
+			if (index(" " keys " ", " " name " ") && v !~ /^0+[0-9]?$/ &&
+			    !(mackey(name) && longbits(v) != "")) {
 				print v
 				if (dec(v) != v)
 					print dec(v)
@@ -711,13 +1017,16 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	/^[A-Za-z_][A-Za-z0-9_]*=/ {
 		eq = index($0, "=")
 		name = substr($0, 1, eq - 1)
-		if (index(" " keys " ", " " name " "))
+		if (index(" " keys " ", " " name " ") && substr($0, eq + 1) !~ /^0+[0-9]?$/ &&
+		    !(mackey(name) && longbits(substr($0, eq + 1)) != ""))
 			print substr($0, eq + 1)
 		macs(name, substr($0, eq + 1))
 	}' "$CONFIG_DIR/$f" >> "$idents" || fail "scrub failed: cannot list the identity in $f"
 done
 if [ -f "$work/gpon-status.raw" ]; then
-	sed -n 's/^sn \([0-9a-f]\{16\}\)$/\1/p' "$work/gpon-status.raw" > "$work/gpon.sn" ||
+	# A serial of one repeated digit (never written) is no identity, and as a rule
+	# it would turn every run of that digit in the other files into MASKED.
+	sed -n -e '/^sn 0\{16\}$/d' -e '/^sn f\{16\}$/d' -e 's/^sn \([0-9a-f]\{16\}\)$/\1/p' "$work/gpon-status.raw" > "$work/gpon.sn" ||
 		fail "scrub failed: cannot read the serial in the GPON status"
 	awk '
 	function h(c) { return index("0123456789abcdef", c) - 1 }
@@ -750,7 +1059,7 @@ if [ -f "$pcap" ]; then
 	why=$sip_why
 	if [ -n "$why" ]; then
 		:
-	elif ! { cat "$secrets" && { [ "$full" = 1 ] || cat "$idents"; }; } > "$work/pcap.list" ||
+	elif ! { cat "$secrets" && { [ "$full" = 1 ] || { cat "$idents" && cut -d' ' -f2- "$longmacs"; }; }; } > "$work/pcap.list" ||
 	   ! sort -u "$work/pcap.list" > "$work/pcap.values" ||
 	   ! cat "$pcap" > /dev/null; then
 		why="the check could not run"
@@ -856,6 +1165,22 @@ read_all "$work/secrets.sorted" "$n"
 # counter, so it gets the whole-token rule of a short secret.
 if [ "$full" = 0 ]; then
 	sort -u "$idents" > "$work/idents.sorted" || fail "scrub failed: cannot sort the identity values"
+	# The i2cdump files under module/: an identity value that sits in a dump
+	# in any bytes, not only the serial at A0h 68-83 (a vendor area that
+	# repeats the board serial or the MAC, a user area of A2h), is blanked
+	# as XX and X like the module serial. A dump prints sixteen bytes a
+	# line, so no rule of the scrub would find a value that crosses a line.
+	for mf in "$b"/module/*.txt; do
+		[ -f "$mf" ] && [ -s "$work/idents.sorted" ] || continue
+		grep -q '^[0-9a-f][0-9a-f]: ' "$mf" || continue
+		# busybox awk exits 0 when its output cannot be written (a full /tmp),
+		# and the dump would be replaced by a cut one: the lines are counted
+		# on both sides, the count made into a pipe, which cannot fill.
+		awk "$DUMP_BLANK_AWK" "$work/idents.sorted" "$mf" > "$work/dump.blank" &&
+			[ "$(wc -l < "$work/dump.blank")" = "$(wc -l < "$mf")" ] &&
+			mv "$work/dump.blank" "$mf" ||
+			fail "scrub failed: cannot mask identity values in module/${mf##*/}"
+	done
 	n=0
 	while IFS= read -r v; do
 		n=$((n + 1))
@@ -903,6 +1228,47 @@ if [ "$full" = 0 ]; then
 		fi
 	done < "$work/idents.sorted"
 	read_all "$work/idents.sorted" "$n"
+	# The values longer than one MAC. Longer than every MAC inside them, so
+	# these rules run first and the value goes out as one mask. Their rules
+	# are made by one awk rather than by rule and hexforms, which fork
+	# several times a spelling: the eight LLID entries of a stock store, ten
+	# spellings each, would add too much to the time of the bundle. Seven
+	# rules a line: the value as written, upper and lower case, and its hex,
+	# run together and spaced, in both cases.
+	sort -u "$longmacs" > "$work/longmacs.sorted" || fail "scrub failed: cannot sort the long MAC values"
+	n=$(sort -u "$longmacs" | wc -l) || fail "scrub failed: cannot count the long MAC values"
+	awk '
+	function rule(p) { printf "%d\tany\t%s\t%s\n", length(p), p, m }
+	function hexrules(x,   i, o) {
+		rule(x)
+		o = substr(x, 1, 2)
+		for (i = 3; i <= length(x); i += 2)
+			o = o " " substr(x, i, 2)
+		rule(o)
+	}
+	BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = sprintf("%02x", i) }
+	{
+		if (index($0, "\t"))
+			exit 1
+		i = index($0, " ")
+		m = substr($0, 1, i - 1)
+		v = substr($0, i + 1)
+		rule(v)
+		rule(toupper(v))
+		rule(tolower(v))
+		h = ""
+		for (i = 1; i <= length(v); i++) {
+			c = substr(v, i, 1)
+			if (!(c in ord))
+				exit 1
+			h = h ord[c]
+		}
+		hexrules(h)
+		hexrules(toupper(h))
+	}' "$work/longmacs.sorted" > "$work/longmacs.rules" || fail "scrub failed: cannot make the long MAC rules (a value holds a tab?)"
+	# Counted into a pipe, as below: busybox sort and awk exit 0 on a full /tmp.
+	[ "$(wc -l < "$work/longmacs.rules")" -eq $((7 * n)) ] || fail "scrub failed: the long MAC rules are not whole"
+	cat "$work/longmacs.rules" >> "$rules" || fail "scrub failed: cannot write a rule"
 fi
 
 # README.md and SUMMARY.txt: the way into the bundle for someone who did
@@ -911,9 +1277,9 @@ fi
 readme() {
 	img=$(sed -n 's/^image=//p' "$b/odi-build.txt" 2>/dev/null | head -n 1)
 	if [ "$full" = 1 ]; then
-		idline="NOT masked: this bundle was taken with --full and holds the serial number, the MACs and the LOID. Share it privately only."
+		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID, the module serial and date code and the SSH key fingerprints. Share it privately only."
 	else
-		idline="masked: the serial number, the MACs, the LOID and the module serial show as MASKED- and their last four characters."
+		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values, and of the module date code and check byte, are XX; SSH key fingerprints read MASKED."
 	fi
 	sipline=
 	[ -n "$sip_why" ] && sipline="- Left out: the logs and the pcap, because $sip_why. Fetch /var/log/omcid.log by hand if it is needed, and send it privately, never to a public issue."
@@ -931,6 +1297,8 @@ readme() {
 	- Secrets: every password and key in the config store reads REDACTED,
 	  and the same values are scrubbed from the other files, as text and hex.
 	- Identity: $idline
+	- Not hidden: the ONU-ID, the Alloc-IDs, the ranging delay (eqd) and the
+	  traffic counters, which can point to one line at the ISP.
 	$sipline
 
 	## Where to look
@@ -944,6 +1312,11 @@ readme() {
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| the host link to the router | host-link.txt |
+	| the board: flash layout, CPU, pin setup, stock calibration files | mtd.txt, cpuinfo.txt, board-regs.txt, board-files.txt, cmdline.txt, module/ |
+	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
+	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |
+	| packets lost downstream | SUMMARY.txt, downstream; pon/diag.txt, the 0x00f0a060 line: dropped, errors |
+	| upload slower than the plan | SUMMARY.txt, upstream; pon/diag.txt, the 0x00706c00 lines: the bytes granted by the OLT and not used, T-CONT 0 to 16, two words each, low word first, counted between the two uptimes on the line above them |
 	| settings | config/ (redacted) |
 	| services and their logs | log/, ps.txt |
 	| memory: which process grew, a full /var | meminfo.txt, rss.txt, df.txt |
@@ -966,6 +1339,31 @@ manifest - "$(size_of "$b/README.md")" README.md
 timeout "$STEP_TIMEOUT_S" sh "$DIAG_SUMMARY_SH" "$b" > "$b/SUMMARY.txt" 2>&1
 manifest "$?" "$(size_of "$b/SUMMARY.txt")" SUMMARY.txt
 
+# SSH key fingerprints, unless --full: dropbear logs the fingerprint of the
+# key at each key login ("... with ssh-ed25519 key SHA256:<base64> from
+# ..."), and of a host key it generates. They are no value this script can
+# list, so they are masked by shape, before the value rules: a MAC rule that
+# matched two bytes of an md5 form would otherwise break the shape. The md5
+# and sha1!! forms are those of older dropbear releases, as in a stock log.
+if [ "$full" = 0 ]; then
+	find "$b" -type f > "$work/fp.files" || fail "scrub failed: cannot list the bundle"
+	n=0
+	while IFS= read -r f; do
+		n=$((n + 1))
+		grep -q -e 'SHA256:[A-Za-z0-9+/]' -e 'md5 [0-9a-fA-F][0-9a-fA-F]:' -e 'sha1!! [0-9a-fA-F][0-9a-fA-F]:' "$f" 2>/dev/null
+		[ "$?" = 1 ] && continue
+		sed -e 's|SHA256:[A-Za-z0-9+/][A-Za-z0-9+/=]*|SHA256:MASKED|g' \
+			-e 's/md5 \([0-9a-fA-F][0-9a-fA-F]:\)\{1,\}[0-9a-fA-F]*/md5 MASKED/g' \
+			-e 's/sha1!! \([0-9a-fA-F][0-9a-fA-F]:\)\{1,\}[0-9a-fA-F]*/sha1!! MASKED/g' \
+			"$f" > "$work/fp.out" || fail "scrub failed: cannot mask the key fingerprints in ${f#"$work"/}"
+		# A full /tmp can cut the output; the lines are counted on both sides.
+		[ "$(awk 'END { print NR }' "$work/fp.out")" = "$(awk 'END { print NR }' "$f")" ] &&
+			cat "$work/fp.out" > "$f" || fail "scrub failed: cannot mask the key fingerprints in ${f#"$work"/}"
+	done < "$work/fp.files"
+	read_all "$work/fp.files" "$n"
+	rm -f "$work/fp.files" "$work/fp.out"
+fi
+
 # A token rule is plain POSIX BRE, no \b, \< or alternation: a bound is a
 # character outside the class, kept by \1 and \2, or the start or end of
 # the line, each its own command. A match takes its bounds with it, so of
@@ -974,8 +1372,25 @@ manifest "$?" "$(size_of "$b/SUMMARY.txt")" SUMMARY.txt
 script=$work/scrub.sed
 sort -u "$rules" > "$work/rules.u" || fail "scrub failed: cannot sort the rules"
 sort -t "$tab" -k1,1nr "$work/rules.u" > "$work/rules.s" || fail "scrub failed: cannot sort the rules"
+# busybox sort exits 0 with an empty file when a small output cannot be
+# written (a full /tmp): no rules would then mean no scrub, and the bundle
+# would go out as collected. The count is made into a pipe, which cannot fill.
+nrules=$(sort -u "$rules" | wc -l) || fail "scrub failed: cannot count the rules"
+[ "$((nrules))" = "$(($(wc -l < "$work/rules.u")))" ] && [ "$((nrules))" = "$(($(wc -l < "$work/rules.s")))" ] ||
+	fail "scrub failed: the sorted rules are not the $((nrules)) rules written"
 while IFS="$tab" read -r _ kind pat rep; do
-	p=$(printf '%s' "$pat" | sed 's/[]\/$*.^[]/\\&/g')
+	# Three commands, the backslash first. A bracket holding both a backslash
+	# and a slash is read differently by busybox and GNU sed (the backslash
+	# before the slash is the delimiter quote, so the backslash is not in it)
+	# and BSD sed, and a value with a backslash (a password can) was never
+	# matched, or made the pattern invalid and failed the bundle.
+	# Most values need no quoting, and the fork is skipped for them: a
+	# stock store gives several hundred rules.
+	case $pat in
+	*[!A-Za-z0-9:\ -]*)
+		p=$(printf '%s' "$pat" | sed -e 's/\\/\\\\/g' -e 's/[]$*.^[]/\\&/g' -e 's|/|\\/|g') ;;
+	*) p=$pat ;;
+	esac
 	[ -n "$p" ] || fail "scrub failed: cannot quote a rule"
 	case $kind in
 	word) c=A-Za-z0-9 ;;
@@ -1003,16 +1418,105 @@ if [ -s "$script" ]; then
 	# loop writes. Any failure fails the bundle: a file the scrub could not
 	# rewrite would otherwise go out as collected.
 	find "$b" -type f > "$work/files" || fail "scrub failed: cannot list the bundle"
+	# Every rule is a fixed string (a value, never a pattern: the bounds of
+	# a token rule are in the command, not in the value) and a sed command
+	# runs on one line at a time, so a line holding none of the values is
+	# left unchanged by the whole script, and so is a file made of such
+	# lines. Which lines is asked of grep, one pass over the file for all
+	# the values (-F) where the script makes one pass per rule: on the
+	# stick sed took 12 s for a 160 KB log (#641). A value that is
+	# scrubbed as a whole token is looked for as one (an ERE with the same
+	# bounds as the sed commands), not as a substring: the factory
+	# USER_PASSWORD is "user", which is in every "userland" line. Only the
+	# lines that hold a value go through sed, and are put back in their
+	# place. The question is asked of the file as collected: no rule can
+	# match after another has replaced something if none matched to begin
+	# with. Whatever is not as expected (a grep that fails, a line number
+	# that is not one, counts that differ, a last line with no newline) is
+	# not trusted: the whole file goes through sed, as it always did.
+	cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 == "any" { print $2 }' | sort -u > "$work/rules.any" ||
+		fail "scrub failed: cannot list the rule values"
+	cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sed 's/[]\\.[*^$+?(){}|]/\\&/g' |
+		awk -F "$tab" '{ c = ($1 == "word") ? "A-Za-z0-9" : "0-9A-Fa-f"
+			printf "(^|[^%s])%s([^%s]|$)\n", c, $2, c }' | sort -u > "$work/rules.ere" ||
+		fail "scrub failed: cannot list the token rule values"
+	# One line per distinct token value, or the lines cannot be trusted to
+	# find them all (a sed that failed in the pipe above leaves a short
+	# list, and the status of a pipe is its last command): then every file
+	# goes through sed whole.
+	want=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 != "any"' | sort -u | wc -l) || want=x
+	have=$(wc -l < "$work/rules.ere") || have=y
+	wantany=$(cut -f2,3 "$work/rules.s" | awk -F "$tab" '$1 == "any"' | sort -u | wc -l) || wantany=x
+	haveany=$(wc -l < "$work/rules.any") || haveany=y
+	# A count that is not a number is not a count (x and y would both read
+	# as 0 in the arithmetic, and agree).
+	whole=0
+	case "$want$have$wantany$haveany" in
+	*[!0-9\ ]*) whole=1 ;;
+	*) [ "$((want))" = "$((have))" ] && [ "$((wantany))" = "$((haveany))" ] || whole=1 ;;
+	esac
+	# scrub_whole FILE: every line through sed.
+	scrub_whole() {
+		sed -f "$script" "$1" > "$work/scrub.out" || fail "scrub failed on ${1#"$work"/}"
+		cat "$work/scrub.out" > "$1" || fail "scrub failed writing ${1#"$work"/}"
+	}
+	# scrub_file FILE
+	scrub_file() {
+		[ "$whole" = 0 ] || { scrub_whole "$1"; return; }
+		: > "$work/hit.a"
+		: > "$work/hit.b"
+		ra=1 rb=1
+		if [ -s "$work/rules.any" ]; then
+			grep -n -F -f "$work/rules.any" "$1" > "$work/hit.a" 2>/dev/null
+			ra=$?
+		fi
+		if [ -s "$work/rules.ere" ]; then
+			grep -n -E -f "$work/rules.ere" "$1" > "$work/hit.b" 2>/dev/null
+			rb=$?
+		fi
+		[ "$ra" -le 1 ] && [ "$rb" -le 1 ] || { scrub_whole "$1"; return; }
+		# busybox grep exits 0 when its output cannot be written (a full
+		# /tmp), and the list is then short: a line that holds a value would
+		# not be looked at. Each list has as many lines as grep -c counts,
+		# the count going to a variable, not a file.
+		if [ "$ra" = 0 ]; then
+			ca=$(grep -c -F -f "$work/rules.any" "$1" 2>/dev/null) || { scrub_whole "$1"; return; }
+			[ "$((ca))" = "$(($(wc -l < "$work/hit.a")))" ] || { scrub_whole "$1"; return; }
+		fi
+		if [ "$rb" = 0 ]; then
+			cb=$(grep -c -E -f "$work/rules.ere" "$1" 2>/dev/null) || { scrub_whole "$1"; return; }
+			[ "$((cb))" = "$(($(wc -l < "$work/hit.b")))" ] || { scrub_whole "$1"; return; }
+		fi
+		[ "$ra$rb" = 11 ] && return
+		cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un > "$work/hit.n" || { scrub_whole "$1"; return; }
+		if [ ! -s "$work/hit.n" ] || grep -q -v '^[0-9][0-9]*$' "$work/hit.n" ||
+			[ "$(tail -c 1 "$1" | od -An -tx1 | tr -d ' \n')" != 0a ]; then
+			scrub_whole "$1"
+			return
+		fi
+		nl=$(wc -l < "$1") || { scrub_whole "$1"; return; }
+		nh=$(wc -l < "$work/hit.n") || { scrub_whole "$1"; return; }
+		# hit.n is the sort of the two lists, made again into a pipe.
+		[ "$((nh))" = "$(($(cut -d: -f1 "$work/hit.a" "$work/hit.b" | sort -un | wc -l)))" ] || { scrub_whole "$1"; return; }
+		awk 'NR == FNR { h[$1] = 1; next } FNR in h' "$work/hit.n" "$1" > "$work/sub.in" || { scrub_whole "$1"; return; }
+		[ "$(wc -l < "$work/sub.in")" = "$nh" ] || { scrub_whole "$1"; return; }
+		sed -f "$script" "$work/sub.in" > "$work/sub.out" || fail "scrub failed on ${1#"$work"/}"
+		[ "$(wc -l < "$work/sub.out")" = "$nh" ] || { scrub_whole "$1"; return; }
+		awk 'FILENAME == ARGV[1] { o[++n] = $0; next } FILENAME == ARGV[2] { h[$1] = 1; next }
+			{ if (FNR in h) print o[++k]; else print } END { if (k != n) exit 3 }' \
+			"$work/sub.out" "$work/hit.n" "$1" > "$work/scrub.out" || { scrub_whole "$1"; return; }
+		[ "$(wc -l < "$work/scrub.out")" = "$nl" ] || { scrub_whole "$1"; return; }
+		cat "$work/scrub.out" > "$1" || fail "scrub failed writing ${1#"$work"/}"
+	}
 	n=0
 	while IFS= read -r f; do
 		n=$((n + 1))
-		sed -f "$script" "$f" > "$work/scrub.out" || fail "scrub failed on ${f#"$work"/}"
-		cat "$work/scrub.out" > "$f" || fail "scrub failed writing ${f#"$work"/}"
+		scrub_file "$f"
 	done < "$work/files"
 	read_all "$work/files" "$n"
-	rm -f "$work/files" "$work/scrub.out"
+	rm -f "$work/files" "$work/scrub.out" "$work"/rules.any "$work"/rules.ere "$work"/hit.? "$work"/sub.in "$work"/sub.out
 fi
-rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$rules" "$script" \
+rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$longmacs" "$work/longmacs.sorted" "$work/longmacs.rules" "$rules" "$script" \
 	"$work/secrets.sorted" "$work/idents.sorted" "$work/rules.u" "$work/rules.s" "$work"/gpon-*.raw "$work/module.serial" "$work/i2c.out"
 
 # The pcap joins after the scrub, which would shift its records; only once
@@ -1020,11 +1524,11 @@ rm -f "$secrets" "$work/voip.secrets" "$work/frames.out" "$idents" "$rules" "$sc
 if [ "$pcap_ok" = 1 ]; then
 	mv "$pcap" "$b/pon/omci.pcap" || fail "cannot add pon/omci.pcap"
 fi
-tar -czf "$out.part" -C "$work" odi-diag || { rm -f "$out.part"; fail "tar failed"; }
-n=$(size_of "$out.part")
+part=$out.part
+tar -czf "$part" -C "$work" odi-diag || fail "tar failed"
+n=$(size_of "$part")
 if [ "${n:-0}" -gt "$BUNDLE_MAX" ]; then
-	rm -f "$out.part"
 	fail "the bundle came to $n bytes, over BUNDLE_MAX ($BUNDLE_MAX)"
 fi
-mv "$out.part" "$out" || fail "cannot write $out"
+mv "$part" "$out" || fail "cannot write $out"
 echo "$out"

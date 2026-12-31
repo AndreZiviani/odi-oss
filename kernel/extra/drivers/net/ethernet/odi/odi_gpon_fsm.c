@@ -11,6 +11,9 @@
  *
  * Design notes not repeated at every call site:
  *
+ * - TO1 and TO2 are not started or stopped here: odi_gpon.c arms them from
+ *   the state after every call (odi_gpon_timers_sync()) and feeds the
+ *   expiries back as events.
  * - ONU-ID address filtering for a directed message (checking msg->onu_id
  *   against the ID this FSM was assigned, or against
  *   ODI_GPON_ONU_ID_BROADCAST) is applied here, inline, exactly where
@@ -122,18 +125,6 @@ int odi_gpon_fsm_addressed_to_us(const struct odi_gpon_fsm *fsm, const struct od
 	return msg->onu_id == ODI_GPON_ONU_ID_BROADCAST || msg->onu_id == fsm->onu_id;
 }
 
-/* Stops whatever timer is running for the state being left, if any. Safe
- * to call from any state.
- */
-static void odi_gpon_fsm_stop_timers_for_state(const struct odi_gpon_fsm *fsm,
-						const struct odi_gpon_fsm_ops *ops, void *ctx)
-{
-	if (fsm->state == ODI_GPON_STATE_O3 || fsm->state == ODI_GPON_STATE_O4)
-		ops->stop_to1(ctx);
-	else if (fsm->state == ODI_GPON_STATE_O6)
-		ops->stop_to2(ctx);
-}
-
 /* Three copies: G.984.3 has the ONU answer Request_Password with the
  * Password message three times (9.2.3, Request_Password), and the OLT
  * takes the password as valid only when it gets three identical ones
@@ -168,14 +159,10 @@ static void odi_gpon_fsm_discard_onu_id(struct odi_gpon_fsm *fsm,
 	ops->set_onu_id(ctx, ODI_GPON_ONU_ID_BROADCAST);
 }
 
-/* Back to Initial (O1) after a loss of signal or a TO2 expiry: the laser
- * gate closes as it does on ACTIVATE, and opens again on the O1 -> O2
- * PSync row (odi_gpon_fsm_do_los_clear()).
- */
+/* Back to Initial (O1) after a loss of signal or a TO2 expiry. */
 static void odi_gpon_fsm_enter_o1(struct odi_gpon_fsm *fsm, const struct odi_gpon_fsm_ops *ops,
 				   void *ctx)
 {
-	ops->laser_enable(ctx, 0);
 	fsm->state = ODI_GPON_STATE_O1;
 	ops->set_state(ctx, ODI_GPON_STATE_O1);
 }
@@ -204,9 +191,7 @@ static void odi_gpon_fsm_do_activate(struct odi_gpon_fsm *fsm, const struct odi_
 {
 	if (fsm->state == ODI_GPON_STATE_O5)
 		ops->link_force_up(ctx, 0);
-	odi_gpon_fsm_stop_timers_for_state(fsm, ops, ctx);
 
-	ops->laser_enable(ctx, 0);
 	fsm->onu_id = 0;
 	/* The wire/register value for "no ONU-ID assigned" is the G.984.3
 	 * broadcast ID (0xff, ODI_GPON_ONU_ID_BROADCAST), confirmed by every
@@ -221,10 +206,12 @@ static void odi_gpon_fsm_do_activate(struct odi_gpon_fsm *fsm, const struct odi_
 }
 
 /* Deactivate_ONU-ID's own effect (clause 9.2.3.5's own "Effect of receipt":
- * laser off, ONU-ID/OMCI-Port-ID/Alloc-IDs discarded, => Standby) and
+ * ONU-ID/OMCI-Port-ID/Alloc-IDs discarded, => Standby; the laser is the
+ * MAC own, see odi_gpon_fsm_do_los()) and
  * Table 10-1's own Deactivate row (defined only from Ranging/Operation/POPUP
  * -- O2/O3/O1/O7 are dashes, a no-op). Shared by the PLOAM handler and
- * the ODI_GPON_EVENT_DEACTIVATE driver command.
+ * the ODI_GPON_EVENT_DEACTIVATE driver command, and in O5 by
+ * ODI_GPON_EVENT_NO_GRANTS.
  */
 static void odi_gpon_fsm_apply_deactivate(struct odi_gpon_fsm *fsm,
 					   const struct odi_gpon_fsm_ops *ops, void *ctx)
@@ -233,14 +220,9 @@ static void odi_gpon_fsm_apply_deactivate(struct odi_gpon_fsm *fsm,
 	    fsm->state != ODI_GPON_STATE_O6)
 		return;
 
-	if (fsm->state == ODI_GPON_STATE_O4)
-		ops->stop_to1(ctx);
-	else if (fsm->state == ODI_GPON_STATE_O5)
+	if (fsm->state == ODI_GPON_STATE_O5)
 		ops->link_force_up(ctx, 0);
-	else
-		ops->stop_to2(ctx);
 
-	ops->laser_enable(ctx, 0);
 	odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
 	fsm->state = ODI_GPON_STATE_O2;
 	ops->set_state(ctx, ODI_GPON_STATE_O2);
@@ -256,7 +238,6 @@ static void odi_gpon_fsm_do_to1_expire(struct odi_gpon_fsm *fsm, const struct od
 	if (fsm->state != ODI_GPON_STATE_O3 && fsm->state != ODI_GPON_STATE_O4)
 		return;	/* stale/unrelated expiry, nothing to do */
 
-	ops->stop_to1(ctx);
 	if (fsm->state == ODI_GPON_STATE_O4)
 		odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
 	fsm->state = ODI_GPON_STATE_O2;
@@ -274,44 +255,43 @@ static void odi_gpon_fsm_do_to2_expire(struct odi_gpon_fsm *fsm, const struct od
 	if (fsm->state != ODI_GPON_STATE_O6)
 		return;
 
-	ops->stop_to2(ctx);
 	odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
 	odi_gpon_fsm_enter_o1(fsm, ops, ctx);
 }
 
-/* Table 10-1, "ONU detects LOS or LOF" row: Standby(O2) => O1;
- * Serial_Number(O3) stops TO1 => O1; Ranging(O4) stops TO1 => O1, its
- * ONU-ID discarded; Operation(O5) ceases upstream tx, starts TO2, => O6.
+/* Table 10-1, "ONU detects LOS or LOF" row: Standby(O2) and
+ * Serial_Number(O3) => O1; Ranging(O4) => O1, its ONU-ID discarded;
+ * Operation(O5) ceases upstream tx => O6.
  * O1/O6/O7 are dashes (O6's own LOS handling is the PSync-recovery row
  * instead, see odi_gpon_fsm_do_los_clear()).
  *
  * "Ceases upstream transmission" is the O6 state write: with the light or
- * the framing gone there is no bandwidth map, so no grant to answer.
- * Whether the MAC also refuses a grant on the O6 state alone, once the
- * light is back and before TO2 runs out, is not decoded, and neither is
- * any register that gates the transmitter by itself (laser_enable() is a
- * no-op leaf, odi_gpon_hw.c). The port link goes down too, so the switch
- * stops queueing frames for the PON while nothing can carry them.
+ * the framing gone there is no bandwidth map, so no grant to answer. Once
+ * the light is back and before TO2 runs out, the MAC is believed to keep the
+ * laser off by itself outside O3, O4 and O5, from the state in
+ * DSF_ONU_STATE, while USF_PROC_MODE LASER_SUPPRESS_OFF is 0 (the GPON init
+ * writes 1 to that word, which leaves it 0). Not measured on a stick.
+ * There is also a forced laser off bit (USF_SETUP LASER_FORCED_OFF, measured
+ * on a stick, docs/SWITCH.md, "Status registers for a link problem"); this
+ * driver does not use it. LASER_FORCED_ON must never be set: it blinds every
+ * ONU on the fibre.
+ * The port link goes down too, so the switch stops queueing frames for the
+ * PON while nothing can carry them.
  */
 static void odi_gpon_fsm_do_los(struct odi_gpon_fsm *fsm, const struct odi_gpon_fsm_ops *ops,
 				 void *ctx)
 {
 	switch (fsm->state) {
 	case ODI_GPON_STATE_O2:
-		odi_gpon_fsm_enter_o1(fsm, ops, ctx);
-		break;
 	case ODI_GPON_STATE_O3:
-		ops->stop_to1(ctx);
 		odi_gpon_fsm_enter_o1(fsm, ops, ctx);
 		break;
 	case ODI_GPON_STATE_O4:
-		ops->stop_to1(ctx);
 		odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
 		odi_gpon_fsm_enter_o1(fsm, ops, ctx);
 		break;
 	case ODI_GPON_STATE_O5:
 		ops->link_force_up(ctx, 0);
-		ops->start_to2(ctx);
 		fsm->state = ODI_GPON_STATE_O6;
 		ops->set_state(ctx, ODI_GPON_STATE_O6);
 		break;
@@ -334,7 +314,37 @@ static void odi_gpon_fsm_do_los_clear(struct odi_gpon_fsm *fsm, const struct odi
 	if (fsm->state != ODI_GPON_STATE_O1)
 		return;	/* O6: no-op by design (see comment above); everything else: dash */
 
-	ops->laser_enable(ctx, 1);
+	fsm->state = ODI_GPON_STATE_O2;
+	ops->set_state(ctx, ODI_GPON_STATE_O2);
+}
+
+/* What a disable does, whichever message asked for it: O2 to O6 => O7;
+ * O1 and O7 are dashes in Table 10-1.
+ */
+static void odi_gpon_fsm_apply_disable(struct odi_gpon_fsm *fsm,
+					const struct odi_gpon_fsm_ops *ops, void *ctx)
+{
+	if (fsm->state == ODI_GPON_STATE_O1 || fsm->state == ODI_GPON_STATE_O7)
+		return;
+
+	if (fsm->state == ODI_GPON_STATE_O5)
+		ops->link_force_up(ctx, 0);
+	/* Re-enable "re-examines" every parameter, the ONU-ID included
+	 * (clause 10.2.2 g)): the one held from O4 on goes.
+	 */
+	if (odi_gpon_fsm_holds_onu_id(fsm))
+		odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
+	fsm->state = ODI_GPON_STATE_O7;
+	ops->set_state(ctx, ODI_GPON_STATE_O7);
+}
+
+/* What an enable does: O7 => O2, and nothing in any other state. */
+static void odi_gpon_fsm_apply_enable(struct odi_gpon_fsm *fsm,
+				       const struct odi_gpon_fsm_ops *ops, void *ctx)
+{
+	if (fsm->state != ODI_GPON_STATE_O7)
+		return;
+
 	fsm->state = ODI_GPON_STATE_O2;
 	ops->set_state(ctx, ODI_GPON_STATE_O2);
 }
@@ -342,14 +352,14 @@ static void odi_gpon_fsm_do_los_clear(struct odi_gpon_fsm *fsm, const struct odi
 /* Table 10-1, Disable_Serial_Number rows (clause 9.2.3.6's own content
  * codes: 0xFF disable, 0x00 enable, 0x0F enable-all). "disable" applies
  * from Standby/Serial_Number/Ranging/Operation/POPUP (O2-O6), matching
- * serial number, and stops whatever timer that state was running before
- * moving to Emergency Stop (O7) and shutting the laser off. "enable"
- * applies only from Emergency Stop (O7), moving to Standby (O2, "All
- * parameters ... are re-examined", clause 10.2.2 g)) and turning the
- * laser back on. ODI_GPON_DISABLE_SN_ENABLE_ALL (0x0F) re-enables every
- * ONU that was denied upstream access, whatever the serial number bytes
- * say (clause 9.2.3.6: "The content of bytes 4-11 is irrelevant"), so from
- * O7 it is the same enable, with no serial number to match.
+ * serial number, and moves to Emergency Stop (O7). "enable" applies only
+ * from there, moving to Standby (O2, "All parameters ... are re-examined",
+ * clause 10.2.2 g)). The laser goes off and on with the state written
+ * (odi_gpon_hw.c, hw_tx_gate()).
+ * ODI_GPON_DISABLE_SN_ENABLE_ALL (0x0F) re-enables every ONU that was
+ * denied upstream access, whatever the serial number bytes say (clause
+ * 9.2.3.6: "The content of bytes 4-11 is irrelevant"), so from O7 it is the
+ * same enable, with no serial number to match.
  * Returns 1 if this message was recognized (caller should not fall
  * through to per-state dispatch), 0 otherwise.
  */
@@ -359,42 +369,50 @@ static int odi_gpon_fsm_handle_disable_sn(struct odi_gpon_fsm *fsm,
 {
 	struct odi_gpon_ds_disable_serial_number dsn;
 
-	if (msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER &&
-	    msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS)
+	if (msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER)
 		return 0;
 
 	odi_gpon_decode_disable_serial_number(msg, &dsn);
 
 	if (dsn.code == ODI_GPON_DISABLE_SN_DISABLE) {
-		if (fsm->state == ODI_GPON_STATE_O1 || fsm->state == ODI_GPON_STATE_O7)
-			return 1;	/* dashes in Table 10-1 */
-		if (!odi_gpon_serial_number_eq(fsm, dsn.serial_number))
-			return 1;	/* addressed to a different ONU */
-
-		if (fsm->state == ODI_GPON_STATE_O5)
-			ops->link_force_up(ctx, 0);
-		odi_gpon_fsm_stop_timers_for_state(fsm, ops, ctx);
-		ops->laser_enable(ctx, 0);
-		/* Re-enable "re-examines" every parameter, the ONU-ID
-		 * included (clause 10.2.2 g)): the one held from O4 on goes.
-		 */
-		if (fsm->state == ODI_GPON_STATE_O4 || fsm->state == ODI_GPON_STATE_O5 ||
-		    fsm->state == ODI_GPON_STATE_O6)
-			odi_gpon_fsm_discard_onu_id(fsm, ops, ctx);
-		fsm->state = ODI_GPON_STATE_O7;
-		ops->set_state(ctx, ODI_GPON_STATE_O7);
-	} else if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE ||
-		   dsn.code == ODI_GPON_DISABLE_SN_ENABLE_ALL) {
-		if (fsm->state != ODI_GPON_STATE_O7)
-			return 1;	/* "enable" is only defined from Emergency Stop */
-		if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE &&
-		    !odi_gpon_serial_number_eq(fsm, dsn.serial_number))
-			return 1;
-
-		ops->laser_enable(ctx, 1);
-		fsm->state = ODI_GPON_STATE_O2;
-		ops->set_state(ctx, ODI_GPON_STATE_O2);
+		if (odi_gpon_serial_number_eq(fsm, dsn.serial_number))
+			odi_gpon_fsm_apply_disable(fsm, ops, ctx);
+	} else if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE) {
+		if (odi_gpon_serial_number_eq(fsm, dsn.serial_number))
+			odi_gpon_fsm_apply_enable(fsm, ops, ctx);
+	} else if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE_ALL) {
+		odi_gpon_fsm_apply_enable(fsm, ops, ctx);
 	}
+	return 1;
+}
+
+/* The vendor-specific form of Disable_Serial_Number (type 0x81), as the
+ * stock kernel takes it: only a broadcast message with this serial number,
+ * code 0x11 disables, 0x10 and 0x0f enable, any other code does nothing.
+ * There is no enable-all here: 0x0f needs the serial number too, and the
+ * codes 0xff and 0x00 of the standard message mean nothing. The disable and
+ * the enable are those of the standard message, so either form undoes the
+ * other. Returns as the handler above.
+ */
+static int odi_gpon_fsm_handle_disable_sn_vs(struct odi_gpon_fsm *fsm,
+					      const struct odi_gpon_fsm_ops *ops, void *ctx,
+					      const struct odi_gpon_ploam *msg)
+{
+	struct odi_gpon_ds_disable_serial_number dsn;
+
+	if (msg->type != ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS)
+		return 0;
+
+	odi_gpon_decode_disable_serial_number(msg, &dsn);
+	if (msg->onu_id != ODI_GPON_ONU_ID_BROADCAST ||
+	    !odi_gpon_serial_number_eq(fsm, dsn.serial_number))
+		return 1;	/* addressed to a different ONU */
+
+	if (dsn.code == ODI_GPON_DISABLE_SN_VS_DISABLE)
+		odi_gpon_fsm_apply_disable(fsm, ops, ctx);
+	else if (dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE ||
+		 dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE_ALT)
+		odi_gpon_fsm_apply_enable(fsm, ops, ctx);
 	return 1;
 }
 
@@ -408,7 +426,8 @@ static void odi_gpon_fsm_do_ploam_rx(struct odi_gpon_fsm *fsm, const struct odi_
 	struct odi_gpon_ploam reply;
 	unsigned int i, rep;
 
-	if (odi_gpon_fsm_handle_disable_sn(fsm, ops, ctx, msg))
+	if (odi_gpon_fsm_handle_disable_sn(fsm, ops, ctx, msg) ||
+	    odi_gpon_fsm_handle_disable_sn_vs(fsm, ops, ctx, msg))
 		return;
 
 	if (msg->type == ODI_GPON_DS_DEACTIVATE_ONU_ID) {
@@ -437,7 +456,6 @@ static void odi_gpon_fsm_do_ploam_rx(struct odi_gpon_fsm *fsm, const struct odi_
 						    boh.type2_preamble_bits, boh.type3_pattern,
 						    boh.delimiter, fsm->preassigned_delay,
 						    boh.power_level_mode);
-			ops->start_to1(ctx);
 			fsm->state = ODI_GPON_STATE_O3;
 			ops->set_state(ctx, ODI_GPON_STATE_O3);
 		}
@@ -478,11 +496,10 @@ static void odi_gpon_fsm_do_ploam_rx(struct odi_gpon_fsm *fsm, const struct odi_
 			 */
 			if (ranging.protection_path)
 				break;
-			/* This driver's own O4->O5 sequence: stop TO1, apply
-			 * EqD, flush the pre-ranging US PLOAM buffer, set
-			 * state, then force the port link up.
+			/* The O4->O5 sequence of this driver: apply EqD, flush
+			 * the pre-ranging US PLOAM buffer, set state, then
+			 * force the port link up.
 			 */
-			ops->stop_to1(ctx);
 			ops->set_eqd(ctx, ranging.eqd);
 			ops->flush_us_ploam_buf(ctx);
 			fsm->state = ODI_GPON_STATE_O5;
@@ -540,9 +557,7 @@ static void odi_gpon_fsm_do_ploam_rx(struct odi_gpon_fsm *fsm, const struct odi_
 				 * of the old ranging (set_preranged()). The
 				 * ONU-ID stays: the OLT ranges the ONU it knows.
 				 */
-				ops->stop_to2(ctx);
 				ops->set_preranged(ctx, fsm->preassigned_delay);
-				ops->start_to1(ctx);
 				fsm->state = ODI_GPON_STATE_O4;
 				ops->set_state(ctx, ODI_GPON_STATE_O4);
 			} else if (msg->onu_id == fsm->onu_id) {
@@ -550,7 +565,6 @@ static void odi_gpon_fsm_do_ploam_rx(struct odi_gpon_fsm *fsm, const struct odi_
 				 * link that entering O6 forced down comes back up,
 				 * in the O4 -> O5 order (state, then link).
 				 */
-				ops->stop_to2(ctx);
 				fsm->state = ODI_GPON_STATE_O5;
 				ops->set_state(ctx, ODI_GPON_STATE_O5);
 				ops->link_force_up(ctx, 1);
@@ -582,13 +596,21 @@ static const char *odi_gpon_fsm_ploam_cause(const struct odi_gpon_ploam *msg)
 	case ODI_GPON_DS_POPUP:
 		return "popup";
 	case ODI_GPON_DS_DISABLE_SERIAL_NUMBER:
-	case ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS:
 		odi_gpon_decode_disable_serial_number(msg, &dsn);
 		if (dsn.code == ODI_GPON_DISABLE_SN_DISABLE)
 			return "disable_serial_number";
 		if (dsn.code == ODI_GPON_DISABLE_SN_ENABLE)
 			return "enable_serial_number";
 		return "enable_all_serial_numbers";
+	case ODI_GPON_DS_DISABLE_SERIAL_NUMBER_VS:
+		/* The names of the standard message: the effect is the same. */
+		odi_gpon_decode_disable_serial_number(msg, &dsn);
+		if (dsn.code == ODI_GPON_DISABLE_SN_VS_DISABLE)
+			return "disable_serial_number";
+		if (dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE ||
+		    dsn.code == ODI_GPON_DISABLE_SN_VS_ENABLE_ALT)
+			return "enable_serial_number";
+		return "ploam_other";
 	default:
 		return "ploam_other";
 	}
@@ -614,6 +636,10 @@ void odi_gpon_fsm_cause(enum odi_gpon_event event, const struct odi_gpon_ploam *
 		break;
 	case ODI_GPON_EVENT_TO2_EXPIRE:
 		out->name = "to2_expired";
+		out->side = "timer";
+		break;
+	case ODI_GPON_EVENT_NO_GRANTS:
+		out->name = "no_grants";
 		out->side = "timer";
 		break;
 	case ODI_GPON_EVENT_LOS:
@@ -676,6 +702,13 @@ void odi_gpon_fsm_handle_event(struct odi_gpon_fsm *fsm, const struct odi_gpon_f
 		break;
 	case ODI_GPON_EVENT_LOS_CLEAR:
 		odi_gpon_fsm_do_los_clear(fsm, ops, ctx);
+		break;
+	case ODI_GPON_EVENT_NO_GRANTS:
+		/* The OLT gave this ONU up and the Deactivate_ONU-ID that says
+		 * so was not received: do what it does.
+		 */
+		if (fsm->state == ODI_GPON_STATE_O5)
+			odi_gpon_fsm_apply_deactivate(fsm, ops, ctx);
 		break;
 	case ODI_GPON_EVENT_PLOAM_RX:
 		odi_gpon_fsm_do_ploam_rx(fsm, ops, ctx, msg);

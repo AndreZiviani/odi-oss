@@ -50,6 +50,9 @@
  * omci-lib-go's MaxDownloadSectionExtendedLength, 1980 - 11 - 4). */
 #define SW_SECTION_EXT  1965
 #define SW_WIN_MAX      256              /* the window size is one byte, minus one */
+/* The largest window granted, minus one: 64 sections, what the receive ring of
+ * the driver holds and what the stock stack grants. */
+#define SW_WIN_GRANT    0x3f
 /* Extended windows are granted at most this many sections: the window is
  * held whole until it closes (the CRC is taken in order there), and 16 x
  * 1965 bytes is what the stick can hold for a download it discards anyway.
@@ -209,6 +212,18 @@ static void answer(int fd, uint32_t tid, const uint8_t *f, uint8_t result,
 	send_resp(fd, tid, f, body, (uint16_t)(1 + extra));
 }
 
+/* A Start, End, Activate or Commit that succeeded is one more change of the
+ * MIB: G.988 has the MIB data sync count these four (not the sections), and
+ * so does the OLT, which reads the counter in its audit. Without it the audit
+ * finds a difference and the OLT may reset the MIB and provision it again.
+ * Called before the answer, as for a Create (omcimsg.c), whose cache also
+ * keeps a repeat of the request from counting twice. */
+static void sync_count(void)
+{
+	mib_data_sync_advance();
+	snapshot_save();
+}
+
 static void on_start(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 {
 	uint8_t body[3];
@@ -236,7 +251,7 @@ static void on_start(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	}
 	dl.open = 1;
 	dl.inst = inst;
-	dl.window = f[8];
+	dl.window = f[8] < SW_WIN_GRANT ? f[8] : SW_WIN_GRANT;
 	/* An extended section is up to 1965 bytes (constants above); the
 	 * window is granted so that a whole one fits the buffer, and the
 	 * answer carries what was granted, not what was asked. */
@@ -254,7 +269,8 @@ static void on_start(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	 * image being downloaded. */
 	swf[inst].valid = 0;
 	sw_flags_save();
-	/* Result, the window size granted (all of it), and zero instances
+	sync_count();
+	/* Result, the window size granted, and zero instances
 	 * responding -- the shape the stock stack answers. */
 	body[0] = OMCI_OK;
 	body[1] = dl.window;
@@ -419,6 +435,7 @@ static void on_end(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	if (result == OMCI_OK) {
 		swf[inst].valid = 1;
 		sw_flags_save();
+		sync_count();
 	}
 	/* Result, then zero instances responding. */
 	answer(fd, tid, f, result, 1, 0);
@@ -450,6 +467,7 @@ static void on_flags(int fd, uint32_t tid, const uint8_t *f, uint16_t inst,
 			swf[i].active = i == inst;
 	}
 	sw_flags_save();
+	sync_count();
 	ev_sw_image(op, inst, -1, 0, -1, 0, "ok");
 	answer(fd, tid, f, OMCI_OK, 0, 0);
 	out_fmt("-> %s image %d: reported only; no flash, no environment, "

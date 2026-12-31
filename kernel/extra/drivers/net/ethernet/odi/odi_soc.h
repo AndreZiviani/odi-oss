@@ -42,8 +42,11 @@
  * its direction at 0x3324 and its data at 0x3328, the same layout 0x1c
  * further on. The bank 1 decode is cross-checked against an independent
  * driver for a later chip of the same family; those two are only replayed,
- * with the values the stock firmware writes, which are unchanged. Which pins
- * the replayed values drive is not decoded.
+ * with the values the stock firmware writes, which are unchanged. In that
+ * layout bit n of bank 1 is GPIO 32 + n, so the replayed direction 0x0a00
+ * makes GPIO 41 and 43 outputs, the data word 0x35ed has both low, and the
+ * 0x0a00 written to switch 0x4c (the second PIN_GPIO_SELECT word) takes
+ * the two pins as GPIO. What they are wired to on the board is not known.
  */
 #define SOC_GPIO_DIR		0x3308U	/* GPIO bank 0 direction, bit n = GPIO n, 1 = output */
 #define SOC_GPIO_DATA		0x330cU	/* GPIO bank 0 data, bit n = GPIO n */

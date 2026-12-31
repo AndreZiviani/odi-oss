@@ -1,5 +1,17 @@
 # Flashing and trial boot
 
+> **In short.** This page is a procedure you follow step by step: back up
+> the stick, install an image, boot it once on trial, make it permanent,
+> and go back if it does not work. It is for anyone who installs or
+> updates the firmware. Do the steps in order and do not skip the backup.
+> Read first [Safety model](../README.md#safety-model) and the short
+> install path in the
+> [README](../README.md#install-from-the-stock-firmware). The
+> [getting started guide](guide/getting-started.md#3-flash-odi-oss-safely)
+> tells the same in plain words, and the
+> [troubleshooting guide](guide/troubleshooting.md#after-an-update-the-stick-runs-the-previous-image-again)
+> says what to do when a trial went back to the previous image.
+
 The full procedure for putting an image built here onto a stick, and for
 getting back out if it does not come up. Read "Safety model" in the top-level
 README first if you have not already.
@@ -7,7 +19,7 @@ README first if you have not already.
 ## Verifying a release
 
 Every GitHub release (`.github/workflows/release.yml`) ships beside the image
-tarball (`<version>.tar`, `v1.19.0.tar` for v1.19.0; a local build writes
+tarball (`<version>.tar`, `v1.21.0.tar` for v1.21.0; a local build writes
 its own under `out/image/`): `<version>-sources.tar`, `SHA256SUMS` (the tarball, the sources and
 the SBOM), a CycloneDX SBOM (`sbom.cdx.json`, built by
 `tools/generate-sbom.sh`), and two kinds of GitHub attestation: build
@@ -104,9 +116,11 @@ What the stick then has:
 
 What is lost for good: the identity, the host keys and ssh authorized keys,
 the web UI password and every setting of `odi.conf` (each falls back to its
-default when the file is missing). The stock firmware also keeps its laser
-calibration on this partition (`rtl-3320-backup.bin`), which only the stock
-slot reads.
+default when the file is missing). On some boards the stock firmware loads
+laser calibration from a file on this partition (`rtl-3320-backup.bin`, for
+one kind of laser driver), which this image does not read. The lab sticks
+have no such file. Run `ls /var/config` on the stock firmware to see if yours
+does, and keep a backup if so.
 
 The recreation is logged once in the kernel log (`config-reseed:
 event=config_reseeded`) and recorded in `/etc/config/config-reseeded` until
@@ -160,7 +174,9 @@ A stick that is reachable only over telnet (the stock image) cannot do the
 `ssh` form: have it listen and pull, `nc -l -p 12346 < /dev/mtd3ro` on the
 stick and `nc -d -w 5 <stick> 12346 > config.bin` on the host. The `-d` is
 mandatory, because without it the transfer is silently cut short. Check the size
-and the md5 on both ends.
+and the md5 on both ends. That pair of commands copies one partition: run
+it once for each of the eight in the table, into one file each, with the
+numbers `cat /proc/mtd` shows on the stock firmware.
 
 **Restore.** The write path is the one `fwu.sh` uses: erase the partition, write
 the bytes to its `/dev/mtdN` node, read it back and compare. Nothing here has
@@ -229,7 +245,8 @@ at a time and verify each before the next:
 - **The bootloader (`boot`)**: do not restore it unless it is damaged. A
   power cut or a bad write during the erase leaves a stick that does not
   boot at all, and this tree has no way to bring one back (see "If it does not
-  come up": recovery needs the board's UART header).
+  come up": recovery needs the UART on the board, which means opening the
+  stick).
 - **The config partition (`config`)**: it is mounted, and a raw write under a
   mounted jffs2 is not safe. Restore settings with the web UI's Restore (or
   the copy `tools/config-backup.sh` keeps, `docs/SETTINGS.md`), which carries
@@ -251,6 +268,55 @@ as the snapshot" on the Config, ONU identity page or over ssh:
 Until then, "Restore first captured identity" would write the stock
 defaults back. An erase under this image leaves `GPON_SN` empty, and no
 snapshot is taken before the first boot after a serial is set.
+
+## A board that is not listed
+
+For a board that is not in the README,
+"[Supported hardware](../README.md#supported-hardware)". The image sets pins
+as it boots, before it knows the board. A board that differs could stop
+answering, and could need a serial (UART) connection or a flash programmer
+to recover.
+
+1. Post what
+   [Before you flash a board that is not listed](QUALIFICATION.md#before-you-flash-a-board-that-is-not-listed)
+   asks for, and wait for an answer.
+2. **Unplug the fibre.** Leave it unplugged until the last step. This is the
+   real guard against a laser that shines when it should not.
+3. On the stock firmware, tell this image to leave the laser off (the stock
+   firmware itself ignores the file and keeps its laser as it was):
+
+       touch /var/config/optics.off
+
+   This image then never drives the laser's transmit-disable line, and
+   refuses GPON activation. Whether that leaves the laser dark depends on
+   how the board is wired.
+4. Do all the steps of [Before anything](#before-anything): find the slot to
+   flash, record the environment (keep that output to yourself) and copy the
+   tarball to the stick. Check the way back: `nv getenv sw_commit` must name
+   the running slot, and `nv getenv sw_tryactive` must print a value (`2`
+   means no trial is waiting). If either prints nothing, stop and say so in
+   your issue. `fwu.sh` only warns when the stock `nv` cannot read
+   `sw_commit`.
+5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
+   from the stock web page, which
+   [commits what it writes](#the-stock-web-page-commits-what-it-writes). If
+   `fwu.sh` says that the flash partitions or the RAM are not those of the
+   reference board, nothing has been written: post its message and wait. Do
+   not set `FWU_FORCE_BOARD=1` unless you are told to and can recover the
+   board (UART or a flash programmer). When it has written the slot,
+   [trial it](#trial-booting-it). Do not commit.
+6. Log in within five minutes ([The trial guard](#the-trial-guard)) and
+   download the [diagnostics bundle](DIAGNOSTICS.md). No service and
+   `laser on 0` are expected here. Post the bundle and wait for an answer.
+   If you cannot reach the stick, wait ten minutes: the watchdog or the trial
+   guard should bring the stock firmware back. If it does not, unplug the
+   stick and plug it in again, which boots the committed slot. Either way, do
+   not arm the trial again; say in your issue what happened.
+7. Only then: `reboot` (back to the stock firmware),
+   `rm /var/config/optics.off`, arm the trial again, and connect the fibre.
+   [Check the laser](#trial-booting-it) before you commit. If it stays off,
+   do not set `ODI_LASER_UNVERIFIED`: unplug the fibre again and post what
+   you see.
 
 ## Before anything
 
@@ -322,9 +388,12 @@ seen, and a slot armed with
 
 `fwu.sh` is ours, and it:
 
+- refuses a board that does not look like the reference board (below);
 - refuses to write the slot it is currently running from, cross-checked
   against `/proc/cmdline` and `sw_active`, and refuses outright rather than
   guessing if it cannot tell;
+- refuses to write a slot armed with `sw_tryactive`, since the next boot would
+  try it even half written (cancel with `nv setenv sw_tryactive 2`);
 - names up front any tool it needs that the running image lacks (`tar`,
   `sed`, `cksum`, `md5sum`, `cmp`; it uses no `cut`, which some stock
   firmwares do not have), before it touches anything;
@@ -343,9 +412,36 @@ seen, and a slot armed with
 - never touches the config partition, so host keys, the web UI credential
   and feature flags on the stick you are flashing survive.
 
+**The board check.** The image has one flash map and one 32 MB RAM layout
+built in, so before anything is erased `fwu.sh` checks both. `/proc/mtd` must
+hold `boot`, `env`, `env2`, `config`, `k0`, `r0`, `k1` and `r1`, with the
+sizes of the reference stick and in that order, and `MemTotal` in
+`/proc/meminfo` must be from 20000 to 32768 kB. If `MemTotal` cannot be read,
+it says so and goes on. A match does not prove the board is supported
+(`docs/QUALIFICATION.md`): the pins are not checked. A refusal names what it
+expected and what it found. `FWU_FORCE_BOARD=1 ./fwu.sh ...` goes on anyway.
+Use it only if you know why your board differs and can recover it (UART or a
+flash programmer). `FWU_FORCE=1` does not skip this check, and
+`FWU_FORCE_BOARD=1` skips no other one.
+
+The web UI Firmware page and the stock web page have no way to set it. A
+write started from the web UI is refused with nothing erased, and the log on
+the page says why. To override, flash from a shell, as above.
+
 Clean up afterward:
 
     rm /tmp/<version>.tar /tmp/fwu.sh /tmp/md5.txt
+
+### The stock web page commits what it writes
+
+Do the first install from the stock shell, as above, not from the upgrade page
+of the stock web UI. The stock page takes the same tarball and runs the same
+`fwu.sh`, but when that succeeds the stock firmware sets `sw_commit` to the
+slot it has just written and reboots. The new image boots committed: there is
+no trial, and an image that does not come up is not replaced by the stock slot
+on the next reset. This is how the `V1.0-220923` stock firmware is built to
+behave; it has not been watched on a stick, and other stock versions were not
+checked.
 
 ## Trial-booting it
 
@@ -574,9 +670,23 @@ on the ssh `PATH`) to clear the banner and the metric without a reboot.
 
 ## If it does not come up
 
-There is no serial console on this device, so a trial that never answers on
-the network is otherwise indistinguishable from one that never booted at
-all.
+> **In short.** A trial that fails is not damage. The stick is back on the
+> image it ran before (the stock firmware, on a first install), and the
+> image you wrote is still in its slot. Check the two usual causes first.
+> One: nobody reached the trial within five minutes, because the computer
+> was not in the stick's network
+> (["Cannot reach the web UI"](guide/troubleshooting.md#cannot-reach-the-web-ui)).
+> Two: the host port mode does not fit the router, so the router could not
+> talk to the stick
+> ([step 3 of the install](../README.md#install-from-the-stock-firmware)).
+> Then start the trial again, as under "Trial-booting it": if `fwu.sh`
+> ended without an error, the image does not have to be written again.
+> The rest of this section is for finding out what a boot did when nobody
+> could see it.
+
+There is no serial console without opening the stick (the UART is on the
+board, with no connector), so a trial that never answers on the network is
+otherwise indistinguishable from one that never booted at all.
 
 - **Turn on breadcrumbs before the trial, from the currently running
   stick**: `: > /etc/config/breadcrumbs.on`. `rcS` and `rcS.pon` then
@@ -617,8 +727,9 @@ all.
     boot counter says which boot of ours it was.
 - **Power-cycle the stick** if nothing else answers after a few minutes —
   see "What this catches" above for why that alone can be enough.
-- If both slots end up unbootable, recovery needs the board's UART header;
-  there is no other way in. This is the reason for every rule above, and the
+- If both slots end up unbootable, recovery needs the UART on the board
+  (the stick opened, wires on the board: there is no connector); there is
+  no other way in. This is the reason for every rule above, and the
   reason to never commit an image you have not actually watched come up.
 
 ## What answers what, once you are in

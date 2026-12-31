@@ -477,6 +477,7 @@ int cfg_set(const char *path, const char *dir, const char *key, const char *valu
 #define CFG_CS "/var/config/lastgood.xml"
 const char *const CFG_CS_PATH = CFG_CS;
 #define CFG_HS "/var/config/lastgood_hs.xml"
+const char *const CFG_HS_PATH = CFG_HS;
 
 struct onu_identity ident;
 struct onu_vlan_cfg vlanCfg;
@@ -641,7 +642,7 @@ static int cfg_num(const char *path, const char *key, int missing)
 
 static void fwdop_load(const char *cs);
 static int eapol_load(void);
-static void mcast_vid_load(void);
+static void vid_key_load(const char *key, uint16_t *out, uint8_t *bad);
 static int cfg_num_str(const char *s, int n, int max);
 
 void cfg_load_vlan_from(const char *cs)
@@ -658,7 +659,8 @@ void cfg_load_vlan_from(const char *cs)
 		&& vlanCfg.vid >= 0 && pri >= 0;
 	fwdop_load(cs);
 	vlanCfg.eapol = (uint8_t)eapol_load();
-	mcast_vid_load();
+	vid_key_load("OMCI_MCAST_VID", &vlanCfg.mcast_vid, &vlanCfg.mcast_vid_bad);
+	vid_key_load("VLAN_MANU_OUTER_VID", &vlanCfg.outer_vid, &vlanCfg.outer_vid_bad);
 	vlanCfg.loaded = 1;
 }
 
@@ -707,30 +709,30 @@ int cfg_eapol_untagged(void)
 	return vlanCfg.eapol;
 }
 
-/* OMCI_MCAST_VID in CFG_ODI_PATH, odi-only: a decimal VID 2 to 4094, digits
- * only (no sign, no spaces), read as the other numeric keys of this file are
- * (cfg_num_str()): leading zeros are allowed, so 0210 and 02104 are 210 and
- * 2104. Empty or absent is off. Anything else is ignored whole (0, 1, 4095,
- * text, a number past 4094, a value longer than the buffer) and flagged for
- * the plan to say so once. Held in vlanCfg with the other bridge keys, so a
- * rebuild keeps the value omcid runs with and an edited file takes effect on
- * the reload (cfg_snap_diff()). */
-static void mcast_vid_load(void)
+/* OMCI_MCAST_VID or VLAN_MANU_OUTER_VID in CFG_ODI_PATH, odi-only: a decimal
+ * VID 2 to 4094, digits only (no sign, no spaces), read as the other numeric
+ * keys of this file are (cfg_num_str()): leading zeros are allowed, so 0210
+ * and 02104 are 210 and 2104. Empty or absent is off. Anything else is
+ * ignored whole (0, 1, 4095, text, a number past 4094, a value longer than
+ * the buffer) and flagged for the plan to say so once. Held in vlanCfg with
+ * the other bridge keys, so a rebuild keeps the value omcid runs with and an
+ * edited file takes effect on the reload (cfg_snap_diff()). */
+static void vid_key_load(const char *key, uint16_t *out, uint8_t *bad)
 {
 	char v[8];
-	int n = cfg_odi_get(CFG_ODI_PATH, "OMCI_MCAST_VID", v, sizeof v);
+	int n = cfg_odi_get(CFG_ODI_PATH, key, v, sizeof v);
 	int vid;
 
-	vlanCfg.mcast_vid = 0;
-	vlanCfg.mcast_vid_bad = 0;
+	*out = 0;
+	*bad = 0;
 	if (n <= 0)
 		return;
 	/* cfg_odi_get() cuts the value at the buffer; a longer one is not read. */
 	vid = n < (int)sizeof v ? cfg_num_str(v, n, 4094) : -1;
 	if (vid < 2)
-		vlanCfg.mcast_vid_bad = 1;
+		*bad = 1;
 	else
-		vlanCfg.mcast_vid = (uint16_t)vid;
+		*out = (uint16_t)vid;
 }
 
 int cfg_mcast_vid(void)
@@ -747,6 +749,29 @@ int cfg_mcast_vid_bad(void)
 	return vlanCfg.mcast_vid_bad;
 }
 
+/* VLAN_MANU_OUTER_VID beside the manual keys: in front of the router tag with
+ * VLAN_MANU_MODE 0, in front of the manual tag with mode 1. The one place the
+ * keys are checked together, for the builder and `omcli vlan`. */
+int cfg_outer_vid(const char **why)
+{
+	if (!vlanCfg.loaded)
+		cfg_load_vlan();
+	*why = 0;
+	if (vlanCfg.outer_vid_bad)
+		*why = "it is not a VID 2 to 4094";
+	else if (!vlanCfg.outer_vid)
+		return 0;
+	else if (vlanCfg.type != VLAN_CFG_TYPE_MANUAL)
+		*why = "VLAN_CFG_TYPE is not 1";
+	else if (vlanCfg.mode == VLAN_MANU_MODE_TAG && !vlanCfg.manual)
+		*why = "VLAN_MANU_MODE 1 needs VLAN_MANU_TAG_VID and VLAN_MANU_TAG_PRI";
+	else if (vlanCfg.manual && (vlanCfg.vid < 1 || vlanCfg.vid > 4094))
+		*why = "VLAN_MANU_TAG_VID, the inner tag, is not a VID 1 to 4094";
+	else if (vlanCfg.manual && vlanCfg.vid == vlanCfg.outer_vid)
+		*why = "VLAN_MANU_TAG_VID, the inner tag, is the same VID";
+	return *why ? 0 : vlanCfg.outer_vid;
+}
+
 void cfg_load_vlan(void)
 {
 	cfg_load_vlan_from(CFG_CS);
@@ -754,8 +779,14 @@ void cfg_load_vlan(void)
 
 void cfg_show_vlan(void)
 {
+	const char *outer_why;
+	int outer;
+
 	if (!vlanCfg.loaded)
 		cfg_load_vlan();
+	outer = cfg_outer_vid(&outer_why);
+	if (outer)
+		outer_why = outer_not_applied(outer);
 	/* The mode only means something with type 1: with any other type the
 	 * stock firmware reads the OLT, and a stored mode 1 does nothing. */
 	if (vlanCfg.type == VLAN_CFG_TYPE_MANUAL)
@@ -791,8 +822,18 @@ void cfg_show_vlan(void)
 	else if (vlanCfg.mode == VLAN_MANU_MODE_TAG)
 		out("handling    transparent: mode 1 needs a vid and a pri to tag; "
 		    "no tag added or removed, the OLT rules are not read with type 1\n");
+	else if (outer && !outer_why)
+		out("handling    router tags, the stick adds and removes the outer tag only\n");
 	else
 		out("handling    transparent: no tag added or removed, the router tags\n");
+	if (outer_why)
+		out_fmt("outer tag   VLAN_MANU_OUTER_VID not applied: %s\n", outer_why);
+	else if (outer && vlanCfg.manual)
+		out_fmt("outer tag   applied: vid %d pri %d, in front of vid %d\n",
+			(long)outer, (long)vlanCfg.pri, (long)vlanCfg.vid);
+	else if (outer)
+		out_fmt("outer tag   applied: vid %d pri %d, in front of the router tag\n",
+			(long)outer, (long)vlanCfg.pri);
 	if (vlanCfg.nfwdop < 0)
 		out("fwdop       RTK_DEVINFO_SPECVER malformed, ignored\n");
 	for (int k = 0; k < vlanCfg.nfwdop; k++)
@@ -819,7 +860,9 @@ void cfg_show_vlan(void)
 	/* The switch side of SVLAN_TPID_8100 as the driver reports it, only
 	 * when it is on: a line without it prints what it always printed. */
 	if (stag8100_now() == 1)
-		out(cfg_olt_tagging() ?
+		out(outer && !outer_why ?
+		    "svlan tpid  0x8100 (SVLAN_TPID_8100): the outer tag of VLAN_MANU_OUTER_VID is the S-tag\n" :
+		    cfg_olt_tagging() ?
 		    "svlan tpid  0x8100 (SVLAN_TPID_8100): an outer 0x8100 tag of the OLT rules is the S-tag\n" :
 		    "svlan tpid  0x8100 (SVLAN_TPID_8100), no rule planned with it: type 1 does not read the OLT rules\n");
 }
@@ -887,6 +930,27 @@ void cfg_show_identity(void)
 		out_fmt("prod code   %d%s\n", (long)report.productCode, report.on ? "" : " (not reported)");
 	else
 		out("prod code   (not in the store: the captured default)\n");
+}
+
+/* The hardware version of the stock store, HW_HWVER, one line when it could
+ * serve and ONU_HW_VERSION is not set: printed for the owner to copy, never
+ * loaded into `report`, so nothing answers it to the OLT. RTL960x is what our
+ * own store template holds and names no device. */
+void cfg_show_stock_hw(const char *cs, const char *hs)
+{
+	char v[32];
+	int n;
+
+	if (report.hwVerLen != -1)
+		return;
+	n = cfg_get_either(hs, cs, "HW_HWVER", v, sizeof v);
+	if (n < 1 || n > REPORT_HW_VER_LEN || str_eq(v, "RTL960x"))
+		return;
+	for (int i = 0; i < n; i++)
+		if (v[i] < 0x20 || v[i] > 0x7e)
+			return;
+	out_fmt("stock hw    %s (HW_HWVER of the stock store, not reported: set "
+		"ONU_HW_VERSION to use it)\n", v);
 }
 
 /* ------------------------------------------------ what the OLT is told
@@ -1684,6 +1748,9 @@ unsigned cfg_snap_diff(const struct cfg_snap *o, const struct cfg_snap *n)
 	if (o->vlan.mcast_vid != n->vlan.mcast_vid ||
 	    o->vlan.mcast_vid_bad != n->vlan.mcast_vid_bad)
 		m |= CFGD_MCAST_VID;
+	if (o->vlan.outer_vid != n->vlan.outer_vid ||
+	    o->vlan.outer_vid_bad != n->vlan.outer_vid_bad)
+		m |= CFGD_OUTER_VID;
 	if (o->vlan.nfwdop != n->vlan.nfwdop)
 		m |= CFGD_FWDOP;
 	for (int k = 0; k < n->vlan.nfwdop && k < o->vlan.nfwdop; k++)
@@ -1735,6 +1802,7 @@ void cfg_diff_names(unsigned mask, char *out, int max)
 		{ CFGD_FWDOP, "RTK_DEVINFO_SPECVER" },
 		{ CFGD_EAPOL, "VLAN_EAPOL_UNTAGGED" },
 		{ CFGD_MCAST_VID, "OMCI_MCAST_VID" },
+		{ CFGD_OUTER_VID, "VLAN_MANU_OUTER_VID" },
 	};
 	int o = 0;
 

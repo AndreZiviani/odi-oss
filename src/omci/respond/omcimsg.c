@@ -70,7 +70,9 @@ static long now_s(void)
 
 static int retx_kind(uint8_t mt)
 {
-	return mt == OMCI_MT_CREATE || mt == OMCI_MT_SET || mt == OMCI_MT_DELETE;
+	return mt == OMCI_MT_CREATE || mt == OMCI_MT_SET || mt == OMCI_MT_DELETE ||
+	       mt == OMCI_MT_START_SW_DOWNLOAD || mt == OMCI_MT_END_SW_DOWNLOAD ||
+	       mt == OMCI_MT_ACTIVATE_SW || mt == OMCI_MT_COMMIT_SW;
 }
 
 void retx_clear(void)
@@ -242,6 +244,14 @@ void send_resp(int fd, uint32_t tid, const uint8_t *req,
 	uint16_t req_len;
 	uint8_t mt = (uint8_t)OMCI_MT(req[2]);
 
+	ev_request(mt, nl_get16(req + 4), nl_get16(req + 6),
+		   !answer_is_result(mt, clen) ? OMCI_OK :
+		   get_split_only(mt, contents, clen) ? EV_RES_PARTIAL : contents[0]);
+	/* The masks answered, not the ones asked for. */
+	if ((mt == OMCI_MT_GET || mt == OMCI_MT_GET_CURRENT_DATA) && clen >= 3)
+		ev_attrs_read(0, nl_get16(req + 4), nl_get16(contents + 1));
+	else if (mt == OMCI_MT_MIB_UPLOAD_NEXT && clen >= 6)
+		ev_attrs_read(1, nl_get16(contents), nl_get16(contents + 4));
 	/* Counted here, where every answer passes, and only here: a
 	 * retransmission repeats the stored answer without coming back. A
 	 * class omcid has no model for, or a message type it does not
@@ -758,13 +768,14 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 	omci_frames_handled++;
 	if (mt == OMCI_MT_MIB_UPLOAD_NEXT)
 		ev_mib_upload_next(nl_get16(f + 8));
-	if (mt == OMCI_MT_MIB_UPLOAD_NEXT && !req_is_ext() && nl_get16(f + 8) > 2 &&
-	    (unsigned)nl_get16(f + 8) + 1 < upl_total) {
+	if (mt == OMCI_MT_MIB_UPLOAD_NEXT && !req_is_ext() && (f[2] & OMCI_AR) &&
+	    nl_get16(f + 8) > 2 && (unsigned)nl_get16(f + 8) + 1 < upl_total) {
 		handle_upload_next(fd, tid, f);   /* ~400 of these; do not log */
 		return;
 	}
 	/* A software image is thousands of these: counted, not logged. */
 	if (mt == OMCI_MT_DOWNLOAD_SECTION) {
+		ev_rx_msg(mt, cls, inst);
 		sw_handle(fd, tid, f, c);
 		return;
 	}
@@ -1304,7 +1315,7 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		apply_delete(c, inst);
 		mib_del(cls, inst);
 		if (cls == OMCI_ME_GEM_PORT_CTP)
-			bc_gem_update(); /* only surviving CTPs may be selected */
+			bc_gem_update(-1); /* only surviving CTPs may be selected */
 		pm_delete(cls, inst);
 		if (cls == OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
 			mbpcd_tables_del(inst);

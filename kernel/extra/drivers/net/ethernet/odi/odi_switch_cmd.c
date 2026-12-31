@@ -8,8 +8,8 @@
  * offset appears here.
  *
  * Values marked "replayed" are what the ISP1 provisioning capture shows
- * (test/fixtures/isp1-260922-boot5.txt) for a command whose argument
- * fields are not decoded. The upstream PON queues (cmd 21, 23, 24, 25) are
+ * (test/fixtures/isp1-260922-boot5.txt) for a command whose argument this
+ * driver does not read. The upstream PON queues (cmd 21, 23, 24, 25) are
  * not replayed: every word comes from the argument, as the stock driver
  * computes it (docs/SWITCH.md#upstream-pon-queues).
  */
@@ -158,7 +158,9 @@ static int tcont_reserve(uint32_t t, uint32_t n)
 
 
 /* Replayed scalars. */
-#define ODI_SW_CMD23_PORT_QUEUE_MAP	0xd4U	/* cmd 23, a downstream queue */
+/* cmd 23, a downstream queue: two bits a port, the queue group of ports 0
+ * to 3 (0, 1, 1, 3); believed, not measured. */
+#define ODI_SW_CMD23_PORT_QUEUE_MAP	0xd4U
 #define ODI_SW_CMD30_A408		0xde1U	/* cmd 30, the three UNI PHY words */
 #define ODI_SW_CMD30_A412		0x0U
 #define ODI_SW_CMD30_A400		0x3a00U

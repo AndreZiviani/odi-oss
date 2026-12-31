@@ -165,8 +165,12 @@ run171() {
 		$Q cli/build/omcli --inject-file "$f" > /dev/null 2>&1
 		settled "$log"
 	done
+	$Q cli/build/omcli services | sed -n 's/^summary .* refused=//p' > "/tmp/omcid-171-$name.refused"
 	omcid_stop "$pid"
 }
+
+# refused <name>: the refused= of omcli services after that run.
+refused() { cat "/tmp/omcid-171-$1.refused"; }
 
 # rebuild <log> <n>: the rules of the n-th rebuild (0 = the last), sorted.
 rebuild() {
@@ -211,6 +215,31 @@ run171 302b /tmp/s171-302b.txt
 got=$(rebuild /tmp/omcid-171-302b.log 0 | grep -c 'rule tagged')
 check "no default rule in the table: tagged frames forwarded too" "$got" "1"
 
+# 2c. The table of issue #652, as the OLT provisioned it: one row that adds
+#     VLAN 1300 to untagged frames (TPID copied from the inner filter) and one
+#     that discards every single-tagged frame, no default rules. Tagged frames
+#     are discarded, so the add-tag rule is all the port gets, and the table is
+#     applied, not refused for the row that names tagged frames.
+ADD1300=f8000000f8000000000f8000000028a0
+DISCTAG=f800000088000000c00f8000000f8000
+session "$ADD1300" "$DISCTAG" > /tmp/s171-652.txt
+run171 652 /tmp/s171-652.txt
+got=$(rebuild /tmp/omcid-171-652.log 0)
+check "#652, VLAN_CFG_TYPE 0: VLAN 1300 is the add-tag rule and tagged frames get no rule" "$got" \
+"47/0ffe gem 4094 rule manual-pass vid 1300 pri 0
+47/1002 gem 657 rule manual-add vid 1300 pri 0"
+check "and the log says where the tag came from" \
+	"$(grep -c 'untagged frames get VLAN 1300 pri 0 from the OLT' /tmp/omcid-171-652.log)" "1"
+check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-652.log)" "0"
+session "$DISCTAG" > /tmp/s171-652c.txt
+run171 652c /tmp/s171-652c.txt
+got=$(rebuild /tmp/omcid-171-652c.log 0)
+check "that discard alone is not a table to apply: transparent" "$got" "$TRANSPARENT"
+session "$ADD1300" > /tmp/s171-652b.txt
+run171 652b /tmp/s171-652b.txt
+check "without the discard row the tagged frames pass beside it" \
+	"$(rebuild /tmp/omcid-171-652b.log 0 | grep -c 'rule tagged')" "1"
+
 # 3. Manual mode wins: ISP1's table (VLAN 1, not its service VID) and the
 #    #29 table both leave the stick's own VID 10.
 for t in "$ADD1" "$ADD100"; do
@@ -241,7 +270,22 @@ for shape in "copy-vid:$COPYVID:the added VID is not a concrete" \
 	check "unsupported ($sn): transparent" "$got" "$TRANSPARENT"
 	got=$(grep -c "ext vlan: OLT rule not applied ($why" "/tmp/omcid-171-bad-$sn.log")
 	check "unsupported ($sn): logged once" "$got" "1"
+	want=1
+	# Default rules alone ask for nothing: no table is counted.
+	[ "$sn" = noadd ] && want=0
+	check "unsupported ($sn): omcli services counts the refused table" "$(refused "bad-$sn")" "$want"
 done
+# The count is of the last rebuild: a table that applies clears it.
+session "$TAGGED" "$DEF1" > /tmp/s171-ref1.txt
+session "$ADD100" "$DEF1" "$DEF2" > /tmp/s171-ref2.txt
+run171 ref-again /tmp/s171-ref1.txt /tmp/s171-ref2.txt
+check "a refused table, then a good one: refused is 0 again" \
+	"$(grep -c 'OLT rule not applied (a rule for tagged frames)' /tmp/omcid-171-ref-again.log) $(refused ref-again)" "1 0"
+# With VLAN_CFG_TYPE 1 the OLT tables are not read, so none is refused.
+store 1 0
+run171 ref-type1 /tmp/s171-ref1.txt
+check "transparent (type 1, mode 0): the same table is not counted" "$(refused ref-type1)" "0"
+store 0 0
 session none > /tmp/s171-none.txt
 run171 none /tmp/s171-none.txt
 got=$(rebuild /tmp/omcid-171-none.log 0)
@@ -393,6 +437,25 @@ check "class 171, translation 410 -> 1410 and the default discards: its own rule
 got=$(grep -c 'OLT rule not applied' /tmp/omcid-171-ev-trans.log)
 check "and nothing is said about a rule not applied" "$got" "0"
 
+# The #652 discard row in place of the single-tag default: the same rules.
+sessionx 8100 8100 "$TRANS410" "$DISCTAG" "$DEF2" > /tmp/s171-t3.txt
+run171 ev-trans-all /tmp/s171-t3.txt
+got=$(rebuild /tmp/omcid-171-ev-trans-all.log 0)
+check "class 171, translation 410 -> 1410 and a discard of every tagged frame: as with the default discard" "$got" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 410 pri -1
+47/1002 gem 657 rule untagged vid -1 pri -1"
+check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-ev-trans-all.log)" "0"
+# A single-tag row that names a TPID sorts behind that discard and would never
+# be reached: the table is refused, not applied with the row dead.
+SHADOW=f800000088004000400f800000000964   # C-tagged, any VID: VLAN 300 instead
+sessionx 8100 8100 "$TRANS410" "$DISCTAG" "$SHADOW" > /tmp/s171-t4.txt
+run171 ev-shadow /tmp/s171-t4.txt
+check "a rule for single-tagged frames that sorts behind the discard of all of them: transparent" \
+	"$(rebuild /tmp/omcid-171-ev-shadow.log 0)" "$TRANSPARENT"
+check "and the reason is said" \
+	"$(grep -c 'OLT rule not applied (a rule for single-tagged frames behind a discard of all of them)' /tmp/omcid-171-ev-shadow.log)" "1"
+
 sessionx 8100 8100 "$TRANS410" > /tmp/s171-t2.txt
 run171 ev-trans-pass /tmp/s171-t2.txt
 got=$(rebuild /tmp/omcid-171-ev-trans-pass.log 0)
@@ -448,6 +511,265 @@ check "an entry with an EtherType filter on tagged frames: the table is not appl
 got=$(grep -c 'ext vlan 171/0001 entry 1: OLT rule not applied (an EtherType filter on tagged frames), transparent' /tmp/omcid-171-ev-bad.log)
 check "and the log names entry and reason, once" "$got" "1"
 
+# dryblock <log>: the descriptors of the last rebuild, as the dry run prints
+# them. The offset is spelled out as three classes: the mawk of the test
+# image (1.3.4 20200120) does not match a {3} interval, so with it only
+# the header lines were compared.
+dryblock() {
+	awk '/\[dry\] (serv|47\/)|^   [0-9a-f][0-9a-f][0-9a-f]  / { cur = cur $0 "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+
+# ---- two tables, one refused -------------------------------------------------
+#
+# A bridge with an Ethernet UNI port (0101) and a VEIP port (0601), each with
+# its class 171 table (odi-oss #478). A refused table decides for its own port
+# only. The two are one switch port, so the rules of one take the frames of the
+# other: the table of the Ethernet port is the one that counts.
+#
+# twoports "<entry>..." "<entry>...": the session with both ports, the entries
+# of instance 1 (the Ethernet UNI) and of instance 2 (the VEIP); "" is no
+# instance for that port.
+twoports() {
+	grep -v '^#' "$FIX/omci-session-isp2.txt" |
+		awk 'substr($0, 7, 6) == "0a00ab" { next } { print }'
+	frame 44 002f 0001 "0010020101010014"
+	if [ -n "$1" ]; then
+		frame 44 00ab 0001 "${UNI_AT:-020101}"
+		frame 48 00ab 0001 "3800810081000000"
+		for e in $1; do set171 0001 "$e"; done
+	fi
+	if [ -n "$2" ]; then
+		frame 44 00ab 0002 "0a0601"
+		frame 48 00ab 0002 "3800810081000000"
+		for e in $2; do set171 0002 "$e"; done
+	fi
+}
+# portrules <log> <ingress>: the rules of the last rebuild that went to that
+# ingress on GEM 657, "<dir> <kind> vid <v> pri <p>", in the order sent.
+portrules() {
+	awk -v ing="$2" '/\] .* gem [0-9]+ rule / { r = $0; sub(/.* rule /, "", r) }
+	     /\[dry\] serv [0-9]+ ingress / && $5 == ing && $7 == 657 { cur = cur $9 " " r "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+# saidof <log>: what the log says of the tables that are not applied.
+saidof() { sed -n 's/^ *\(ext vlan.*not applied.*\)/\1/p' "$1"; }
+
+# The table of the Ethernet port of #478: untagged frames and VLAN 100 to 100,
+# VLAN 103 to 103, no default rule.
+TO103=f800000080338000400f800000090339
+TO100=f800000080320000400f800000090321
+T478="$TO103 $TO100 $ADD100"
+R478="1 ext-vlan vid 100 pri -1
+2 ext-vlan vid 100 pri -1
+1 ext-vlan vid 103 pri -1
+2 ext-vlan vid 103 pri -1
+1 ext-vlan vid -1 pri -1
+2 ext-vlan vid -1 pri -1
+3 tagged vid -1 pri -1"
+twoports "$T478" "" > /tmp/s171-2p0.txt
+run171 2p0 /tmp/s171-2p0.txt
+check "a table on the Ethernet port alone: its rules there" "$(portrules /tmp/omcid-171-2p0.log 0101)" "$R478"
+check "and on the VEIP in front of it" "$(portrules /tmp/omcid-171-2p0.log 0601)" "$R478"
+
+twoports "$T478" "$TRANS410 $TAGGEDET" > /tmp/s171-2pv.txt
+run171 2pv /tmp/s171-2pv.txt
+check "the table of the VEIP refused: the Ethernet port keeps its own" \
+	"$(portrules /tmp/omcid-171-2pv.log 0101)" "$R478"
+check "and the VEIP gets the same, not a forward-all on the same switch port" \
+	"$(portrules /tmp/omcid-171-2pv.log 0601)" "$R478"
+check "the descriptors are those of a VEIP with no table" \
+	"$(dryblock /tmp/omcid-171-2pv.log)" "$(dryblock /tmp/omcid-171-2p0.log)"
+check "one line for the refused table, with its port" "$(saidof /tmp/omcid-171-2pv.log)" \
+"ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), VEIP 0601 gets the rules of Ethernet port 0101"
+check "2pv: refused=1" "$(refused 2pv)" "1"
+
+# The other way round the Ethernet port is transparent, and the VEIP with it.
+twoports "$TRANS410 $TAGGEDET" "$TRANS410" > /tmp/s171-2pu.txt
+run171 2pu /tmp/s171-2pu.txt
+check "the table of the Ethernet port refused: transparent there" \
+	"$(portrules /tmp/omcid-171-2pu.log 0101)" "3 forward-all vid -1 pri -1"
+check "and the table of the VEIP does not decide for it" \
+	"$(portrules /tmp/omcid-171-2pu.log 0601)" "3 forward-all vid -1 pri -1"
+check "a line for each of the two tables, with its port" "$(saidof /tmp/omcid-171-2pu.log)" \
+"ext vlan 171/0001 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on Ethernet port 0101
+ext vlan 171/0002: not applied on VEIP 0601, transparent as Ethernet port 0101 on the same switch port"
+check "2pu: refused=2" "$(refused 2pu)" "2"
+
+# The one add-tag shape on the Ethernet port serves both ports, and the table
+# of the VEIP is not read: nothing is said of it, and it is not counted.
+twoports "$ADD100 $DEF1 $DEF2" "$TAGGEDET" > /tmp/s171-2pn.txt
+run171 2pn /tmp/s171-2pn.txt
+check "2pn: a table that is not read is not counted" \
+	"$(saidof /tmp/omcid-171-2pn.log)$(refused 2pn)" "0"
+
+# Both refused: a line each. Neither has an entry that is a rule, and what the
+# check of the one shape found is said of the Ethernet port.
+twoports "$TAGGEDET" "$TAGGEDET" > /tmp/s171-2pb.txt
+run171 2pb /tmp/s171-2pb.txt
+check "both tables refused: transparent" "$(portrules /tmp/omcid-171-2pb.log 0101)$(portrules /tmp/omcid-171-2pb.log 0601)" \
+	"3 forward-all vid -1 pri -13 forward-all vid -1 pri -1"
+check "and a line each" "$(saidof /tmp/omcid-171-2pb.log)" \
+"ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on VEIP 0601
+ext vlan: OLT rule not applied (a rule for tagged frames), transparent on Ethernet port 0101"
+check "2pb: refused=2" "$(refused 2pb)" "2"
+
+# Two tables that can both be applied are, as before.
+twoports "$TRANS410 $DEF1" "$TO103 $DEF1" > /tmp/s171-2pg.txt
+run171 2pg /tmp/s171-2pg.txt
+check "two good tables: each port its own" \
+	"$(portrules /tmp/omcid-171-2pg.log 0101 | head -1) / $(portrules /tmp/omcid-171-2pg.log 0601 | head -1)" \
+	"1 ext-vlan vid 410 pri -1 / 1 ext-vlan vid 103 pri -1"
+check "and nothing is said" "$(saidof /tmp/omcid-171-2pg.log)" ""
+check "2pg: refused=0" "$(refused 2pg)" "0"
+
+# ---- a row that discards untagged frames --------------------------------------
+#
+# No rule is made for untagged frames, by the table or by the class 84 side, so
+# they match no row and are dropped (docs/SWITCH.md, "Extended VLAN rules").
+#
+# The table of odi-oss #669: C-VID 7 at each priority to VID 196 with the
+# priority kept, the same rows for a frame with a second tag on top, untagged
+# frames discarded, and both defaults discarding. The GEM port has a class 84
+# list with VID 196 and forward operation 0x10, which passes untagged frames.
+T669=""
+for p in 7 6 5 4 3 2 1 0; do
+	q=0; [ "$p" = 5 ] && q=5
+	T669="$T669 ${p}003d00088000000402f0000000${q}0623 f8000000${p}003d000402f0000000${q}0622"
+done
+T669="$T669 f8000000f0005000c00f0000000f0002 e8005000e8000000c00f0000000f8003 f8000000e8005000c00f0000000f8002"
+NOUNTAG=f8000000f8000000c00f0000000f0000    # untagged frames discarded, as #478 has it
+# discardof <log>: what the log says of the untagged frames.
+discardof() { sed -n 's/^ *\(ext vlan.*untagged frames are discarded.*\)/\1/p' "$1"; }
+# untagrows <log>: the rules of the last rebuild that take untagged frames up.
+untagrows() { rebuild "$1" 0 | grep -v ' gem 4094 ' | grep -E 'rule (untagged|forward-all|manual-add)|vid -1 pri -1' | grep -v 'rule tagged'; }
+
+{ twoports "$T669" ""
+  frame 44 0054 1002 "00c4$(printf '%044d' 0)1001"; } > /tmp/s171-669.txt
+run171 669 /tmp/s171-669.txt
+# The first entry has a second downstream rule: VID 196 at any priority.
+R669=$(for p in 0 1 2 3 4 5 6 7; do
+	printf '1 ext-vlan vid 7 pri %s\n2 ext-vlan vid 7 pri %s\n' "$p" "$p"
+	[ "$p" = 0 ] && echo '2 ext-vlan vid 7 pri 0'
+done)
+check "the #669 table: VID 7 at each priority, and nothing for untagged frames" \
+	"$(portrules /tmp/omcid-171-669.log 0101)" "$R669"
+check "and the same on the VEIP" "$(portrules /tmp/omcid-171-669.log 0601)" "$R669"
+check "and no table is said not to be applied" "$(saidof /tmp/omcid-171-669.log)" ""
+check "the log says the untagged frames are discarded" "$(discardof /tmp/omcid-171-669.log)" \
+"ext vlan 171/0001 entry 2: untagged frames are discarded, as the OLT says: the router must tag its traffic"
+check "the double-tagged rows are left out, once" \
+	"$(grep -c 'ext vlan 171/0001 entry [0-9]*: 8 entries left out (a double-tag' /tmp/omcid-171-669.log)" "1"
+
+# The class 84 side with an operation that passes everything, and with no
+# class 84 at all: tagged frames keep their row where the table passes them.
+sessionx 8100 8100 "$TRANS410" "$NOUNTAG" > /tmp/s171-nu1.txt
+run171 nu1 /tmp/s171-nu1.txt
+check "untagged discard, tagged pass, no class 84: a rule for tagged frames only" \
+	"$(rebuild /tmp/omcid-171-nu1.log 0)" "47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 410 pri -1
+47/1002 gem 657 rule tagged vid -1 pri -1"
+for fop in 00 01 02 04 0c 10 15; do
+	{ cat /tmp/s171-nu1.txt
+	  frame 44 0054 1002 "0582$(printf '%044d' 0)${fop}01"; } > /tmp/s171-nu84.txt
+	run171 "nu84$fop" /tmp/s171-nu84.txt
+	check "untagged discard beside class 84 operation 0x$fop: no rule for untagged frames" \
+		"$(untagrows "/tmp/omcid-171-nu84$fop.log")" ""
+	check "and the entry for VID 410 stays (0x$fop)" \
+		"$(rebuild "/tmp/omcid-171-nu84$fop.log" 0 | grep -c 'rule ext-vlan vid 410')" "$([ $fop = 01 ] && echo 0 || echo 1)"
+done
+
+# A row of one EtherType of the untagged frames is still theirs, as beside a
+# row that tags the rest: PPPoE to VLAN 200, the others dropped.
+PPPOE200=f8000000f8000002000f800000000644
+sessionx 8100 8100 "$PPPOE200" "$NOUNTAG" "$DEF1" "$DEF2" > /tmp/s171-nuet.txt
+run171 nuet /tmp/s171-nuet.txt
+check "PPPoE tagged, other untagged frames discarded" "$(rebuild /tmp/omcid-171-nuet.log 0)" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan ethertype vid -1 pri -1
+47/1002 gem 657 rule ext-vlan ethertype vid -1 pri -1"
+# A discard that names an EtherType is not carried out: the table is refused.
+sessionx 8100 8100 "$TRANS410" f8000000f8000002c00f0000000f0000 > /tmp/s171-nuetd.txt
+run171 nuetd /tmp/s171-nuetd.txt
+check "a discard of untagged PPPoE frames alone: refused" "$(saidof /tmp/omcid-171-nuetd.log)" \
+"ext vlan 171/0001 entry 0: OLT rule not applied (a discard that filters on the EtherType), transparent on VEIP 0601"
+# The filter in two spellings (the TPID of the tag that is not there differs).
+sessionx 8100 8100 "$TRANS410" "$ADD100" f8000000f0005000c00f0000000f0002 > /tmp/s171-nutwo.txt
+run171 nutwo /tmp/s171-nutwo.txt
+check "a rule and a discard for untagged frames: refused" \
+	"$(rebuild /tmp/omcid-171-nutwo.log 0) $(grep -c 'a discard and a rule with the same filter' /tmp/omcid-171-nutwo.log)" "$TRANSPARENT 1"
+
+# VLAN_EAPOL_UNTAGGED: no rule tags untagged frames, so no EAPOL rule goes up.
+echo VLAN_EAPOL_UNTAGGED=1 > /var/config/odi.conf
+run171 nueap /tmp/s171-nu1.txt
+check "VLAN_EAPOL_UNTAGGED beside the discard: no EAPOL rule" \
+	"$(rebuild /tmp/omcid-171-nueap.log 0 | grep -c eapol) $(grep -c 'VLAN_EAPOL_UNTAGGED' /tmp/omcid-171-nueap.log)" "0 1"
+rm -f /var/config/odi.conf
+
+# The discard alone is a table to apply: tagged frames pass as they come. On the
+# VEIP it is when the Ethernet UNI has no table.
+twoports "$NOUNTAG" "" > /tmp/s171-nu2.txt
+run171 nu2 /tmp/s171-nu2.txt
+check "the untagged discard alone on the Ethernet port: tagged frames only, on both ports" \
+	"$(portrules /tmp/omcid-171-nu2.log 0101) / $(portrules /tmp/omcid-171-nu2.log 0601)" \
+	"3 tagged vid -1 pri -1 / 3 tagged vid -1 pri -1"
+{ session none; frame 44 00ab 0002 "0a0601"; frame 48 00ab 0002 "3800810081000000"
+  set171 0002 "$NOUNTAG"; } > /tmp/s171-nuv.txt
+run171 nuv /tmp/s171-nuv.txt
+check "the untagged discard alone on the VEIP: tagged frames only" "$(rebuild /tmp/omcid-171-nuv.log 0)" \
+"47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule tagged vid -1 pri -1"
+
+# With the table of the Ethernet UNI refused the discard of the VEIP is not
+# applied on its own: that table may be the one that tags the untagged frames
+# (odi-oss #520). The same whether the UNI has a bridge port or not.
+{ session none; frame 44 00ab 0001 "020101"; frame 48 00ab 0001 "3800810081000000"
+  set171 0001 "$TRANS410"; set171 0001 "$TAGGEDET"
+  frame 44 00ab 0002 "0a0601"; frame 48 00ab 0002 "3800810081000000"
+  set171 0002 "$NOUNTAG"; } > /tmp/s171-nuvb.txt
+run171 nuvb /tmp/s171-nuvb.txt
+check "the untagged discard of the VEIP, the table of an unbridged Ethernet port refused: transparent" \
+	"$(rebuild /tmp/omcid-171-nuvb.log 0)" "$TRANSPARENT"
+check "and the refused table is said" "$(saidof /tmp/omcid-171-nuvb.log)" \
+"ext vlan 171/0001 entry 0: OLT rule not applied (an EtherType filter on tagged frames), transparent on VEIP 0601"
+twoports "$TRANS410 $TAGGEDET" "$NOUNTAG" > /tmp/s171-nuvb2.txt
+run171 nuvb2 /tmp/s171-nuvb2.txt
+check "and the same with both bridged" \
+	"$(portrules /tmp/omcid-171-nuvb2.log 0101) / $(portrules /tmp/omcid-171-nuvb2.log 0601)" \
+	"3 forward-all vid -1 pri -1 / 3 forward-all vid -1 pri -1"
+
+# The provisioning of odi-oss #478: the Ethernet port has its table, the VEIP
+# the untagged discard alone. The rules are those of the Ethernet port, once.
+twoports "$T478" "$NOUNTAG" > /tmp/s171-478.txt
+run171 478 /tmp/s171-478.txt
+check "the #478 tables: the Ethernet port has its rules" "$(portrules /tmp/omcid-171-478.log 0101)" "$R478"
+check "and the descriptors are those without the table of the VEIP" \
+	"$(dryblock /tmp/omcid-171-478.log)" "$(dryblock /tmp/omcid-171-2p0.log)"
+check "and nothing is said" "$(saidof /tmp/omcid-171-478.log)$(discardof /tmp/omcid-171-478.log)" ""
+# A VEIP that discards them beside an Ethernet port with no table, which still
+# passes them: not said.
+twoports "" "$NOUNTAG" > /tmp/s171-nuf.txt
+run171 nuf /tmp/s171-nuf.txt
+check "the untagged discard of the VEIP beside a bridged Ethernet port with no table: that one is transparent" \
+	"$(portrules /tmp/omcid-171-nuf.log 0101) / $(portrules /tmp/omcid-171-nuf.log 0601)" \
+	"3 forward-all vid -1 pri -1 / 3 tagged vid -1 pri -1"
+check "and no discard is said" "$(discardof /tmp/omcid-171-nuf.log)" ""
+# The lines are said once, whatever the number of rebuilds: the table of the
+# VEIP is refused, the one of the Ethernet port discards untagged frames, and
+# the OLT changes the DsMode of the refused one twice.
+twoports "$NOUNTAG" "$TAGGEDET" > /tmp/s171-once1.txt
+frame 48 00ab 0002 "0800010000000000" > /tmp/s171-once2.txt
+frame 48 00ab 0002 "0800020000000000" > /tmp/s171-once3.txt
+run171 once /tmp/s171-once1.txt /tmp/s171-once2.txt /tmp/s171-once3.txt
+check "three rebuilds" "$(grep -c 'bridge connections rebuilt' /tmp/omcid-171-once.log)" "3"
+check "the refused table and the discard are said once each" \
+	"$(saidof /tmp/omcid-171-once.log)
+$(discardof /tmp/omcid-171-once.log)" \
+"ext vlan 171/0002 entry 0: OLT rule not applied (an EtherType filter on tagged frames), VEIP 0601 gets the rules of Ethernet port 0101
+ext vlan 171/0001 entry 0: untagged frames are discarded, as the OLT says: the router must tag its traffic"
+
 # A table longer than omcid reads is refused whole, never read in part. New
 # entries go at the head of the list, so the ones a cap leaves out are those
 # written first: here the default discards, written before eleven
@@ -491,6 +813,7 @@ got=$(rebuild /tmp/omcid-171-ev-35.log 0)
 check "thirty-five entries: the table is not applied" "$got" "$TRANSPARENT"
 got=$(grep -c 'ext vlan 171/0001 entry 34: OLT rule not applied (more entries than omcid keeps), transparent' /tmp/omcid-171-ev-35.log)
 check "and the log says why, once" "$got" "1"
+check "ev-35: refused=1" "$(refused ev-35)" "1"
 
 # ---- the EtherType of untagged frames ---------------------------------------
 #
@@ -690,7 +1013,8 @@ untagged = {657: 0, 1000: 0}
 inverse = False
 for (gem, direction), w in rules:
     if gem == 657 and direction == 2 and w[9] == 7:
-        inverse |= w[14] == 100 and w[13] == 5 and w[25] == 2
+        # DsMode 0: VID 100 at any priority, which the mode bit 16 would name.
+        inverse |= w[14] == 100 and not w[17] & 16 and w[25] == 2
     if gem not in seen or not direction & 1:
         continue
     # inner_mode is byte 68, inner priority is byte 52.
@@ -710,16 +1034,6 @@ else
 	echo "FAIL  fallback split: mapper separation lost"
 	fail=$((fail + 1))
 fi
-
-# dryblock <log>: the descriptors of the last rebuild, as the dry run prints
-# them. The offset is spelled out as three classes: the mawk of the test
-# image (1.3.4 20200120) does not match a {3} interval, so with it only
-# the header lines were compared.
-dryblock() {
-	awk '/\[dry\] (serv|47\/)|^   [0-9a-f][0-9a-f][0-9a-f]  / { cur = cur $0 "\n" }
-	     /bridge connections rebuilt/ { last = cur; cur = "" }
-	     END { printf "%s", last }' "$1"
-}
 
 # The other rule kinds on the same split mapper, read from the descriptors
 # the dry run prints. fbrules <log>: one line per descriptor of the last
@@ -776,8 +1090,9 @@ check "VID 0, VID 1033 and untagged all to VID 1033: three upstream rules" "$got
 47/1002 gem 657 rule ext-vlan vid 0 pri -1
 47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
 got=$(fbrules /tmp/omcid-171-ev-pt.log | grep ' ds ')
-check "two downstream rules, both on VID 1033: none for the VID 0 entry" "$got" \
-"657 ds vid 1033 pri 0
+check "downstream rules on VID 1033 alone, one at any priority: none for the VID 0 entry" "$got" \
+"657 ds vid 1033
+657 ds vid 1033 pri 0
 657 ds vid 1033 pri 0"
 # The first downstream descriptor of the port is the one the switch applies:
 # the VID 1033 entry, which puts VID 1033 back.
@@ -812,6 +1127,112 @@ for ord in "ID UT PT" "ID PT UT" "UT ID PT" "UT PT ID" "PT ID UT" "PT UT ID"; do
 "47/1002 gem 657 rule ext-vlan vid 1033 pri -1"
 done
 
+# The priority the OLT answers at (odi-oss #652), in a table applied entry by
+# entry: an entry that sets the priority is undone at that one first, and where
+# no rule takes the VID at any priority, one more rule does. dsrules <log>: the
+# downstream rules of GEM 657 in the order sent, "<vid>/<pri or any> <what the
+# C-tag becomes>".
+cat > /tmp/dsrules.py <<'PYRULES'
+import re, struct, sys
+rules, current, meta, words = [], [], None, []
+for line in open(sys.argv[1]):
+    m = re.search(r'\[dry\] serv \d+ ingress [0-9a-f]+ gem (\d+) dir (\d+)', line)
+    if m:
+        meta, words = m.groups(), []
+    m = re.match(r'   [0-9a-f]{3}  ([0-9a-f]{32})', line)
+    if m and meta:
+        words.extend(struct.unpack('>4I', bytes.fromhex(m[1])))
+        if len(words) == 40:
+            if meta == ('657', '2'):
+                current.append(words)
+            meta = None
+    if 'bridge connections rebuilt' in line:
+        rules, current = current, []
+for w in rules:
+    pri = '' if w[27] == 4 else ' pri %d' % w[28]
+    act = {2: 'off', 3: 'to %d%s' % (w[29], pri), 4: 'kept'}.get(w[25], w[25])
+    print('%d/%s %s' % (w[14], w[13] if w[17] & 16 else 'any', act))
+PYRULES
+# dscheck <what> <DsMode> <want> <entry>...; DSEXTRA is a function that adds
+# frames to the session.
+DSEXTRA=:
+dscheck() {
+	what=$1; dsm=$2; want=$3; shift 3
+	{ DSM=$dsm sessionx 8100 8100 "$@"; $DSEXTRA; } > /tmp/s171-ds.txt
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	run171 ev-ds /tmp/s171-ds.txt
+	check "$what" "$(python3 /tmp/dsrules.py /tmp/omcid-171-ev-ds.log)" "$want"
+}
+V7=f800000080038000400f800000000624     # C-VID 7 -> 196 priority 0
+V8P5=f800000080040000400f800000050624   # C-VID 8 -> 196 priority 5
+ID196=f800000080620000400f800000000624  # C-VID 196 -> 196 priority 0
+IDK196=f800000080620000400f800000080624 # the same, priority kept
+UT196=f8000000f8000000000f800000000624  # untagged -> 196 priority 0
+store 0 0
+dscheck "one VID to another at priority 0: undone at any priority too" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$DEF1" "$DEF2"
+dscheck "two VIDs on one VID of the OLT, told apart by priority: each at its own, the first at the others" 00 \
+"196/0 to 7
+196/any to 7
+196/5 to 8" "$V7" "$V8P5" "$DEF1" "$DEF2"
+dscheck "a rule that keeps the priority takes the VID at any already: no other" 00 \
+"196/any to 196
+196/0 off" "$IDK196" "$UT196" "$DEF1" "$DEF2"
+dscheck "the VID kept, tagged frames discarded: back at any priority, tagged" 00 \
+"196/0 to 196
+196/any to 196
+196/0 off" "$ID196" "$UT196" "$DEF1" "$DEF2"
+dscheck "the VID kept, tagged frames passed: they pass at the others as they come" 00 \
+"196/0 to 196
+196/0 off" "$ID196" "$UT196" "$PASS1" "$PASS2"
+dscheck "another VID, tagged frames passed: undone at any priority" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$PASS1" "$PASS2"
+dscheck "DsMode 2 compares the priority: only at its own" 02 "196/0 to 7" "$V7" "$DEF1" "$DEF2"
+
+# Beside a rule of the line that goes by the priority of the frame, the second
+# row stays out: a class 84 row that names a VID and a priority, or an entry
+# for one priority of every VID, is of the same class in the switch, so which
+# took a frame would go by the order they went in, and a class 84 filter
+# refuses the priorities it does not list.
+# shellcheck disable=SC2317,SC2329 # called through DSEXTRA
+c84_tci() { frame 44 0054 1002 "00c4a0c4$(printf '%040d' 0)0c02"; }     # VID 196 at 0 and at 5
+# shellcheck disable=SC2317,SC2329
+c84_pri() { frame 44 0054 1002 "$(printf '%048d' 0)0801"; }             # priority 0
+# shellcheck disable=SC2317,SC2329
+c84_vid() { frame 44 0054 1002 "00c4$(printf '%044d' 0)1001"; }         # VID 196
+# shellcheck disable=SC2317,SC2329
+c84_vid_p5() {                          # and priority 5 on a GEM port of its own
+	c84_vid
+	frame 44 010c 0003 "03e8800003800700000008"
+	frame 44 010a 1003 "00030510020000000200"
+	frame 48 0082 1002 "02001003"
+}
+DSEXTRA=c84_tci
+dscheck "a class 84 list of VID 196 at priorities 0 and 5: undone at 0 only" 00 \
+"196/0 to 7" "$V7" "$PASS1" "$PASS2"
+DSEXTRA=c84_pri
+dscheck "a class 84 list of priority 0: undone at 0 only" 00 \
+"196/0 to 7" "$V7" "$PASS1" "$PASS2"
+DSEXTRA=c84_vid_p5
+dscheck "a class 84 list of VID 196 and a GEM port for priority 5 alone: undone at 0 only" 00 \
+"196/0 to 7" "$V7" "$PASS1" "$PASS2"
+check "its class 84 rule names VID 196 at priority 5" \
+	"$(rebuild /tmp/omcid-171-ev-ds.log 0 | grep -c 'gem 1000 rule vid-filter vid 196 pri 5')" "1"
+dscheck "the same and the table discards tagged frames: no such rule, undone at any" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$DEF1" "$DEF2"
+DSEXTRA=c84_vid
+dscheck "a class 84 list of VID 196, one GEM port: undone at any priority" 00 \
+"196/0 to 7
+196/any to 7" "$V7" "$PASS1" "$PASS2"
+DSEXTRA=:
+PRI5=f800000058000000000f8000000f8000   # priority 5 of every VID: unchanged
+dscheck "an entry for priority 5 of every VID: undone at 0 only" 00 \
+"4096/5 kept
+196/0 to 7" "$V7" "$PRI5" "$PASS1" "$PASS2"
+
 # DsMode (odi-oss #562): the add-tag rule built for the one shape (VID 100
 # added to untagged frames) takes the tag off downstream, which only the
 # inverse modes say (0, and 2 and 5, which add what is discarded). Any other
@@ -835,9 +1256,11 @@ done
 # An empty class 84 list (odi-oss #562): a FwdOp that says what happens to
 # tagged or untagged frames outright still holds. 0x01 bridges untagged frames
 # only, 0x02 and 0x15 tagged frames only; the codes that investigate by the
-# list (0x10, 0x03) read as before, everything forwarded.
+# list (0x10, 0x03) read as before, everything forwarded. With nothing listed,
+# "all but the listed" (0x05, 0x06) is exact.
 store 1 0
-for want in "00:forward-all" "01:untagged" "02:tagged" "15:tagged" "10:forward-all" "03:forward-all"; do
+for want in "00:forward-all" "01:untagged" "02:tagged" "15:tagged" "10:forward-all" "03:forward-all" \
+            "05:forward-all" "06:tagged"; do
 	fop=${want%%:*}; rule=${want#*:}
 	{
 		session none
@@ -1687,8 +2110,8 @@ rm -f /var/config/odi.conf
 # instead of the tag priority. Not with the manual VID 0, beside a class 84
 # filter that goes by priority alone, or beside the class 171 rules of an IP
 # host (the voice run of drv-test.sh), where the stock row stays and omcid
-# says why. Never for a tag from the OLT. Issue 301; the idea and the guards
-# follow odi-oss 370.
+# says why. Issue 301; the idea and the guards follow odi-oss 370. A tag from
+# the OLT (class 171) is matched the same way with DsMode 0, issue 652.
 rm -f /var/config/odi.conf
 cat > /tmp/anypri.py <<'PYRULES'
 import re, struct, sys
@@ -1749,16 +2172,61 @@ check "a priority filter on ISP1: the add-tag rule keeps the tag priority" \
 check "a priority filter: said once why" \
 	"$(grep -c "$SAID beside a VLAN filter (class 84) that goes by priority" /tmp/omcid-171-anypri-prif.log)" "1"
 
-# A tag from the OLT (class 171, type 0): its downstream half keeps the
-# priority, and nothing is said about the manual tag.
+# A tag from the OLT (class 171, type 0). DsMode 0 undoes the tag, and an OLT
+# may answer at another priority than the one its table adds (issue 652): any
+# priority downstream, the priority of the table upstream. DsMode 2 and 5
+# compare the priority, so theirs stays in the match.
+OSAID='tag from the OLT is stripped downstream only at its own priority'
 store 0 0
 session "$ADD100P5" "$PASS1" "$PASS2" > /tmp/s171-anypri-olt.txt
 run171 anypri-olt /tmp/s171-anypri-olt.txt
-check "VLAN from the OLT: the downstream half keeps priority 5" \
-	"$(python3 /tmp/anypri.py /tmp/omcid-171-anypri-olt.log | grep 'out vid 100')" \
-	"gem 657 dir 3 gen 5 out vid 100 pri 5"
-check "VLAN from the OLT: nothing said about the manual tag" \
-	"$(grep -c "$SAID" /tmp/omcid-171-anypri-olt.log)" "0"
+check "VLAN from the OLT, DsMode 0: any priority downstream, 5 up" \
+	"$(python3 /tmp/anypri.py /tmp/omcid-171-anypri-olt.log | grep 'out vid 100') / $(rebuild /tmp/omcid-171-anypri-olt.log 0 | grep 'manual-add')" \
+	"gem 657 dir 3 gen 5 out vid 100 pri 8 / 47/1002 gem 657 rule manual-add vid 100 pri 5"
+check "VLAN from the OLT: nothing said about a priority" \
+	"$(grep -c "$SAID\|$OSAID" /tmp/omcid-171-anypri-olt.log)" "0"
+run171 anypri-652 /tmp/s171-652.txt
+check "#652: VLAN 1300 from the OLT is taken off at any priority" \
+	"$(python3 /tmp/anypri.py /tmp/omcid-171-anypri-652.log | grep 'out vid 1300')" \
+	"gem 657 dir 3 gen 5 out vid 1300 pri 8"
+for m in 02 05; do
+	sed "s/3800810081000000/380081008100${m}00/" /tmp/s171-anypri-olt.txt > /tmp/s171-anypri-ds.txt
+	run171 "anypri-ds$m" /tmp/s171-anypri-ds.txt
+	check "VLAN from the OLT, DsMode $m: the downstream half keeps priority 5" \
+		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-ds$m.log" | grep 'out vid 100')" \
+		"gem 657 dir 3 gen 5 out vid 100 pri 5"
+done
+# The class 84 entry of the VID stays beside a tag from the OLT. When it names
+# a priority as well (FwdOp 0x14, the whole TCI) its row is of the class of a
+# strip at any priority, so the strip keeps its priority; a list that names the
+# VID alone (0x10) does not stop it.
+for c in "10 8 0" "14 5 1"; do
+	# shellcheck disable=SC2086
+	set -- $c
+	{ cat /tmp/s171-anypri-olt.txt
+	  frame 44 0054 1002 "a064$(printf '%044d' 0)${1}01"; } > /tmp/s171-anypri-c84.txt
+	run171 "anypri-c84-$1" /tmp/s171-anypri-c84.txt
+	check "VLAN from the OLT beside a class 84 list, FwdOp 0x$1: out priority $2, said $3 times" \
+		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-c84-$1.log" | grep 'gen 5 out vid 100') $(grep -c "$OSAID" "/tmp/omcid-171-anypri-c84-$1.log")" \
+		"gem 657 dir 3 gen 5 out vid 100 pri $2 $3"
+done
+# A mapper that splits the priorities (0 to IW TP 0x1001, 5 to IW TP 0x1003,
+# CTP 3 on GEM 1000) filters the VID by priority on each port: the strip keeps
+# its priority there when the list names the VID, and not when it names only
+# another one (FwdOp 0x03, which still tags the untagged frames).
+for c in "0064 10 5" "00c8 03 8"; do
+	# shellcheck disable=SC2086
+	set -- $c
+	{ cat /tmp/s171-anypri-olt.txt
+	  frame 44 010c 0003 "03e8800003800700000008"
+	  frame 44 010a 1003 "00030510020000000200"
+	  frame 48 0082 1002 "7f801001ffffffffffffffff1003ffffffff"
+	  frame 44 0054 1002 "${1}$(printf '%044d' 0)${2}01"; } > /tmp/s171-anypri-split.txt
+	run171 "anypri-split-$2" /tmp/s171-anypri-split.txt
+	check "VLAN from the OLT, split mapper, list VID 0x$1: out priority $3 on the port of priority 5" \
+		"$(python3 /tmp/anypri.py "/tmp/omcid-171-anypri-split-$2.log" | grep 'gem 1000 .*gen 5 out vid 100')" \
+		"gem 1000 dir 3 gen 5 out vid 100 pri $3"
+done
 
 # ---- OMCI_MCAST_VID (odi.conf) ------------------------------------------------
 # A multicast GEM (class 281) that no bridge port of TP type 6 points to has no
@@ -1917,16 +2385,21 @@ store78() {
 SAID78='vlan tag 78'
 UNI78=0101
 HOST78=0000
+VEIP78=0601
+VEIPPORT78=0005
 
 # 1. Mode 0x0f on the UNI, VID 100 priority 0: the add-tag rule, the rule
-#    downstream, and the log says where the tag came from.
+#    downstream, and the log says where the tag came from. With no class 84
+#    list on the GEM side, frames the router tags itself pass as they are,
+#    as with the class 171 shape of #302.
 store78 isp2 0 0
 session78 isp2 $UNI78 "0f006400000101" > /tmp/s78-0f.txt
 run171 m78-0f /tmp/s78-0f.txt
 got=$(rebuild /tmp/omcid-171-m78-0f.log 0)
-check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule" "$got" \
+check "class 78 mode 0x0f on the UNI: VLAN 100 is the add-tag rule, tagged frames forwarded" "$got" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
-47/1002 gem 657 rule manual-add vid 100 pri 0"
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 got=$(grep -c 'untagged frames get VLAN 100 pri 0 from the OLT' /tmp/omcid-171-m78-0f.log)
 check "and the log says where the tag came from" "$got" "1"
 
@@ -1937,9 +2410,22 @@ run171 m78-0f-eapol /tmp/s78-0f.txt
 rm -f /var/config/odi.conf
 check "class 78 tag, VLAN_EAPOL_UNTAGGED on: the add-tag rule and the three EAPOL rules" \
 	"$(rebuild /tmp/omcid-171-m78-0f-eapol.log 0 | grep 'gem 657 ')" "$(printf '%s\n' "$EAPOL3" | sed 's|^|47/1002 gem 657 rule |')
-47/1002 gem 657 rule manual-add vid 100 pri 0"
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 check "and nothing said about it having no effect" \
 	"$(grep -c 'VLAN_EAPOL_UNTAGGED has no effect' /tmp/omcid-171-m78-0f-eapol.log)" "0"
+
+# 1c. The second line of #530: mode 0x0f with TCI 1 (VLAN 1 priority 0), no
+#     class 171, and a router that tags its PPPoE with VLAN 7 itself, as it
+#     does behind the ISP's own ONU. The untagged frames get VLAN 1; a frame
+#     the router tags with VLAN 7 matches the tagged rule and passes as it is.
+session78 isp2 $UNI78 "0f000100000101" > /tmp/s78-0f-v1.txt
+run171 m78-0f-v1 /tmp/s78-0f-v1.txt
+check "class 78 mode 0x0f, TCI 1: VLAN 1 added, the router's VLAN 7 forwarded" \
+	"$(rebuild /tmp/omcid-171-m78-0f-v1.log 0)" \
+"47/0ffe gem 4094 rule manual-pass vid 1 pri 0
+47/1002 gem 657 rule manual-add vid 1 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 
 # 2. Its priority is the TCI's (5 << 13 | 100).
 session78 isp2 $UNI78 "0fa06400000101" > /tmp/s78-p5.txt
@@ -1951,7 +2437,7 @@ check "class 78 TCI priority 5 is kept" "$got" "47/1002 gem 657 rule manual-add 
 session78 isp2 $UNI78 "01006401000101" > /tmp/s78-m1.txt
 run171 m78-m1 /tmp/s78-m1.txt
 got=$(rebuild /tmp/omcid-171-m78-m1.log 0)
-check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule" "$got" \
+check "class 78 mode 1, downstream strip: VLAN 100 is the add-tag rule, no tagged pass" "$got" \
 "47/0ffe gem 4094 rule manual-pass vid 100 pri 0
 47/1002 gem 657 rule manual-add vid 100 pri 0"
 
@@ -1973,15 +2459,24 @@ done
 
 # 4. The descriptors are the manual tag's: the manual store (VLAN_MANU_TAG_VID
 #    10) against the same session with class 78 naming VLAN 10, on both line
-#    shapes (ISP1 has class 84 lists, one of them naming the manual VID).
+#    shapes (ISP1 has class 84 lists, one of them naming the manual VID, as
+#    the GEM-side ports of the first #530 line do: FwdOp 0x04 there, 0x10
+#    here, which build the same rules, so mode 0x0f adds no tagged pass). On
+#    ISP2, with no class 84, mode 1 is the manual tag exactly; mode 0x0f is
+#    the manual tag and the tagged pass of 1c, nothing else.
 eapol_run isp2 1 m78-man-isp2
 store78 isp2 0 0
-session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2.txt
+session78 isp2 $UNI78 "01000a01000101" > /tmp/s78-eq2.txt
 run171 m78-eq-isp2 /tmp/s78-eq2.txt
 check "ISP2: the class 78 tag has the descriptors of the manual tag" \
 	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log)" "$(dryblock /tmp/omcid-171-m78-man-isp2.log)"
 check "ISP2: and those are not empty" \
 	"$(dryblock /tmp/omcid-171-m78-eq-isp2.log | grep -c 'manual-add')" "1"
+session78 isp2 $UNI78 "0f000a00000101" > /tmp/s78-eq2f.txt
+run171 m78-eq-isp2f /tmp/s78-eq2f.txt
+check "ISP2, mode 0x0f: the manual tag's rules and the tagged pass" \
+	"$(rebuild /tmp/omcid-171-m78-eq-isp2f.log 0)" \
+	"$( (rebuild /tmp/omcid-171-m78-man-isp2.log 0; echo '47/1002 gem 657 rule tagged vid -1 pri -1') | sort)"
 eapol_run isp1 1 m78-man-isp1
 store78 isp1 0 0
 session78 isp1 $UNI78 "0f000b00000101" > /tmp/s78-eq1.txt
@@ -2001,6 +2496,14 @@ check "class 171 and class 78 on the UNI: the class 171 tag" "$got" \
 47/1002 gem 657 rule manual-add vid 100 pri 0"
 check "and class 78 is not said" "$(grep -c "$SAID78" /tmp/omcid-171-m78-171.log)" "0"
 # A class 171 on the UNI that is not applied is still the class 171: transparent.
+# A class 171 table of the VEIP that only discards untagged frames does not
+# count here: the class 78 tag of the Ethernet UNI, the same switch port, is
+# what they get.
+{ cat /tmp/s171-nuv.txt; frame 44 004e $UNI78 "0f00c800000101"; } > /tmp/s78-171v.txt
+run171 m78-171v /tmp/s78-171v.txt
+check "the untagged discard of the VEIP beside a class 78 tag: the tag" \
+	"$(rebuild /tmp/omcid-171-m78-171v.log 0 | sed -n 2,3p)" "47/1002 gem 657 rule manual-add vid 200 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
 { session "$COPYVID" "$DEF1" "$DEF2"; frame 44 004e $UNI78 "0f00c800000101"; } > /tmp/s78-171b.txt
 run171 m78-171b /tmp/s78-171b.txt
 check "class 171 on the UNI not applied, class 78 present: still transparent" \
@@ -2017,6 +2520,52 @@ session78 isp2 $HOST78 "0f00c800010000" $UNI78 "0f006400000101" > /tmp/s78-both.
 run171 m78-both /tmp/s78-both.txt
 check "class 78 on the IP host and the UNI: the UNI tag" "$(rebuild /tmp/omcid-171-m78-both.log 0 | sed -n 2p)" \
 	"47/1002 gem 657 rule manual-add vid 100 pri 0"
+
+# 6b. The other ways to name the port: the Ethernet UNI by pointer (type 10)
+#     or by its bridge port (3), and the VEIP (11), which is the only ingress
+#     of this session. ISP2 has a class 171 on that VEIP, left out here.
+WANT78=$(rebuild /tmp/omcid-171-m78-0f.log 0)
+for body in "0f0064000a0101" "0f0064000b$VEIP78" "0f00640003$VEIPPORT78"; do
+	session78 isp2 $UNI78 "$body" > /tmp/s78-assoc.txt
+	run171 m78-assoc /tmp/s78-assoc.txt
+	check "class 78 body $body: the same tag" "$(rebuild /tmp/omcid-171-m78-assoc.log 0)" "$WANT78"
+done
+# The UNI goes before the VEIP, whichever was created first.
+session78 isp2 0601 "0f00c8000b$VEIP78" $UNI78 "0f0064000a0101" > /tmp/s78-order.txt
+run171 m78-order /tmp/s78-order.txt
+check "class 78 on the VEIP and the UNI: the UNI tag" "$(rebuild /tmp/omcid-171-m78-order.log 0)" "$WANT78"
+# On the GEM side (the mapper, a GEM interworking point) or on a VEIP no
+# bridge has: transparent, and the log says why.
+for body in "0f006400020101" "0f006400050101" "0f0064000b0901"; do
+	session78 isp2 $UNI78 "$body" > /tmp/s78-away.txt
+	run171 m78-away /tmp/s78-away.txt
+	check "class 78 body $body: transparent" "$(rebuild /tmp/omcid-171-m78-away.log 0)" "$TRANSPARENT"
+	check "and said once" \
+		"$(grep -c "$SAID78: OLT tag not applied (it is not on the Ethernet port or a bridged VEIP)" /tmp/omcid-171-m78-away.log)" "1"
+done
+# A class 171 on the same VEIP wins over the class 78 there.
+{ cat /tmp/s171-nuv.txt; frame 44 004e $UNI78 "0f00c8000b$VEIP78"; } > /tmp/s78-171w.txt
+run171 m78-171w /tmp/s78-171w.txt
+check "class 171 and class 78 on one VEIP: no class 78 tag" \
+	"$(rebuild /tmp/omcid-171-m78-171w.log 0 | grep -c 'vid 200')" "0"
+
+# 6c. A class 171 table on the GEM side is not applied, which the log and the
+#     refused count say; one of default rules alone asks for nothing.
+{
+	session78 isp2
+	frame 44 00ab 0005 "018001"
+	set171 0005 "$ADD100"
+	set171 0005 "$DEF1"
+} > /tmp/s171-ani.txt
+run171 ani /tmp/s171-ani.txt
+check "class 171 on the mapper: transparent" "$(rebuild /tmp/omcid-171-ani.log 0)" "$TRANSPARENT"
+check "and said once, with its association" \
+	"$(grep -c 'ext vlan 171/0005: not applied, it is not on the Ethernet port or a bridged VEIP (association type 1, 8001)' /tmp/omcid-171-ani.log)" "1"
+check "and counted as refused" "$(cat /tmp/omcid-171-ani.refused)" "1"
+{ session78 isp2; frame 44 00ab 0005 "018001"; set171 0005 "$DEF1"; } > /tmp/s171-anid.txt
+run171 anid /tmp/s171-anid.txt
+check "class 171 on the mapper with default rules alone: nothing said" \
+	"$(grep -c 'ext vlan 171/0005: not applied' /tmp/omcid-171-anid.log) $(cat /tmp/omcid-171-anid.refused)" "0 0"
 
 # 7. The manual tag wins, and transparent mode reads no class 78 either.
 store78 isp2 1 1
@@ -2041,6 +2590,57 @@ check "Set of the TCI: the rule follows to VLAN 200" "$(rebuild /tmp/omcid-171-m
 	"47/1002 gem 657 rule manual-add vid 200 pri 0"
 check "Delete of the instance: back to transparent" "$(rebuild /tmp/omcid-171-m78-live.log 0 | sed -n 2p)" \
 	"47/1002 gem 657 rule forward-all vid -1 pri -1"
+
+# 8b. The tagged pass of mode 0x0f goes with the rebuild that sets it: a class
+#     171 table on the UNI that discards tagged frames (#29), created under
+#     the same omcid, wins over class 78 and leaves no tagged rule. me78_tag()
+#     is not read then, so only the reset at the start of each rebuild clears
+#     the pass.
+{
+	frame 44 00ab 0001 "020101"
+	frame 48 00ab 0001 "3800810081000000"
+	set171 0001 "$ADD100"
+	set171 0001 "$DEF1"
+	set171 0001 "$DEF2"
+} > /tmp/s78-171.txt
+run171 m78-live171 /tmp/s78-a.txt /tmp/s78-171.txt
+check "class 78 mode 0x0f: the tagged pass" "$(rebuild /tmp/omcid-171-m78-live171.log 1)" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0
+47/1002 gem 657 rule tagged vid -1 pri -1"
+check "then a discarding class 171 table on the UNI: its tag, no tagged pass" \
+	"$(rebuild /tmp/omcid-171-m78-live171.log 0)" \
+"47/0ffe gem 4094 rule manual-pass vid 100 pri 0
+47/1002 gem 657 rule manual-add vid 100 pri 0"
+
+# 8c. The tagged pass names no VID, so downstream it would take the frames of
+#     a service the OLT keeps for the stick (a GEM port on a bridge with no
+#     UNI, VID 707 in its class 84 list) to the router: that VID gets the drop
+#     row of "VLANs of other services" (docs/SWITCH.md). Not so for the VID of
+#     the class 78 tag, which the add-tag rule names, nor in mode 1, where no
+#     rule takes tagged frames of any VID.
+otherdrops() {
+	awk '/\] gem [0-9]+ rule other-service / { sub(/.*\] /, ""); cur = cur $0 "\n" }
+	     /bridge connections rebuilt/ { last = cur; cur = "" }
+	     END { printf "%s", last }' "$1"
+}
+{
+	frame 44 010c 0004 03e9800003800600
+	frame 44 010a 0004 00040500010000000200
+	frame 44 002f 0021 000201030004
+	frame 44 0054 0021 02c3000000000000000000000000000000000000000000001001
+} > /tmp/s78-oth.txt
+run171 m78-oth /tmp/s78-a.txt /tmp/s78-oth.txt
+check "class 78 mode 0x0f beside another service: its VLAN 707 is dropped downstream" \
+	"$(otherdrops /tmp/omcid-171-m78-oth.log)" "gem 1001 rule other-service drop vid 707 pri -1"
+frame 48 0054 0021 80000064 > /tmp/s78-oth100.txt
+run171 m78-oth100 /tmp/s78-a.txt /tmp/s78-oth.txt /tmp/s78-oth100.txt
+check "the other service on VLAN 100, the VID of the class 78 tag: not dropped" \
+	"$(otherdrops /tmp/omcid-171-m78-oth100.log)" ""
+session78 isp2 $UNI78 "01006401000101" > /tmp/s78-oth-m1.txt
+run171 m78-oth-m1 /tmp/s78-oth-m1.txt /tmp/s78-oth.txt
+check "class 78 mode 1 beside another service: no drop row needed" \
+	"$(otherdrops /tmp/omcid-171-m78-oth-m1.log)" ""
 
 # 9. The management VLAN against the VLANs of the OLT (MGMT_VLAN, docs/SWITCH.md).
 #    omcid writes the VIDs its rules name to the odi_switch parameter
@@ -2170,6 +2770,19 @@ check "OMCI_MCAST_VID invalid: the list is the one of the key unset" \
 check "and with the key unset the list holds the unicast VIDs only" \
 	"$(listed /tmp/omcid-guard-mcvoff.log 1 | tr ',' '\n' | grep -c '^2104$')" "0"
 
+# h. A VID only the VLAN filter (class 84) of the multicast bridge port names:
+#    the port passes that VLAN alone, so it is one of the OLT too.
+store78 isp2 0 0
+{ cat /tmp/s-guard-mcvb.txt
+  frame 44 0054 0ffe "0838$(printf '%044d' 0)1001"; } > /tmp/s-guard-mc84.txt
+guard mc84 2104 /tmp/s-guard-mc84.txt
+check "class 84 list of the multicast port, VID 2104: a rule on it" \
+	"$(rebuild /tmp/omcid-guard-mc84.log 0 | grep '47/0ffe')" "47/0ffe gem 4094 rule vid-filter vid 2104 pri -1"
+check "and the VID is in the list" \
+	"$(listed /tmp/omcid-guard-mc84.log 1 | tr ',' '\n' | grep -c '^2104$')" "1"
+check "MGMT_VLAN 2104 on it: suspended" \
+	"$(grep -c '^event=mgmt_vlan vid=2104 action=suspended ' /tmp/omcid-guard-mc84.log)" "1"
+
 # ---- the S-VLAN TPID at 0x8100 (SVLAN_TPID_8100) -----------------------------
 #
 # A line whose S-tag and C-tag both use TPID 0x8100 (odi-oss #586). With the
@@ -2190,7 +2803,8 @@ run171s() {
 		$Q respond/build/omcid -w 6 -c "$CAPS" > "$log" 2>&1 &
 	else
 		printf 'registered: type=1 pid=1\nstag8100 %s\nframes_delivered 0\n' "$s8" > "/tmp/odi_omci-$name"
-		$Q respond/build/omcid -w 6 -c "$CAPS" -o "/tmp/odi_omci-$name" > "$log" 2>&1 &
+		# shellcheck disable=SC2086 # OPTS171S: more options, as words
+		$Q respond/build/omcid -w 6 -c "$CAPS" -o "/tmp/odi_omci-$name" ${OPTS171S:-} > "$log" 2>&1 &
 	fi
 	pid=$!
 	omcid_up "$log"
@@ -2198,6 +2812,8 @@ run171s() {
 		$Q cli/build/omcli --inject-file "$f" > /dev/null 2>&1
 		settled "$log"
 	done
+	# A command to run against the daemon before it stops.
+	${AFTER171S:-:}
 	omcid_stop "$pid"
 }
 
@@ -2418,6 +3034,212 @@ for s8 in 1 0; do
 		check "omcli vlan, stag8100 0: no svlan line" "$got0$got1" ""
 	fi
 done
+
+# ---- VLAN_MANU_OUTER_VID (odi.conf) --------------------------------------------
+# A line like the one of odi-oss #520: no class 171, three unicast services
+# told apart by class 84 filters (FwdOp 0x04) of VLAN 101, 1001 and 99, each
+# on its own GEM port, and two 0x8100 tags: 1001 outside, 100 inside. Made of
+# the ISP1 session: its class 171 and two of its services go, the filters of
+# the other three change.
+#   outer_session <class 84 VIDs of bridge ports 3, 6 and 7, 4 hex digits each>
+# Bridge port 3 is GEM 1434, 6 is GEM 1946, 7 is GEM 1562; their mappers send
+# every priority there. Each has two UNI-side ports, the Ethernet UNI and the
+# VEIP, and a rule like the ones of a class 171 table is logged for each.
+outer_session() {
+	grep -v '^#' "$FIX/omci-session-isp1.txt" | awk -v a="$1" -v b="$2" -v c="$3" '
+		{ cls = substr($0, 9, 4); inst = substr($0, 13, 4) }
+		cls == "00ab" { next }
+		(cls == "002f" || cls == "0054") && (inst == "0004" || inst == "0005") { next }
+		cls == "0054" {
+			v = inst == "0003" ? a : inst == "0006" ? b : c
+			$0 = substr($0, 1, 16) v substr($0, 21, 44) "04" substr($0, 67)
+		}
+		{ print }'
+}
+# outer_run <name> <0|1|none> <type> <mode> <inner VID> [odi.conf line]: with
+# VLAN_MANU_TAG_PRI 0, /tmp/s-outer.txt the session; `omcli vlan` is kept.
+outer_run() {
+	n=$1
+	sed -e "s/\"VLAN_CFG_TYPE\" Value=\"1\"/\"VLAN_CFG_TYPE\" Value=\"$3\"/" \
+	    -e "s/\"VLAN_MANU_MODE\" Value=\"1\"/\"VLAN_MANU_MODE\" Value=\"$4\"/" \
+	    -e "s/\"VLAN_MANU_TAG_VID\" Value=\"[0-9]*\"/\"VLAN_MANU_TAG_VID\" Value=\"$5\"/" \
+	    "$FIX/omci-store-isp1.xml" > /var/config/lastgood.xml
+	rm -f /var/config/odi.conf
+	[ -z "${6:-}" ] || printf '%s\n' "$6" > /var/config/odi.conf
+	AFTER171S="$Q cli/build/omcli vlan" run171s "outer-$n" "$2" /tmp/s-outer.txt > "/tmp/outer-$n.vlan" 2>&1
+}
+outer_log() { cat "/tmp/omcid-171-outer-$1.log"; }
+outer_rules() { rebuild "/tmp/omcid-171-outer-$1.log" 0; }
+outer_said() { outer_log "$1" | sed -n 's/^ *vlan: \(.*OUTER_VID.*\|outer VLAN.*\)$/\1/p'; }
+outer_vlan() { sed -n "s/^$2  *//p" "/tmp/outer-$1.vlan"; }
+# Everything the rebuild made and said, for the runs that must be alike.
+outer_all() { dryblock "/tmp/omcid-171-outer-$1.log"; outer_log "$1" | grep 'rule \|vlan:\|ext vlan'; }
+outer_session 0065 03e9 0063 > /tmp/s-outer.txt
+check "the #520 session: three class 84 filters, FwdOp 0x04, and no class 171" \
+	"$(awk 'substr($0, 9, 4) == "0054" { print substr($0, 13, 8), substr($0, 65, 4) }' /tmp/s-outer.txt) $(grep -c '^....4.0a00ab' /tmp/s-outer.txt)" \
+"00030065 0401
+000603e9 0401
+00070063 0401 0"
+
+OUT_WHY_ALONE="goes in front of the router tag, no other service of the line is carried"
+# The key unset: the rules of every manual mode, with the TPID setting and
+# without, and nothing said about the key.
+for m in 0 1; do
+	for s8 in none 1; do
+		outer_run "off-$m-$s8" "$s8" 1 "$m" 100
+		check "key unset, mode $m, stag8100 $s8: nothing said about it" \
+			"$(outer_said "off-$m-$s8")$(outer_vlan "off-$m-$s8" 'outer tag')" ""
+	done
+	outer_run "empty-$m" 1 1 "$m" 100 "VLAN_MANU_OUTER_VID="
+	check "key empty, mode $m: every rule and line as with no key" "$(outer_all "empty-$m")" "$(outer_all "off-$m-1")"
+	check "key empty, mode $m: omcli vlan as with no key" \
+		"$(cat "/tmp/outer-empty-$m.vlan")" "$(cat "/tmp/outer-off-$m-1.vlan")"
+done
+check "key unset, mode 0: the three filters pass the router tag" "$(outer_rules off-0-1)" \
+"47/0003 gem 1434 rule vid-filter vid 101 pri -1
+47/0006 gem 1946 rule vid-filter vid 1001 pri -1
+47/0007 gem 1562 rule vid-filter vid 99 pri -1
+47/ffff gem 4095 rule forward-all vid -1 pri -1"
+
+# (a) Mode 0: the router sends C 100, the stick adds 1001 in front.
+outer_run a 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+check "outer 1001, mode 0: one rule, on the GEM port of the filter of 1001" "$(outer_rules a)" \
+"47/0006 gem 1946 rule manual-outer vid -1 pri -1
+47/0006 gem 1946 rule manual-outer vid -1 pri -1
+47/ffff gem 4095 rule forward-all vid -1 pri -1"
+check "and it is said once" "$(outer_said a)" "outer VLAN 1001 pri 0 $OUT_WHY_ALONE"
+# The descriptor of either ingress (they are alike): the filter from 020, outer
+# then inner, the outer action from 048, the inner one from 068 (uapi/omci_bdgconn.h).
+outer_desc() { desc "/tmp/omcid-171-outer-$1.log" 'rule manual-outer vid -1 pri -1' "$2" | sort -u; }
+check "upstream: one C-tag of any VID, S 1001 priority 0 pushed, the C-tag kept" \
+	"$(outer_desc a 1)" "020 00000001000000070000000800001000
+030 00000000000000080000100000000000
+040 00000004000000020000000000000001
+050 000000000000000000000000000003e9
+060 00000000000000040000000000000000
+070 00000000000000000000000000000000
+080 00000000000000020000000000000000
+090 0000000000000000000003e900000000"
+check "downstream: S 1001 at any priority over a C-tag, the S-tag taken off" \
+	"$(outer_desc a 2)" "020 000000020000000700000008000003e9
+030 00000000000000080000100000000000
+040 0000000a000000020000000000000002
+050 00000000000000000000000000000000
+060 00000000000000040000000000000000
+070 00000000000000000000000000000000
+080 00000000000000010000000000000000
+090 00000000000000080000100000000000"
+check "omcli vlan: the outer tag is applied" "$(outer_vlan a 'outer tag')" "applied: vid 1001 pri 0, in front of the router tag"
+check "omcli vlan: handling" "$(outer_vlan a handling)" "router tags, the stick adds and removes the outer tag only"
+check "omcli vlan: the TPID line names the key" "$(outer_vlan a 'svlan tpid')" \
+	"0x8100 (SVLAN_TPID_8100): the outer tag of VLAN_MANU_OUTER_VID is the S-tag"
+
+# (b) Mode 1: the router sends untagged, the stick adds both.
+outer_run b 1 1 1 100 "VLAN_MANU_OUTER_VID=1001"
+check "outer 1001, mode 1: one unicast rule, multicast as with the manual tag alone" "$(outer_rules b)" \
+"47/0006 gem 1946 rule manual-outer vid -1 pri -1
+47/0006 gem 1946 rule manual-outer vid -1 pri -1
+$(outer_rules off-1-1 | grep '^47/ffff')"
+check "and it is said once" "$(outer_said b)" "outer VLAN 1001 pri 0 goes in front of the manual tag, no other service of the line is carried"
+check "upstream: an untagged frame, S 1001 and C 100 pushed" \
+	"$(outer_desc b 1)" "020 00000001000000070000000800001000
+030 00000000000000080000100000000000
+040 00000004000000040000000000000001
+050 000000000000000000000000000003e9
+060 00000000000000010000000000000000
+070 00000000000000640000000000000000
+080 00000000000000020000000000000000
+090 0000000000000000000003e900000000"
+check "downstream: S 1001 at any priority over a C-tag, both taken off" \
+	"$(outer_desc b 2)" "020 000000020000000700000008000003e9
+030 00000000000000080000100000000000
+040 0000000a000000020000000000000002
+050 00000000000000000000000000000000
+060 00000000000000020000000000000000
+070 00000000000000000000000000000000
+080 00000000000000000000000000000000
+090 00000000000000080000100000000000"
+check "omcli vlan: the outer tag is applied in front of the manual one" "$(outer_vlan b 'outer tag')" \
+	"applied: vid 1001 pri 0, in front of vid 100"
+
+# (b) with VLAN_EAPOL_UNTAGGED: the EAPOL rules go beside it, on its GEM port.
+outer_run beap 1 1 1 100 "VLAN_MANU_OUTER_VID=1001
+VLAN_EAPOL_UNTAGGED=1"
+check "outer 1001, mode 1, VLAN_EAPOL_UNTAGGED: the three EAPOL rules on the same GEM port" \
+	"$(outer_rules beap | grep eapol)" \
+"47/0006 gem 1946 rule eapol-down vid -1 pri -1
+47/0006 gem 1946 rule eapol-down-vid0 vid -1 pri -1
+47/0006 gem 1946 rule eapol-up vid -1 pri -1"
+
+# The VLANs the driver keeps the management VLAN off (guard(), above): the outer
+# one, and in mode 1 the inner one too. In mode 0 omcid does not know the inner.
+mkdir -p /tmp/outer-mgmt
+OPTS171S="-M /tmp/outer-mgmt"
+outer_run mg0 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+outer_run mg1 1 1 1 100 "VLAN_MANU_OUTER_VID=1001"
+OPTS171S=
+for m in 0 1; do
+	check "outer 1001, mode $m: the VLANs a management VLAN may not take" \
+		"$(outer_log mg$m | sed -n 's/.*\] service VIDs: //p' | tail -n 1)" "$([ $m = 0 ] || echo 100,)1001"
+done
+
+# Not applied: the rules are the ones without the key, and why is said once
+# and shown.
+outer_not() { # <name> <the run without the key> <reason>
+	check "$1: every rule as without the key" \
+		"$(dryblock "/tmp/omcid-171-outer-$1.log")" "$(dryblock "/tmp/omcid-171-outer-$2.log")"
+	check "$1: said once" "$(outer_said "$1")" "VLAN_MANU_OUTER_VID not applied, the rules are the ones without it: $3"
+	check "$1: omcli vlan says it" "$(outer_vlan "$1" 'outer tag')" "VLAN_MANU_OUTER_VID not applied: $3"
+}
+OUT_NO_SVC="no service of the line carries it (the class 84 VLAN filters)"
+OUT_NO_TPID="the switch S-VLAN TPID is not 0x8100 (SVLAN_TPID_8100=1 and a reboot)"
+for m in 0 1; do
+	outer_run "nosvc-$m" 1 1 "$m" 100 "VLAN_MANU_OUTER_VID=1002"
+	outer_not "nosvc-$m" "off-$m-1" "$OUT_NO_SVC"
+	outer_run "tpid0-$m" 0 1 "$m" 100 "VLAN_MANU_OUTER_VID=1001"
+	outer_not "tpid0-$m" "off-$m-none" "$OUT_NO_TPID"
+	outer_run "noline-$m" none 1 "$m" 100 "VLAN_MANU_OUTER_VID=1001"
+	outer_not "noline-$m" "off-$m-none" "$OUT_NO_TPID"
+done
+for bad in 0 1 4095 abc 10010 -5 "1001 " 0x3e9 000000001001; do
+	outer_run bad 1 1 0 100 "VLAN_MANU_OUTER_VID=$bad"
+	mv /tmp/omcid-171-outer-bad.log "/tmp/omcid-171-outer-value '$bad'.log"
+	mv /tmp/outer-bad.vlan "/tmp/outer-value '$bad'.vlan"
+	outer_not "value '$bad'" off-0-1 "it is not a VID 2 to 4094"
+done
+outer_run same 1 1 1 1001 "VLAN_MANU_OUTER_VID=1001"
+outer_run same0 1 1 1 1001
+outer_not same same0 "VLAN_MANU_TAG_VID, the inner tag, is the same VID"
+outer_run in0 1 1 1 0 "VLAN_MANU_OUTER_VID=1001"
+outer_run in00 1 1 1 0
+outer_not in0 in00 "VLAN_MANU_TAG_VID, the inner tag, is not a VID 1 to 4094"
+outer_run t0 1 0 1 100 "VLAN_MANU_OUTER_VID=1001"
+outer_run t00 1 0 1 100
+outer_not t0 t00 "VLAN_CFG_TYPE is not 1"
+
+# A bridge port of the downstream broadcast GEM (TPType 5, interworking option
+# 6) has no filter and no rule: it does not make a VID nobody carries carried.
+{ outer_session 0065 0064 0063
+  frame 44 010c 0051 "0ffd000002"
+  frame 44 010a 0051 "0051060001"
+  frame 44 002f 0061 "0001080500510001"; } > /tmp/s-outer.txt
+outer_run bc 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+outer_run bc0 1 1 0 100
+outer_not bc bc0 "$OUT_NO_SVC"
+
+# The service of the outer VID on a mapper that sends priorities 4 and 5 to two
+# GEM ports and the others nowhere (bridge port 4 of the ISP1 session, its mapper
+# changed): nothing goes in for priority 0, and that is said.
+outer_session 0065 0064 0063 | sed 's/^\(....480a00820002\)020000020000/\1060000030002/' > /tmp/s-outer.txt
+grep '^....440a002f0004\|^....440a00540004' "$FIX/omci-session-isp1.txt" |
+	awk 'substr($0, 9, 4) == "0054" { $0 = substr($0, 1, 16) "03e9" substr($0, 21, 44) "04" substr($0, 67) } { print }' >> /tmp/s-outer.txt
+outer_run pri 1 1 0 100 "VLAN_MANU_OUTER_VID=1001"
+check "the outer VID on GEM ports of priorities 4 and 5, VLAN_MANU_TAG_PRI 0: no unicast rule" \
+	"$(outer_rules pri)" "47/ffff gem 4095 rule forward-all vid -1 pri -1"
+OUT_PRI="no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame of it passes"
+check "and it is said" "$(outer_said pri | tail -n 1)" "VLAN_MANU_OUTER_VID 1001: $OUT_PRI"
+check "and omcli vlan says it" "$(outer_vlan pri 'outer tag')" "VLAN_MANU_OUTER_VID not applied: $OUT_PRI"
+rm -f /var/config/odi.conf
 
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED ($fail)"; fi
 suite_exit

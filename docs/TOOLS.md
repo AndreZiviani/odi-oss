@@ -1,5 +1,15 @@
 # Tools and daemons
 
+> **In short.** A list of the programs on the stick that you would run,
+> restart or read the log of: what each does, how to run it, where it
+> writes its log. It is a reference: look up the one
+> program you need, do not read it top to bottom. Most people never need
+> a command line here: the web UI shows the status, changes the settings
+> and installs an update. Read first the
+> [getting started guide](guide/getting-started.md) and the
+> [troubleshooting guide](guide/troubleshooting.md); for a bug report, see
+> [`DIAGNOSTICS.md`](DIAGNOSTICS.md).
+
 Every program this image ships that you would run, restart or read the log
 of: what it is, how to invoke it, what it reads, where it writes, and who
 starts it. Settings -- the config-store keys, the web UI's controls and the
@@ -239,6 +249,18 @@ reprogrammed a quiet second later; any other change reprograms only the
 T-CONTs, queues and flows it changed (docs/SWITCH.md, upstream PON queues).
 `omcli tcont` shows each binding and where it came from.
 
+The ANI-G alarms made from a measurement (low and high received power, low
+and high transmit power, laser bias current) are told to the OLT only when
+the condition has stayed for 3 s, and cleared only when it has been gone for
+300 s. A value that sits at its limit is then one standing alarm instead of
+hundreds of messages, and the first second of O5, which can still read a
+laser that was off, raises none. G.988 clause 7.2 asks for such a hold in the
+ONU and leaves the times to it. The other alarms are told in the second they are
+seen: signal fail and degrade, the host link down, a lost multicast group and
+the threshold crossing alerts. The limits are the OLT's, or the defaults of
+the stock firmware. Get All Alarms answers what was told, so a condition
+still in its hold is not in it.
+
 It logs every OMCI frame in and out (`<-` / `->` lines) and every driver
 call to `/var/log/omcid.log`, about 1.7 MB a day on a busy OLT before the
 trim. `omcli` and `omcicli` are its clients; `cat /proc/odi_omci` shows the
@@ -260,8 +282,8 @@ switch off the report keys do not count) and does the least that applies:
 | what changed | what omcid does | the ONU |
 |---|---|---|
 | nothing | logs `event=reload changed=none` | untouched |
-| only `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`, `VLAN_EAPOL_UNTAGGED`, `OMCI_MCAST_VID`, `RTK_DEVINFO_SPECVER`, bit 1 of `OMCI_CUSTOM_MCAST` | tears the bridge connections down and builds them again from the MIB it holds, by the same `bdgconn_rebuild()` the first build uses | stays in O5, nothing re-ranged |
-| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the identity switch, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
+| only `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `RTK_DEVINFO_SPECVER`, bit 1 of `OMCI_CUSTOM_MCAST` | tears the bridge connections down and builds them again from the MIB it holds, by the same `bdgconn_rebuild()` the first build uses | stays in O5, nothing re-ranged |
+| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the ONU identity switch (`omci-identity.on`), `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
 
 The re-registration is a state machine advanced by the main loop, so no step
 sleeps: the CLI, the queues and the watchdog ping are served while the ONU is
@@ -394,6 +416,23 @@ control fields (1 is downstream). Any other control block, and every other
 parent (the GEM ports have no counter of this kind), answers 0. A Set of the
 control block starts the entity again.
 
+ME 425 (Ethernet frame extended PM 64 bit) is ME 334 with counts of 8 bytes:
+the same control block, sources, directions and limits, and its thresholds in
+ME 426 (threshold data 64 bit) instead of ME 273. omcid keeps all these counts
+in 64 bits; a 4-byte attribute of the other classes stops at 4 294 967 295. A
+Get has room for 25 bytes of values, so three of the fourteen counts at a
+time: an OLT asks for the rest again.
+
+Some classes are kept and answered with their 15-minute intervals, but
+**every count is always 0**, because nothing on the stick measures it:
+
+| class | counts | why 0 |
+|---|---|---|
+| 51 MAC bridge PM | learning entries discarded | the discard counter of a switch port (`dot1dTpPortInDiscards`) counts discarded frames, VLAN rule drops among them, not learning entries lost |
+| 135 IP host PM | ICMP and DNS errors, DHCP timeouts, address conflicts, out of memory, internal errors | the stick runs no IP host of its own for these |
+| 276 GAL Ethernet PM | GEM frames discarded, downstream and upstream | no counter is known to mean this per interworking termination point |
+| 292 Dot1X PM | the twelve EAPOL and EAP counts | the stick is no 802.1X authenticator: it forwards EAPOL frames |
+
 Left at 0 for want of a counter whose meaning is the attribute's: in 24, frames
 too long (the oversize counter counts tagged frames of 1522 octets too, and no
 counter holds the maximum frame size of the port), the buffer overflows, SQE,
@@ -415,19 +454,27 @@ bucket holds the oversize and jabber frames (its description says it holds bad
 frames), and that the octet counters include the FCS. A wrong sum would be an
 over- or under-count of bad frames only.
 
-**Threshold crossing alerts.** For 24, 296, 321, 322 and 334, the count of the
+At most 64 PM entities count at once. One created past that is accepted and
+answers 0 to every count, with its interval number at 0, and `omcid.log` says
+so once.
+
+**Threshold crossing alerts.** For 24, 296, 321, 322, 334 and 425, the count of the
 interval in progress is compared, every second, with the threshold of the same
 position in the threshold data the entity points to (ME 273 holds thresholds 1
 to 7, ME 274 8 to 14, both of the same instance id; ME 334 takes the id from its
-control block). A count that has reached it sets the alarm of that attribute in
+control block; ME 425 takes all of them from the one ME 426 its control block
+names). A count that has reached it sets the alarm of that attribute in
 the entity's alarm bitmap and omcid sends the alarm notification; the alarms
 end with the interval and on Synchronize time, as a notification with the bit
-cleared. A threshold of 0 or 4 294 967 295 is off, as in the stock stack. The
+cleared. A threshold of 0 or all ones (4 294 967 295, or 2^64 - 1 in ME 426,
+which is also what ME 426 holds until it is set) is off. The
 alarms: ME 24, alarm n is attribute n + 3; ME 296, 0 drop events, 1 undersize, 2
 fragments, 3 jabbers; ME 321 and 322, 0 drop events, 1 CRC errored frames, 2
-undersize, 3 oversize; ME 334 the same four numbered 1 to 4. An ME 334 whose TCA
-disable word is not 0 raises nothing. The attributes left at 0 never cross, and
-the GEM classes and ME 312 raise no alert.
+undersize, 3 oversize; ME 334 and 425 the same four numbered 1 to 4. An ME 334
+or 425 whose TCA disable word is not 0 raises nothing. The attributes left at 0
+never cross, and the GEM classes and ME 312, 51, 135, 276 and 292 raise no
+alert. omcid holds alarm bitmaps for 16 entities in all, the optics and UNI
+alarms included: an alert of a further entity is not sent.
 
 ### `confd` -- the web UI
 
@@ -455,7 +502,7 @@ here.
 ### `metricsd` -- the Prometheus exporter
 
 The separate odi-sfp-exporter project, fetched as a release. `metricsd [port]`,
-default 9100, any path answers. One scrape (the pinned v1.13.0) forks one
+default 9100, any path answers. One scrape (the pinned v1.14.0) forks one
 `diag` batch (optics, ONU state, alarms, per-port MIB counters), `omcicli
 dump srvflow` and `omcicli provision` (skipped when the first timed out),
 `omcicli mib get 131` (the OLT-G) only once per registration and again
@@ -922,10 +969,9 @@ grown since it went in and then stood still for 10 s is **lost**, and flows
 again the second it grows; the log says both (`lost: 239.1.1.1: nothing
 arrived for 10 s`, `flowing again: 239.1.1.1`). A counter that has never
 grown says nothing: that group is **unknown**, never lost, and so is a group
-past the sixteenth MAC. That a counter on the PON ingress counts at all has
-not been measured on a stick yet (`docs/SWITCH.md`, "Multicast group
-counters"); until it is, a stick on which it does not reads every group as
-unknown, and the OLT is told nothing wrong. `/var/run/odi-mcast.meter`, a
+past the sixteenth MAC. That a counter on the PON ingress counts was measured
+on one line (`docs/SWITCH.md`, "Multicast group counters"); a stick on which
+it does not reads every group as unknown, and the OLT is told nothing wrong. `/var/run/odi-mcast.meter`, a
 file per group, has what omcid answers from it:
 
     bps=1500
@@ -1029,13 +1075,6 @@ reference; the commands:
     l2-table get index <index>        one row by number, with its raw words
     register get <address> <words>    switch-core register read
     register set <address> <value>    switch-core register write
-    acl-probe count|bytes <slot> port <port> proto <proto>
-    acl-probe count|bytes <slot> port <port> group <group> <length>
-                                      count IPv4 entering port 0 (UNI) or 2 (PON)
-    acl-probe mirror|trap <slot> igmp [bytes]
-                                      the UNI IGMP copied or taken to the CPU
-    acl-probe show <slot>             a probe, its count, what reached the CPU
-    acl-probe delete <slot>|all       remove probes
     mc-count frames|bytes <slot> pon|uni mac <high> <low> <length>
     mc-count frames|bytes <slot> pon|uni ipv4 <address> <length>
                                       count a multicast destination entering
@@ -1102,27 +1141,15 @@ rcS and network.sh. `register set` writes the switch core
 directly: it is how rcS and network.sh program the optics and the host
 SerDes, and a wrong value there can take the host link away.
 
-`acl-probe` is for measuring the switch, and nothing in the image runs it.
-It installs one of eight ACL rules (entries 88 to 95) that counts the IPv4
-frames of one protocol, or to one address prefix, entering the UNI or the
-PON, in frames or bytes, without changing where they go; or that copies
-(`mirror`) or takes (`trap`) the IGMP entering the UNI to the CPU. It
-refuses anything else to the CPU, and anything at all from the PON to the
-CPU. The rules belong to the diag process that installed the first one and
-go when it exits, so they are installed and read from one diag fed on
-stdin; `show` works from any process. It refuses while igmpd holds its
-snooping lease, and igmpd is refused while probes are in.
-`tools/mcast-probe/mcast-probe.sh` runs the measurements
-(`docs/SWITCH.md`, "Multicast").
-
 `mc-count` installs by hand the counters igmpd meters its groups with: one of
 sixteen ACL rules (entries 48 to 63) counting, in frames or in bytes, what
 enters the PON or the UNI to a destination MAC prefix (the first two octets,
 the last four and a prefix length: `mac 0x3333 0x00000001 48` is
-33:33:00:00:00:01) or to an IPv4 prefix. It only counts. Held like the
-probes, by the diag that installed the first, and the probes and these
-exclude each other; while igmpd meters its groups neither goes in.
-`tools/mcast-probe/count-proof.sh` is the measurement that proves a counter
+33:33:00:00:00:01) or to an IPv4 prefix. It only counts. The
+counters belong to the diag process that installed the first one and go when
+it exits, so they are installed and read from one diag fed on stdin; `show`
+works from any process. None goes in while igmpd meters its groups.
+`tools/mcast-probe/count-proof.sh` is the measurement that proved a counter
 on the PON ingress counts (`docs/SWITCH.md`, "Multicast group counters").
 
 ### `i2cget`, `i2cdump`, `i2cset` -- the optics module over I2C
@@ -1172,7 +1199,13 @@ omcli uses omcid's own queue and commands:
                                          since omcid started (`mib resets`:
                                          from the OLT, local, from the OLT in
                                          the last 600 s, whether that is a
-                                         loop now, and how many loops), and
+                                         loop now, and how many loops), the
+                                         last request before the last of
+                                         them (`pre-reset`), which identity
+                                         attributes the OLT read (`olt
+                                         read`), the LOID authentication
+                                         status it wrote (`loid status`;
+                                         all three below), and
                                          what /var/log/omcid-unknown.txt
                                          holds this boot: the unknowns of
                                          each kind (`unknowns`), the
@@ -1212,13 +1245,18 @@ omcli uses omcid's own queue and commands:
                                          Alloc-ID and where it came from
     omcli check                          the MIB against the chip, one line
                                          per T-CONT, upstream queue and GEM
-                                         flow omcid set up: `ok` or what
-                                         differs; see below
+                                         flow omcid set up, `ok` or what
+                                         differs, then the VLAN rows; see
+                                         below
     omcli vlan [cs.xml]                  the manual VLAN from the config store,
                                          and whether the tag is applied
     omcli ident [cs.xml hs.xml [odi.conf]]  the identity and the OLT
                                          identity keys, and whether those are
                                          reported (passwords are never printed)
+                                         `stock hw` is the hardware version of
+                                         the stock store, shown while
+                                         ONU_HW_VERSION is not set and never
+                                         reported (docs/SETTINGS.md).
                                          Without paths both read the store
                                          and change nothing omcid runs with;
                                          keys that differ from it are named
@@ -1240,12 +1278,24 @@ them with what the MIB asks for: a T-CONT's Alloc-ID against its CAM row,
 its enable bit and its queue mask; each upstream queue's type, weight, CIR
 and PIR (in register units, after the conversion omcid and the driver
 apply); each upstream GEM CTP's flow (valid bit, GEM port, queue); and each
-downstream flow against its GEM CAM row. It looks only at what omcid set
+downstream flow against its GEM CAM row. Then the VLAN rules: the driver
+reads its classifier table back from the switch and compares it with the rows
+it wrote (`/proc/odi_gpon/classifier`), and `check` prints
+`vlan rules: N rows ok` and, before it, one line per row that differs, with
+the words expected and the words the chip holds; `expected none` is a row
+nobody asked for, `chip none` one that is gone. This compares the chip with
+the driver, not with the OLT's tables: `omcli services` has what those became.
+The default row 255 is one of the N. Not compared: the discard rows (ACL), the
+VLAN member table, and the registers that say how every row is matched
+(`CLASSIFY_SETUP`, `CLASSIFY_TEMPLATE`). If a table
+read times out, the rest is `not compared` and counted as skipped, never as
+ok. For the rest it looks only at what omcid set
 up, since rows nothing uses keep stale values: an upstream CTP omcid set up
 no flow for (its T-CONT has no Alloc-ID yet, say) is listed as `skipped`. A difference right after an
 OLT Set can be the rebuild that has not run yet; one that stays is a
 command that did not reach the hardware. It ends with `N ok, M differ` (and `K skipped`), and
-says so and fails when the kernel does not publish the files.
+says so and fails when the kernel does not publish `ponq` or `cam`; without
+`classifier` only the VLAN rules are skipped.
 
 `bridge` and `cfgset` write; the rest read. `cfgset` takes the config store
 writer lock (`/var/tmp/flash-writer.lock`, the one `flash` and `identity.sh`
@@ -1272,6 +1322,11 @@ setter omcid carries out. `test/omcli_table_test.sh` compares the marks with
 `vq_dispatch()` in `respond/vqsrv.c`.
 `omcicli get tables` is safe against our omcid (it has no lock to deadlock
 on), but the stock daemon wedges on it, so the web UI refuses it outright.
+
+The commands of this list that print through a file (`get sn`, `mib get`, the
+`dump`s) all use one file, so `omcli` runs them one at a time (a lock,
+`/var/run/omcli.lock`): a second call waits up to 5 s, then says so and exits 1
+without sending.
 
 Secrets in the MIB dump: the username, password and realm of an
 authentication security method (class 148), and the parts of a large string
@@ -1309,8 +1364,8 @@ in the TR-069 server, IP host, LOID authentication, SIP user and private
 WAN connection classes,
 every attribute value a frame carries is overwritten with `0xee`, and so are
 the logical ONU id and password of ONU-G, the serial number (ONU-G and the
-circuit packs), the bridge and port MAC addresses and the MACs a bridge
-port learned (class 50). Headers, attribute
+circuit packs), the bridge and port MAC addresses, the MACs a bridge
+port learned (class 50) and the answers of `OMCI_FIXED_ME`. Headers, attribute
 masks and result codes stay, so the capture still decodes. A frame whose
 values are masked has its CRC zeroed too: the original checksum can reveal
 hidden values. `--full` preserves the original CRC. A frame that is not a
@@ -1323,7 +1378,11 @@ and prints, per phone port: the SIP user (number and display name), the login
 (username, realm), the SIP agent (proxy, outbound proxy, registrar, host part,
 port and protocol, DNS, registration expiry), the media profile (codecs and
 packet periods, DTMF mode, RTP ports and DSCP), the voice service profile, the
-voice VLAN and priority the OLT sets for the IP host the voice rides on, and
+voice VLAN and priority the OLT sets for the IP host the voice rides on (with
+no tag set there, the VLANs the filters on the GEM side of its bridge let
+through by VID, from the GEM ports that carry upstream and without the manual
+tag VID: the voice VLAN is one of them, or the voice is untagged; `names none`
+when there is no such VLAN and a filter discards untagged frames), and
 the line status the stick reports to the OLT ("config done", never
 "registered": the stick does not register). Server URLs are printed without
 any `user:password@`. By default the number, the display name and the login
@@ -1347,6 +1406,54 @@ line ends are skipped), `--vendor` talks to a stock
 daemon instead, `--id N [-f]` sends a raw command id (`-f` is needed for an
 id that writes, known or not, as for the named command).
 
+#### The end of `omcli state`
+
+```
+pre-reset  : op=get class=256 inst=0 result=success gap_s=2
+olt read   : get=serial,equipment_id upload=serial,vendor_id,hw_version
+loid status: onu_g=none ctc=loid_error
+```
+
+- `pre-reset`: the last request the OLT sent before its last MIB reset, and
+  what omcid answered, kept until the next reset. In a reset loop this is where
+  to look for what the OLT did not like. `op` is named as in the `before=` of
+  `event=mib_reset` (`mtN` for a type without a name); unlike there, a MIB upload
+  Next or a download section counts. `result` is `success`, a refusal named as in
+  `rejected`, `partial` for a Get whose attributes did not fit in one answer, or
+  `none` when the request asked for no answer. A frame omcid dropped without an
+  answer (`rx dropped`: an extended one, a bad CRC) is not shown here.
+  `gap_s` is the seconds from that request to the reset. No contents are kept. `none` means no OLT reset, or no
+  request before it, since omcid started; `?` means omcid resumed after a respawn
+  and has not seen one since.
+- `olt read`: the identity attributes the OLT was given since the last MIB
+  reset (from either side), by a Get (`get=`) and in the MIB upload (`upload=`,
+  which carries most of them whether the OLT looks or not). Names only, never
+  values:
+
+  | name | attributes (class.attribute) |
+  |---|---|
+  | `serial` | ONU-G 256.3, circuit pack 6.3 |
+  | `vendor_id` | ONU-G 256.1, circuit pack 6.5 |
+  | `equipment_id` | ONU2-G 257.1 |
+  | `product_code` | ONU2-G 257.3, the vendor product code |
+  | `hw_version` | ONU-G 256.2 |
+  | `sw_version` | software image 7.1, circuit pack 6.4 |
+  | `omcc_version` | ONU2-G 257.2 |
+  | `loid`, `loid_password` | ONU-G 256.10 and 256.11, LOID authentication 65530.2 and 65530.3 |
+
+  An attribute that did not fit in an answer was not read. `none` is none of
+  them, `?` that omcid resumed after a respawn and does not know what the OLT read
+  before it (`serial,?` is the serial and maybe others). The PLOAM password is not
+  here: no OMCI attribute omcid has carries it. The OLT takes it, and the serial
+  it ranges on, by PLOAM, so `none` does not mean the OLT does not check them.
+- `loid status`: the LOID authentication status the OLT wrote since the last MIB
+  reset, in ONU-G (`onu_g`, attribute 12, the credentials status of G.988 9.1.1)
+  and in the CTC LOID authentication entity 65530 (`ctc`, attribute 4), which use
+  the same values: `undetermined` (0), `success` (1), `loid_error` (2),
+  `password_error` (3), `duplicate_loid` (4), `reserved:N`. `none`: the OLT has not
+  written one. Many OLTs never do, so it does not mean a refused LOID. It is read
+  from the MIB, so it survives an omcid respawn.
+
 #### Installed VLAN rules
 
 `omcli services` emits one space-separated key=value line per occupied service
@@ -1355,8 +1462,8 @@ reads the service table, not the current MIB. It does not read or change the
 switch. Example (synthetic):
 
 ```
-service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=?
-summary live=1 pending=0 dry_run=0 rebuild_pending=0
+service id=1 state=live dir=3 kind=forward uni_mask=1 rule_gen=4 us_gem=20 ds_gem=20 tcont_me=? outer_action=pass inner_action=pass wan_outer=? wan_inner=37 pon_outer=? pon_inner=37 vlan_me=? gem_ctp_me=? us_frame=any us_pri=any ds_frame=any ds_pri=any ethertype=any
+summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
 ```
 
 - `state=live` means omcid accounts for an installed rule, not a hardware
@@ -1373,6 +1480,21 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0
   and `?` means not established by the stored rule. A transparent all-pass
   rule cannot reveal the VLANs or tag count of passing frames. An uninstalled
   provisioned rule never supplies a VID here. A drop row has no output tag.
+- The last five fields are what the rule compares beyond the VID, going up
+  (`us_`) and coming down (`ds_`); `?` stands for a direction the rule does
+  not have, and for a pending rule. `us_frame`/`ds_frame` is the kind of frame:
+  `untagged`; `priority`, one tag with VID 0; `single`, one tag; `double`, an
+  S-tag and a C-tag; `tagged`, one of the two is required and the other not
+  compared; `no_outer` or `no_inner`, that tag must be absent and the other is
+  not compared; `any`, neither is compared, although a VID or a priority the
+  rule names still is. A frame with two 0x8100 tags counts as `single`: the
+  switch does not tell them apart, except coming down with `SVLAN_TPID_8100=1`,
+  where the outer one is taken as the S-tag (`double`).
+- `us_pri`/`ds_pri` is the 802.1p priority compared: 0 to 7, `any`, or
+  `outer:N` when it is the priority of the S-tag. `ethertype` is `any`, the
+  EtherType of the untagged frames the rule takes (`0x8863`), or `other`: the
+  untagged frames whose EtherType no other rule names, the EAPOL rule of
+  `VLAN_EAPOL_UNTAGGED` included.
 - For live upstream flows, `tcont_me` is the T-CONT instance id from the
   programmed QoS state, when available. The rule descriptor does not retain
   source VLAN or GEM CTP ME IDs; those fields are `?`, not guesses from
@@ -1380,6 +1502,16 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0
 - `rebuild_pending=1` means the installed view may lag provisioning.
   Rules are individual matches, not a simulation of precedence, traffic,
   or the complete resulting switch configuration.
+- `refused=N` counts the VLAN tables of the OLT (class 171) that the last
+  rebuild could not apply; `/var/log/omcid.log` says why. Entries left
+  out of a table that applies are not counted. A table on the GEM side or on
+  a port no bridge has is not applied and is counted, unless it holds default
+  rules alone. A table omcid does not read is not counted: with `VLAN_CFG_TYPE` 1
+  every one but that of a voice IP host (`OMCI_POTS_PORTS`), and, when the
+  table of the Ethernet port only adds one tag to untagged frames, the one of
+  the VEIP. A rule the
+  switch driver refused is not counted either. `refused=?` means omcid
+  resumed after a respawn and has not rebuilt the rules since.
 
 ### `omciprobe` -- one raw driver command
 
@@ -1579,6 +1711,7 @@ config partition, `/var/config/lastgood.xml` (CS, the service keys) and
     flash all cs|hs          print one store
     flash get KEY            KEY=VALUE, from whichever store has it
     flash set KEY VALUE      change an existing key, print KEY=VALUE back
+    flash set KEY VALUE KEY VALUE...   the same for keys that belong together
     flash default cs         merge /etc/config_default.xml into CS
 
 `set` only changes a key that already exists in the XML files, except for the
@@ -1588,9 +1721,21 @@ values carrying a quote, `<` or `&`, and installs the file by rename (the new co
 beside the target, compared with the source, then renamed over it) so a power
 cut leaves the old one whole. It changes the file and nothing else: whatever reads the key reads
 it at its own time, or when `apply.sh` makes it. confd writes every setting
-through it. `default cs` sets every key the image defaults file names to its
+through it. When `odi.conf` cannot be read, `get` of an odi-only key and `all cs`
+say so and exit 1; `all cs` prints the stock keys all the same. `default cs` sets every key the image defaults file names to its
 default (adding one that is in neither file) and leaves every other key, and
 the HS file, alone; `docs/SETTINGS.md` has what that resets.
+
+With more than one pair, `set` checks every key and value before it writes
+anything, and prints a line for each. The keys of one file go in with one
+rename. When both files change (the serial number is in the HS one, the
+password and the LOID in the CS one), both new files are built, copied beside
+their targets and compared before the first rename, so a lack of room writes
+nothing. Two renames then follow each other, CS first. A power cut, or an
+error of the second one, between them leaves the CS keys new and the HS keys
+old, each file whole; on an error `set` fails and says so. Odi-only keys are
+refused in such a call, since they are in a third file: set them one by one.
+
 The partition is shared with the other slot, so a stock key written here is
 also what the stock image reads if the stick falls back to it; the stock image
 ignores `odi.conf`.
@@ -1602,7 +1747,9 @@ Travels inside the image tarball, not in the rootfs:
     tar xf <version>.tar fwu.sh md5.txt
     ./fwu.sh <slot> <version>.tar
 
-Refuses the running slot, checks both members' md5 and sizes before erasing
+Refuses a board whose flash partitions or RAM size are not those of the
+reference board (`FWU_FORCE_BOARD=1` overrides it; `FWU_FORCE=1` does not),
+refuses the running slot, checks both members' md5 and sizes before erasing
 anything, streams them out of the tarball, and never touches the config
 partition. It needs only `tar`, `sed`, `cksum`, `md5sum` and `cmp` (no `cut`,
 which some stock images lack, so the first flash can run on stock firmware)
@@ -1614,7 +1761,8 @@ to the U-Boot environment only with `FWU_RECORD_VERSION=1`. `docs/FLASHING.md` i
     /etc/scripts/fwu_starter.sh <slot> <image.tar>                background
     /etc/scripts/fwu_starter.sh --foreground <slot> <image.tar>   and wait
 
-What the Firmware tab's Write runs. Refuses a second write while one is
+What "Write the uploaded image here" on the web UI's System > Firmware
+runs. Refuses a second write while one is
 running, and any slot but the inactive one (read the way `fwu.sh` reads it:
 `root=31:N` in `/proc/cmdline`, then `sw_active`), and either slot when
 `nv getenv sw_commit` gives neither 0 nor 1, a key that is not set
@@ -1753,8 +1901,8 @@ running and stored. It also refuses while the port runs a `HOST_SERDES`
 mode other than `fiber1g`, or while `host-serdes.sh` runs a trial or its
 boot watch, and a boot then applies nothing (`host-serdes.sh` below). Exit 1
 on every refusal; the reason is on stderr. Every state change takes a lock
-(`/var/run/host-autoneg.lock`, a directory; a holder that died is found by
-its pid), the host-port lock `host-serdes.sh` takes too, and replaces the
+(`flock` on `/var/run/host-autoneg.lock`, which the kernel drops when its
+holder ends), the host-port lock `host-serdes.sh` takes too, and replaces the
 state file in one rename.
 
 The state file, `/var/run/host-autoneg`, and `status` (the same fields,
@@ -1796,7 +1944,7 @@ A boot with the key unset logs nothing and writes nothing.
 
 ### `host-serdes.sh` -- the host SerDes mode
 
-    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii [SECONDS]
+    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii [SECONDS]
                                                      a trial, 120 s by default (10 to 600)
     /etc/scripts/host-serdes.sh confirm              keep it: stores HOST_SERDES
     /etc/scripts/host-serdes.sh revert               end the trial now
@@ -1815,7 +1963,7 @@ interface the web UI is to use (through `/api/hostlink`, as for
 
 `boot` runs from `network.sh`, before the MAC and the bridge: it reads every
 register of the mode and writes nothing when they already hold it, applies
-the whole sequence otherwise, and in 2500BASE-X starts the boot watch,
+the whole sequence otherwise, and in every mode but Fiber 1G starts the boot watch,
 detached. `try` answers at once and switches one second later, detached,
 so the answer leaves before the link changes; the trial reverts by itself
 at the end of its window unless `confirm` (over ssh, so over the link being
@@ -1831,7 +1979,7 @@ whole sequence of the running mode and its port side again, with no trial
 and nothing stored; the event says whether the registers read back. `try` and `reapply` refuse while a trial, a reapply or the boot
 watch runs, while `host-autoneg.sh` runs a trial or its boot watch, in a
 safe-mode boot (`try`), with `/etc/config/sds.off`, without `diag`, and for
-2500BASE-X and HiSGMII on a kernel without `host_forced`; `try` says so
+every mode but Fiber 1G on a kernel without `host_forced`; `try` says so
 when the mode asked for is already running and stored. Exit 1 on every
 refusal; the reason is on stderr. State changes take the host-port lock
 (`/var/run/host-autoneg.lock`, shared with `host-autoneg.sh`) and replace
@@ -1843,10 +1991,10 @@ diagnostics bundle (`host-link.txt`):
 
 | key | value |
 |---|---|
-| `setting` | `fiber1g`, `2500basex` or `hisgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
+| `setting` | `fiber1g`, `2500basex`, `hisgmii` or `sgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
 | `running` | the mode the host SerDes runs now; `unmanaged` with `sds.off` or without `diag`, `unknown` when the registers could not be read (nothing written) or, in `status`, with no state file |
-| `phase` | `steady`, `watch` (the boot watch of 2500basex is deciding), `trial` or `reapply` |
-| `fallback` | `1` while the port runs Fiber 1G with the key at 2500basex because only Fiber 1G linked this boot, or nothing linked in either mode |
+| `phase` | `steady`, `watch` (the boot watch of a mode other than `fiber1g` is deciding), `trial` or `reapply` |
+| `fallback` | `1` while the port runs Fiber 1G with the key at another mode because only Fiber 1G linked this boot, or nothing linked in either mode |
 | `trial_mode`, `trial_deadline` | the mode on trial and the uptime, in seconds, at which it reverts |
 | `watch_until` | the uptime by which the boot watch ends at the latest |
 | `event`, `event_uptime`, `message` | the last event, below |
@@ -1854,7 +2002,7 @@ diagnostics bundle (`host-link.txt`):
 | `autoneg` (`status` only) | `on`, `off` or `unknown`: `odi_switch.host_autoneg` now |
 | `forced` (`status` only) | `1`, `0` or `unknown`: `odi_switch.host_forced` now |
 | `link` (`status` only) | `1`, `0` or `unknown`, from `link_source` |
-| `link_source` (`status` only) | `host_link` (Fiber 1G: the kernel parameter), or `serdes_sync` (2500BASE-X and HiSGMII: bit 17 of 0x214) |
+| `link_source` (`status` only) | `host_link` (Fiber 1G: the kernel parameter), or `serdes_sync` (the other modes: bit 17 of 0x214) |
 | `safe_mode_boot` (`status` only) | `1` on a safe-mode boot (`safe-mode.sh`) |
 | `keeper` (`status` only) | the pid of the keeper (`serdes_lost` and `fallback_lost` below), or `none`: nothing starts one again once it has ended |
 
@@ -1864,9 +2012,9 @@ klogd), at notice:
 
 | event | when |
 |---|---|
-| `applied` | a boot applied 2500basex or hisgmii and started the boot watch |
-| `serdes_link` | the boot watch saw the 2500BASE-X or HiSGMII sync; no fallback |
-| `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex` or `hisgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
+| `applied` | a boot applied 2500basex, hisgmii or sgmii and started the boot watch |
+| `serdes_link` | the boot watch saw the SerDes sync; no fallback |
+| `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex`, `hisgmii` or `sgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
 | `watch_switch` | no link for 30 s; the watch switches mode |
 | `fallback` | the host linked only in Fiber 1G; the key stays as it was |
 | `fallback_lost` | the Fiber 1G link of a fallback stayed down for three keeper ticks (the keeper); the boot watch starts again from the mode of the key |
@@ -1875,7 +2023,7 @@ klogd), at notice:
 | `trial_started`, `trial_expired`, `trial_reverted`, `trial_confirmed`, `trial_failed` | a trial and how it ended |
 | `revert_unverified` | a trial ended, and the sequence of the mode before it did not read back or its port side could not be written |
 | `reapply_started`, `reapplied`, `reapply_failed` | a reapply, and whether the registers read back after it |
-| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the three, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
+| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the four modes, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
 | `sds_off`, `no_diag` | `/etc/config/sds.off` or no `diag`: nothing written to the host port |
 
 A boot in Fiber 1G logs nothing; its messages (`SerDes already Fiber 1G`,
@@ -1908,7 +2056,8 @@ back.
 
 `confirm` stores the keys that changed, reading each back (a key that does not
 stick puts the others back and leaves the trial running), then ends the trial.
-The keys go to the store one at a time (`flash set` writes one), and the ones
+The keys go to the store one at a time (`flash set` does not take `LAN_ROUTES`
+together with the others, which are in another file), and the ones
 put back are read back too: when one of those does not stick either, the
 refusal names it with the value the store holds, because the store then has
 new values next to old ones until the confirm is repeated or the old values
@@ -1953,54 +2102,115 @@ A wrong serial number or PLOAM password leaves the line down until someone
 changes it back, so `try` stores nothing. It writes the values to
 `/var/run/identity-trial.conf` (mode 0600, a tmpfs), which omcid reads over the
 store (`cfgstore.c`), and starts a watcher in the background that runs
-`apply.sh omci` (170 s: omcid waits 150 s for O5) and judges the outcome:
+`apply.sh omci` and judges the outcome. omcid waits 150 s for O5, and its wait
+does not run while there is no light, up to 600 s in all, so the watcher gives
+`apply.sh` 620 s:
 
-- `refused`, `timeout`, `no_services`, `sn_not_applied`, `pw_not_applied` or `failed` (any other result but `ok` and `held` too): the trial
+- `refused`, `timeout`, `no_light` (dark until omcid gave up), `no_services`, `sn_not_applied`, `pw_not_applied` or `failed` (any other result but `ok` and `held` too): the trial
   goes back at once: the RAM file is removed and `apply.sh omci --revert`
   re-registers with the stored identity (the re-registration guard lets a
   revert through and does not count it; "omcid", "Re-registrations are
   counted");
-- a line that stays dark: `no_light` only exists at the dark cap, 600 s after
-  `gponact`, but the watcher gives `apply.sh omci` 170 s. With the defaults
-  `apply.sh` returns with the reload still running, the watcher takes the
-  any-other-result branch and calls the revert, and `apply.sh omci --revert`
-  is refused while omcid is still applying, so the trial ends as
-  `revert_failed` instead of going back. Not fixed yet: the watcher does not
-  wait for `reload_done`;
+- going back is done once omcid gave the driver the stored identity, whether or
+  not the line comes up with it: on a line that is dark, or that registers no
+  identity at all, the outcome is `reverted` and `revert_result` says how that
+  registration went. omcid takes no reload while it runs one or is being
+  respawned, so the watcher asks again until the revert is taken, for 660 s at
+  most;
 - `ok`: the trial watches for 600 s, the MIB reset loop window. A loop that
   starts then, on a line that had none before the trial (`omcli state`, `mib
   resets`), goes back too. At the end of the window, or at `keep`, the
   values are written with `flash set` (LOID and LOID_PASSWD to `LOID_OLD` and
   `LOID_PASSWD_OLD` as well, where the store has them, so the LOID rule of
-  `docs/SETTINGS.md` answers the new values) and the RAM file removed; omcid
-  then reads from the store what it already runs, and nothing re-registers;
+  `docs/SETTINGS.md` answers the new values; a new LOID alone, where `LOID`
+  and `LOID_OLD` differed, also puts the password that ran,
+  `LOID_PASSWD_OLD`, in `LOID_PASSWD`) and the RAM file removed; omcid
+  then reads from the store what it already runs, and nothing re-registers.
+  They are stored only while the ONU is in O5 with services: a line that is
+  down then has 60 s to come back, or the trial goes back (`line_down`, or
+  `no_light` without light), whatever took it down. A line that drops and
+  returns before that changes nothing, and `keep` is refused while it is down;
 - `held`: omcid did not re-register (two refused changes in a row); the RAM
   file is removed and nothing else happens. `try --confirm` passes the
   confirmation on.
 
 `--confirm` aside, `try` checks the keys (only the four, `GPON_SN` in the
-shape the driver takes) and refuses while a trial runs. A `revert` asked for
-while omcid still re-registers takes effect when that re-registration ends.
-A reboot undoes a trial: the RAM file is gone and the boot reads the store.
-An omcid respawn reads the RAM file and keeps the trial values.
+shape the driver takes) and refuses while a trial runs or the last one did not
+end (`revert` first), while no omcid runs, or while omcid still applies an
+earlier change (after a revert on a dark line, for up to 10 minutes). It also
+refuses on a working line (O5 with services) while the store holds another
+identity than the line runs, one saved and never applied, or one the driver
+refused at the last apply (`sn_not_applied`, `pw_not_applied`): a failed trial goes
+back to the stored one, which would take that line down. Apply it first
+(`apply.sh omci`, or a reboot), or store the one that runs again. After
+`store_failed` or `store_mixed` the line runs values the store does not have
+either: `try` takes the same values again then, to store them, and no others
+until they are stored.
 
-The state file, `/var/run/identity-trial`, and `status`, one `key=value` per
-line; key names, never values:
+An identity key saved or restored by anyone else during the trial (the web UI,
+`flash set`, `flash default cs`, `identity.sh restore`) is not written over:
+omcid goes on with the trial values until the trial would store them, and then
+the trial goes back to what the store holds now, the value saved last
+(`store_changed`). `try` also refuses a key the store does not have.
+
+`try`, `keep` and `revert` return at once and `status` says when it is done.
+A `revert` asked for while omcid still re-registers takes effect when that
+re-registration ends, on a dark line after up to 10 minutes; one asked for
+while the values are being stored is refused. If the watcher was killed, or the
+revert failed, `revert` (or `keep`, during the watch) starts a new one that
+ends the trial.
+
+A reboot, a watchdog reset or a power cut undoes a trial: the RAM file is gone
+and the boot reads the store. An omcid respawned during the watch that resumes
+leaves the ONU, and the trial, as they are; one that does not resume registers
+the ONU again, with the trial values (`docs/BOOT.md`, "Respawn
+re-provisioning"), and the trial goes back.
+
+The values are stored with one `flash set`, which writes all of them or none,
+but for one case: the serial number is in another file than the password and
+the LOID, and the two files are renamed one right after the other. A power cut
+between those two renames leaves the new password or LOID with the old serial
+number, and the next boot registers with that mix: `status` is empty then, and
+the keys have to be stored again (web UI, or `identity-trial.sh try`). A
+trial whose keys are all in one file, such as one of the serial number alone
+or of the password alone, is one rename and has no such moment. An error of the
+second rename is undone at once; when that fails too, or the old value holds an
+entity such as `&amp;`, which `flash set` does not take, the outcome is
+`store_mixed`.
+
+`status` is made for a page: one `key=value` per line, always the same keys,
+empty when there is nothing to say; key names, never the values of the
+identity. Most of it is the state file, `/var/run/identity-trial`. Times are
+uptimes, as in the other trials (`host-serdes.sh`, `mgmt-addr.sh`), so a clock
+set by NTP in the middle changes nothing.
 
 | key | meaning |
 |---|---|
-| `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window) or `revert_failed` (the revert reload failed: `identity-trial.sh revert` tries again) |
-| `keys` | the key names of the trial |
-| `watcher`, `started` | the pid of the background watcher of the trial, and the uptime in seconds the trial started at |
-| `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the reload back to the store failed, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` refused one: the keys already written go back, so the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store) or `store_mixed` (as `store_failed`, but a key could not go back: the store holds a mix, set it by hand before a reboot) |
-| `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked` or `no_answer` |
+| `phase` | `steady`, `applying` (omcid re-registers), `watching` (back in O5, the loop window), `storing` (the values are being written to the store, seconds), `reverting` (the stored identity is going back to omcid) or `revert_failed` (omcid did not take the stored identity back: `identity-trial.sh revert` tries again) |
+| `trial_deadline`, `uptime`, `seconds_left` | the uptime at which the phase ends, the uptime now, and the difference, never below 0. `applying` ends as soon as omcid is done, so there it is the most it can take; empty in the other phases that have no end to show |
+| `keys` | the key names of the trial, separated by commas |
+| `watcher`, `started` | the pid of the background watcher of the trial, or `none`, and the uptime in seconds the trial started at |
+| `light` | `yes`, `no` or `unknown`: light from the OLT now, the downstream LOS of the driver |
+| `outcome` | `kept`, `reverted`, `held`, `revert_failed` (the stored identity did not reach the driver, so omcid may still run the trial values), `store_failed` (the OLT took the values but `flash set` did not store them: the store keeps the identity before the trial; the RAM file stays, so omcid keeps answering the trial values until a reboot reads the store; the reason is in `/var/log/services.log`) or `store_mixed` (only one of the two files was written and it could not be put back: the store holds a mix, set it by hand before a reboot) |
+| `reason` | why a trial went back: the reload result, `mib_reset_loop`, `asked`, `line_down` (the line was not in O5 with services when the values would have been stored), `no_light` (the same without light, also a reload result), `omcid_restarted` (omcid was restarted during the watch and did not resume), `store_changed` (another identity was saved during the trial) or `no_answer` (omcid did not finish the reload: it was not running, busy, or restarted) |
 | `result`, `refusals` | the reload result of the trial and the Deactivate_ONU-IDs omcid counted |
+| `revert_result` | the reload result of going back: `ok` (the line is up with the stored identity), `activated` (the driver has it and waits for light), another one such as `timeout` or `no_light` (the driver has it, the line did not come up), or the one that made it `revert_failed` |
 | `before_onu`, `before_services`, `before_olt_resets`, `before_loop` | the ONU state, the services, the OLT MIB resets and whether they were a loop, before the trial |
 | `after_onu`, `after_services`, `after_olt_resets`, `after_loop` | the same when it ended |
-| `trial_file`, `warning` (`status` only) | whether the RAM file exists; a warning when the watcher is gone during a trial |
+| `trial_file` | `present` or `absent`: whether the RAM file exists, that is, whether omcid reads trial values |
+| `warning` | a sentence when the watcher is gone during a trial, else empty |
+| `event`, `event_uptime`, `message` | the last line of the log below, and the uptime it was written at |
+| `safe_mode_boot` | `1` on a safe-mode boot, where `try` is refused: the fibre side is off |
 
 Each step is one line to the kernel log, `identity-trial: event=identity_trial
-keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`.
+keys=... state=start|watching|kept|revert|reverted|revert_failed|held|store_failed|store_mixed`;
+`store_mixed` names the keys that hold a new value (`new=...`). It is also
+logged when the watcher was killed while it stored and `revert` cannot put the
+stored identity back; the phase stays `storing` then, and `revert` can be
+repeated. When it cannot because the old value holds an entity such as `&amp;`,
+no repeat helps: store the identity from the web UI and reboot, which ends the
+trial. After such a kill, `revert` and `keep` first put the identity from before
+the trial back, also over one saved since: save it again afterwards.
 
 ### `config-reseed.sh` -- a missing config store, recreated
 
@@ -2042,10 +2252,10 @@ about 54 s after a cold power-on on the sticks measured (the count lands at
 about 5 s of uptime), so a power-up counts as short when it is cut roughly
 60 to 110 s after power-on: "plug in, wait about 80 s, pull" (docs/SETTINGS.md). A boot that finds five short boots
 before it (three with `HOST_AUTONEG=off`, or with `HOST_SERDES` at
-`2500basex` or `hisgmii`) is a safe-mode boot: it writes
+`2500basex`, `hisgmii` or `sgmii`) is a safe-mode boot: it writes
 `/var/run/safe-mode` and the record `/etc/config/safe-mode`, removes
-`HOST_AUTONEG` when that was off and `HOST_SERDES` when it held another
-mode than `fiber1g`, and, when a power cycle led into it (`login=default`),
+`HOST_AUTONEG` when that was off and `HOST_SERDES` when it held
+`2500basex` or `hisgmii`, and, when a power cycle led into it (`login=default`),
 bind-mounts a RAM copy of
 `/etc/passwd` with root's password `admin` over the read-only one
 (`docs/SETTINGS.md`, "Recovery: the safe mode"). The flag in `/var/run` is
@@ -2099,11 +2309,14 @@ became of the default root account file).
 
     /etc/scripts/diag-bundle.sh [--full] [OUT]   default OUT: /tmp/odi-diag.tar.gz
 
+For the user view (how to make it, what is masked), see
+[`DIAGNOSTICS.md`](DIAGNOSTICS.md); this section is the reference.
+
 Collects what a bug report needs into one tar.gz, `odi-diag/` inside, and
 prints OUT: the previous boot ramlog (`/proc/odi_ramlog_prev`), the tail of
 every `/var/log` file (256 KB each, 1 MB in all), `dmesg`, `/etc/odi-build`,
 `/etc/version`, `/proc/odi_wdt/{watchdog_flag,userland_ok,clients}`,
-`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, `ps`,
+`uptime`, `/proc/meminfo`, `/proc/mounts`, `/proc/cmdline`, the board facts below, `ps`,
 the resident memory of each process from `/proc/PID/status` (`rss.txt`), `df`,
 `sw_active`, `sw_commit`, `sw_tryactive` and `sw_version0/1` from both
 environment copies (`nv getenv` and `nv fallback`), one scrape of the
@@ -2113,11 +2326,26 @@ was masked. The web UI serves the same file as "Download a diagnostics
 bundle" on System > Logs & tools (odi-ui `GET /api/diag`, which only runs this and
 streams the result).
 
+The board facts are for a report from a board that is not the reference one:
+`/proc/mtd` (`mtd.txt`), `/proc/cpuinfo` (`cpuinfo.txt`), the pin words 0x48,
+0x2ac and 0x23018 (`board-regs.txt`, one `diag` run; the host-side SFP EEPROM,
+while it is on, reads the same three every second), and, in `board-files.txt`, whether the
+config store has each of `rtl-3320-backup.bin`, `bosa_calibrate.bin`,
+`europa.data` and `rtl8290b.data`. Only the names: the files are never read.
+The command line (`cmdline.txt`) and the optics (`module/`) complete them.
+
 The MACs of the stick are masked in every spelling the store uses: with or
 without `:`, `-` or `.`, in groups of two or four digits, either case, and
 the seven MACs after `ELAN_MAC_ADDR` (the WAN `MacAddr` and the eight
 `EPON_LLID_TBL` entries count up from it) as well as the `MacAddr`,
-`macAddr` and `WLAN_MAC_ADDR` values of the config store.
+`macAddr` and `WLAN_MAC_ADDR` values of the config store. A value of one of
+those keys, or of `ELAN_MAC_ADDR`, that holds more than twelve hex digits
+(the stock store writes 16 bytes for an LLID `macAddr`: two MACs and the start
+of a third) is replaced whole, by `MASKED-` and the last four characters of
+its first MAC, also where another file holds the same value run together or
+in groups of two or four. Each whole MAC inside it is masked wherever it
+appears. A cut copy of such a value keeps the bytes after its last whole MAC.
+All-zero and all-ones values are left as they are.
 
 Two files at the top are the way in for someone who did not take the
 bundle. `README.md` names the image, says what is redacted and whether the
@@ -2129,10 +2357,18 @@ firmware works on the line). `SUMMARY.txt` is the output of
 `diag-summary.sh` on the bundle: image, uptime, slot, identity masked or
 not, the ONU state and its last change with how long ago, how often the
 ONU left O5 in the retained log and why (the `cause` of each `event=onu_state
-from=O5`), LOS and LOF events, the alarms set now, the `mib resets`, `rx
+from=O5`), LOS and LOF events, with `LIGHT BUT NO FRAME SYNC` and the time
+when `alarm_ms lof` is 10 s or more above `alarm_ms los` in
+`/proc/odi_gpon/status`, the alarms set now, the `mib resets`, `rx
 dropped` and `mib sync` lines of `omcli state`, the `event=unknown_me`
 count, the optics (from `pon get transceiver` in `pon/diag.txt`, the reads
-the exporter makes on every scrape), why the previous boot ended
+the exporter makes on every scrape, with the alarms `event=alarm` says the
+OLT was sent, when there are any), one line for the host link (in
+Fiber 1G, what the router advertised in the configuration word at 0x21c14,
+read; not decoded in any other mode, when the lane at 0x21a74 has no link
+and sync, or when bit 5 of 0x21c04 says negotiation is not complete),
+four lines from the chip registers in `pon/diag.txt` (below), why
+the previous boot ended
 (`reason=` of the ramlog), the safe-mode boot count, and every step that
 failed. It reads only the files of the bundle, so a fact missing there
 reads `not in bundle`, and one whose step failed in `MANIFEST.txt` (or an
@@ -2144,14 +2380,37 @@ from dmesg are those of the kernel ring as collected: early lines can be
 gone, and odi_gpon rate-limits its event lines. A kernel that prints no
 timestamps leaves the last change without its time.
 
+The four lines, each `not read` when its words are not in the bundle:
+
+- `omci frames`: what the chip received against what omcid got
+  (`frames_delivered` of `/proc/odi_omci`), with frames sent, dropped and CRC
+  errors. In O5 with nothing received since boot (no drop and no CRC error
+  either) it says `NONE RECEIVED`, after the first minute in O5: the OLT sends
+  none, or they do not reach the stick. Frames that came while omcid was
+  stopped or busy read `missed`. More than 5 frames received that are neither
+  delivered, missed nor counted as CRC errors read `LOST IN THE STICK`. The chip
+  is read first, so during a MIB upload omcid can be ahead: `not compared`. An OLT that went silent later
+  does not show here: compare two bundles.
+- `downstream`: `PACKETS LOST` when the downstream buffer counted a drop
+  (`PACKET ERRORS` when only errors), and the peaks of that buffer and of the switch buffer, in total and by
+  output port (0 the host, 2 the PON, 3 the CPU).
+- `upstream`: `RATE LIMIT SET` with each queue, T-CONT or port whose rate word
+  is not 0x3ffff (the word as read; omcid limits a queue only with
+  `OMCI_GEM_US_RATE=1`), the buffer peak, and the flows that latched as over
+  their threshold. It is no verdict on what limits an upload: a flow
+  also fills its buffer when the grants are the limit.
+- `chip fixes`: `none asked for`, or `WANTED` when the chip asks for
+  corrections this image does not apply. A word still busy when read is `not
+  read`.
+
 Under `pon/`, the GPON and OMCI state a PON problem needs:
 
 | file | from |
 |---|---|
-| `diag.txt` | one `diag` run: `gpon get onu-state`, `gpon get alarm-status`, `gpon get flows`, `mib dump counter port all`, `register get 0xf020a8 240`, the PON queue window that cmd 23 and 25 write (`docs/SWITCH.md`), and `pon get transceiver` rx-power, tx-power, temperature, bias-current and voltage |
-| `odi_gpon-status.txt`, `odi_gpon-counters.txt`, `odi_gpon-flows.txt`, `odi_gpon-ploam.txt`, `odi_gpon-drops.txt`, `odi_gpon-cam.txt`, `odi_gpon-ponq.txt` | `/proc/odi_gpon/status`: ONU state, Alloc-IDs, alarm and state times; `counters`: the link counters; `flows`: the per-flow GEM counters; `ploam`: PLOAM totals and the ring (bodies withheld, below); `drops`: the records frozen around each drop out of O5 (types only, no bodies); `cam`: the Alloc-ID and downstream GEM CAMs read from the chip; `ponq`: the upstream T-CONTs, queues and flows read from the chip, there even when omcid does not answer |
+| `diag.txt` | one `diag` run: `gpon get onu-state`, `gpon get alarm-status`, `gpon get flows`, `mib dump counter port all`, `register get 0xf020a8 329`, the PON queue window that cmd 23 and 25 write and, from 0xf02560 on, the upstream buffer peak, the latched flows and the rate limits (`docs/SWITCH.md`), `register get 0x701040 1` (DSF_LOS_SETUP: which LOS sources count, their polarity, and the live LOS state in bit 8 for the optics and bit 10 for the clock), `register get 0x16000 2` four times (the classifier row the last packet hit; measured on one line: row 128 showed as 0x180 in the first word, bits 7:0, row 65 as 0x1ff with 0x41 in the low byte of the second, and only 0x1ff with a second word of 0 went with a dropped frame), `pon get transceiver` rx-power, tx-power, temperature, bias-current and voltage, and the counters no driver collects: 0xf0a060, 0xf0a100, 0x23100, 0x2d028, 0x1c098, 0x706000, 0x703000 and 0x329b8 (`docs/SWITCH.md`, "Counters read by the bundle"). `register set 0x1c` with 0x10000, 0x10001 and 0x10002, each followed by `register get 0x20 1`, asks for the three words that say whether the chip wants corrections (`docs/SWITCH.md`, "Chip corrections"). `register get 0x706c00 34`, the idle bytes in the grants of T-CONT 0 to 16, is read in two short `diag` runs of its own, before the others and after the `module/` steps. A read clears the counters and a boot does not, so the first read can be garbage and is dropped; the file has the second, under a line with the uptime of both |
+| `odi_gpon-status.txt`, `odi_gpon-counters.txt`, `odi_gpon-flows.txt`, `odi_gpon-ploam.txt`, `odi_gpon-drops.txt`, `odi_gpon-cam.txt`, `odi_gpon-ponq.txt`, `odi_gpon-classifier.txt` | `/proc/odi_gpon/status`: ONU state, Alloc-IDs, alarm and state times; `counters`: the link counters; `flows`: the per-flow GEM counters; `ploam`: PLOAM totals and the ring (bodies withheld, below); `drops`: the records frozen around each drop out of O5 (types only, no bodies); `cam`: the Alloc-ID and downstream GEM CAMs read from the chip; `ponq`: the upstream T-CONTs, queues and flows read from the chip; `classifier`: the VLAN rows of the chip against the driver's; the last two are there even when omcid does not answer |
 | `odi_omci.txt` | `/proc/odi_omci`: the OMCI channel counters |
-| `omcli_{state,provision,flows,tcont,check,conn,vlan}.txt` | `omcli`: what omcid holds and programmed; `check` compares the MIB with the chip for every T-CONT, upstream queue and GEM flow omcid set up; `vlan` is the VLAN handling (stick tags or transparent) and any `FwdOp` override of class 84 from `RTK_DEVINFO_SPECVER`, numbers only, so the bundle alone shows whether the override is in force |
+| `omcli_{state,provision,flows,tcont,check,conn,vlan,services}.txt` | `omcli`: what omcid holds and programmed; `check` compares the MIB with the chip for every T-CONT, upstream queue and GEM flow omcid set up, and the VLAN rows of the chip with the driver's; `vlan` is the VLAN handling (stick tags or transparent) and any `FwdOp` override of class 84 from `RTK_DEVINFO_SPECVER`, numbers only, so the bundle alone shows whether the override is in force; `services` is the installed VLAN rules and the count of refused VLAN tables ("Installed VLAN rules" above) |
 | `omci.pcap` | `omcli frames --pcap`: the last 2048 OMCI frames, masked (above), never `--full`; withheld when a secret or, unless `--full`, an identity value shows in it as text, and when that check cannot run: it is captured outside the bundle and joins it only after the check. Not scrubbed like the text files: the scrub would shift its records |
 | `omcli_mib_<class>.txt` | `omcli mib <class>` for ONU-G, ONU2-G, PPTP Ethernet UNI, VEIP, the bridge and mapper classes, VLAN filtering, VLAN tagging (78) and extended VLAN tagging, T-CONT, ANI-G, GEM ports and interworking points, priority queues, traffic schedulers and descriptors, multicast, and the vendor-private classes omcid only stores: 245, 248, 249 (its credentials and addresses masked) and 65282 |
 
@@ -2165,13 +2424,13 @@ driver the stick has and what state its calibration is in:
 
 | file | from |
 |---|---|
-| `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial) blanked as `XX` unless `--full` |
-| `a2.txt` | `i2cdump -y 0 0x51`: A2h with the page select as found, untouched: DDM, and the upper half of whatever page was selected |
+| `a0.txt` | `i2cdump -y 0 0x50`: A0h, the identification EEPROM, bytes 68-83 (the module serial), 84-91 (the date code) and 95 (CC_EXT, the check byte over bytes 64-94) blanked as `XX`, and any other identity value found in the dump (the board serial, a MAC, the ONU serial), unless `--full` |
+| `a2.txt` | `i2cdump -y 0 0x51`: A2h with the page select as found: DDM, and the upper half of whatever page was selected; bytes of an identity value, if any is there, blanked as in `a0.txt` unless `--full` |
 | `chip.txt` | A2h byte 127 (the page select) as found; for each page selected, what byte 127 read back; page 2 bytes 0xa0 (0x6a: Semtech GN25L95), 0x80 and 0xdc (the UX3320 variant markers); page 3 byte 0xf0 (UX3320 INIT_STATE); and the page select written back and read back |
 | `a2-p<N>.txt` | `i2cdump -y -r 0x80-0xff 0 0x51` with page N selected, for N in 2, 3, 0, 4, 5, 6, only when byte 127 read back N |
 
-Selecting a page is the one write the bundle makes anywhere, and the only
-one the kernel accepts on this bus. A chip may refuse a page and keep the
+Selecting a page is the only write the kernel accepts on this bus, and with
+the requests for the three chip words above the only write the bundle makes. A chip may refuse a page and keep the
 one it had (a GN25L95 refuses page 3), which is why each select is read
 back and a page is dumped only when it took. The page work is one short
 block under a lock (`flock` on `/tmp/odi-diag-i2c.lock`, so two bundles
@@ -2181,13 +2440,18 @@ interrupted. Without the bus (qemu, or a build without the adapter)
 every `module/` step is listed in `MANIFEST.txt` with a failing status
 and the bundle still succeeds.
 
-**Redaction.** In the copies of `lastgood.xml`, `lastgood_hs.xml` and
-`odi.conf`, the value of every key below is replaced by `REDACTED` (an empty
+The files are collected unredacted in a work directory, `/tmp/odi-diag.XXXXXX`,
+which goes when the bundle ends. A bundle killed with SIGKILL cannot remove
+it, so the next one does: each bundle holds a lock (`flock`) on its own
+directory, and one that nobody holds is removed at the start.
+
+**Redaction.** In the copies of `lastgood.xml`, `lastgood_hs.xml`, `odi.conf` and
+`config-reseeded` (when present), the value of every key below is replaced by `REDACTED` (an empty
 value stays empty, so "not set" still shows):
 
 - by name: `GPON_PLOAM_PASSWD`, `LOID_PASSWD`, `LOID_PASSWD_OLD`,
   `USER_PASSWORD`, `SUSER_PASSWORD`, `E8BDUSER_PASSWORD`, `SUPER_PASSWORD`,
-  `MAC_KEY`, `HW_FON_KEYWORD`;
+  `MAC_KEY`, `HW_FON_KEYWORD`, `OMCI_FIXED_ME`;
 - and any key whose name contains `PASS`, `PWD`, `PSK`, `SECRET`, `TOKEN`,
   `KEY`, `COMMUNITY` or `CRED`.
 
@@ -2210,15 +2474,34 @@ rather than shipped unscrubbed; the rest of the bundle is written, and
 `MANIFEST.txt` and `README.md` say why. With `OMCI_POTS_PORTS` off there
 are no SIP credentials, and the bundle is whole.
 
+SSH key fingerprints are masked by their shape in every file, unless
+`--full`: `SHA256:` and base64, as dropbear logs at each key login and for a
+host key it generates, becomes `SHA256:MASKED`; the `md5 xx:xx:...` and
+`sha1!! xx:xx:...` forms of older releases become `md5 MASKED` and
+`sha1!! MASKED`.
+
 **Masking.** Many OLTs authenticate an ONU by its serial number alone, so a
 bundle posted in a public issue would hand out what it takes to clone the
 line. By default the serial number (`GPON_SN` and the one in
-`/proc/odi_gpon/status`), the MACs (`ELAN_MAC_ADDR` and every interface), the
-LOID (`LOID`, `LOID_OLD`) and the module serial (A0h bytes 68-83, also
-blanked in `module/a0.txt`, where the dump splits it over two lines) are
+`/proc/odi_gpon/status`), the board serial (`HW_SERIAL_NO` of
+`lastgood_hs.xml`, the hardware store serial: a unit of its own on a stick
+that keeps the factory value, so masked like the MAC; the factory default
+`000000000002`, zeros and at most one other digit, is left as it is), the
+MACs (`ELAN_MAC_ADDR`, `WLAN_MAC_ADDR` and every interface), the LOID
+(`LOID`, `LOID_OLD`) and the module serial (A0h bytes 68-83) are
 replaced in every file, in every spelling
 (text, hex, a MAC with or without separators), by `MASKED-` and their last
-four characters, which still tells two sticks apart. `--full` keeps them,
+four characters, which still tells two sticks apart. The i2cdump files under
+`module/` print sixteen bytes a line, so no text rule finds a value that
+crosses a line: there the module serial (bytes 68-83) is always blanked as
+`XX` (and `X` in the ASCII column), with the date code (bytes 84-91) and the
+check byte at 95, which would tell something of the blanked bytes, and so are the bytes of any identity value
+of eight characters or more found anywhere in the dump (a vendor area that
+repeats the board serial or the MAC, a user area of A2h), as text in either
+case, or as raw bytes for a MAC, a 16-digit serial, or vendor id and four bytes (and a MAC as text with any separator). A value
+shorter than eight characters (a short LOID), a value stored in another
+encoding (BCD, reversed byte order) and a value that is one byte repeated
+are not looked for in a dump. `--full` keeps them,
 for a bundle you send privately; the web UI never passes it.
 
 The PLOAM ring in `/proc/odi_gpon/ploam` prints the first ten bytes of each
@@ -2229,6 +2512,10 @@ Serial_Number_Mask, Assign_ONU-ID, Disable_Serial_Number) unless `--full`.
 The PON identifier of a PON-ID message, which names the OLT port, is `xx`
 in the ring and `MASKED` on the `pon_id` line of `odi_gpon-status.txt`
 unless `--full`; the ODN class and the TOL stay.
+
+Not masked: the ONU-ID, the Alloc-IDs, the ranging delay (`eqd`) and the
+traffic counters, in the GPON and OMCI files, `metrics.txt` and the logs; and
+the calibration data of the A2h dumps.
 
 Every command runs under busybox `timeout` (5 s, 10 s for the exporter
 scrape; each `i2cget`, `i2cset` and `i2cdump` on its own), and a bundle over 2 MB is refused rather than written. Exits 1, with
@@ -2265,14 +2552,15 @@ drivers behind them.
 
 | file | read | write |
 |---|---|---|
-| `/dev/odi_sw` | ioctls: registers, MIB counters, DDM, the L2 table, the ACL probes, the multicast group counters (diag, metricsd, igmpd) | register writes (diag), L2 multicast writes, the snooping lease and the group counters (igmpd -w), the ACL probes (diag acl-probe), the group counters (diag mc-count) |
+| `/dev/odi_sw` | ioctls: registers, MIB counters, DDM, the L2 table, the multicast group counters (diag, metricsd, igmpd) | register writes (diag), L2 multicast writes, the snooping lease and the group counters (igmpd -w), the group counters (diag mc-count) |
 | `/proc/odi_gpon/status` | ONU state, `in_state_s <n>` (whole seconds in that state on the monotonic clock, so a wrong wall clock does not move it; any transition restarts it, so in O5 it is the time since the line last came up), `onu_id <n>` (the ONU-ID the OLT assigned, 0 to 253, and 0 is a valid one; `-1` while the ONU holds none, which is outside O4, O5 and O6), the serial number, EqD, the Alloc-IDs the OLT assigned (`alloc_ids`, in CAM row order: the assignment order, a row freed by a deallocation reused first), the GEM ports the downstream path decrypts (`enc_ports <n> <port>...`: each DS slot whose AES bit is set in the hardware, and any port the OLT asked to decrypt that has no slot yet; omcid answers the GEM port network CTP's Encryption state from it), the REI count, the TO1/TO2 expiries, `deact_directed <n>` (the Deactivate_ONU-ID PLOAMs addressed to the ONU-ID the ONU holds, counted since the driver loaded; broadcasts and other ONUs' are not: omcid counts refusals from it), `o7_hold keep <0|1> held <0|1>` (`GPON_KEEP_DISABLE`: the key reached the driver, a kept Emergency Stop is in force), `boot_replay not_run|done|failed <errno>` (the boot replay of `gpon_init.bin`: `failed` while the last boot `gponact` did not complete it, `-5` or `-145` after a GPON table clean that failed, another errno when it was refused before the replay; `docs/SWITCH.md`, "GPON boot init"), the interrupt bookkeeping, `laser on <0|1> ldd_id <id byte, -1 if unread> unverified <0|1>` (the `laser` verb's outcome: `on 0` means the laser was left off and `gponact` is refused, `docs/SETTINGS.md`), `laser_emergency_stop <0|1>` (1 while the OLT holds the ONU in Emergency Stop, O7: the TX-disable line is high and the laser off until the OLT re-enables it, or `gpondeact`/`gponact` or a reboot leaves O7), the last LOS sample, the last Upstream_Overhead and Ranging_Time decoded (`upstream_overhead`, `ranging_time`, with the USF_MIN_RESP_DELAY value and the MULTFRAME/INFRAME written), the last PON-ID since the last loss of signal (`pon_id odn_class <0-7> reach_extender <0|1> tol <n> id <14 hex digits> ms <ms since boot>`, or `pon_id none`: G.984.3 Annex C, sent only by an OLT provisioned to; `odn_class` 0 A, 1 B, 2 B+, 3 C, 4 C+; `reach_extender` 1 when TOL is a reach extender's rather than the OLT's; `tol` the mean launch power in 0.1 dB steps above -30 dBm, so `tol 334` is +3.4 dBm and the path loss is about that less the stick's receive power, 65535 when the OLT does not report it; `id` the PON identifier the operator set), and the live alarm and FEC bits and the alarm and ONU state times (below) | -- |
 | `/proc/odi_gpon/counters` | the sampled GPON link counters (below) | -- |
 | `/proc/odi_gpon/flows` | the sampled per-flow GEM counters, one line per flow OMCI created (below) | -- |
 | `/proc/odi_gpon/ploam` | PLOAM message totals (`ploam ds_rx <n> us_tx <n>`, `ploam_us_dropped`: replies not sent because the upstream queue stayed full for 1 ms; `ploam_type ds|us 0x<type> <count>`, one line per type seen), and the last 32 PLOAM messages (`ploam_ring`: direction, ONU-ID, type, the 10 content bytes; the eight AES key bytes of an upstream Encryption_Key, type 0x05, and all ten password bytes of an upstream Password, type 0x02, print as `xx`) | -- |
-| `/proc/odi_gpon/drops` | a short record of the PON side around every drop out of O5, frozen when it happens, so "who dropped first" (an OLT deactivate against a LOS or LOF) can be answered after the fact. `drops <n> kept <n> pre_ms 60000 post_ms 120000`, then per record, oldest first, `drop <seq> at_ms <ms since boot> age_s <s> to <state> cause <cause> side <side> events <n> lost <n> more <n> collecting|done` (`cause` and `side` as on the `event=onu_state` line; `lost`: events past the 384 a record holds; `more`: further exits from O5 while it collected, which get no record of their own) and its events, each with its offset from the drop in seconds: `ploam ds|us type 0x<type> onu_id 0x<id> count <n> over_ms <ms>` (no contents; the same PLOAM repeated within 10 ms of its last copy is one line, `count` the copies and `over_ms` the time from the first to the last), `state <from> <to> cause <cause> side <side>`, `los|lof on|off state <state>`, and the 1 s sample `sample state <state> alarms 0x<DSF_ALARM_STATE> bip_blocks <BIP error blocks since the last sample>`. A record holds the 60 s before the drop and what follows for 120 s. Four records: the first of the boot is kept, the other three hold the latest. RAM only: a reboot or a watchdog reset loses them | -- |
+| `/proc/odi_gpon/drops` | a short record of the PON side around every drop out of O5, frozen when it happens, so "who dropped first" (an OLT deactivate against a LOS or LOF) can be answered after the fact. `drops <n> kept <n> pre_ms 60000 post_ms 120000`, then per record, oldest first, `drop <seq> at_ms <ms since boot> age_s <s> to <state> cause <cause> side <side> events <n> lost <n> more <n> collecting|done` (`at_ms` starts again at 0 after 49.7 days, `age_s` does not; `cause` and `side` as on the `event=onu_state` line; `lost`: events past the 384 a record holds; `more`: further exits from O5 while it collected, which get no record of their own) and its events, each with its offset from the drop in seconds: `ploam ds|us type 0x<type> onu_id 0x<id> count <n> over_ms <ms>` (no contents; the same PLOAM repeated within 10 ms of its last copy is one line, `count` the copies and `over_ms` the time from the first to the last), `state <from> <to> cause <cause> side <side>`, `los|lof on|off state <state>`, and the 1 s sample `sample state <state> alarms 0x<DSF_ALARM_STATE> bip_blocks <BIP error blocks since the last sample>`. A record holds the 60 s before the drop and what follows for 120 s. Four records: the first of the boot is kept, the other three hold the latest. RAM only: a reboot or a watchdog reset loses them | -- |
 | `/proc/odi_gpon/cam` | the Alloc-ID CAM read back from the hardware, the table that decides which upstream grants the ONU answers: `alloc_cam <row> hw <Alloc-ID|-> recorded <Alloc-ID|->` for each row valid in the hardware or recorded by the driver (row 16 is the ONU-ID, the default Alloc-ID), then `alloc_cam_valid <n>`. A row whose `hw` and `recorded` differ is a fault. Then the downstream GEM port CAM, the table that decides which GEM ports the ONU receives: `gem_cam <row> hw <GEM port|-> type 0x<FLAGS>` for each of rows 0..64 valid in the hardware or with a flow type word not zero (rows 0..63 are the downstream flows OMCI created, the row being the flow id, `diag gpon get flows`; row 64 is the OMCC; FLAGS bit 0 multicast, 1 Ethernet, 2 OMCI, 4 AES), then `gem_cam_valid <n>`. A flow OMCI deleted leaves no line | -- |
 | `/proc/odi_gpon/ponq` | the upstream PON queue block read back from the hardware (`docs/SWITCH.md#upstream-pon-queues`), next to what cmd 21 and 25 recorded: `tcont <t> en <0|1> qmap 0x<mask> block <first>+<count>|-` for each T-CONT enabled, with a queue in its mask, or with a queue block recorded (16 is the OMCC); `queue <q> wfq <0|1> weight <w> cir <raw> pir <raw>` for each physical queue in the mask of an enabled T-CONT, the rates as the register holds them (one less than asked, except 0, 1 and 262143, no limit); `flow <slot> valid <0|1> gem <port> queue <q> recorded <0|1>` for each upstream flow slot valid in the hardware or recorded (64 is the OMCC). Reads only, and never `DRN_CMD`. Rows nothing uses keep what the replays or an earlier provisioning left; `omcli check` compares only what omcid set up | -- |
+| `/proc/odi_gpon/classifier` | the switch's classifier table, the rows the VLAN rules became (`docs/SWITCH.md#cf-rows`), read back from the hardware and compared with the rows the driver wrote and the default row 255: `row <n> ok`; `row <n> differs: expected <row>, chip <row>`, where `<row>` is `rule <2 words> mask <2 words> action <3 words> template <0|1>` in hex, or `none`; `row <n> timeout` when the table engine did not answer, after which nothing more is read; and `rows_read 256` last when every row was. Each open reads the whole table with the driver lock held (up to 768 table reads), so read it when a rule is in doubt, not on a timer | -- |
 | `/proc/odi_omci` | redirect registrations, frame and command counters | `switch_init`: the platform settings and the module-load replay (rcS does this once) |
 | `/proc/odi_init` | the last verb's return code | one SDK init or PON verb (rcS does these once); a refused verb fails the write |
 | `/proc/odi_wdt/userland_ok` | -- | `1`: userland is up, stop the 120 s reset (one-shot, boot only) |
@@ -2281,7 +2569,7 @@ drivers behind them.
 | `/proc/odi_wdt/ping` | -- | `"<name>"`: a registered client's own ping, which restarts its deadline; refused (`-EINVAL`) for an unregistered name |
 | `/proc/odi_wdt/clients` | one line per registered client: name, deadline, armed, last-ping age | -- |
 | `/sys/module/odi_switch/parameters/host_autoneg` | `Y` or `N`: the host port negotiates, or runs forced 1000BASE-X | `1`/`0`: applied at once (`host-autoneg.sh` does this; by hand it lasts until the next boot) |
-| `/sys/module/odi_switch/parameters/host_forced` | `Y` or `N`: the host port runs forced (link up, 1000 full duplex), as 2500BASE-X and HiSGMII need | `1`/`0`: applied at once (`host-serdes.sh` does this; by hand it lasts until the next boot) |
+| `/sys/module/odi_switch/parameters/host_forced` | `Y` or `N`: the host port runs forced (link up, 1000 full duplex), as 2500BASE-X, HiSGMII and SGMII need | `1`/`0`: applied at once (`host-serdes.sh` does this; by hand it lasts until the next boot) |
 | `/sys/module/odi_switch/parameters/host_link` | `1` while the host port has a link; always `1` while `host_forced` is `Y` | -- |
 | `/sys/module/odi_switch/parameters/host_pause` | `Y` or `N`: the host port PAUSE asked for or not | `1`/`0`: applied at once (`host-pause.sh` does this, `HOST_PAUSE`) |
 | `/sys/module/odi_switch/parameters/mgmt_vlan` | the management VID asked for, 0 for none | a VID (2 to 4094) or 0: the switch rules of the management VLAN, at once (`network.sh vlan` does this, `MGMT_VLAN`); a refused VID keeps the one in force |
@@ -2296,7 +2584,7 @@ PON MAC under a running omcid; do it on a trial stick only.
 
 ### /proc/odi_gpon/: the link counters
 
-`/proc/odi_gpon` is a directory of seven read-only files, one per topic, the
+`/proc/odi_gpon` is a directory of eight read-only files, one per topic, the
 way `/proc/odi_wdt/` is. There is no `/proc/odi_gpon` file: a reader opens
 the file it needs, and on a stock image, which has none of them, treats a
 missing one as nothing to report.
@@ -2307,7 +2595,7 @@ missing one as nothing to report.
 | `counters` | `ctr_samples`, `ctr_ds_superframe`, `ctr_fec_now`, `ctr`, `ctr_saturated` |
 | `flows` | `flow_ack_timeouts`, `flow_saturated`, `ds`, `us` |
 | `ploam` | `ploam ds_rx us_tx`, `ploam_us_dropped`, `ploam_type`, `ploam_ring` |
-| `cam`, `drops`, `ponq` | the Alloc-ID and GEM port CAMs, the records around a drop out of O5, the upstream PON queues (the table above) |
+| `cam`, `drops`, `ponq`, `classifier` | the Alloc-ID and GEM port CAMs, the records around a drop out of O5, the upstream PON queues, the VLAN rows against the driver's (the table above) |
 
 Every line is one fact, a key and then words, all numbers decimal. The GPON MAC counters clear when they are
 read, so the driver is their one reader (`docs/KERNEL.md`, "The GPON link
@@ -2329,6 +2617,9 @@ In `status` (the live bits are absent before the first sample):
                                       10 s of O5, from DSF_BIP_ERR_BITS, set
                                       at >= 10^-threshold, cleared below
                                       10^-(threshold+1), both 0 outside O5;
+                                      thresholds 3 and 4, which BIP-8 cannot
+                                      tell apart, both set at a BER of 5e-5
+                                      and clear below 1e-5;
                                       threshold from the OLT's ANI-G (cmd 11),
                                       defaults 5 and 9
     signal_events sf 0                clear -> set, per signal
@@ -2370,7 +2661,31 @@ has the register and field of each, and `test/fixtures/odi_gpon_ctr_counters.txt
 a whole file (`odi_gpon_ctr_status.txt` is the sampler lines of `status`). `ds_bwmap_accepted` is the one to watch for a stuck ONU:
 on ISP2 it runs about 2,070 a second when served, stops when the OLT has
 deregistered the ONU that still says O5, and runs about nine times faster
-when the Alloc-ID table holds rows the OLT never assigned.
+when the Alloc-ID table holds rows the OLT never assigned. The rate is the
+OLT's choice (from about 1,250 to 48,000 a second, averaged over the time in
+O5, on the lines seen so far); only 0 means trouble.
+
+**O5 without grants.** The driver acts on that 0. After 30 s in O5 without
+one accepted allocation, LOS and LOF clear, it does what a Deactivate_ONU-ID
+does: the ONU-ID, the Alloc-IDs and the OMCC port are given up, the ONU goes
+to O2 and the OLT can range it again (`cause=no_grants`, below). Before, such
+an O5 lasted until a reboot, a fibre pull or a re-registration by hand. This
+is a robustness addition: G.984.3 has no timer for it. An OLT that serves an ONU cannot leave it
+without grants for that long, as the ONU answers OMCI and PLOAM, and is
+supervised, only in bursts the OLT grants.
+
+The wait doubles each time in a row (30 s, 60 s, up to 16 minutes), so an OLT
+that ranges the ONU and never serves it is not asked again every half
+minute. It is 30 s again once the OLT has granted for 30 s in one O5. In O2
+the ONU only waits, however long the OLT is away. A second in which the MAC
+does not answer (not clocked) is not counted, and O7 and an ONU stopped with
+`gpondeact` are left alone.
+
+`echo "gponsim no_grants" > /proc/odi_init` is the test hook: in O5 (`-EBUSY`
+in any other state) the driver takes every sample as one without grants until
+the next state change, so a served line goes through the wait, O2 and a new
+ranging. The totals in `counters` stay true. **It takes the line down** for as
+long as the OLT needs to range and provision the ONU again.
 
 In `flows`, one line per flow, in index order, downstream then upstream:
 
@@ -2416,7 +2731,7 @@ them: not `diag register get`, not `memprobe`, and not the stock firmware
 | `/var/log/services.log` | stdout and stderr of the daemons but omcid (confd, metricsd, dropbear, syslogd, klogd, ntpd, igmpd), and the lines of the trial scripts (`mgmt-addr.sh`, `host-autoneg.sh`, `host-serdes.sh`, `identity-trial.sh`, `safe-mode.sh`); dropbear logins go to syslog | nothing (RAM, trimmed) |
 | `/var/run/respawn/<name>` | the restart count, wait and state of each respawned daemon ("Restart budget" in docs/SETTINGS.md); the line in `logread` is `respawn: event=respawn service=...` | nothing (RAM) |
 | `/var/log/*.err` | the rcS `/proc/odi_omci` writes that failed | nothing |
-| `dmesg` | the kernel ring buffer, including `rcS:` progress lines | nothing; the web UI's Tools tab shows it too |
+| `dmesg` | the kernel ring buffer, including `rcS:` progress lines | nothing; the web UI shows it too (System > Logs & tools, Kernel log) |
 | DRAM ramlog | console output of the last boot | a watchdog reset, not a power cut (`tools/memprobe` from the stock image; `/proc/odi_ramlog_prev` from ours, one boot back) |
 | `/etc/config/breadcrumbs`, `trial-diag.txt`, `trial.log` | one line per boot stage, network state, trial rounds | reboots and reflashes (config partition); only with `breadcrumbs.on` or a trial knob |
 | `logread` (syslogd) | kernel messages (through klogd), dropbear logins, and the `event=` lines below | nothing locally (64 KB, RAM); everything, forwarded, with `SYSLOG_SERVER` |
@@ -2457,6 +2772,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `omcid: event=uni_lock inst=257 port=0 action=applied effect=host_link_down_until_unlock` | warning (`applied`), notice | the OLT locked or unlocked an Ethernet UNI (ME 11 AdministrativeState), once per change of the port's state. `action=ignored`: a lock answered and stored, the port kept up (the default, `OMCI_UNI_LOCK` not `1`). `action=applied`: `OMCI_UNI_LOCK=1`, the host link goes down now and with it the web UI, ssh, syslog and metrics; sent before the port is touched, so it is the last line a host sees. `action=unlocked`: the OLT unlocked it. `action=cleared` (`inst=0`): a MIB reset or an omcid start unlocked a port a lock had taken down (docs/SETTINGS.md) |
 | `omcid: event=mgmt_vlan vid=2 action=suspended reason=olt_service_uses_vid` | warning (`suspended`), notice (`resumed`) | the management VLAN (`MGMT_VLAN`) asked for is a VID of a service the OLT provisions, found when omcid rebuilt the bridge connections and told the switch driver the VIDs (`odi_switch.service_vids`): the driver keeps the VLAN out and the service wins, nothing stored changes. `action=resumed`: the OLT stopped using the VID and the VLAN is back. Once per change; docs/SWITCH.md, "A VLAN the OLT uses" |
 | `omcid: event=unsupported class=298 cmd=59 what=rate_limiter` | notice | the OLT provisioned something omcid sends to the driver and the kernel refuses as not implemented (`class` is the managed entity, `cmd` the driver command, `what` names the request: `rate_limiter`, `uni_max_frame_size`, `uni_loopback`, `tod_info`, `gem_block_length`; the rate limiter is carried out for the UNI port, so its line means the OLT asked for a limit the switch cannot give, on the PON or CPU port or in a slot or class it has none of, and `dscp_pbit_map` is no longer refused by the kernel of this image). The OLT was answered success and nothing changed in the hardware; the line is sent once per class and command for the life of omcid, not per Set. What each one means is in docs/SWITCH.md, "OLT requests the hardware path does not carry out" |
+| `omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised` | notice | omcid sent the OLT an ANI-G alarm made from a measurement: `alarm` is `low_rx_power`, `high_rx_power`, `low_tx_power`, `high_tx_power` or `laser_bias`, `state` is `raised` or `cleared`. An alarm is raised after 3 s and cleared after 300 s ("`omcid` -- the OMCI stack"), so a value at its limit makes two lines in 5 minutes at most; after a MIB reset a standing alarm is sent, and logged, again. One the OLT silenced with ARC has its line only when a later alarm message, which carries the whole bitmap, tells the OLT of it |
 | `omcid: event=snapshot_fail rows=161` | notice | omcid could not write its MIB snapshot (`/var/run/omcid-mib.snap`: a full tmpfs, a failed write or rename); `rows` is the MIB rows held. The previous snapshot is removed with it, so a respawn re-registers instead of resuming from an older MIB than the OLT was told about |
 | `omcid: event=sw_image op=download_start inst=1 size=2621440 window=32 result=ok` | notice | a software download step from the OLT: `op=download_start` (the image size and sections per window), `download_end` (`sections=N`, the sections accepted, and `crc=ok` or `bad`), `activate`, `commit`. `result` is `ok`; `not_supported` with `OLT_SW_DOWNLOAD=reject`; `refused_active` (a download to the image that is active or committed), `refused_invalid` (activate or commit of an image that is not valid), `crc_error`, `size_mismatch`, `short` or `no_download` otherwise. Accepted or not, the image is discarded and nothing is flashed (docs/SETTINGS.md, "Software download from the OLT") |
 | `omcid: event=unknown_me class=351 op=create mt=4` | notice | the first request this boot for a managed entity class omcid has no model for, per class and operation (`op` is `create`, `set`, `get`, `delete`, `get_next` or `test`; `mt` the message type); answered "unknown entity" unless `OMCI_UNKNOWN_ME_OK=1` (docs/SETTINGS.md) |
@@ -2464,8 +2780,9 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `omcid: event=unknown_msg type=17 class=256` | notice | the first frame this boot of a message type omcid does not handle, per type, with the class of that first frame; answered "not supported" |
 | `omcid: event=no_instance class=45 inst=2457 op=get mt=9` | notice | the first Get, Get current data, Set or Delete this boot that names an instance of a modelled class which omcid neither created itself nor was given by the OLT, per class and instance (`op` and `mt` are those of the first such request). Diagnostic only: omcid answers it as before (built-in values, a new row for a Set, success for a Delete), where G.988 and the stock stack answer "unknown instance"; the lines say whether an OLT relies on that |
 | `omcid: event=rejected class=45 op=create mt=4 result=instance_exists` | notice | the first answer this boot with a result other than success to a class omcid models, for a message type it handles, per class, operation and result (a VoIP class with `OMCI_POTS_PORTS` at 0 counts as unknown, and the MIB upload and alarm walks count only their refusal of a sequence number past the end). `result` is G.988's code by name: `processing_error` (1), `not_supported` (2), `parameter_error` (3), `unknown_me` (4), `unknown_instance` (5), `device_busy` (6), `instance_exists` (7), `attr_failed` (9), any other as its number. A refused Create, Set or Get adds `attrs`, the attribute mask the answer named (`attrs=0x8000` is attribute 1); for a Get only the attributes the class does not have. A Get whose attributes do not all fit the 25 bytes of an answer gets result 9 with the rest in its failed mask, and the OLT asks for those again on their own: that is an answer in two parts, not counted. The unknowns above are refused too and keep their own lines. A repeat the OLT sends for the same transaction gets the stored answer and is not counted again. On a class the ONU creates itself (the UNIs, ANI-G, VEIP, IP host, T-CONTs and the rest of what a MIB upload lists after a MIB reset), a Create or Delete is answered success and ignored, as the stock firmware does: no row added or removed, MIB data sync untouched, the log line `-> ok, ignored (the ONU creates it, the OLT may not do this)`. It is not a refusal, so it is not counted here. A Delete of a class omcid has no model for is `unknown_me` (or success under `OMCI_UNKNOWN_ME_OK`). `omcli state` shows the counts (`rejected`) |
-| `omcid: event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x10` | notice | a class 84 forward operation no bridge rule can express (negative filtering, filtering by TCI and MAC address, a code past G.988 table 9.3.11-1): built as 0x10 instead, once per code per omcid run |
+| `omcid: event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x02` | notice | a class 84 forward operation no bridge rule can express, once per code per omcid run; `built_as` is the code whose rules it gets. All but the listed VIDs, priorities or both: 0x00 (codes 0x05, 0x09, 0x0d) or 0x02 (0x06, 0x0a, 0x0e), so the listed ones pass too. Filtering by TCI and MAC address, or a code past G.988 table 9.3.11-1: 0x10 |
 | `omcid: event=vlan_fwdop code=0x10 inst=4354 result=override built_as=0x00` | notice | a class 84 port built with the FwdOp the owner set in `RTK_DEVINFO_SPECVER` (docs/SETTINGS.md) instead of the code the OLT wrote; once per port and pair of codes per omcid run |
+| `omcid: event=us_queue gem=140 ctp=3 tcont=32769 named=32769 used=32777 result=other_tcont` | notice | an upstream GEM port CTP names a priority queue that hangs off another T-CONT than its own, and its flow was put on the queue of its own T-CONT with the same priority (docs/SWITCH.md); ME ids in decimal; once per GEM port and pair of queues per omcid run |
 | `omcid: event=reload changed=vlan action=rebuild keys=VLAN_MANU_TAG_VID` | notice | omcid took a SIGHUP (`apply.sh omci`) and reread the store: `changed` is `none`, `vlan` (bridge connections rebuilt in place, the ONU stays in O5) or `identity` (`action=reregister`: the ONU is deactivated and ranged again); `keys` names the store keys that differ, never their values. Never rate limited |
 | `omcid: event=reload_step verb=gponsn rc=0` | info, notice when `rc` is not 0 | one driver verb of a re-registration (`gpondeact`, `gponsn`, `gponpw`, `gponact`) and its errno (0 is success) |
 | `omcid: event=reload_done changed=identity action=reregister result=ok duration_s=44.700 o5_s=41.310 services=6` | notice | the reload ended. `result` is `ok`; `failed` (the driver refused `gpondeact`, nothing touched, or `gponact`, the ONU left off the line); `timeout` (O5 not reached in 150 s); `no_light` (still dark at the cap: the wait does not run while the downstream LOS is set, each second of LOS moves the deadline out, up to 600 s from `gponact`; then O1 with LOS set; not counted either way); `refused` (three Deactivate_ONU-IDs before O5, or O7); `held` (the identity change was held back after two refused ones, `action=held`); `no_services` (O5, but none built); `sn_not_applied` (back, on the old serial number); `pw_not_applied` (back, on the old PLOAM password); `no_serial` (`GPON_SN` is empty: the ONU stays deactivated); `unreadable` (the config store could not be read, nothing was changed); `deferred` (an `omci-live` reload found an identity change in the store and applied nothing). `o5_s` is the time from `gponact` to O5 with services; `refusals`, on a re-registration, the Deactivate_ONU-IDs while it waited ("omcid", "Re-registrations are counted") |
@@ -2482,11 +2799,12 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 |---|---|---|
 | `upstream_overhead`, `assign_onu_id`, `ranging_time` | olt | the OLT ranging this ONU: O2 to O3, O3 to O4, O4 to O5 |
 | `deactivate_onu_id` | olt | the OLT deactivated this ONU (Deactivate_ONU-ID): back to O2, its ONU-ID, Alloc-IDs and OMCC port given up until the OLT ranges it again |
-| `disable_serial_number` | olt | the OLT disabled this serial number (rogue ONU handling, or by hand at the OLT): O7, laser off (the module's TX-disable line, GPIO 13, driven high; `laser_emergency_stop 1` in `/proc/odi_gpon/status`) |
-| `enable_serial_number`, `enable_all_serial_numbers` | olt | re-enabled: O7 to O2, laser on again |
+| `disable_serial_number` | olt | the OLT disabled this serial number (rogue ONU handling, or by hand at the OLT): O7, laser off (the module's TX-disable line, GPIO 13, driven high; `laser_emergency_stop 1` in `/proc/odi_gpon/status`). `/proc/odi_gpon/ploam` says which message it was: type `0x06`, or `0x81`, a vendor-specific form taken as the stock kernel takes it (codes `11` disable, `10` and `0f` enable, for this serial number only) |
+| `enable_serial_number`, `enable_all_serial_numbers` | olt | re-enabled: O7 to O2, laser on again. Either form of the message undoes a disable by the other |
 | `popup` | olt | POPUP: O6 back to O5 (directed), or to O4 (broadcast) to be ranged again from the pre-assigned delay |
 | `to1_expired` | timer | O3 or O4 to O2: the OLT did not finish ranging within TO1 (10 s from entering O3) |
 | `to2_expired` | timer | O6 to O1: no POPUP within TO2 (100 ms); the ONU-ID and every Alloc-ID and OMCC row go, and it ranges again once the light is back |
+| `no_grants` | timer | O5 to O2: the light is there but the OLT granted this ONU no upstream time for 30 s, or longer when it happens again ("O5 without grants" above); what the ONU held goes as on `deactivate_onu_id`, and the OLT ranges it again |
 | `los`, `lof` | line | loss of signal, or of framing alone (G.984.3 Table 10-1, "ONU detects LOS or LOF"): O5 to O6 (TO2 starts), O2, O3 or O4 to O1 |
 | `los_cleared` | line | LOS and LOF both clear: O1 to O2, and the OLT ranges the ONU again; also right after `to2_expired` when the light came back inside the O6 window |
 | `gponact`, `gpondeact` | local | this side: the boot activation, a respawn re-provisioning (`omci-respawn-reprovision.sh`), a re-registration omcid makes on SIGHUP (`apply.sh omci`), or a write to `/proc/odi_init` by hand |
@@ -2508,6 +2826,11 @@ Reading an outage:
   some seconds later, every time, the OLT may not accept the identity: check
   the software version first (`OMCI_SW_VER1`, docs/SETTINGS.md, "The OLT
   identity keys").
+- `event=onu_state from=O5 to=O2 ... cause=no_grants side=timer`: the OLT had
+  dropped this ONU without the ONU seeing a Deactivate_ONU-ID, and the stick
+  asked to be ranged again. Once, with the ranging after it, is an outage
+  that ended by itself. Again and again, the waits getting longer, is an OLT
+  that ranges the ONU and does not serve it: ask the ISP.
 - `event=reload changed=identity ...` from omcid, then `cause=gpondeact
   side=local` and, some seconds later, the OLT ranging the ONU again and
   `event=reload_done result=ok`: `apply.sh omci` re-registered the ONU after an
@@ -2603,9 +2926,6 @@ this repository:
 - Killing omcid leaves the OLT unanswered until init has respawned it.
 - `diag register set` and writes to `/proc/odi_init` or `/proc/odi_omci`
   reprogram the hardware under a running stack.
-- `diag acl-probe trap` keeps the IGMP of the host from the OLT while it is
-  in: a line carrying IPTV loses its joins for that long. The counting
-  probes change no forwarding.
 - `igmpd -w` (the daemon or `-j`/`-l`) writes static L2 multicast entries.
   The driver refuses unicast, broadcast and 01:80:c2:00:00:0x addresses, but
   a wrong member mask on a group that carries traffic misforwards it

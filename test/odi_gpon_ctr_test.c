@@ -12,7 +12,9 @@
  * per register per sample, so no packed field loses its neighbour's count;
  * the 16-bit and 8-bit field split; saturation; the REI count, gathered in
  * O5 only and clamped; the alarm events and times, including a wrapping
- * millisecond clock; the time per ONU state and the transition counts; and
+ * millisecond clock; the time per ONU state and the transition counts; the
+ * wait for a grant in O5 (what counts as time without one, the doubling, its
+ * cap and its reset); and
  * the /proc/odi_gpon/status and /proc/odi_gpon/counters lines, against
  * test/fixtures/odi_gpon_ctr_status.txt and odi_gpon_ctr_counters.txt
  * (UPDATE=1 rewrites them; metricsd's own tests read the same lines).
@@ -321,11 +323,13 @@ static uint32_t run_secs(uint32_t t, unsigned int n, unsigned int st, uint32_t b
 
 /* SF and SD (G.984.3 11.1.2): over 10 s of O5, set at BER >= 10^-x,
  * cleared below 10^-(x+1), kept in between. 10 s at 2.48832 Gbit/s is
- * 24883200000 bits: 10^-9 is 24 errors, 10^-10 is 2; 10^-5 is 248832,
- * 10^-6 is 24883.
+ * 24883200000 bits: 10^-9 is 24.9 errors, 10^-10 is 2.5; 10^-6 is
+ * 24883.2; 10^-5 is 172960 (BIP-8 shows 2.162 a frame, not the 248832 bits in
+ * error).
  */
 static void test_signal(void)
 {
+	uint64_t o5_ms, o6_ms;
 	uint32_t t;
 
 	start();					/* t=1000, O5 */
@@ -333,22 +337,47 @@ static void test_signal(void)
 	t = run_secs(1000U, 9, O5, 3U);
 	CHECK(!c.signal_on[1], "nothing decided before 10 s");
 	t = run_secs(t, 1, O5, 3U);			/* 30 errors in 10 s */
-	CHECK(c.signal_on[1] && !c.signal_on[0], "30 errors in 10 s: SD (>= 24), not SF");
+	CHECK(c.signal_on[1] && !c.signal_on[0], "30 errors in 10 s: SD (>= 25), not SF");
 	CHECK(c.signal_events[1] == 1U, "one SD event");
 	CHECK(c.signal_last_bits == 30U && c.signal_last_ms == 10000U, "the window is recorded");
 
-	t = run_secs(t, 10, O5, 1U);			/* 10: between 2 and 24 */
+	t = run_secs(t, 10, O5, 1U);			/* 10: between 3 and 25 */
 	CHECK(c.signal_on[1], "10 errors: kept (hysteresis)");
 	t = run_secs(t, 10, O5, 0U);
-	CHECK(!c.signal_on[1], "0 errors (< 2): SD cleared");
+	CHECK(!c.signal_on[1], "0 errors (< 3): SD cleared");
 
-	t = run_secs(t, 10, O5, 30000U);		/* 300000 >= 248832 */
+	/* The two edges of SD, in one sample of the ten. */
+	(void)run_secs(t, 1, O5, 24U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(!c.signal_on[1], "24 errors are below 10^-9: not SD");
+	(void)run_secs(t, 1, O5, 25U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(c.signal_on[1], "25 errors: SD");
+	(void)run_secs(t, 1, O5, 3U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(c.signal_on[1], "3 errors are above 10^-10: SD kept");
+	(void)run_secs(t, 1, O5, 2U);
+	t = run_secs(t + 1000U, 9, O5, 0U);
+	CHECK(!c.signal_on[1], "2 errors are below 10^-10: SD cleared");
+
+	/* The most a BER of 10^-5 shows in BIP-8 is 2.162 a frame, 172960 in
+	 * the 80000 frames of 10 s, not the 248832 bits in error. */
+	t = run_secs(t, 10, O5, 17295U);
+	CHECK(!c.signal_on[0], "172950 errors: below 10^-5, not SF");
+	t = run_secs(t, 10, O5, 17296U);
+	CHECK(c.signal_on[0], "172960 errors: SF at 10^-5");
+	t = run_secs(t, 10, O5, 0U);
+	CHECK(!c.signal_on[0] && !c.signal_on[1], "clean again: both cleared");
+	c.signal_events[0] = 0U;
+	c.signal_events[1] = 2U;
+
+	t = run_secs(t, 10, O5, 30000U);		/* 300000 >= 172960 */
 	CHECK(c.signal_on[0] && c.signal_on[1], "300000 errors: SF and SD");
 	t = run_secs(t, 10, O5, 3000U);			/* 30000: >= 24883, < 248832 */
 	CHECK(c.signal_on[0] && c.signal_on[1], "30000: SF kept, SD kept");
 	t = run_secs(t, 10, O5, 2000U);			/* 20000 < 24883 */
 	CHECK(!c.signal_on[0] && c.signal_on[1], "20000: SF cleared, SD kept");
-	CHECK(c.signal_events[0] == 1U && c.signal_events[1] == 2U, "events counted per set");
+	CHECK(c.signal_events[0] == 1U && c.signal_events[1] == 3U, "events counted per set");
 
 	/* Leaving O5: both clear, and the window restarts. */
 	t = run_secs(t, 1, ODI_GPON_STATE_O6, 5000U);
@@ -357,13 +386,43 @@ static void test_signal(void)
 	t = run_secs(t, 9, O5, 0U);
 	CHECK(!c.signal_on[1] && c.signal_ms == 9000U, "the sample entering O5 starts the window");
 
+	/* O5 left and entered again between two samples: the same. */
+	t = run_secs(t, 1, O5, 30U);
+	t = run_secs(t, 5, O5, 30U);
+	CHECK(c.signal_on[1] && c.signal_ms == 5000U, "SD on, half a window counted");
+	o5_ms = c.state_ms[O5];
+	o6_ms = c.state_ms[ODI_GPON_STATE_O6];
+	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
+	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
+	t = run_secs(t, 1, O5, 5000U);
+	CHECK(!c.signal_on[1] && c.signal_ms == 0U && c.signal_bits == 0U,
+	      "a short loss of O5: SD cleared, the window and its errors dropped");
+	CHECK(c.state_ms[ODI_GPON_STATE_O6] == o6_ms && c.state_ms[O5] == o5_ms + 1000U,
+	      "and its second is still the time of O5, not of O6");
+	t = run_secs(t, 9, O5, 0U);
+
 	/* The OLT's thresholds (cmd 11), G.988 ranges. */
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 0, 3) == 0 && c.signal_exp[0] == 3U, "SF 3 accepted");
+	/* 10^-3 and 10^-4: 3.9 a frame sets, below 2.162 clears. */
+	t = run_secs(t, 1, O5, 0U);			/* the window started above */
+	CHECK(c.signal_ms == 0U, "a new window starts");
+	for (unsigned int exp = 3U; exp <= 4U; exp++) {
+		(void)odi_gpon_ctr_signal_threshold_set(&c, 0, exp);
+		t = run_secs(t, 10, O5, 31199U);
+		CHECK(!c.signal_on[0], "311990 errors: below 3.9 a frame, not SF");
+		t = run_secs(t, 10, O5, 31200U);
+		CHECK(c.signal_on[0], "312000 errors: SF at 10^-3 and 10^-4");
+		t = run_secs(t, 10, O5, 17296U);
+		CHECK(c.signal_on[0], "172960 errors: kept");
+		t = run_secs(t, 10, O5, 17295U);
+		CHECK(!c.signal_on[0], "172950 errors: cleared");
+	}
+	(void)odi_gpon_ctr_signal_threshold_set(&c, 0, 3);
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 0, 9) != 0 && c.signal_exp[0] == 3U, "SF 9 refused, kept");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 1, 10) == 0, "SD 10 accepted");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 1, 3) != 0, "SD 3 refused");
 	CHECK(odi_gpon_ctr_signal_threshold_set(&c, 2, 5) != 0, "an unknown signal refused");
-	(void)run_secs(t, 1, O5, 3U);			/* 3 errors >= 2 (10^-10) */
+	(void)run_secs(t, 1, O5, 3U);			/* 3 errors >= 2.5 (10^-10) */
 	CHECK(c.signal_on[1], "SD at 10^-10: 3 errors in 10 s raise it");
 }
 
@@ -663,6 +722,178 @@ static void test_dark_mac_adds_nothing(void)
 	CHECK(c.alarm_events[0] == 0 && c.alarm_events[1] == 0, "a dark MAC is not a LOS or LOF event");
 }
 
+/* ---- the O5 without grants -------------------------------------------- */
+
+#define GRANTED		2000U	/* allocations accepted in a second */
+
+static uint32_t gr_now;
+
+static void gr_start(void)
+{
+	start();
+	gr_now = 1000U;
+}
+
+/* One tick of the 1 s timer of odi_gpon.c: the sample, then the question. */
+static int gr_tick(unsigned int state, uint32_t alarms, uint32_t grants)
+{
+	gr_now += 1000U;
+	alarm_state = alarms;
+	DSF(ODI_GPON_DSF_BWMAP_OK_OFF) = grants;
+	odi_gpon_ctr_sample(&c, gr_now, state);
+	return odi_gpon_ctr_grants_lost(&c);
+}
+
+/* Seconds in O5 without a grant until the ONU is given up, 0 for not within
+ * max.
+ */
+static unsigned int gr_seconds_to_loss(unsigned int max)
+{
+	unsigned int s;
+
+	for (s = 1; s <= max; s++)
+		if (gr_tick(O5, 0U, 0U))
+			return s;
+	return 0;
+}
+
+/* Given up, ranged again, and the first sample of the new O5, which still
+ * holds the grants of the ranging.
+ */
+static void gr_rerange(void)
+{
+	odi_gpon_ctr_note_transition(&c, O5, O2);
+	(void)gr_tick(O2, 0U, 0U);
+	odi_gpon_ctr_note_transition(&c, O4, O5);
+	CHECK(gr_tick(O5, 0U, 3U) == 0, "the first sample in O5 does not give the ONU up");
+}
+
+static void test_no_grants_wait_doubles(void)
+{
+	static const unsigned int want[] = { 30, 60, 120, 240, 480, 960, 960, 960 };
+	unsigned int i, s;
+	char what[80];
+
+	gr_start();
+	for (i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+		s = gr_seconds_to_loss(2000U);
+		snprintf(what, sizeof(what), "loss %u after %u s, not %u", i + 1U, want[i], s);
+		CHECK(s == want[i], what);
+		CHECK(gr_tick(O5, 0U, 0U) == 0, "one answer per wait");
+		gr_rerange();
+	}
+
+	/* A few seconds of grants after each ranging leave the wait long. */
+	for (i = 0; i < 20U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 960U, "20 s of grants do not shorten the wait");
+	gr_rerange();
+
+	/* A line that is served again does. */
+	for (i = 0; i < 29U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 960U, "29 s of grants do not either");
+	gr_rerange();
+	for (i = 0; i < 30U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 30U, "30 s of grants bring the first wait back");
+
+	/* Not two half-served ones: the 30 s of grants are of one stay. */
+	gr_rerange();
+	for (i = 0; i < 20U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 60U, "20 s of grants, first stay");
+	gr_rerange();
+	for (i = 0; i < 20U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	CHECK(gr_seconds_to_loss(2000U) == 120U, "20 s and 20 s in two stays are not 30 s in one");
+}
+
+static void test_one_grant_restarts_the_wait(void)
+{
+	unsigned int i;
+
+	gr_start();
+	for (i = 0; i < 600U; i++)
+		CHECK(gr_tick(O5, 0U, i % 29U == 28U ? 1U : 0U) == 0,
+		      "one allocation in 29 s keeps O5");
+
+	/* Taken by the sample of the REI timer: the 1 s one then reads 0. */
+	gr_start();
+	for (i = 0; i < 600U; i++) {
+		if (i % 10U == 9U) {
+			DSF(ODI_GPON_DSF_BWMAP_OK_OFF) = GRANTED;
+			odi_gpon_ctr_sample(&c, gr_now + 400U, O5);
+		}
+		CHECK(gr_tick(O5, 0U, 0U) == 0, "a grant read by the other sample counts");
+	}
+
+	/* A full counter is a grant, not a missing one. */
+	gr_start();
+	for (i = 0; i < 100U; i++)
+		CHECK(gr_tick(O5, 0U, 0xffffffffU) == 0, "all ones is not zero");
+}
+
+static void test_no_grants_only_counts_a_working_o5(void)
+{
+	static const unsigned int other[] = { O1, O2, O3, O4, ODI_GPON_STATE_O6, ODI_GPON_STATE_O7 };
+	unsigned int i, k;
+
+	for (k = 0; k < sizeof(other) / sizeof(other[0]); k++) {
+		gr_start();
+		for (i = 0; i < 2000U; i++)
+			CHECK(gr_tick(other[k], 0U, 0U) == 0, "outside O5 nothing is given up");
+	}
+
+	gr_start();
+	for (i = 0; i < 100U; i++)
+		CHECK(gr_tick(O5, ODI_GPON_DSF_ALARM_STATE_LOS_NOW, 0U) == 0, "not with LOS");
+	for (i = 0; i < 100U; i++)
+		CHECK(gr_tick(O5, ODI_GPON_DSF_ALARM_STATE_LOF_NOW, 0U) == 0, "not with LOF");
+	CHECK(gr_seconds_to_loss(100U) == 30U, "the whole wait after the alarm");
+
+	/* An hour of a MAC that does not answer adds one period at most. */
+	gr_start();
+	for (i = 0; i < 10U; i++)
+		(void)gr_tick(O5, 0U, 0U);
+	for (i = 0; i < 3600U; i++)
+		CHECK(gr_tick(O5, ODI_GPON_NO_RESPONSE, 0U) == 0, "not while the MAC is silent");
+	CHECK(gr_seconds_to_loss(100U) == 20U, "the silent time is not in the wait");
+
+	/* O5 left and entered again between two samples. */
+	gr_start();
+	for (i = 0; i < 25U; i++)
+		(void)gr_tick(O5, 0U, 0U);
+	odi_gpon_ctr_note_transition(&c, O5, ODI_GPON_STATE_O6);
+	odi_gpon_ctr_note_transition(&c, ODI_GPON_STATE_O6, O5);
+	CHECK(gr_seconds_to_loss(100U) == 31U, "a new O5 gets the whole wait, its first sample not in it");
+
+	/* The sample that finds O5 also covers the time before it. */
+	gr_start();
+	(void)gr_tick(O4, 0U, 0U);
+	odi_gpon_ctr_note_transition(&c, O4, O5);
+	CHECK(gr_seconds_to_loss(100U) == 31U, "the first sample in O5 adds no time");
+}
+
+/* The test hook: a served line looks like one without grants until the next
+ * transition; the counter total keeps counting.
+ */
+static void test_no_grants_sim(void)
+{
+	unsigned int i;
+
+	gr_start();
+	for (i = 0; i < 40U; i++)
+		(void)gr_tick(O5, 0U, GRANTED);
+	c.no_grant_sim = 1;
+	for (i = 1; i < 30U; i++)
+		CHECK(gr_tick(O5, 0U, GRANTED) == 0, "sim: the wait runs");
+	CHECK(gr_tick(O5, 0U, GRANTED) == 1, "sim: given up after 30 s");
+	CHECK(c.total[ODI_GPON_CTR_DS_BWMAP_ACCEPTED] == 70ULL * GRANTED, "sim: the total is real");
+	odi_gpon_ctr_note_transition(&c, O5, O2);
+	CHECK(c.no_grant_sim == 0, "the transition ends the hook");
+}
+
 int main(int argc, char **argv)
 {
 	test_table();
@@ -679,6 +910,10 @@ int main(int argc, char **argv)
 	test_states();
 	test_fec_total_cw();
 	test_dark_mac_adds_nothing();
+	test_no_grants_wait_doubles();
+	test_one_grant_restarts_the_wait();
+	test_no_grants_only_counts_a_working_o5();
+	test_no_grants_sim();
 	test_show_before_first_sample();
 	test_show_golden(argc > 1 ? argv[1] : "test/fixtures");
 

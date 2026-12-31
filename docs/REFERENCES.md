@@ -1,5 +1,13 @@
 # Public references
 
+> **In short.** The public standards this code is written against, and a
+> script that downloads them. It is a page for contributors who read or
+> change the GPON code: look up a document here when a comment in the code
+> cites it. To use a stick you do not need it. The
+> [glossary](guide/glossary.md) explains the words the standards define
+> (GPON, the states O1 to O7, OMCI) in plain language, and
+> [`HACKING.md`](HACKING.md) is the contributor guide.
+
 Documents this code is written against. They are not stored here: the ITU
 recommendations are free to download but their copyright page forbids
 reproduction without permission, so the repository carries their identity

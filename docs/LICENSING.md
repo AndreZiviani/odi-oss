@@ -1,5 +1,11 @@
 # Licensing
 
+> **In short.** Which license covers each part of this firmware, and
+> whether anything closed is in it (nothing is). It is for people who
+> want to reuse or redistribute the code, or to check that claim. You do
+> not need it to use the stick. The one-paragraph version is in the
+> [README](../README.md#license).
+
 What license covers what in this tree, by piece. Written because a public
 repository built to replace a closed firmware image deserves a clear answer
 to "does this ship or link anything proprietary," not just an implied one.
@@ -61,8 +67,8 @@ upstream license:
 | uClibc-ng | 1.0.59 | LGPL-2.1 |
 | Linux kernel headers (used to build uClibc-ng) | matches the kernel version they are paired with | GPL-2.0, with the usual "headers do not make your program a derivative work" exception |
 | busybox | 1.38.0 | GPL-2.0 |
-| dropbear (+ its `scp`) | 2026.94 | MIT-style (dropbear's own license, not GPL) |
-| iproute2 | 7.3.0 | GPL-2.0 |
+| dropbear (+ its `scp`) | 2026.95 | MIT-style (dropbear's own license, not GPL) |
+| iproute2 | 7.4.0 | GPL-2.0 |
 
 `bridge-utils` is deliberately not built at all (`packages/bridge-utils/README.md`),
 so it does not appear above.

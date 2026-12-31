@@ -13,7 +13,7 @@
 # whole there either is the log emptied.
 #
 # Checked: a log under LOG_MAX is left alone; one past it keeps its last
-# LOG_KEEP bytes; the same with a log directory that takes no new file (not
+# LOG_KEEP bytes, less the line the cut left in pieces; the same with a log directory that takes no new file (not
 # as root, which writes anywhere); a copy cut short by a tail that exits 0,
 # and one that cannot be made at all, empty the log; no copy is left behind.
 set -u
@@ -46,11 +46,18 @@ log_trim "$L"
 eq "a log at LOG_MAX is left alone" 1000 "$(size)"
 
 fill 150
-tail -c 400 "$L" > "$T/want"
+tail -c 390 "$L" > "$T/want"
 log_trim "$L"
-eq "a log past LOG_MAX is cut to LOG_KEEP" 400 "$(size)"
+eq "a log past LOG_MAX is cut to LOG_KEEP, less its first line" 390 "$(size)"
 cmp -s "$L" "$T/want" && ok "  and those are its last bytes" || no "  and those are its last bytes" "$(tail -n 1 "$T/want")" "$(tail -n 1 "$L")"
 eq "  no copy is left behind" 0 "$(left)"
+
+# A cut in the middle of a line: no piece of that line stays, a value in it
+# would escape the scrub of the diagnostics bundle.
+fill 150
+printf 'xyz' >> "$L"
+log_trim "$L"
+eq "the piece of a line the cut left is gone" "line 0111" "$(head -n 1 "$L")"
 
 # No room next to the log: the log itself can be rewritten in place, a new
 # file beside it cannot be made.
@@ -59,7 +66,7 @@ if [ "$(id -u)" != 0 ]; then
 	chmod 500 "$T/log"
 	log_trim "$L"
 	chmod 700 "$T/log"
-	eq "no room next to the log: still cut to LOG_KEEP" 400 "$(size)"
+	eq "no room next to the log: still cut to LOG_KEEP" 390 "$(size)"
 	cmp -s "$L" "$T/want" && ok "  and those are its last bytes" || no "  and those are its last bytes" "$(tail -n 1 "$T/want")" "$(tail -n 1 "$L")"
 	eq "  no copy is left behind" 0 "$(left)"
 else

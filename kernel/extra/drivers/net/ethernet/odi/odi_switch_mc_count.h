@@ -17,17 +17,14 @@
  * frames that row forwards, whatever their VLAN tags) or an IPv4
  * destination under a mask with EtherType 0x0800. Its action is the log
  * class alone (class word 0x08): the switch forwards the frame exactly as
- * it would without the rule, which the probe run measured on the UNI
- * (docs/SWITCH.md, "Measured on a stick"). Nothing here sends a frame
- * anywhere.
+ * it would without the rule, as measured on both ports (docs/SWITCH.md,
+ * "Measured ACL rules"). Nothing here sends a frame anywhere.
  *
  * The rules are held by the open file of /dev/odi_sw that installed the
  * first one (odi_reg.c): its close removes every one, so igmpd dying leaves
- * the switch as it found it. They and the ACL probes exclude each other
- * (odi_switch_acl_probe.h): of two rules that match the same frame only the
- * lower entry counts it.
+ * the switch as it found it.
  *
- * Plain C with no kernel dependency, like odi_switch_acl_probe.c: the host
+ * Plain C with no kernel dependency: the host
  * test (test/odi_switch_mc_count_test.c) builds it against
  * test/odi_switch_mock.h. Every function is called with odi_switch_lock
  * held.
@@ -46,7 +43,7 @@
  * are kept for more rules should the counters ever allow them. Template 1:
  * the module-load replay writes field codes into it but no rule uses it
  * (the ACL tables are emptied at boot and the replayed rule is entry 1 on
- * template 3); the probes keep template 4, the snooping copy 6, the
+ * template 3); the snooping copy keeps 6, the
  * extended VLAN discards 5 (docs/SWITCH.md has the whole map).
  */
 #define ODI_SW_MCC_SLOTS		16U
@@ -98,14 +95,14 @@ struct odi_sw_mc_count {
 /* One request, under odi_switch_lock. Returns 0 or a negative errno:
  * -EINVAL for a slot, port, match or unit out of range, or a mask that
  * compares nothing (a rule must name a destination); -EBUSY for a SET on a
- * slot in use, while an ACL probe is in, or for a unit other than the one
+ * slot in use, or for a unit other than the one
  * the other slot of its pair counts in; the table engine's error when a
  * write timed out (the slot is left empty).
  */
 int odi_sw_mc_count_request(struct odi_sw_mc_count *req);
 
 /* Whether any slot holds a rule: the end of the last one is the end of the
- * hold (odi_reg.c), and the probes wait for it. */
+ * hold (odi_reg.c). */
 int odi_sw_mc_count_active(void);
 
 /* Remove every rule: the close of the holder's file. */

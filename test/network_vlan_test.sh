@@ -135,7 +135,7 @@ t "on: brought up" "1" "$(grep -c '^link set mgmt up ' "$T/iplog")"
 # 3. Again: nothing moves.
 out=$(run vlan)
 t "rerun keeps it" "network: mgmt keeps VLAN 4000 192.168.40.2/30" "$out"
-t "rerun changes nothing" "0" "$(changes)"
+t "rerun changes nothing but for bringing the device up" "1 1" "$(changes) $(grep -c '^link set mgmt up ' "$T/iplog")"
 
 # 4. Dry run of a new address.
 keys 4000 192.168.40.6/30

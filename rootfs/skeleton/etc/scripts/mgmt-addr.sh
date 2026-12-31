@@ -60,8 +60,9 @@
 # trial in it: try refuses, and the web UI stores the keys directly then. The
 # stored LAN_ROUTES are not applied in that boot either.
 #
-# Every wait is bounded (flash, network.sh) and every state change is one
-# rename of the state file, under a mkdir lock.
+# Every wait is bounded (flash, network.sh; only the detached trial run waits
+# for the lock until it has it) and every state change is one rename of the
+# state file, under a flock.
 set -u
 
 # confd starts its children with no environment; export a PATH so that
@@ -74,7 +75,7 @@ NETWORK=${NETWORK:-/etc/scripts/network.sh}
 SELF=${SELF:-/etc/scripts/mgmt-addr.sh}
 STATE=${STATE:-/var/run/mgmt-addr}
 TRIAL=${TRIAL:-/var/run/mgmt-addr.trial}
-LOCKDIR=${LOCKDIR:-/var/run/mgmt-addr.lock}
+LOCKFILE=${LOCKFILE:-/var/run/mgmt-addr.lock}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
 OVERRIDE=${OVERRIDE:-/etc/config/lan-ip}
 UPTIME=${UPTIME:-/proc/uptime}
@@ -429,8 +430,9 @@ confirm() {
 	# ones written back and leaves the trial running. Those writes are read
 	# back too: what stopped the key can stop them, and the store then
 	# holds new values next to old ones, a set that was never tried and
-	# that the next boot would use. flash set writes one key at a time, so
-	# this cannot be one write; the message names what the store holds.
+	# that the next boot would use. flash set does not take LAN_ROUTES,
+	# which is in odi.conf, together with the others, so this is not one
+	# write; the message names what the store holds.
 	wrote=''
 	for k in $KEYS; do
 		n=$(getv "new_$k") o=$(getv "old_$k")

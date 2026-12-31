@@ -15,7 +15,7 @@ body:
     id: version
     attributes:
       label: Firmware version
-      description: The first line of `cat /etc/version`, or the version on the web UI Status page.
+      description: The output of `cat /etc/version`, or the "Image" line of the running partition in the web UI (System, Firmware).
       placeholder: v1.2.2
     validations:
       required: true
@@ -23,7 +23,7 @@ body:
     id: isp
     attributes:
       label: ISP and OLT
-      description: Your ISP, and the OLT vendor if you know it.
+      description: Your ISP, the line type (GPON), and the OLT vendor if you know it. The bundle cannot be relied on to show them, and what an OLT asks of the stick differs from one vendor to the next.
     validations:
       required: true
   - type: textarea
@@ -31,13 +31,25 @@ body:
     attributes:
       label: Diagnostics bundle
       description: |
-        Download it from the web UI (Admin, "Download a diagnostics bundle"), or run
-        `/etc/scripts/diag-bundle.sh` on the stick and copy `/tmp/odi-diag.tar.gz` off it.
-        Then drag the .tar.gz file into this box.
+        Please attach it. It shows what the OLT asked for and what the stick did. Without it
+        most reports cannot be diagnosed, and the first reply will ask you for it.
 
-        Passwords are removed, and the serial number, MACs and LOID are cut to their last
-        four characters. Look it over before posting anyway: it holds your logs and
-        configuration. If the stick cannot boot our image, say so here instead.
+        How to make it:
+        - Web UI: System, Logs & tools, "Download diagnostics". If the button fails, use ssh.
+        - ssh: run `/etc/scripts/diag-bundle.sh` on the stick, then copy the file off it,
+          for example `scp -O root@192.168.1.1:/tmp/odi-diag.tar.gz .`
+          (192.168.1.1 is the default address; use yours if you changed it).
+
+        Make it while the problem is there, and before you reboot or power-cycle the stick:
+        most logs are kept in RAM and are lost at a reboot. After a reboot the bundle still
+        holds the kernel log of the previous boot, but a power-cycle wipes that too.
+
+        What it contains and what is masked: https://github.com/AndreZiviani/odi-oss/blob/main/docs/DIAGNOSTICS.md
+
+        Then drag the .tar.gz file into this box. Passwords are removed, and the serial
+        number, board serial, MACs, LOID and module serial are cut to their last four characters, so it can go in a public
+        issue. Look it over before posting anyway. If the stick cannot boot our image, say
+        so here instead.
     validations:
       required: false
   - type: textarea

@@ -64,7 +64,8 @@ void __iomem *odi_switch_base;
  *   - odi_init_proc_write(), every verb, the GPON ones included;
  *   - odi_switch_init(), for the state reset.
  *   - the netdevice notifier of odi_switch_pin.c, under RTNL;
- *   - the read of /proc/odi_gpon/ponq (odi_gpon.c), for the copy only.
+ *   - the read of /proc/odi_gpon/ponq (odi_gpon.c), for the copy only;
+ *   - the read of /proc/odi_gpon/classifier (odi_gpon.c), for all of it.
  * It may sleep inside (request_firmware() in the replays), and it is
  * never taken from IRQ, softirq or timer context or under a spinlock.
  *
@@ -496,7 +497,7 @@ static const struct kernel_param_ops odi_switch_host_forced_param_ops = {
 	.get = param_get_bool,
 };
 module_param_cb(host_forced, &odi_switch_host_forced_param_ops, &odi_sw_host_forced, 0644);
-MODULE_PARM_DESC(host_forced, "force the host port to link up, full duplex, 1000 Mbit/s, for the 2500BASE-X and HiSGMII host SerDes modes (default: no, the port follows its SerDes)");
+MODULE_PARM_DESC(host_forced, "force the host port to link up, full duplex, 1000 Mbit/s, for the 2500BASE-X, HiSGMII and SGMII host SerDes modes (default: no, the port follows its SerDes)");
 
 /* odi_switch.host_link, read-only: 1 while the host port has a link
  * (PORT_ABILITY(0).LINK_UP, read when asked), 0 without one. What

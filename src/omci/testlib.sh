@@ -134,10 +134,12 @@ inject_wait() {
 # sync_send <log>: inject an inert Get of ONU-G (class 256, attribute 1) and
 # wait for its answer: everything injected before it has been handled when it
 # returns. For a batch sent with --inject-file, where the batch has no frame
-# of its own to wait for. Each call uses a transaction id of its own.
+# of its own to wait for. The transaction id changes with each call and starts
+# again after 256 of them, two hex digits: inject_wait counts the answers
+# already in the log.
 SYNC_N=0
 sync_send() {
-	SYNC_N=$((SYNC_N + 1))
+	SYNC_N=$(((SYNC_N + 1) % 256))
 	inject_wait "$1" "$(printf 'ff%02x490a%s%s%s%060d00000028%08d' "$SYNC_N" 0100 0000 8000 0 0)"
 }
 
@@ -165,7 +167,22 @@ settled() {
 	# session.
 	_st_n=$(rebuilt "$1")
 	sync_send "$1"
-	wait_for "$1" 'bridge connections rebuilt' "${WAIT_S:-30}" $((_st_n + 1))
+	wait_for "$1" 'bridge connections rebuilt' "${WAIT_S:-30}" $((_st_n + 1)) || return 1
+	# When the injector stalled for a second in the middle of the session,
+	# that rebuild can be the one of the first half, which ended after the
+	# count was read. All frames are handled now, so omcid knows whether
+	# another one is due.
+	_st_i=0
+	while [ "$_st_i" -lt "${WAIT_S:-30}" ]; do
+		case $($Q cli/build/omcli services 2>/dev/null) in
+		*rebuild_pending=0*) return 0;;
+		esac
+		sleep 1.2
+		_st_i=$((_st_i + 1))
+	done
+	echo "FAIL  TIMEOUT waiting for the last rebuild (omcli services: rebuild_pending)"
+	fail=$((fail + 1))
+	return 1
 }
 
 # keep_log <file> <name>: a daemon log kept past the container, in out/test-logs

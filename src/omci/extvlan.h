@@ -169,8 +169,24 @@ void evtocd_action(const struct evtocd_entry *e, uint16_t input_tpid,
  * "untagged frames: add VLAN 1, priority 0, TPID 0x8100" says what
  * "PRI 15, VID 4096" does not, and that is the whole point of it.
  */
+#define EVTOCD_DESCRIBE_MAX 320	/* room for the longest line, with its NUL */
 int evtocd_describe(const struct evtocd_entry *e, uint16_t input_tpid,
 		    uint16_t output_tpid, char *buf, int max);
+
+/* Whether an entry discards every single-tagged frame: the filter names one
+ * tag (outer not examined), any priority, any VID, no TPID or DEI, no
+ * EtherType, and the treatment discards. It says what the single-tag default
+ * rule discarding says, and it sorts ahead of that rule and behind every
+ * entry that names a VID or a priority, so the two come to the same: the
+ * tagged frames no other entry names are discarded. */
+int evtocd_discards_tagged(const struct evtocd_entry *e);
+
+/* Whether an entry discards every untagged frame: the filter names no tag at
+ * all and no EtherType, and the treatment discards. The VID and the TPID of a
+ * tag that is not there are not read. evtocd_drop() does not take it: the ACL
+ * reads a frame with no tag as VID 0. It is carried out by having no rule for
+ * untagged frames, as the discard of all tagged ones is. */
+int evtocd_discards_untagged(const struct evtocd_entry *e);
 
 /* The one shape of class 171 the datapath builds a rule from: `n` entries of
  * one instance, an untagged rule that adds a single tag with a concrete VID

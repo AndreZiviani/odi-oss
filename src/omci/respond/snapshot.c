@@ -29,7 +29,7 @@
 #define SNAP_MAGIC1 'M'
 #define SNAP_MAGIC2 'S'
 #define SNAP_MAGIC3 '1'
-#define SNAP_VERSION 9   /* 2: the upstream state the driver holds (qos_prog_state()) and table attribute storage; 3: both; 4: rows of 96 bytes; 5: a wide row also carries the bytes past 96 (side pool); 6: a table pool of 255 rows; 7: the rebuilds pending (SNAP_PENDING_*); 8: the alarm state after the services; 9: room for 16 alarm entities, the PM ones */
+#define SNAP_VERSION 10   /* 2: the upstream state the driver holds (qos_prog_state()) and table attribute storage; 3: both; 4: rows of 96 bytes; 5: a wide row also carries the bytes past 96 (side pool); 6: a table pool of 255 rows; 7: the rebuilds pending (SNAP_PENDING_*); 8: the alarm state after the services; 9: room for 16 alarm entities, the PM ones; 10: the rate limiter slots (uni_rl_state()) */
 
 /* The rebuilds a Create, Set or Delete marked and the main loop has not run
  * yet (conn_dirty, qos_dirty, qos_full): the MIB in the snapshot is ahead of
@@ -45,7 +45,7 @@
  * + one row's worst case (2+2+2+1+1+1+1+96 = 106) times every row (320:
  * 33920), + the bytes past 96 of every wide row (32 * 288: 9216), + the
  * fixed pools (tblpool 255 * 35, flow_us, flow_ds, bc_flow, tcont_map, the
- * upstream state) + the service table worst case (256 * (2 + 160)) + the
+ * rate limiter slots, the upstream state) + the service table worst case (256 * (2 + 160)) + the
  * alarm state (3 + 16 * 32) + the trailing crc32 (4): close to 100 KB.
  * Every row and 256 services in use at once never happens on this MIB (ISP1
  * holds 185 rows and a handful of services), but the buffer is sized for it
@@ -186,8 +186,9 @@ int snapshot_save(void)
 	uint8_t *p = snapbuf;
 	uint8_t *rows_at, *servs_at, *crc_at;
 	uint16_t rows = 0, servs = 0;
-	uint32_t qlen;
+	uint32_t qlen, rlen;
 	void *qstate = qos_prog_state(&qlen);
+	void *rlstate = uni_rl_state(&rlen);
 	/* Leave room for the fixed pools and the crc after the last row or
 	 * service entry is appended. A save that would not fit fails as a
 	 * whole rather than writing a snapshot without the rows or services
@@ -195,7 +196,7 @@ int snapshot_save(void)
 	 * backstop, not a path a session takes. */
 	const uint32_t fixed_tail = (uint32_t)sizeof(tblpool) +
 		(uint32_t)sizeof(flow_us) + (uint32_t)sizeof(flow_ds) +
-		4 /* bc_flow */ + (uint32_t)sizeof(tcont_map) + qlen +
+		4 /* bc_flow */ + (uint32_t)sizeof(tcont_map) + rlen + qlen +
 		2 /* serv_count */ + 4 /* crc */ +
 		3 + 2 * ALARM_ENT_MAX * (4 + ALARM_BITMAP_BYTES);
 
@@ -241,6 +242,7 @@ int snapshot_save(void)
 	put_raw(&p, flow_ds, sizeof flow_ds);
 	put_u32(&p, (uint32_t)bc_flow);
 	put_raw(&p, tcont_map, sizeof tcont_map);
+	put_raw(&p, rlstate, rlen);
 	put_raw(&p, qstate, qlen);
 
 	servs_at = p;
@@ -322,10 +324,11 @@ static int refuse(const char **why, const char *reason)
  * because a refusal halfway through the load leaves half a MIB behind for
  * the registration that follows. `p` is behind the device identity, `end`
  * at the CRC. */
-static int snap_whole(const uint8_t *p, const uint8_t *end, uint32_t qlen)
+static int snap_whole(const uint8_t *p, const uint8_t *end, uint32_t rlen,
+		      uint32_t qlen)
 {
 	long fixed = (long)(sizeof(tblpool) + sizeof(flow_us) + sizeof(flow_ds) +
-			    4 + sizeof(tcont_map) + qlen + 2);
+			    4 + sizeof(tcont_map) + rlen + qlen + 2);
 	const struct mib_tblent *pool;           /* bytes only: no alignment */
 	static const uint8_t *row[MIB_ROWS];     /* static: 1280 bytes */
 	uint8_t seen[(MIB_TBL_NODES + 7) / 8];
@@ -444,8 +447,9 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 	const uint8_t *p;
 	long fd, n;
 	uint16_t rows, servs;
-	uint32_t qlen;
+	uint32_t qlen, rlen;
 	void *qstate = qos_prog_state(&qlen);
+	void *rlstate = uni_rl_state(&rlen);
 
 	if (onu_state != 5)
 		return refuse(why, "not_o5");
@@ -457,7 +461,8 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 	/* Header plus at least the fixed tail and its own crc; anything
 	 * shorter is not a snapshot this code wrote. */
 	if (n < 27 + 2 + (long)sizeof(tblpool) + (long)sizeof(flow_us) +
-		(long)sizeof(flow_ds) + 4 + (long)sizeof(tcont_map) + (long)qlen + 2 + 3 + 4)
+		(long)sizeof(flow_ds) + 4 + (long)sizeof(tcont_map) +
+		(long)rlen + (long)qlen + 2 + 3 + 4)
 		return refuse(why, "bad_snapshot");
 
 	p = buf;
@@ -489,7 +494,7 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 				return refuse(why, "other_device");
 	}
 
-	if (!snap_whole(p, buf + n - 4, qlen))
+	if (!snap_whole(p, buf + n - 4, rlen, qlen))
 		return refuse(why, "bad_snapshot");
 
 	{
@@ -557,6 +562,7 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 		get_raw(&p, flow_ds, sizeof flow_ds);
 		bc_flow = (int)get_u32(&p);
 		get_raw(&p, tcont_map, sizeof tcont_map);
+		get_raw(&p, rlstate, rlen);
 		get_raw(&p, qstate, qlen);
 
 		servs = get_u16(&p);

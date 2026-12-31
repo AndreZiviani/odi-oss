@@ -49,7 +49,7 @@ int igmp_sw_send(struct odi_sw_mc_send *m);
 /* The multicast group counters (odi_sw_ioctl.h, meter.h): a request
  * answered in place, on the same descriptor as the lease, so the daemon
  * dying takes the counters out with the rest. -16 while another process
- * holds the counters or an ACL probe is in, -22 for a request the kernel
+ * holds the counters, -22 for a request the kernel
  * refuses, -25 for a kernel without them. */
 int igmp_sw_count(struct odi_sw_mc_count *c);
 

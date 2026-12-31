@@ -33,9 +33,10 @@
 #                           service
 #     network.sh primary    print "ADDR MASK" of the address the primary device
 #                           holds now, for mgmt-addr.sh; exit 1 when it has none
-#     network.sh configured live check: exit 0 only if the address rcS's
-#                           confirm_watchdog needs is BOTH a configured one
-#                           (not the DEF_IP guess) AND actually applied right
+#     network.sh configured live check: exit 0 only if the address that
+#                           confirm_watchdog (rcs-lib.sh, run by rcS.pon)
+#                           needs is BOTH a configured one (not the DEF_IP
+#                           guess) AND actually applied right
 #                           now on br0 (or eth0, if the bridge path failed).
 #                           No flag file written at boot to trust later --
 #                           recomputes the same IP this boot would have
@@ -145,14 +146,15 @@ IP=""
 MASK=""
 # Set once we know the address came from the config partition or
 # /etc/config/lan-ip, never from DEF_IP. `network.sh configured` (below)
-# is what rcS's confirm_watchdog calls, live, as one of the gates before it
-# confirms the watchdog: a fallback address is not management, it is a
-# guess nobody configured.
+# is what confirm_watchdog (rcs-lib.sh, run by rcS.pon) calls, live, as
+# one of the gates before it confirms the watchdog: a fallback address is
+# not management, it is a guess nobody configured.
 NET_CONFIGURED=1
 
 if [ -s "$OVERRIDE" ]; then
 	IP=$(head -n 1 "$OVERRIDE" 2>/dev/null)
-	echo "network: address from $OVERRIDE"
+	# primary prints the address alone: mgmt-addr.sh reads its first line.
+	[ "$MODE" = primary ] || echo "network: address from $OVERRIDE"
 fi
 
 if [ -z "$IP" ]; then
@@ -876,6 +878,9 @@ mgmt_vlan_dev() {
 	[ -z "$_dv" ] || _ca=$(vlan_dev_addr)
 	_want="$VLAN_IP/$VLAN_LEN"
 	if [ "$_kv" = "$VLAN_VID" ] && [ "$_dv" = "$VLAN_VID" ] && [ "$_ca" = "$_want" ]; then
+		# Up again as well: a device can be down with its address on it.
+		[ "$DRY" = 1 ] || "$TIMEOUT" "$IP_S" "$IPROUTE" link set "$VLAN_DEV" up 2>/dev/null ||
+			echo "network: $VLAN_DEV would not come up" >&2
 		echo "network: $VLAN_DEV keeps VLAN $VLAN_VID $_want"
 		VLAN_UP=1
 		return 0
@@ -1074,10 +1079,10 @@ fi
 # device. The stock image sets its mode from a kernel module with no /proc
 # interface here, so host-serdes.sh applies it register for register: the
 # mode HOST_SERDES names, Fiber 1G (the stock "option 1", the mode every
-# DFP-34X-2C2 reports) by default, 2500BASE-X or HiSGMII when set, Fiber 1G
+# DFP-34X-2C2 reports) by default, 2500BASE-X, HiSGMII or SGMII when set, Fiber 1G
 # on a safe-mode boot. Every register is read first, and nothing is written
 # when they already hold the mode; otherwise the whole sequence is applied,
-# in order. It also starts the boot watch of 2500BASE-X. The same sequence
+# in order. It also starts the boot watch of every mode but Fiber 1G. The same sequence
 # is what a trial of another mode runs live (host-serdes.sh, docs/TOOLS.md).
 # /etc/config/sds.off skips all of it. No per-register override: a wrong
 # value here takes the host link away until the next boot.

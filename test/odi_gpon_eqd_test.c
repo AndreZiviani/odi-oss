@@ -160,6 +160,57 @@ static void test_burst_overhead_length(void)
 	CHECK(boh_length() == 25U, "ranged 18: 25 = 0x19, as captured");
 }
 
+/* The LENGTH bytes of the burst as the registers hold them: len - 3 pattern
+ * bytes (9 from 12 up), the last of them the repeated one, then the delimiter.
+ */
+static void expect_boh(uint32_t len, const char *what)
+{
+	static const uint8_t delim[3] = { 0xab, 0x59, 0x83 };
+	uint32_t cfg = odi_mock.regs[odi_mock_slot(ODI_GPON_USF_BURST_HDR_SETUP_OFF)];
+	uint32_t pre = len < 12U ? len - 3U : 9U;
+	char msg[160];
+	uint32_t i;
+
+	snprintf(msg, sizeof msg, "%s: LENGTH %u", what, (unsigned int)len);
+	CHECK(boh_length() == len, msg);
+	snprintf(msg, sizeof msg, "%s: REPEAT_BYTE %u", what, (unsigned int)(pre - 1U));
+	CHECK(ODI_GPON_USF_BURST_HDR_SETUP_REPEAT_BYTE_GET(cfg) == pre - 1U, msg);
+	for (i = 0; i < pre + 3U; i++) {
+		uint32_t want = i < pre ? 0xaaU : delim[i - pre];
+
+		snprintf(msg, sizeof msg, "%s: byte %u", what, (unsigned int)i);
+		CHECK(odi_mock.regs[odi_mock_slot(ODI_GPON_USF_BURST_HDR_BYTE(i))] == want, msg);
+	}
+}
+
+/* Burst headers under 12 bytes: the delimiter must end inside LENGTH. */
+static void test_short_burst_overhead(void)
+{
+	static const uint8_t delim[3] = { 0xab, 0x59, 0x83 };
+	char what[32];
+	uint8_t count;
+
+	setup();
+	odi_gpon_hw_ops()->set_upstream_overhead(NULL, 32U, 0U, 0U, 0xaaU, delim, 0U, 0U);
+	for (count = 0; count <= 5U; count++) {
+		snprintf(what, sizeof what, "count %u", (unsigned int)count);
+		odi_gpon_hw_ext_burst_length(count, 18U);
+		expect_boh(7U + count, what);
+	}
+	odi_gpon_hw_ext_burst_length(18U, 18U);
+	expect_boh(0x19U, "count 18, as on our lines");
+
+	/* No guard or type 1/2 preamble: the shortest there is. A count of 0
+	 * leaves the delimiter alone, which gets one pattern byte ahead of it.
+	 */
+	setup();
+	odi_gpon_hw_ops()->set_upstream_overhead(NULL, 0U, 0U, 0U, 0xaaU, delim, 0U, 0U);
+	odi_gpon_hw_ext_burst_length(1U, 18U);
+	expect_boh(4U, "no guard, count 1");
+	odi_gpon_hw_ext_burst_length(0U, 18U);
+	expect_boh(4U, "no guard, count 0");
+}
+
 /* A Ranging_Time reaches odi_gpon_isr_poll() through the PLOAM RX FIFO. */
 static void feed_ranging(struct odi_gpon_fsm *fsm, uint8_t onu_id, uint8_t protection, uint32_t eqd)
 {
@@ -348,6 +399,7 @@ int main(void)
 	test_preassigned_delay();
 	test_protection_path_ignored();
 	test_burst_overhead_length();
+	test_short_burst_overhead();
 	test_broadcast_popup_restores_preranged();
 	test_no_extended_burst_length();
 

@@ -11,13 +11,18 @@
 /* A secret attribute shows as ** per byte, the same width as its hex, so a
  * parser that splits the line sees the same fields; one that was never set
  * (all zero) has nothing to hide and shows its zeros. */
+static int row_any(const struct mib_row *r, int off, uint16_t w)
+{
+	int any = 0;
+
+	for (uint16_t b = 0; b < w; b++)
+		any |= row_get(r, (unsigned)off + b) != 0;
+	return any;
+}
+
 static void row_hex(const struct mib_row *r, int off, uint16_t w, int mask)
 {
-	if (mask) {
-		mask = 0;
-		for (uint16_t b = 0; b < w; b++)
-			mask |= row_get(r, (unsigned)off + b) != 0;
-	}
+	mask = mask && row_any(r, off, w);
 	for (uint16_t b = 0; b < w; b++) {
 		if (mask)
 			out("**");
@@ -89,7 +94,7 @@ void cli_row(const struct mib_row *r, int secrets)
 	if (c && c->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA && r->tbl_head != MIB_TBL_NONE) {
 		uint16_t in_tpid = (uint16_t)row_u32(r, c, 3);
 		uint16_t out_tpid = (uint16_t)row_u32(r, c, 4);
-		char line[160];
+		char line[EVTOCD_DESCRIBE_MAX];
 		int n = 0;
 
 		out("    tagging\n");
@@ -153,14 +158,19 @@ void v_banner(const struct omci_class *c)
  * wire size -- the model records the NUL -- so stop at the first NUL or at
  * size-1, whichever comes first. */
 static void v_str(const char *name, const struct mib_row *r,
-		  const struct omci_class *c, unsigned k)
+		  const struct omci_class *c, unsigned k, int mask)
 {
 	int off = attr_offset(c, k);
 	uint16_t w = attr_width(c, k);
 
 	out(name);
 	out(": ");
-	if (off >= 0 && w) {
+	if (mask && off >= 0 && off + w <= MIB_ROW_MAX && row_any(r, off, w)) {
+		/* ** for every byte, as row_hex() does: the length of a
+		 * secret is not told either. */
+		for (uint16_t i = 0; i < w; i++)
+			out("**");
+	} else if (off >= 0 && w) {
 		/* w is already the width on the wire, without the vendor's
 		 * NUL (attr_width), so every byte of it is printable: a
 		 * four-character vendor id printed as three before. */
@@ -189,16 +199,17 @@ static void v_dec(const char *name, uint32_t v)
 }
 
 /* Class 256, ONU-G. Fifteen attributes, printed in model order, which is the
- * order the vendor prints them in. */
-static void v_ontg(const struct mib_row *r, const struct omci_class *c)
+ * order the vendor prints them in. The logical ONU id and password are the
+ * LOID and its password, masked unless --secrets as in our own dump. */
+static void v_ontg(const struct mib_row *r, const struct omci_class *c, int secrets)
 {
 	static const char *dec[] = { "TraffMgtOpt", "AtmCCOpt", "BatteryBack",
 				     "AdminState", "OpState", "OnuSurvivalTime",
 				     "CredentialsStatus", "OntState" };
 
 	v_hex("EntityID", r->inst, 2);
-	v_str("VID", r, c, 1);
-	v_str("Version", r, c, 2);
+	v_str("VID", r, c, 1, 0);
+	v_str("Version", r, c, 2, 0);
 	/* SerialNum is four ASCII characters of vendor id followed by four
 	 * binary bytes, and the vendor prints the second half as hex without a
 	 * separator: ABCD01234567 (example value). */
@@ -224,7 +235,8 @@ static void v_ontg(const struct mib_row *r, const struct omci_class *c)
 		if (is_dec)
 			v_dec(n, row_u32(r, c, k));
 		else if (c->attrs[k].type == OMCI_STRING)
-			v_str(n, r, c, k);
+			v_str(n, r, c, k,
+			      !secrets && me_attr_secret(r->classId, k));
 		else
 			v_hex(n, row_u32(r, c, k), 1);
 	}
@@ -239,8 +251,8 @@ static void v_oltg(const struct mib_row *r, const struct omci_class *c)
 
 	v_hex("EntityId", r->inst, 2);
 	v_hex("OltVendorId", row_u32(r, c, 1), 8);
-	v_str("EquipId", r, c, 2);
-	v_str("Version", r, c, 3);
+	v_str("EquipId", r, c, 2, 0);
+	v_str("Version", r, c, 3, 0);
 	out("ToDInfo:\n");
 	off = attr_offset(c, 4);
 	if (off >= 0 && off + 14 <= MIB_ROW_MAX) {
@@ -369,13 +381,13 @@ int vendor_row_exists(const struct omci_class *c)
 		     c->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
 }
 
-int vendor_row(const struct mib_row *r, const struct omci_class *c)
+int vendor_row(const struct mib_row *r, const struct omci_class *c, int secrets)
 {
 	if (!c)
 		return 0;
 	switch (c->classId) {
 	case OMCI_ME_ONU_G:
-		v_rule(); v_ontg(r, c);       v_rule(); return 1;
+		v_rule(); v_ontg(r, c, secrets); v_rule(); return 1;
 	case OMCI_ME_OLT_G:
 		v_rule(); v_oltg(r, c);       v_rule(); return 1;
 	case OMCI_ME_VLAN_TAGGING_FILTER_DATA:
@@ -457,7 +469,7 @@ int mib_dump(uint16_t cls, int want_inst, uint16_t inst, int vendor,
 				banner = c->classId;
 				bannered = 1;
 			}
-			vendor_row(v, c);
+			vendor_row(v, c, secrets);
 		} else {
 			cli_row(v, secrets);
 		}
@@ -576,6 +588,32 @@ uint32_t cli_tcont(void)
 /* The rejected entries `state` lists before it points at the file. */
 #define STATE_REJECTED_MAX 16
 
+/* The LOID authentication status the OLT wrote, by its meaning: the ONU-G
+ * credentials status (G.988 9.1.1) and the AuthStatus of the CTC entity, which
+ * use the same values. From the MIB row, so a resumed omcid still has it, and a
+ * MIB reset takes it away. The status alone: the LOID and the password are the
+ * other attributes of the same entities. */
+static void state_loid_status(const char *key, uint16_t cls, unsigned k)
+{
+	static const char *const names[] = {
+		"undetermined", "success", "loid_error", "password_error",
+		"duplicate_loid",
+	};
+	const struct omci_class *c = find_class(cls);
+	const struct mib_row *r = mib_find(cls, 0);
+	uint8_t v = 0;
+
+	if (!c || !r || !(r->written & (1u << (16 - k))) || attr_width(c, k) != 1) {
+		out_fmt(" %s=none", key);
+		return;
+	}
+	attr_value(c, 0, k, &v);
+	if (v < sizeof names / sizeof names[0])
+		out_fmt(" %s=%s", key, names[v]);
+	else
+		out_fmt(" %s=reserved:%d", key, (long)v);
+}
+
 uint32_t cli_state(void)
 {
 	uint32_t st = 0;
@@ -612,6 +650,12 @@ uint32_t cli_state(void)
 			(long)MIBLOOP_WINDOW_S, (long)recent,
 			loop ? "yes" : "no", (long)loops);
 	}
+	ev_pre_reset_show();
+	ev_ident_show();
+	out("loid status:");
+	state_loid_status("onu_g", OMCI_ME_ONU_G, 12);
+	state_loid_status("ctc", OMCI_ME_CTC_LOID_AUTH, 4);
+	out_char('\n');
 	{
 		/* What /var/log/omcid-unknown.txt holds for this boot: the
 		 * number of each kind of unknown, then the answers that were
@@ -745,6 +789,135 @@ static int service_gem(const struct flow_slot *table, uint32_t flow)
 	return flow < FLOW_MAX && table[flow].used ? table[flow].port : -1;
 }
 
+/* What the installed rule compares on one leg besides the VID: which tags the
+ * frame has, the priority and the EtherType. It follows the driver, which is
+ * what programs the row (odi_switch_bdgconn.c: cf_match_filter(),
+ * bdgconn_derive(), bdgconn_derive_gen(), and the drop rows), so a field of
+ * the filter the driver leaves out is not shown as compared. A flag of -1 is
+ * not compared; so is a priority of -1. */
+struct service_cmp {
+	int stag, ctag, vid, pri;
+	int outer;       /* vid and pri are those of the S-tag */
+	uint32_t et;     /* OMCI_ETHTYPE_*, a rule_gen 7 value */
+};
+
+static int service_tag_flag(uint32_t mode)
+{
+	return mode & OMCI_TAGF_TAGGED ? 1 : mode & OMCI_TAGF_UNTAGGED ? 0 : -1;
+}
+
+static int service_cmp_vid(uint32_t mode, const struct omci_vlan *t, uint32_t bits)
+{
+	return (mode & bits) && t->vid < OMCI_VID_ANY ? (int)t->vid : -1;
+}
+
+static int service_cmp_pri(uint32_t mode, const struct omci_vlan *t, uint32_t bits)
+{
+	return (mode & bits) && t->pri < OMCI_PRI_ANY ? (int)t->pri : -1;
+}
+
+/* The compare of the leg `dir` of a rule. 0 when the rule has no such leg or
+ * is of a kind this does not know. */
+static int service_compare(const struct omci_bdgconn *r, uint32_t dir,
+			   struct service_cmp *c)
+{
+	const struct omci_vlan_oper *v = &r->vlan_op;
+	const struct omci_vlan_filter *f = &v->filter;
+
+	if (!(r->dir & dir) || v->rule_gen > OMCI_VLAN_OPER_EXTVLAN_DROP)
+		return 0;
+	c->stag = service_tag_flag(f->outer_mode);
+	c->ctag = service_tag_flag(f->inner_mode);
+	c->outer = 0;
+	c->et = OMCI_ETHTYPE_NO_CARE;
+	if (v->rule_gen >= OMCI_VLAN_OPER_EXTVLAN_GEN) {
+		c->vid = service_cmp_vid(f->inner_mode, &f->inner, OMCI_TAGF_VID);
+		c->pri = service_cmp_pri(f->inner_mode, &f->inner, OMCI_TAGF_PRI);
+		if (r->dir != dir)
+			return 0;
+		if (v->rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP) {
+			/* Upstream an ACL row: it compares the C-tag alone. */
+			c->stag = dir == OMCI_DIR_US ? -1 : 0;
+			c->ctag = 1;
+			return 1;
+		}
+		c->et = f->ethertype;
+		if (c->vid < 0 && c->pri < 0) {
+			c->vid = service_cmp_vid(f->outer_mode, &f->outer, OMCI_TAGF_VID);
+			c->pri = service_cmp_pri(f->outer_mode, &f->outer, OMCI_TAGF_PRI);
+			c->outer = c->vid >= 0 || c->pri >= 0;
+		}
+		return 1;
+	}
+	if (r->dir == OMCI_DIR_BI && dir == OMCI_DIR_DS) {
+		/* The way back of a rule for both ways matches the tag its
+		 * upstream half leaves on the frame. */
+		c->vid = v->out.out_tag.vid < OMCI_VID_ANY ? (int)v->out.out_tag.vid : -1;
+		c->pri = v->out.out_tag.pri < OMCI_PRI_ANY ? (int)v->out.out_tag.pri : -1;
+		c->stag = c->ctag = -1;
+		if (f->outer_mode & OMCI_TAGF_UNTAGGED) {
+			c->stag = 0;
+			c->ctag = v->out.tag_count >= 1;
+		}
+		return 1;
+	}
+	c->vid = service_cmp_vid(f->inner_mode, &f->inner, OMCI_TAGF_VID | OMCI_TAGF_TCI);
+	c->pri = service_cmp_pri(f->inner_mode, &f->inner, OMCI_TAGF_PRI | OMCI_TAGF_TCI);
+	if (c->ctag < 0 && c->stag == 0 && (c->vid >= 0 || c->pri >= 0))
+		c->ctag = 1;
+	return 1;
+}
+
+static const char *service_frame(const struct service_cmp *c)
+{
+	if (c->stag < 0 && c->ctag < 0)
+		return "any";
+	if (c->stag == 0 && c->ctag == 0)
+		return "untagged";
+	if (c->stag == 1 && c->ctag == 1)
+		return "double";
+	if (c->stag == 1 || c->ctag == 1) {
+		if (c->stag < 0 || c->ctag < 0)
+			return "tagged";
+		return c->vid == 0 ? "priority" : "single";
+	}
+	/* One tag is absent and the other is not compared. */
+	return c->stag == 0 ? "no_outer" : "no_inner";
+}
+
+static void service_print_compare(const struct omci_bdgconn *r, int known)
+{
+	static const struct { uint32_t dir; const char *frame, *pri; } leg[2] = {
+		{ OMCI_DIR_US, " us_frame=", " us_pri=" },
+		{ OMCI_DIR_DS, " ds_frame=", " ds_pri=" },
+	};
+	uint32_t et = OMCI_ETHTYPE_NO_CARE;
+	int any = 0;
+
+	for (int i = 0; i < 2; i++) {
+		struct service_cmp c;
+
+		if (!known || !service_compare(r, leg[i].dir, &c)) {
+			out_fmt("%s?%s?", leg[i].frame, leg[i].pri);
+			continue;
+		}
+		any = 1;
+		et |= c.et;
+		out_fmt("%s%s%s", leg[i].frame, service_frame(&c), leg[i].pri);
+		if (c.pri < 0)
+			out("any");
+		else
+			out_fmt("%s%d", c.outer ? "outer:" : "", (long)c.pri);
+	}
+	if (!any)
+		out(" ethertype=?");
+	else if (et & OMCI_ETHTYPE_LITERAL)
+		out_fmt(" ethertype=0x%04x", (unsigned long)(et & 0xffff));
+	else
+		out(et == OMCI_ETHTYPE_NO_CARE ? " ethertype=any" :
+		    et == OMCI_ETHTYPE_REST ? " ethertype=other" : " ethertype=?");
+}
+
 uint32_t cli_services(void)
 {
 	unsigned live = 0, pending = 0, dry = 0;
@@ -775,8 +948,12 @@ uint32_t cli_services(void)
 		known = r->in_use == 1;
 		if (v->rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP) {
 			kind = "drop";
-			if (known)
+			if (known && r->dir == OMCI_DIR_DS) {
+				pi = service_match_tag(v->filter.inner_mode, &v->filter.inner, 1);
+				dg = service_gem(flow_ds, r->ds_flow);
+			} else if (known) {
 				wi = service_match_tag(v->filter.inner_mode, &v->filter.inner, 1);
+			}
 		} else if (known) {
 			/* Legacy rules ignore S-tag VID comparisons. A BI rule has
 			 * an implicit inverse, so interpret only the known shapes.
@@ -838,11 +1015,15 @@ uint32_t cli_services(void)
 		service_print_value("pon_inner", pi);
 		/* servtab does not keep the ME(s) which generated a rule, and
 		 * several source rules can merge into one slot. */
-		out(" vlan_me=? gem_ctp_me=?\n");
+		out(" vlan_me=? gem_ctp_me=?");
+		service_print_compare(r, known);
+		out("\n");
 	}
-	out_fmt("summary live=%u pending=%u dry_run=%u rebuild_pending=%u\n",
+	out_fmt("summary live=%u pending=%u dry_run=%u rebuild_pending=%u",
 		(unsigned long)live, (unsigned long)pending, (unsigned long)dry,
 		(unsigned long)(conn_dirty != 0 || qos_dirty != 0));
+	service_print_value("refused", ev_refused);      /* -1 is TAG_UNKNOWN, "?" */
+	out("\n");
 	return OMCLI_OK;
 }
 
@@ -968,7 +1149,8 @@ uint32_t cli_vlan(void)
 		if (clash)
 			out_fmt("mgmt vlan   %d suspended: the OLT uses VLAN %d for a service (MGMT_VLAN is kept, and applies again when the OLT stops using it)\n",
 				(long)clash, (long)clash);
-		show_not_applied(&live, CFGD_VLAN | CFGD_FWDOP | CFGD_EAPOL | CFGD_MCAST_VID);
+		show_not_applied(&live, CFGD_VLAN | CFGD_FWDOP | CFGD_EAPOL | CFGD_MCAST_VID |
+				 CFGD_OUTER_VID);
 		vlanCfg = live.vlan;
 	}
 	return OMCLI_OK;
@@ -986,6 +1168,7 @@ uint32_t cli_ident(void)
 		cfg_load_report_from(cs, hs, CFG_REPORT_SWITCH,
 				     odi ? odi : CFG_ODI_PATH);
 		cfg_show_identity();
+		cfg_show_stock_hw(cs, hs);
 		return OMCLI_OK;
 	}
 	{
@@ -995,6 +1178,7 @@ uint32_t cli_ident(void)
 		cfg_load_identity();
 		cfg_load_report();
 		cfg_show_identity();
+		cfg_show_stock_hw(CFG_CS_PATH, CFG_HS_PATH);
 		show_not_applied(&live, CFGD_SN | CFGD_PLOAM | CFGD_LOID |
 				 CFGD_LOID_PWD | CFGD_SW_VER1 | CFGD_SW_VER2 |
 				 CFGD_MODEL | CFGD_OMCC_VER | CFGD_PRODUCT |
@@ -1192,7 +1376,8 @@ uint32_t cli_help(void)
 	    "  caps                           the device capability blob, decoded\n"
 	    "  tcont                          entity id to driver index\n"
 	    "  check                          the MIB against the chip: t-conts,\n"
-	    "                                 queues, rates, gem flows (read only)\n"
+	    "                                 queues, rates, gem flows, vlan rows\n"
+	    "                                 (read only)\n"
 	    "  conn                           the bridge connections we built\n"
 	    "  services                       installed VLAN rule status (read only)\n"
 	    "  bridge <ingress|any> <gem> <dir 1|2|3> [vid|transparent]\n"

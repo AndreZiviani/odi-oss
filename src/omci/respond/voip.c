@@ -171,25 +171,34 @@ static int scheme_known(const char *s, int n)
 }
 
 /* The URL without its user:password@ (nothing else is touched); the two
- * halves of what was cut go to the secret list. */
+ * halves of what was cut go to the secret list. The login ends at the last
+ * @: a URL as it should be has one, and in one with an unescaped @ in the
+ * password the rest of the password is before the last. A SIP user may hold
+ * / and ? as they are (RFC 3261). In a URL with :// they end the part where
+ * the login can be, but only when nothing before the last @ reads as a
+ * password: with a : there, a / or ? can be part of one. */
 static void strip_userinfo(const char *s, char *dst, unsigned max)
 {
-	int start = 0, at = -1, i = 0;
+	int start = 0, at = -1, i = 0, scheme = 0, path = 0, colon = 0;
 	unsigned n = 0;
 
 	while (s[i] && s[i] != ':' && s[i] != '@' && s[i] != '/')
 		i++;
 	if (s[i] == ':') {
-		if (s[i + 1] == '/' && s[i + 2] == '/')
+		if (s[i + 1] == '/' && s[i + 2] == '/') {
 			start = i + 3;
-		else if (scheme_known(s, i))
+			scheme = 1;
+		} else if (scheme_known(s, i))
 			start = i + 1;
 	}
-	for (i = start; s[i] && s[i] != '/' && s[i] != '?'; i++)
-		if (s[i] == '@') {
+	for (i = start; s[i]; i++) {
+		if (s[i] == ':')
+			colon = 1;
+		else if (scheme && (s[i] == '/' || s[i] == '?'))
+			path = 1;
+		else if (s[i] == '@' && (colon || !path))
 			at = i;
-			break;
-		}
+	}
 	if (at < 0) {
 		for (; s[n] && n + 1 < max; n++)
 			dst[n] = s[n];
@@ -269,28 +278,32 @@ static void server(const char *label, uint32_t ptr, int by_address)
 
 /* ------------------------------------------------------------- the VLAN */
 
-/* The tag the OLT puts on what the IP host sends: the first extended VLAN
- * rule that adds one, for the host or for the bridge port it hangs on; failing
- * that the first VLAN a filter of that bridge port lets through. */
-static int vlan_of(uint32_t host, unsigned *vid, unsigned *pri)
+/* The bridge port an IP host hangs on, or NIL. */
+static uint32_t host_port(uint32_t host)
 {
 	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
-	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
-	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
-	uint32_t bp = NIL;
 
-	if (!c47 || !c171 || !c84)
-		return 0;
-	for (int i = 0; i < MIB_ROWS; i++) {
+	for (int i = 0; c47 && i < MIB_ROWS; i++) {
 		const struct mib_row *r = &mib[i];
 
 		if (r->used && r->classId == OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA &&
 		    row_u32(r, c47, 3) == MBPCD_TP_IP_HOST &&
-		    row_u32(r, c47, 4) == host) {
-			bp = r->inst;
-			break;
-		}
+		    row_u32(r, c47, 4) == host)
+			return r->inst;
 	}
+	return NIL;
+}
+
+/* The tag the OLT puts on what the IP host sends: the first extended VLAN
+ * rule that adds one, for the host or for the bridge port it hangs on; failing
+ * that the first VLAN a filter of that bridge port lets through by VID. */
+static int vlan_of(uint32_t host, uint32_t bp, unsigned *vid, unsigned *pri)
+{
+	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+
+	if (!c171 || !c84)
+		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
 		const struct mib_row *r = &mib[i];
 		uint32_t type, ptr;
@@ -332,7 +345,8 @@ static int vlan_of(uint32_t host, unsigned *vid, unsigned *pri)
 		for (int i = 0; i + 1 < 24; i += 2) {
 			unsigned tci = (unsigned)(b[i] << 8 | b[i + 1]);
 
-			if (tci & 0xfff) {
+			/* by VID or TCI, else the entry names no VLAN */
+			if (tci & 0xfff && c84_vid_listed((uint16_t)bp, (int)(tci & 0xfff))) {
 				*vid = tci & 0xfff;
 				*pri = tci >> 13;
 				return 1;
@@ -340,6 +354,93 @@ static int vlan_of(uint32_t host, unsigned *vid, unsigned *pri)
 		}
 	}
 	return 0;
+}
+
+/* Whether a frame can go up through GEM interworking TP `iw`: not on the
+ * downstream broadcast GEM (interworking option 6), nor when its GEM port CTP
+ * is downstream only. One the OLT has not created yet counts. */
+static int gem_upstream(uint32_t iw)
+{
+	uint32_t ctp = num(OMCI_ME_GEM_IW_TP, iw, 1);
+
+	return !exists(OMCI_ME_GEM_IW_TP, iw) ||
+	       (num(OMCI_ME_GEM_IW_TP, iw, 2) != 6 &&
+		(!exists(OMCI_ME_GEM_PORT_CTP, ctp) ||
+		 num(OMCI_ME_GEM_PORT_CTP, ctp, 3) != 2));
+}
+
+/* The same for the TP of an 802.1p mapper port, which names a mapper or a GEM
+ * interworking TP: any of the TPs the mapper points to will do. A mapper that
+ * points nowhere leaves the interworking TP of its id, if there is one. */
+static int mapper_upstream(uint32_t tp)
+{
+	int used = 0;
+
+	if (!exists(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE, tp))
+		return gem_upstream(tp);
+	for (unsigned k = 2; k < 10; k++) {
+		uint32_t iw = num(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE, tp, k);
+
+		if (!iw || iw == NIL)
+			continue;
+		if (gem_upstream(iw))
+			return 1;
+		used = 1;
+	}
+	return !used && exists(OMCI_ME_GEM_IW_TP, tp) && gem_upstream(tp);
+}
+
+/* No tag on the IP host: the VLANs the filters on the GEM side of its bridge
+ * (a mapper or a GEM interworking TP) that can go up let through. Which one is
+ * the voice no filter says, so they are listed as what they are. The manual
+ * VID is left out: its rule takes the place of that entry. */
+static void untagged(uint32_t host, uint32_t bp)
+{
+	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	uint16_t seen[32];
+	unsigned n = 0;
+	/* Some filter lets no untagged frame by. */
+	int no_untagged = bp != NIL && !ev_admits((uint16_t)bp, 0, -1, -1);
+
+	for (int i = 0; bp != NIL && c47 && i < MIB_ROWS; i++) {
+		const struct mib_row *r = &mib[i];
+		uint8_t b[32];
+		uint32_t tp;
+
+		if (!r->used || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA ||
+		    row_u32(r, c47, 1) != num(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA, bp, 1))
+			continue;
+		tp = row_u32(r, c47, 3);
+		if ((tp != 3 && tp != MBPCD_TP_GEM_IWTP) ||
+		    !(tp == 3 ? mapper_upstream(row_u32(r, c47, 4)) :
+				gem_upstream(row_u32(r, c47, 4))))
+			continue;
+		no_untagged |= !ev_admits(r->inst, 0, -1, -1);
+		if (!mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, r->inst))
+			continue;
+		attr_value(find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA), r->inst, 1, b);
+		for (int k = 0; k < 24; k += 2) {
+			uint16_t vid = (uint16_t)((b[k] << 8 | b[k + 1]) & 0xfff);
+			unsigned j = 0;
+
+			if (!vid || vid == cfg_manual_vid() ||
+			    !c84_vid_listed(r->inst, vid))
+				continue;
+			while (j < n && seen[j] != vid)
+				j++;
+			if (j == n && n < sizeof seen / sizeof seen[0])
+				seen[n++] = vid;
+		}
+	}
+	if (n)
+		SAY("  voice vlan: not set on the IP host, its bridge passes");
+	else if (no_untagged)
+		SAY("  voice vlan: not set on the IP host, its bridge names none");
+	else
+		SAY("  voice vlan: untagged");
+	for (unsigned j = 0; j < n; j++)
+		SAY(" %d", (long)seen[j]);
+	SAY(" (IP host 0x%x)\n", (unsigned long)host);
 }
 
 /* ------------------------------------------------------------ one line */
@@ -453,6 +554,7 @@ static void user(uint32_t u, uint32_t media_ptr)
 	static char aor[STR_MAX], name[32];
 	uint32_t a = num(OMCI_ME_SIP_USER_DATA, u, 1), ip_host;
 	uint32_t app = num(OMCI_ME_SIP_USER_DATA, u, 8);
+	uint32_t bp;
 	unsigned vid, pri;
 
 	large(num(OMCI_ME_SIP_USER_DATA, u, 2), aor, sizeof aor);
@@ -477,16 +579,17 @@ static void user(uint32_t u, uint32_t media_ptr)
 	}
 	if (ip_host == NIL && exists(OMCI_ME_VOIP_APP_SERVICE_PROFILE, app))
 		ip_host = num(OMCI_ME_VOIP_APP_SERVICE_PROFILE, app, 10);
+	bp = host_port(ip_host);
 	if (!exists(OMCI_ME_IP_HOST_CONFIG_DATA, ip_host))
 		SAY("  voice vlan: no IP host named\n");
-	else if (vlan_of(ip_host, &vid, &pri) && pri <= EVTOCD_PRI_MAX)
+	else if (vlan_of(ip_host, bp, &vid, &pri) && pri <= EVTOCD_PRI_MAX)
 		SAY("  voice vlan %u priority %u (IP host 0x%x)\n",
 		    (unsigned long)vid, (unsigned long)pri, (unsigned long)ip_host);
-	else if (vlan_of(ip_host, &vid, &pri))
+	else if (vlan_of(ip_host, bp, &vid, &pri))
 		SAY("  voice vlan %u, priority taken from the frame (IP host 0x%x)\n",
 		    (unsigned long)vid, (unsigned long)ip_host);
 	else
-		SAY("  voice vlan: untagged (IP host 0x%x)\n", (unsigned long)ip_host);
+		untagged(ip_host, bp);
 }
 
 static void status(uint32_t port)

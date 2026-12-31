@@ -7,8 +7,8 @@
 # tools/bundle-sources.sh puts in the release source bundle and checks here;
 # odi-toolchain has one line, for the uclibc tag toolchain/images.env pins.
 AndreZiviani/odi-toolchain uclibc-v4 source.tar.gz bb2ac2db84266e30f52df8c1df5622853807338df1c938376166752719f0b275
-AndreZiviani/odi-sfp-exporter v1.13.0 metricsd c70df97816525c8fc79f12ef9e0d0409c91fddafdd5c4c7e4729332684c1eab0
-AndreZiviani/odi-sfp-exporter v1.13.0 source.tar.gz e31e5d86019e2498d941ddf73d933c84a9f4874f7e13bc2edb1143243a234fb7
-AndreZiviani/odi-ui v1.25.0 confd f57e4326292c6bfdc26a1ba3863734a6986f9783fe79249c7b769f6ae39eea26
-AndreZiviani/odi-ui v1.25.0 confd-assets.tar.gz cdcabf772f9edc7c81193f17dbeda2af279eea2f20290f2ec73c57a4254cb481
-AndreZiviani/odi-ui v1.25.0 source.tar.gz ba31fab7a1a3bce8d42489f82b35086adef0aef04b928b471b7653c247d5099b
+AndreZiviani/odi-sfp-exporter v1.14.0 metricsd 82e59f132c314acb869469a2524939268f5254f3d7a563b7af6e81a25ad9d4a3
+AndreZiviani/odi-sfp-exporter v1.14.0 source.tar.gz b81992448a3645ed398fcc76a7ee08aeb9c64d0579f4400eaab90b164c82ac5c
+AndreZiviani/odi-ui v1.29.0 confd e88dca3b0fc4e4016562aa24582afb79a06ea86b426a775f593c0bb9609d3c52
+AndreZiviani/odi-ui v1.29.0 confd-assets.tar.gz 65fb6cc4104132c1e82a4e25718712c4de72df4e0f5dc1553352953eeea14382
+AndreZiviani/odi-ui v1.29.0 source.tar.gz 33db459058d1794405c6659ecb27b99bb060eadd70f8be30cd93caf2d17d23a9
