@@ -796,8 +796,7 @@ static int handle_reboot(int fd, uint32_t tid, const uint8_t *f, uint16_t cls,
 /* Set table (G.988, message type 29): the rows of one table attribute, as many
  * as the message holds, where a Set carries one. It exists in the extended set
  * only: a two-byte mask with one bit, then the rows, and an answer of the result
- * alone (omci-lib-go settable.go, and a frame of a real OLT in vlan-test.sh).
- * A row does what it does in a Set, and the message is one change of the MIB.
+ * alone. A row does what it does in a Set, and the message is one change of the MIB.
  *
  * Result 3, parameter error, and nothing stored, for a mask that does not name
  * exactly one attribute, one that is not a table the OLT may write, or contents
