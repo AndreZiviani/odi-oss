@@ -13,7 +13,9 @@ listed here.
   tag only at the priority the table gives untagged frames, and keeps it at any
   other: a router that sends untagged gets no reply at another priority, and one
   that tags the VLAN itself gets untagged replies at that one. The manual tag and
-  *Tagged with the VLAN, the stick passes it on* are unaffected. The log names the
+  *Tagged with the VLAN, the stick passes it on* are unaffected. Frames the router
+  tags with another VLAN now follow the default rule of the table, which in the
+  reported table discards them; while the table was ignored they passed. The log names the
   row left out. Refs
   [#738](https://github.com/AndreZiviani/odi-oss/issues/738).
 
