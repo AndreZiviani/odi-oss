@@ -442,7 +442,7 @@ stop
 # ------------------------------------------------------ alarms, two in one
 # The host link down and the received power low (omcid-drvtrace, as in
 # alarms-test.sh): two entities with an alarm, one packed answer. The count
-# announced is 1, the Next commands to come, not 2.
+# announced is of the entities, so 2 (G.988 A.2.10), unlike a MIB upload.
 CAPS=020000ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00000000000000010000000300000002ffffffff000000000000001000000040000000800000000800000000000000100000000f00000440
 printf 'state 5 (O5)\nonu_id 1\nsn 4f44495400000001\nalloc_ids 0\n' > /tmp/ext-gpon
 printf '0\n' > /tmp/ext-link
@@ -456,8 +456,8 @@ omcid_up "$log"
 need "$log" '^=> 0000100a000b010180' 10
 need "$log" '^=> 0000100a0107800180' 10
 inj 03014b0b00020000000100
-check "ext Get all alarms: two entities, one answer to ask for" \
-      "$(answer 0301 | cut -c17-24)/$(grep -c '^-> 2 entities with alarms' "$log")" "00020001/1"
+check "ext Get all alarms: the count is of the two entities" \
+      "$(answer 0301 | cut -c17-24)/$(grep -c '^-> 2 entities with alarms' "$log")" "00020002/1"
 inj 03024c0b0002000000020000
 check "ext Get all alarms next 0: both records, 32 bytes each" \
       "$(answer 0302 | cut -c17-20)/$(answer 0302 | cut -c21-148 | fold -w 64 | cut -c1-10 | sort | tr '\n' ' ')" \

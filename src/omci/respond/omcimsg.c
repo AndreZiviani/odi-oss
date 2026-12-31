@@ -869,15 +869,17 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		return;
 	}
 	if (mt == OMCI_MT_GET_ALL_ALARMS) {
-		/* Same shape as MIB upload: a count of the Next commands to
-		 * follow, no result byte. The snapshot and the sequence number
+		/* Same shape as MIB upload: a count and no result byte. It is
+		 * the number of entities with an alarm: for a baseline OLT that
+		 * is one Next command each, and an extended answer still counts
+		 * entities (G.988 A.2.10), however many fit in one Next. The snapshot and the sequence number
 		 * reset are alarm.c's (OMCI_OnGetAllAlarms, 0x412eac). */
 		uint16_t n = alarm_get_all();
 
 		/* The table the Next commands read, and the sequence number
 		 * it reset, are kept for a respawn in the middle of them. */
 		snapshot_save();
-		nl_put16(body, req_is_ext() ? ext_alarms_count(n) : n);
+		nl_put16(body, n);
 		send_resp(fd, tid, f, body, 2);
 		out_fmt("-> %d entities with alarms\n", (long)n);
 		return;

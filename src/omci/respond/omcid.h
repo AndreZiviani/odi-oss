@@ -636,7 +636,6 @@ void send_get_resp(int fd, uint32_t tid, const uint8_t *req, uint8_t result,
 		   uint16_t unsup, uint16_t failed);
 uint16_t ext_upload_count(void);
 int ext_upload_next(int fd, uint32_t tid, const uint8_t *f, uint16_t seq);
-uint16_t ext_alarms_count(uint16_t records);
 int ext_alarms_next(int fd, uint32_t tid, const uint8_t *f, uint16_t seq);
 /* OMCI frames handle() has taken, from the line or injected: the main loop
  * times the quiet second before its rebuilds on this, not on CLI traffic. */
