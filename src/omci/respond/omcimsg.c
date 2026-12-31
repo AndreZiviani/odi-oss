@@ -52,6 +52,7 @@ static struct {
 	uint8_t used;
 	long at;                       /* CLOCK_MONOTONIC seconds when answered */
 	uint16_t req_len;              /* bytes of req a repeat must match */
+	uint16_t contents;             /* and the contents it must hold */
 	uint16_t rsp_len;              /* bytes of rsp to replay */
 	uint8_t req[OMCI_EXT_FRAME_MAX]; /* the request, normalized */
 	uint8_t rsp[OMCI_EXT_FRAME_MAX];
@@ -109,7 +110,8 @@ static int retx_replay(int fd, uint32_t tid, const uint8_t *f)
 	for (unsigned i = 0; i < RETX_SLOTS; i++) {
 		unsigned j;
 
-		if (!retx[i].used || t - retx[i].at > RETX_AGE_S)
+		if (!retx[i].used || t - retx[i].at > RETX_AGE_S ||
+		    retx[i].contents != req_contents())
 			continue;
 		for (j = 0; j < retx[i].req_len; j++)
 			if (retx[i].req[j] != f[j])
@@ -304,6 +306,7 @@ void send_resp(int fd, uint32_t tid, const uint8_t *req,
 		retx[s].used = 1;
 		retx[s].at = now_s();
 		retx[s].req_len = req_len;
+		retx[s].contents = req_contents();
 		retx[s].rsp_len = frame_len;
 		for (i = 0; i < req_len; i++)
 			retx[s].req[i] = req[i];

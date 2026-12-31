@@ -444,6 +444,13 @@ check "a repeated extended Set: answered twice, with the same frame" \
 check "the repeat is logged as one" \
       "$(grep -c 'retransmission, answer repeated' "$log")" "1"
 
+# The same id and first bytes with more behind them is another request: the
+# instance is there by then.
+inj 0150440b01aa000300080000000000000005
+inj 0150440b01aa0003001000000000000000050000000000000006
+check "a longer Create with the same id is no repeat: instance exists" \
+      "$(answer 0150 | cut -c17-22)" "000107"
+
 # ------------------------------------------------------------- malformed
 # A good frame with its CRC broken: dropped, counted as crc.
 inj_drop_raw() {
