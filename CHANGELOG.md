@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: the serial number, board serial, MACs, LOID and module
+  serial now read `MASKED`, without their last four characters, which gave away
+  half of the part of a serial that tells one unit from another. `omcli voip`
+  masks phone numbers, user names and display names the same way. The `OUI`
+  settings, a MAC vendor prefix, now read `MASKED` in the config copies too.
+  `--full` keeps everything, as before. Refs #552
+
 - VLAN: an OLT table (class 171) with a row that adds a second tag to frames
   that already have one is no longer ignored as a whole. The switch cannot do
   that row, so it is left out and the others apply: untagged traffic now gets its

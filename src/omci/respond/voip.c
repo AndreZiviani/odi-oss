@@ -131,22 +131,17 @@ static void secret(const char *s)
 	}
 }
 
-/* The same masking the diag bundle gives the serial: MASKED and the last
- * four characters, which still tell two lines apart, or MASKED alone for a
- * value too short to give four away. */
+/* The same masking the diag bundle gives the serial: MASKED, with no part of
+ * the value. */
 static void shown(const char *s)
 {
-	int n = str_len(s);
-
 	secret(s);
 	if (vmode == V_LIST)
 		return;
-	if (!n)
+	if (!*s)
 		out("-");
 	else if (vmode == V_SECRETS)
 		out(s);
-	else if (n >= 10)
-		out_fmt("MASKED-%s", s + n - 4);
 	else
 		out("MASKED");
 }

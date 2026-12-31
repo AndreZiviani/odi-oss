@@ -167,6 +167,9 @@ extract() {
 	# meminfo.txt and the uptime in SUMMARY.txt are read from the machine the
 	# test runs on (a Linux runner has them, macOS does not), and change
 	# between two runs: the numbers are set to a fixed text, the lines stay.
+	# So is mounts.txt: a container that starts or stops there meanwhile
+	# changes it. It holds no value to scrub; that it was made is kept.
+	[ ! -s "$2/odi-diag/mounts.txt" ] || echo mounts > "$2/odi-diag/mounts.txt"
 	if [ -f "$2/odi-diag/meminfo.txt" ]; then
 		sed -e 's/:  *[0-9][0-9]*/: N/' "$2/odi-diag/meminfo.txt" > "$2/odi-diag/meminfo.n" && mv "$2/odi-diag/meminfo.n" "$2/odi-diag/meminfo.txt"
 	fi
@@ -219,8 +222,8 @@ fi
 "$real_grep" -q 'REDACTED=REDACTED, userland_ok, a REDACTED. (REDACTED)' "$T/new/odi-diag/log/messages" &&
 	ok "a short value as a whole token is redacted" ||
 	no "a short value as a whole token is redacted" "$(tail -n 2 "$T/new/odi-diag/log/messages")"
-printf 'tail without newline MASKED-5678' | cmp -s - <(tail -n 1 "$T/new/odi-diag/log/hex.log" | tr -d '\n') &&
-	[ "$(tail -c 1 "$T/new/odi-diag/log/hex.log" | od -An -c | tr -d ' ')" = 8 ] &&
+printf 'tail without newline MASKED' | cmp -s - <(tail -n 1 "$T/new/odi-diag/log/hex.log" | tr -d '\n') &&
+	[ "$(tail -c 1 "$T/new/odi-diag/log/hex.log" | od -An -c | tr -d ' ')" = D ] &&
 	ok "a last line without a newline is scrubbed and stays without one" ||
 	no "a last line without a newline is scrubbed and stays without one" "$(tail -n 1 "$T/new/odi-diag/log/hex.log")"
 
@@ -324,7 +327,7 @@ run_bundle "$T/allref.tar.gz" GREP_MODE=fail
 extract "$T/allref.tar.gz" "$T/allref"
 diff -r "$T/allref" "$T/all" > /dev/null 2>&1 && ok "a file whose every line holds a value is as the whole-file scrub makes it" ||
 	no "a file whose every line holds a value is as the whole-file scrub makes it" "$(diff -r "$T/allref" "$T/all" | head)"
-[ "$("$real_grep" -c 'MASKED-5678' "$T/all/odi-diag/log/all.log")" = 2 ] && ok "and it is scrubbed" || no "and it is scrubbed"
+[ "$("$real_grep" -c 'MASKED' "$T/all/odi-diag/log/all.log")" = 2 ] && ok "and it is scrubbed" || no "and it is scrubbed"
 # A file whose last line has no newline goes through sed whole (hex.log, in
 # the first comparison, ends so, and is the same as the reference).
 "$real_grep" -q '/log/hex.log ' "$T/sed.new" && ok "a file with no newline at the end is given to sed whole" ||
@@ -394,9 +397,9 @@ run_bundle "$T/hw.tar.gz"
 	no "HW_SERIAL_NO run: the bundle is written" "$(cat "$T/run.out")"
 extract "$T/hw.tar.gz" "$T/hw"
 H=$T/hw/odi-diag
-"$real_grep" -q 'Name="HW_SERIAL_NO" Value="MASKED-0025"' "$H/config/lastgood_hs.xml" &&
-	ok "HW_SERIAL_NO is masked to its last four in lastgood_hs.xml" ||
-	no "HW_SERIAL_NO is masked to its last four in lastgood_hs.xml" "$("$real_grep" HW_SERIAL "$H/config/lastgood_hs.xml")"
+"$real_grep" -q 'Name="HW_SERIAL_NO" Value="MASKED"' "$H/config/lastgood_hs.xml" &&
+	ok "HW_SERIAL_NO is masked in lastgood_hs.xml" ||
+	no "HW_SERIAL_NO is masked in lastgood_hs.xml" "$("$real_grep" HW_SERIAL "$H/config/lastgood_hs.xml")"
 "$real_grep" -q 'Name="HW_HWVER" Value="3FE56389ACBA01"' "$H/config/lastgood_hs.xml" &&
 	ok "the other hardware keys are left alone" || no "the other hardware keys are left alone"
 if "$real_grep" -r -l -i -F -e "$HWSN" -e "$(hex "$HWSN")" "$H" > "$T/leak.out" 2>&1; then
@@ -404,7 +407,7 @@ if "$real_grep" -r -l -i -F -e "$HWSN" -e "$(hex "$HWSN")" "$H" > "$T/leak.out" 
 else
 	ok "the board serial is nowhere in the bundle, as text or hex"
 fi
-"$real_grep" -q 'board MASKED-0025 at boot, hex MASKED-0025' "$H/log/board.log" &&
+"$real_grep" -q 'board MASKED at boot, hex MASKED' "$H/log/board.log" &&
 	ok "and it is masked by value in a log, text and hex" || no "and it is masked by value in a log" "$(cat "$H/log/board.log")"
 a0row() { "$real_grep" "^$1: " "$H/module/a0.txt"; }
 a2row() { "$real_grep" "^$1: " "$H/module/a2.txt"; }
@@ -544,7 +547,7 @@ cutrun 43
 ramlog "br0: 0a:1b:2c:3d:4" "300 of 300" "first of page B"
 cutrun 262144
 "$real_grep" -q '^first of page B$' "$C/ramlog_prev.txt" && [ "$(wc -l < "$C/log/a.log" | tr -d ' ')" = 4 ] &&
-	"$real_grep" -qx 'whole hw ether MASKED-4eff' "$C/log/b.log" &&
+	"$real_grep" -qx 'whole hw ether MASKED' "$C/log/b.log" &&
 	ok "a page B that did not wrap and logs under the limit are whole" ||
 	no "a page B that did not wrap and logs under the limit are whole" "$(cat "$C/ramlog_prev.txt" "$C/log/a.log" "$C/log/b.log")"
 # An early crash with page B unreadable: page A is not full, and its last line
@@ -580,7 +583,7 @@ D=$T/board/odi-diag
 	no "board-files.txt says which calibration files are there" "$(cat "$D/board-files.txt" 2>&1)"
 "$real_grep" -r -q 'CALIB-CONTENT' "$D" && no "no calibration file content is in the bundle" ||
 	ok "no calibration file content is in the bundle"
-"$real_grep" -q 'board MASKED-5678' "$D/mtd.txt" 2>/dev/null && "$real_grep" -q 'MASKED-5678' "$D/cpuinfo.txt" 2>/dev/null &&
+"$real_grep" -q 'board MASKED' "$D/mtd.txt" 2>/dev/null && "$real_grep" -q 'MASKED' "$D/cpuinfo.txt" 2>/dev/null &&
 	ok "the board facts go through the scrub" || no "the board facts go through the scrub"
 listed=0
 for f in mtd cpuinfo board-regs board-files; do
@@ -588,6 +591,70 @@ for f in mtd cpuinfo board-regs board-files; do
 done
 [ "$listed" = 4 ] && ok "MANIFEST.txt lists the four board files with status 0" ||
 	no "MANIFEST.txt lists the four board files with status 0" "$(cat "$D/MANIFEST.txt" 2>&1)"
+
+# ------------------------------------------- nothing of a value is left
+# The mask is the word MASKED alone: the last four characters of a serial, a
+# MAC, a LOID, the board serial or the module serial are nowhere in the
+# bundle. The OUI keys read MASKED in the config copies, and their value is
+# not on the scrub list: a counter equal to a byte of it stays.
+I=$T/id
+mkdir -p "$I/cfg" "$I/log"
+ISN=ZZQQ7a9bc3d1
+IMAC=02c0ffee7b9d
+ILOID=loid-Wq7Zk9
+IHWSN=brd-Jj8Vv3Xx
+IMODSN='MOD-Pq5Rs7Tu    '
+printf 'GPON_SN=%s\nELAN_MAC_ADDR=%s\nLOID=%s\nOUI=a1,b2,c3\n' "$ISN" "$IMAC" "$ILOID" > "$I/cfg/odi.conf"
+printf '<Value Name="HW_SERIAL_NO" Value="%s"/>\n<Value Name="OUI" Value="a1,b2,c3"/>\n<Value Name="PORT_REMAPPING" Value="00,01,00,00"/>\n' \
+	"$IHWSN" > "$I/cfg/lastgood_hs.xml"
+printf '<Value Name="RTK_DEVID_OUI" Value="A1B2C3"/>\n<Value Name="EMPTY" Value=""/>\n' > "$I/cfg/lastgood.xml"
+printf 'sn %s mac %s 02:C0:FF:EE:7B:9D loid %s board %s module %s\ncounter a1=161 b2 c3 178\n' \
+	"$ISN" "$IMAC" "$ILOID" "$IHWSN" "${IMODSN%    }" > "$I/log/id.log"
+dumpof "$(fillhex 68 00)$(hex "$IMODSN")$(fillhex 172 00)" > "$I/a0.dump"
+cat > "$T/bin/i2cdump" <<STUB
+#!/bin/sh
+for a; do last=\$a; done
+[ "\$last" = 0x50 ] && exec cat "$I/a0.dump"
+exit 1
+STUB
+chmod +x "$T/bin/i2cdump"
+idrun() { # NAME [--full]
+	name=$1
+	shift
+	env CONFIG_DIR="$I/cfg" LOG_DIR="$I/log" GPON_PROC_DIR="$T/nogpon" PROC_DIR="$T/proc" RAMLOG_PREV="$I/noramlog" \
+		PATH="$T/bin:$PATH" METRICS_TIMEOUT_S=1 STEP_TIMEOUT_S=2 timeout 120 sh "$B" "$@" "$I/$name.tar.gz" > "$T/run.out" 2>&1
+	rm -rf "${I:?}/$name"
+	mkdir "$I/$name"
+	tar -xzf "$I/$name.tar.gz" -C "$I/$name" 2>/dev/null
+}
+idrun m
+M=$I/m/odi-diag
+"$real_grep" -q '^sn MASKED mac MASKED MASKED loid MASKED board MASKED module MASKED$' "$M/log/id.log" &&
+	ok "each identity value reads MASKED and nothing else" ||
+	no "each identity value reads MASKED and nothing else" "$(cat "$M/log/id.log" "$T/run.out")"
+left=
+for v in c3d1 7b9d 7b:9d 7Zk9 v3Xx s7Tu; do
+	"$real_grep" -r -q -i -F -e "$v" "$M" && left="$left $v"
+done
+[ -z "$left" ] && ok "no last four characters of any identity value are in the bundle" ||
+	no "no last four characters of any identity value are in the bundle" "left:$left"
+"$real_grep" -qx '<Value Name="OUI" Value="MASKED"/>' "$M/config/lastgood_hs.xml" &&
+	"$real_grep" -qx 'OUI=MASKED' "$M/config/odi.conf" &&
+	"$real_grep" -qx '<Value Name="RTK_DEVID_OUI" Value="MASKED"/>' "$M/config/lastgood.xml" &&
+	ok "the OUI keys read MASKED in the config copies" ||
+	no "the OUI keys read MASKED in the config copies" "$(cat "$M"/config/*)"
+"$real_grep" -qx 'counter a1=161 b2 c3 178' "$M/log/id.log" &&
+	"$real_grep" -qx '<Value Name="PORT_REMAPPING" Value="00,01,00,00"/>' "$M/config/lastgood_hs.xml" &&
+	"$real_grep" -qx '<Value Name="EMPTY" Value=""/>' "$M/config/lastgood.xml" &&
+	ok "a byte of the OUI elsewhere, and the other keys, are untouched" ||
+	no "a byte of the OUI elsewhere, and the other keys, are untouched" "$(cat "$M/log/id.log" "$M"/config/*)"
+idrun f --full
+F=$I/f/odi-diag
+"$real_grep" -qx '<Value Name="OUI" Value="a1,b2,c3"/>' "$F/config/lastgood_hs.xml" &&
+	"$real_grep" -qx 'OUI=a1,b2,c3' "$F/config/odi.conf" &&
+	"$real_grep" -qx '<Value Name="RTK_DEVID_OUI" Value="A1B2C3"/>' "$F/config/lastgood.xml" &&
+	"$real_grep" -q "board $IHWSN module" "$F/log/id.log" &&
+	ok "--full keeps the OUI keys and the identity" || no "--full keeps the OUI keys and the identity" "$(cat "$F"/config/* "$F/log/id.log")"
 
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"

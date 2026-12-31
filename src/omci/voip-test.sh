@@ -608,9 +608,9 @@ v=/tmp/voip-view
 $Q cli/build/omcli voip > "$v" 2>&1
 check "voip: the line is on the POTS UNI 0x201" "$(has "$v" 'port 0x201 (voice CTP 0x1)')" "1"
 check "voip: the number and the display name are masked like the serial" \
-      "$(has "$v" 'sip user 0x1: aor MASKED-5678, display name MASKED-mple')" "1"
+      "$(has "$v" 'sip user 0x1: aor MASKED, display name MASKED')" "1"
 check "voip: the login name is masked, the password only said to be set, the realm shown" \
-      "$(has "$v" 'sip user login 0x3: username MASKED-voip, password set (12 bytes), realm example.net')" "1"
+      "$(has "$v" 'sip user login 0x3: username MASKED, password set (12 bytes), realm example.net')" "1"
 check "voip: neither the number, the name, the login nor the password is printed" \
       "$(leaks "$v" "$AOR" "$AORX")$(leaks "$v" "$NAME" "$NAMEX")$(leaks "$v" "$USR" "$USRX")$(leaks "$v" "$PW" "$PWX")" "0000"
 check "voip: the proxy, as it is" "$(has "$v" "    proxy $PROXY")" "1"

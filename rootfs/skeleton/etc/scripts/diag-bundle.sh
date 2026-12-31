@@ -70,7 +70,10 @@
 # serial number alone, so a bundle posted in a public issue would otherwise
 # hand out what it takes to clone the line. Each is replaced, in every file
 # and in every spelling (text, hex, MAC with and without separators), by
-# MASKED- and its last four characters, which still tells two sticks apart.
+# MASKED, with no part of the value kept: four characters of a serial are half
+# of what tells one unit from another. The OUI keys (OUI_KEYS), a MAC vendor
+# prefix, read MASKED in the config copies only: at three bytes the value is
+# too short to scrub from the other files without cutting into counters.
 # --full keeps them, for a bundle shared privately; the web UI never passes
 # it. The PLOAM ring in /proc/odi_gpon/ploam prints message bodies, so the bodies
 # that carry the password or a key fragment are always withheld, and those
@@ -164,11 +167,14 @@ IDENT_KEYS="GPON_SN ELAN_MAC_ADDR LOID LOID_OLD HW_SERIAL_NO"
 # A value in one of those keys, or in ELAN_MAC_ADDR, can also be longer than
 # one MAC (#530: the stock store writes 16 bytes for an LLID macAddr, two
 # MACs and the start of a third). Twelve hex digits followed by more, with
-# any separators, is masked whole, as MASKED- and the last four characters
-# of its first MAC (the tail of the value would be part of another MAC), and
-# every whole MAC inside it is masked wherever else it appears.
+# any separators, is masked whole, and every whole MAC inside it is masked
+# wherever else it appears.
 MAC_KEYS="WLAN_MAC_ADDR MacAddr macAddr"
 MAC_DERIVED=7
+# Keys that hold a MAC vendor prefix (the OUI, three comma separated bytes in
+# the stock store). Their value is masked in the config copies and is not on
+# the scrub list: it is short and is also just three small numbers.
+OUI_KEYS="OUI RTK_DEVID_OUI"
 # Below SHORT_LEN characters a value is scrubbed as a whole token only: as
 # text, where no letter or digit touches it on either side, and as hex,
 # where no hex digit does. A short value is often a word or a piece of one
@@ -316,7 +322,7 @@ grab() {
 	if [ "$full" = 1 ]; then
 		echo "identity: kept (--full): $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
 	else
-		echo "identity: masked: $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints"
+		echo "identity: masked: $IDENT_KEYS, the serial, the MACs, the module serial and date code, the SSH key fingerprints; in the config copies, $OUI_KEYS"
 	fi
 	echo
 	echo "rc      bytes  file"
@@ -813,7 +819,8 @@ secrets=$work/secrets
 redact() {  # redact SRC DST
 	# The key list on one line: a BSD awk refuses a -v value with a
 	# newline in it, and the copy would then not be written at all.
-	awk -v keys="$(printf '%s' "$SECRET_KEYS" | tr '\n' ' ')" -v words="$SECRET_WORDS" -v secrets="$secrets" '
+	awk -v keys="$(printf '%s' "$SECRET_KEYS" | tr '\n' ' ')" -v words="$SECRET_WORDS" -v secrets="$secrets" \
+		-v ouikeys="$([ "$full" = 1 ] || echo "$OUI_KEYS")" '
 	function secret(name,   i, n, w) {
 		if (index(" " keys " ", " " name " "))
 			return 1
@@ -823,6 +830,7 @@ redact() {  # redact SRC DST
 				return 1
 		return 0
 	}
+	function oui(name) { return index(" " ouikeys " ", " " name " ") }
 	# The five entities xmlconfig writes, &amp; last (cs_value, rcs-lib.sh).
 	function dec(v) {
 		gsub(/&quot;/, "\"", v); gsub(/&apos;/, "\047", v)
@@ -842,6 +850,8 @@ redact() {  # redact SRC DST
 					print dec(val) >> secrets
 				$0 = substr($0, 1, RSTART - 1) "Value=\"REDACTED\"" substr($0, RSTART + RLENGTH)
 			}
+		} else if (oui(name) && match($0, /Value="[^"]+"/)) {
+			$0 = substr($0, 1, RSTART - 1) "Value=\"MASKED\"" substr($0, RSTART + RLENGTH)
 		}
 		print
 		next
@@ -854,6 +864,8 @@ redact() {  # redact SRC DST
 		if (secret(name) && val != "") {
 			print val >> secrets
 			$0 = name "=REDACTED"
+		} else if (oui(name) && val != "") {
+			$0 = name "=MASKED"
 		}
 	}
 	{ print }' "$1" > "$2"
@@ -911,8 +923,7 @@ fi
 # --full, which only skips the rules.
 idents=$work/idents
 : > "$idents"
-# The values longer than one MAC, one a line: the replacement, a blank, one
-# spelling of the value.
+# The values longer than one MAC, one spelling a line.
 longmacs=$work/longmacs
 : > "$longmacs"
 for f in lastgood.xml lastgood_hs.xml odi.conf; do
@@ -959,14 +970,13 @@ for f in lastgood.xml lastgood_hs.xml odi.conf; do
 	}
 	# The whole value goes to the long list in its spellings; each whole MAC
 	# in it goes to the identity list, which gives it all of its own.
-	function longmac(name, v, b,   m, i, s, sep, c, k) {
-		m = "MASKED-" substr(b, 9, 4)
-		print m " " v >> longf
-		print m " " b >> longf
+	function longmac(name, v, b,   i, s, sep, c, k) {
+		print v >> longf
+		print b >> longf
 		for (s = 1; s <= 4; s++) {
 			sep = substr(":-. ", s, 1)
-			print m " " groups(b, 2, sep) >> longf
-			print m " " groups(b, 4, sep) >> longf
+			print groups(b, 2, sep) >> longf
+			print groups(b, 4, sep) >> longf
 		}
 		for (i = 1; i + 11 <= length(b); i += 12) {
 			c = substr(b, i, 12)
@@ -1059,7 +1069,7 @@ if [ -f "$pcap" ]; then
 	why=$sip_why
 	if [ -n "$why" ]; then
 		:
-	elif ! { cat "$secrets" && { [ "$full" = 1 ] || { cat "$idents" && cut -d' ' -f2- "$longmacs"; }; }; } > "$work/pcap.list" ||
+	elif ! { cat "$secrets" && { [ "$full" = 1 ] || cat "$idents" "$longmacs"; }; } > "$work/pcap.list" ||
 	   ! sort -u "$work/pcap.list" > "$work/pcap.values" ||
 	   ! cat "$pcap" > /dev/null; then
 		why="the check could not run"
@@ -1158,9 +1168,8 @@ while IFS= read -r v; do
 done < "$work/secrets.sorted"
 read_all "$work/secrets.sorted" "$n"
 
-# Identity, unless --full: MASKED- and the last four letters or digits, or
-# MASKED alone for a value too short to give four away. The serial and the
-# MACs are never short, but the LOID is free text from the ISP and can be:
+# Identity, unless --full: MASKED. The serial and the MACs are never short,
+# but the LOID is free text from the ISP and can be:
 # a LOID of 1234 scrubbed as a substring would cut digits out of every
 # counter, so it gets the whole-token rule of a short secret.
 if [ "$full" = 0 ]; then
@@ -1186,31 +1195,29 @@ if [ "$full" = 0 ]; then
 		n=$((n + 1))
 		[ "${#v}" -ge 3 ] || continue
 		bare=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9')
-		m=MASKED
-		[ "${#bare}" -ge 10 ] && m=MASKED-${bare#"${bare%????}"}
 		kinds "$v"
 		for x in "$v" "$(upper "$v")" "$(lower "$v")"; do
-			rule "$x" "$m" "$tk"
+			rule "$x" MASKED "$tk"
 		done
 		hexof "$v"
-		hexforms "$hx" "$m" "$hk"
+		hexforms "$hx" MASKED "$hk"
 		# A MAC: every separator, both cases.
 		if printf '%s' "$bare" | grep -q -x '[0-9A-Fa-f]\{12\}'; then
 			lo=$(lower "$bare")
 			for sep in : -; do
 				x=$(printf '%s' "$lo" | sed "s/../&$sep/g; s/$sep\$//")
-				rule "$x" "$m"
-				rule "$(upper "$x")" "$m"
+				rule "$x" MASKED
+				rule "$(upper "$x")" MASKED
 			done
-			rule "$lo" "$m"
-			rule "$(upper "$lo")" "$m"
+			rule "$lo" MASKED
+			rule "$(upper "$lo")" MASKED
 			# Groups of four digits (the EPON LLID table), with the
 			# separators of the two-digit form and the dotted one.
 			for sep in : - .; do
 				x=$(printf '%s' "$lo" | sed "s/..../&$sep/g")
 				x=${x%"$sep"}
-				rule "$x" "$m"
-				rule "$(upper "$x")" "$m"
+				rule "$x" MASKED
+				rule "$(upper "$x")" MASKED
 			done
 		fi
 		# A serial in its text spelling, vendor id and eight hex digits,
@@ -1220,11 +1227,11 @@ if [ "$full" = 0 ]; then
 		if printf '%s' "$v" | grep -q -x '[A-Za-z0-9]\{4\}[0-9A-Fa-f]\{8\}'; then
 			vid=$(printf '%s' "$v" | cut -c1-4)
 			for x in "$vid" "$(upper "$vid")" "$(lower "$vid")"; do
-				rule "$x$(lower "${v#????}")" "$m"
-				rule "$x$(upper "${v#????}")" "$m"
+				rule "$x$(lower "${v#????}")" MASKED
+				rule "$x$(upper "${v#????}")" MASKED
 			done
 			hexof "$vid"
-			hexforms "$hx$(lower "${v#????}")" "$m"
+			hexforms "$hx$(lower "${v#????}")" MASKED
 		fi
 	done < "$work/idents.sorted"
 	read_all "$work/idents.sorted" "$n"
@@ -1238,7 +1245,7 @@ if [ "$full" = 0 ]; then
 	sort -u "$longmacs" > "$work/longmacs.sorted" || fail "scrub failed: cannot sort the long MAC values"
 	n=$(sort -u "$longmacs" | wc -l) || fail "scrub failed: cannot count the long MAC values"
 	awk '
-	function rule(p) { printf "%d\tany\t%s\t%s\n", length(p), p, m }
+	function rule(p) { printf "%d\tany\t%s\tMASKED\n", length(p), p }
 	function hexrules(x,   i, o) {
 		rule(x)
 		o = substr(x, 1, 2)
@@ -1250,9 +1257,7 @@ if [ "$full" = 0 ]; then
 	{
 		if (index($0, "\t"))
 			exit 1
-		i = index($0, " ")
-		m = substr($0, 1, i - 1)
-		v = substr($0, i + 1)
+		v = $0
 		rule(v)
 		rule(toupper(v))
 		rule(tolower(v))
@@ -1279,7 +1284,7 @@ readme() {
 	if [ "$full" = 1 ]; then
 		idline="NOT masked: this bundle was taken with --full and holds the serial number, the board serial, the MACs, the LOID, the module serial and date code and the SSH key fingerprints. Share it privately only."
 	else
-		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial show as MASKED- and their last four characters; in module/ the bytes of those values, and of the module date code and check byte, are XX; SSH key fingerprints read MASKED."
+		idline="masked: the serial number, the board serial, the MACs, the LOID and the module serial read MASKED, as does the OUI setting in the config copies; in module/ the bytes of those values, and of the module date code and check byte, are XX; SSH key fingerprints read MASKED."
 	fi
 	sipline=
 	[ -n "$sip_why" ] && sipline="- Left out: the logs and the pcap, because $sip_why. Fetch /var/log/omcid.log by hand if it is needed, and send it privately, never to a public issue."

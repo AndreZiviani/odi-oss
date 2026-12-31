@@ -752,9 +752,9 @@ for ident in "$DIAG_SN" "$DIAG_SN_MIXED" "$DIAG_SN_HEX" "$DIAG_SN_PH" "$DIAG_MAC
 		fail "an identifier ($ident) is unmasked in the bundle, in the files above"
 	fi
 done
-grep -q 'Name="GPON_SN" Value="MASKED-ABCD"' "$D/config/lastgood_hs.xml" || fail "GPON_SN is not masked to its last four in the config copy"
-grep -q 'mac=MASKED-D4E5 ' "$D/log/qemu-ident.log" || fail "the colon MAC is not masked in the log: $(cat "$D/log/qemu-ident.log")"
-grep -q 'harness: syslog: ploam=REDACTED .* mac=MASKED-D4E5 ' "$D/syslog.txt" || fail "the syslog copy is not scrubbed: $(grep 'harness: syslog' "$D/syslog.txt")"
+grep -q 'Name="GPON_SN" Value="MASKED"' "$D/config/lastgood_hs.xml" || fail "GPON_SN is not masked in the config copy"
+grep -q 'mac=MASKED ' "$D/log/qemu-ident.log" || fail "the colon MAC is not masked in the log: $(cat "$D/log/qemu-ident.log")"
+grep -q 'harness: syslog: ploam=REDACTED .* mac=MASKED ' "$D/syslog.txt" || fail "the syslog copy is not scrubbed: $(grep 'harness: syslog' "$D/syslog.txt")"
 grep -q '^identity: masked' "$D/MANIFEST.txt" || fail "MANIFEST does not say the identity is masked"
 if token_in "$DIAG_SHORT" A-Za-z0-9 "$D" || token_in "$DIAG_SHORT_HEX" 0-9A-Fa-f "$D" ||
 	token_in "$DIAG_SHORT_PH" 0-9A-Fa-f "$D"; then
