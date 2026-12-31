@@ -342,7 +342,7 @@ static inline int odi_nic_tx_progress(uint32_t *seen, uint32_t queued_now)
 #define ODI_TX_RING_DEPTH	32U
 /* The buffer must take the largest frame the switch can hand up. 1600 was
  * enough for every frame this line has ever carried, but not for an
- * extended OMCI frame: 1980 bytes (G.988 A.3) plus the 4-byte FCS the
+ * extended OMCI frame: 1980 bytes (G.988 A.2) plus the 4-byte FCS the
  * descriptor length includes and the 2-byte prefix the DMA starts a frame
  * after -- 1986, rounded to 1988. The cost is 388 bytes on each of the 64
  * RX buffers, about 25 KB of the 32 MB. odi_nic_tx_words() clamps to the

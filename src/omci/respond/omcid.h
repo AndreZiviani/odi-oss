@@ -313,7 +313,7 @@ unsigned tbl_rows(const struct mib_row *r, unsigned k);
 /* The attribute bytes an extended Get answer can carry: 1966 of contents,
  * less result, mask and the two attribute masks (extmsg.c). */
 #define EXT_GET_VALUES_MAX (OMCI_EXT_CLEN_MAX - 7u)
-/* Extended: 1980 - header 10 - result 1 - mask 2 - trailer 4 (G.988 A.3;
+/* Extended: 1980 - header 10 - result 1 - mask 2 - trailer 4 (G.988 A.2;
  * omci.go's MaxAttributeGetNextExtendedLength, 1980 - 13 - 4, rounds this
  * down by one). */
 #define GETNEXT_CHUNK_EXT 1963

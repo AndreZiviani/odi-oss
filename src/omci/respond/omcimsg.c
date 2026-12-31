@@ -229,7 +229,7 @@ static uint16_t ext_contents_max(uint8_t mt, const uint8_t *contents, uint16_t c
 }
 
 /* The same contents as an extended frame: the two-byte length at 8-9, the
- * contents at 10, the trailer where the length says (G.988 A.3; on G-PON
+ * contents at 10, the trailer where the length says (G.988 A.2; on G-PON
  * the CRC-32, the same polynomial as the baseline trailer -- XG-PON puts a
  * MIC there instead, which this line never sees). */
 static void build_ext_frame(const uint8_t *req, const uint8_t *contents,
@@ -632,7 +632,7 @@ int rx_accept(const uint8_t *f, uint32_t len)
 	frames_note(FRAME_RX, f, len);
 	ext_forget();
 	if (len > 3 && f[3] == OMCI_DEVICE_ID_EXT && omcc_ext_msg()) {
-		/* The extended message set (G.988 A.3), only under an OMCC
+		/* The extended message set (G.988 A.2), only under an OMCC
 		 * version that offers it; any other keeps the drop below. */
 		why = ext_accept(f, len);
 		if (why < 0)
@@ -1256,7 +1256,7 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		/* The same for a Set of a multicast profile: the attribute with
 		 * the undefined value is refused, the others go through. The
 		 * values start after the two-byte mask, and an extended Set may
-		 * carry more of them than a baseline one (G.988 A.3). */
+		 * carry more of them than a baseline one (G.988 A.2). */
 		{
 			uint16_t avail = req_contents();
 
