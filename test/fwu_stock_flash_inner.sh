@@ -191,5 +191,68 @@ else
 	fail=$((fail + 1))
 fi
 
+# 4. The upload page of the stock web UI: the stock fwu_starter.sh runs fwu.sh
+# on /tmp/img plus six characters. The exit status that reaches the stock
+# firmware must be 1, with one trial armed and sw_commit left, and each env
+# copy is read from its partition by the stock sed, NUL-terminated entries and
+# all.
+if [ -f "$R/etc/scripts/fwu_starter.sh" ]; then
+	cat > "$R/bin/nv" <<'STUB'
+#!/bin/sh
+case $1 in
+getenv) [ -f "/t/env.$2" ] && echo "$2=$(cat "/t/env.$2")"; exit 0 ;;
+setenv) echo "$2 $3" >> /t/setenv.log; echo "$3" > "/t/env.$2" ;;
+*) echo "Usage: nv getenv [parameter_name]"; exit 1 ;;
+esac
+STUB
+	chmod +x "$R/bin/nv"
+	# Inside the chroot: /tmp is a link there, which the host would follow.
+	chroot "$R" /bin/ash -c "mkdir -p /var/tmp && cp /t/$TARNAME /tmp/imgAbC123" ||
+		bad "could not put the upload at /tmp/imgAbC123"
+	envs() {   # envs <sw_commit of env> <sw_commit of env2>
+		python3 -I - "$R/dev" "$1" "$2" <<'PY'
+import struct, sys, zlib
+dev = sys.argv[1]
+for name, flags, commit in (("mtd1", 0, sys.argv[2]), ("mtd2", 1, sys.argv[3])):
+    body = b"".join(p + b"\0" for p in (
+        b"addmisc=x", b"bootcmd=if itest.s ${sw_tryactive} == 2;then run a;fi",
+        b"sw_active=0", b"sw_commit=" + commit.encode(), b"sw_tryactive=2")) + b"\0"
+    body = body.ljust(8192 - 5, b"\0")
+    open(dev + "/" + name, "wb").write(struct.pack(">I", zlib.crc32(body)) + bytes([flags]) + body)
+PY
+		rm -f "$R/t/setenv.log"; : > "$R/t/setenv.log"
+		echo 0 > "$R/t/env.sw_commit"; echo 0 > "$R/t/env.sw_active"; echo 2 > "$R/t/env.sw_tryactive"
+	}
+	web() {
+		chroot "$R" /bin/ash -c \
+			"PROC_MTD=/t/mtd PROC_MEMINFO=/t/meminfo PROC_CMDLINE=/t/cmdline /etc/scripts/fwu_starter.sh 1 /tmp/imgAbC123" 2>&1
+	}
+	envs 0 0
+	out=$(web)
+	rc=$?
+	printf '%s\n' "$out" | sed 's/^/      /'
+	armed=$(cat "$R/t/setenv.log")
+	if [ "$rc" = 1 ] && [ "$armed" = "sw_tryactive 1" ] &&
+	   printf '%s\n' "$out" | grep -q 'NOT AN ERROR' &&
+	   printf '%s\n' "$out" | grep -q 'rootfs verified' &&
+	   ! printf '%s\n' "$out" | grep -q 'not found'; then
+		ok "from the stock fwu_starter.sh: exit 1 with one trial armed"
+	else
+		bad "stock web page path: rc $rc, setenv [$armed]"
+	fi
+	envs 0 1
+	out=$(web)
+	rc=$?
+	if [ "$rc" = 1 ] && [ ! -s "$R/t/setenv.log" ] &&
+	   printf '%s\n' "$out" | grep -q 'env2 partition does not say sw_commit=0' &&
+	   ! printf '%s\n' "$out" | grep -q 'erasing'; then
+		ok "a fallback copy naming the other slot is refused before the erase"
+	else
+		bad "stock web page path, bad fallback: rc $rc: $out"
+	fi
+else
+	bad "no /etc/scripts/fwu_starter.sh in the stock rootfs"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

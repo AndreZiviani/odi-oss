@@ -273,6 +273,16 @@ line of the stock firmware. The whole sequence, with every command, is in
 ["Install from the stock firmware"](../../README.md#install-from-the-stock-firmware).
 Read [FLASHING.md](../FLASHING.md) once before you start.
 
+**About the upgrade page of the stock firmware.** It takes the same file, but
+keep to the command line for now. With a release up to v1.25.0 it makes the
+new image permanent at once, with no trial. From v1.26.0 it is meant to start
+a trial, **but this has not run on a stick yet**. If you use it anyway: open
+the web page of odi-oss within five minutes, check that the bar says **Trial
+boot**, and press **Commit to this image** once the line works. If you close
+the browser without that, the next reboot goes back to the stock firmware. The
+limits are in
+["From the stock web page"](../FLASHING.md#from-the-stock-web-page).
+
 If the trial does not come up, wait a few minutes and then power-cycle the
 stick: it starts the old firmware again. See
 [FLASHING.md](../FLASHING.md#if-it-does-not-come-up). Why a trial goes

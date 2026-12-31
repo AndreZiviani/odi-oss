@@ -298,8 +298,9 @@ to recover.
    your issue. `fwu.sh` only warns when the stock `nv` cannot read
    `sw_commit`.
 5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
-   from the stock web page, which
-   [commits what it writes](#the-stock-web-page-commits-what-it-writes). If
+   from the stock web page
+   ([From the stock web page](#from-the-stock-web-page): not run on a stick,
+   and it shows no message). If
    `fwu.sh` says that the flash partitions or the RAM are not those of the
    reference board, nothing has been written: post its message and wait. Do
    not set `FWU_FORCE_BOARD=1` unless you are told to and can recover the
@@ -432,16 +433,60 @@ Clean up afterward:
 
     rm /tmp/<version>.tar /tmp/fwu.sh /tmp/md5.txt
 
-### The stock web page commits what it writes
+### From the stock web page
 
-Do the first install from the stock shell, as above, not from the upgrade page
-of the stock web UI. The stock page takes the same tarball and runs the same
-`fwu.sh`, but when that succeeds the stock firmware sets `sw_commit` to the
-slot it has just written and reboots. The new image boots committed: there is
-no trial, and an image that does not come up is not replaced by the stock slot
-on the next reset. This is how the `V1.0-220923` stock firmware is built to
-behave; it has not been watched on a stick, and other stock versions were not
-checked.
+> **Not run on a stick yet.** The documented first install is the shell one,
+> above. What follows was tested against the shell and the `fwu_starter.sh` of
+> the `V1.0-220923` stock firmware under emulation, not on hardware.
+
+The upgrade page of the stock web UI takes the same tarball and runs the same
+`fwu.sh`. When `fwu.sh` exits 0, the stock firmware sets `sw_commit` to the
+slot it has just written and reboots, so the new image boots committed: no
+trial, and nothing brings the stock slot back. Up to v1.25.0 that is what the
+page does.
+
+From v1.26.0, `fwu.sh` sees that the stock web page runs it: the `nv` is the
+stock one and the image is at `/tmp/img` plus six letters or digits, the name
+that the `V1.0-220923` stock firmware gives an upload. It then:
+
+- refuses, before anything is erased, unless `nv getenv`, the `env` partition
+  and the `env2` partition all say that `sw_commit` is the running slot (the
+  stock `nv` shows one copy, so the partitions are read as well; their CRC is
+  not checked);
+- writes and reads back the other slot as usual;
+- arms one trial of it (`nv setenv sw_tryactive`), cancelling it if the value
+  does not read back;
+- **exits 1 on purpose**, so that the stock firmware leaves `sw_commit` alone
+  and reboots. What the stock page says about this has not been seen. It may
+  report nothing or a failure. Its log line reads `NOT AN ERROR`.
+
+After the reboot:
+
+1. Open the web UI of the new image **within five minutes** (the same address
+   as before). Sign in with `admin` / `admin` and set a password.
+2. The bar at the top must say **Trial boot**. Check the line, then press
+   **Commit to this image**.
+3. **Do not just close the browser.** Once something has reached the trial,
+   the trial guard no longer ends it, and it stays up until the next reboot or
+   power cycle, which goes back to the stock firmware.
+
+If nothing reaches it in 300 s, it goes back by itself ("The trial guard",
+below). If there is **no** bar, the image was committed: the stock firmware is
+not one that `fwu.sh` could tell apart.
+
+What this way does not do:
+
+- **Only the `V1.0-220923` stock firmware was looked at.** Another version may
+  name the upload differently, and then the slot is committed as before.
+- **A tarball up to v1.25.0 commits.** The `fwu.sh` inside the tarball is the
+  one that runs.
+- **A 2.5 Gb/s host port, or one forced to 1 Gb/s, cannot be prepared here**
+  (`HOST_SERDES`, `HOST_AUTONEG`), and the hint that `fwu.sh` prints is not
+  shown on the page. Such a stick gets no link and goes back after five
+  minutes. Use the shell.
+- **A refusal is silent**: the stick reboots into the stock firmware with
+  nothing written. To see why, run the install from the shell.
+- It takes no backup. Back up the flash first ("Backing up the whole flash").
 
 ## Trial-booting it
 

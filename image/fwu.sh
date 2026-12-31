@@ -191,6 +191,22 @@ case "$(nv_read 2>&1)" in
 *"nv fallback ["*) own_nv=1 ;;
 esac
 
+# The upload page of the stock web UI. Its firmware writes sw_commit for the
+# new slot when this script exits 0, so the new image would boot committed,
+# with no way back by itself. There this script arms one trial boot instead
+# and always exits 1, so sw_commit stays as it is (docs/FLASHING.md, "From
+# the stock web page"). It is told by the image path: the stock firmware
+# copies an upload to /tmp/img plus six random characters (read from the
+# V1.0-220923 one). The web UI of this image uses /tmp/img.upload.tar and
+# /tmp/img.tar, with our nv. A stock firmware that names the file otherwise
+# is not told apart and commits, as before.
+web=0
+if [ "$own_nv" = 0 ]; then
+	case $tarball in
+	/tmp/img[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]) web=1 ;;
+	esac
+fi
+
 # Find the partitions by NAME in /proc/mtd, never by a fixed number: this board
 # has fourteen and the numbering is not a promise.
 mtd_of() {
@@ -413,6 +429,39 @@ case "$alt" in
 	fi
 	;;
 esac
+
+# From the stock web page, what brings the stick back from a bad image is
+# sw_commit naming the running slot, so anything short of that in either
+# copy of the environment is a refusal, with no override. The stock nv reads
+# one copy only, so each copy is also read from its partition. An entry ends
+# in a NUL, which the sed of the stock busybox takes as a line end. The CRC
+# is not checked: the stock image has no tool for it. A copy that gives no
+# value, or more than one, refuses too.
+env_commit() {
+	_ec=$(mtd_of "$1")
+	[ -n "$_ec" ] || return 0
+	sed -n 's/^sw_commit=\(.*\)$/\1/p' "$DEV_DIR/$_ec" 2>/dev/null
+}
+if [ "$web" = 1 ]; then
+	why=
+	if [ -z "$running" ]; then
+		why="the running slot is not known"
+	elif [ "$commit" != "$running" ]; then
+		why="nv getenv does not say sw_commit=$running"
+	elif [ "$(env_commit env)" != "$running" ]; then
+		why="the env partition does not say sw_commit=$running"
+	elif [ "$(env_commit env2)" != "$running" ]; then
+		why="the env2 partition does not say sw_commit=$running"
+	fi
+	if [ -n "$why" ]; then
+		echo "fwu: install from the stock web page: $why." >&2
+		echo "     A trial of the new image could not be sure to come back." >&2
+		echo "     REFUSING. Nothing has been written. Install from the stock" >&2
+		echo "     shell: see docs/FLASHING.md." >&2
+		exit 1
+	fi
+	echo "fwu: both env copies say sw_commit=$running -- ok"
+fi
 
 # The tool that does the erasing. Checked BEFORE anything is verified or
 # written: a missing applet here used to surface as an erase failure, and the
@@ -644,6 +693,28 @@ if [ ! -f "$ODI_BUILD" ] &&
 		[ "$serdes" = 2500basex ] ||
 			echo "     HiSGMII is not 2500BASE-X: for a port in that mode use 2500basex."
 	fi
+fi
+
+# Armed last, after both partitions read back. The exit status is 1 whatever
+# happens here: 0 would make the stock firmware commit the slot. The write is
+# not bounded, as the one above. On a value that does not read back, the
+# trial is cancelled, so the reboot goes to the running slot.
+if [ "$web" = 1 ]; then
+	nv setenv sw_tryactive "$slot"
+	try_out=$(nv_read getenv sw_tryactive 2>/dev/null) || try_out=
+	if [ "$(printf '%s\n' "$try_out" | sed -n "s/^sw_tryactive=//p")" = "$slot" ]; then
+		echo "fwu: slot $slot written. NOT AN ERROR: the next boot is ONE TRIAL of it."
+		echo "fwu: this script exits 1 on purpose, so that the stock firmware does not"
+		echo "     commit the new image. To keep it, open its web page within 300 s"
+		echo "     and press Commit to this image. Until then any reboot returns to"
+		echo "     slot $running."
+	else
+		nv setenv sw_tryactive 2
+		echo "fwu: slot $slot written, but the trial boot could NOT be armed:" >&2
+		echo "     sw_tryactive did not read back as $slot. Cancelled; the reboot" >&2
+		echo "     returns to slot $running and the new image is not started." >&2
+	fi
+	exit 1
 fi
 
 echo "fwu: slot $slot written."

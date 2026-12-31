@@ -5,6 +5,16 @@ listed here.
 
 ## Unreleased
 
+- Install from the upload page of the stock web UI: it now starts one trial
+  boot instead of committing the new image. **Not run on a stick yet**; the
+  shell install stays the documented way. `fwu.sh` tells that page by the
+  stock `nv` and the `/tmp/img` upload name of the `V1.0-220923` stock
+  firmware, refuses before the erase unless both environment copies name the
+  running slot, arms `sw_tryactive` after the write and exits 1 on purpose, so
+  the stock firmware leaves `sw_commit` alone. Open the web UI and press
+  **Commit to this image** to keep it. Installs from a shell and updates from
+  this image are unchanged. See `docs/FLASHING.md`, "From the stock web page".
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`
