@@ -84,7 +84,7 @@ got=$($Q cli/build/omcli get tables --vendor 2>&1 | sed -n '1p')
 check "get tables goes through when omcid is the one listening" \
       "$got" "TableId [0] Name: OntData!"
 got=$($Q cli/build/omcli -f get tables --vendor 2>&1 | grep -c '^TableId \[')
-check "with -f it lists every registered table (the 81 plugins, class 46, class 290 and the 16 VoIP classes)" "$got" "99"
+check "with -f it lists every registered table (the 81 plugins, class 46, class 290, the 16 VoIP classes and 51, 135, 276, 292, 425, 426)" "$got" "105"
 got=$($Q cli/build/omcli -f get tables --vendor 2>&1 | sed -n '2p')
 check "in the vendor's own format" "$got" "TableId [1] Name: Cardholder!"
 # And the daemon is still alive afterwards.
@@ -598,6 +598,9 @@ check "the DSCP map unpacks three bits per code point, MSB first" \
       "$got" "dscp remap 0 1 2 3 ... 7"
 got=$(grep -c 'dscp remap' /tmp/omcid2.log)
 check "an all-zero map is not programmed at all" "$got" "1"
+inject_wait /tmp/omcid2.log "$(printf '0032480a00ab00010100%076d' 0)"
+got=$(grep -c 'dscp remap 0 0 0 0 ... 0' /tmp/omcid2.log)
+check "unless it replaces another map" "$got" "1"
 
 # ------------------------------------------------------------------- alarms
 #
@@ -760,6 +763,28 @@ got2=$(ask 0e1d 0100 0000 4000 | cut -c1-50)
 check "an empty key keeps the device id" \
       "$got / $got2" "hw version  (not in odi.conf: the device id) / 0e1d290a01000000004000$Z14"
 rm -f /var/config/omci-identity.on
+
+# The stock store has a hardware version of its own, HW_HWVER. omcli ident
+# says so while ONU_HW_VERSION is not set, and nothing answers it to the OLT.
+stockhw() {   # stockhw <HW_HWVER> [odi.conf] -> the stock hw line of omcli ident
+	printf '<Config Name="ROOT">\n <Dir Name="HW_MIB_TABLE">\n  <Value Name="HW_HWVER" Value="%s"/>\n </Dir>\n</Config>\n' \
+		"$1" > /tmp/hs-hw.xml
+	$Q cli/build/omcli ident test/cfg_report.xml /tmp/hs-hw.xml "${2:-/tmp/odi-hw-empty.conf}" 2>&1 | grep '^stock hw'
+}
+: > /var/config/omci-identity.on
+got=$(stockhw HWV-1.2)
+got2=$(ask 0e40 0100 0000 4000 | cut -c1-50)
+check "a stock HW_HWVER is named with the key to set, and not reported with the switch on" \
+      "$got / $got2" "stock hw    HWV-1.2 (HW_HWVER of the stock store, not reported: set ONU_HW_VERSION to use it) / 0e40290a01000000004000$Z14"
+rm -f /var/config/omci-identity.on
+check "fourteen characters are named" "$(stockhw ABCDEFGHIJKLMN | cut -c1-27)" "stock hw    ABCDEFGHIJKLMN "
+check "no line for fifteen, the placeholder, an empty or an unprintable one, nor with ONU_HW_VERSION set" \
+      "$(stockhw ABCDEFGHIJKLMNO; stockhw RTL960x; stockhw ''; stockhw "$(printf 'A\001B')"; stockhw HWV-1.2 /tmp/odi-hw.conf; stockhw HWV-1.2 /tmp/odi-hw-long.conf)" ""
+# Without paths it reads the store itself, as on a stick.
+stockhw HWV-9 > /dev/null
+cp /tmp/hs-hw.xml /var/config/lastgood_hs.xml
+check "the store itself, no paths given" "$($Q cli/build/omcli ident 2>&1 | grep -c '^stock hw    HWV-9 ')" "1"
+rm -f /var/config/lastgood_hs.xml
 
 # ONU-G (256) attribute 1, Vendor id, 4 bytes: the serial prefix unless
 # ONU_VENDOR_ID (odi.conf) is set and the switch is on, as the stock stack
@@ -1059,6 +1084,24 @@ got=$(grep -o 'set slot 2 mask 1 kind 2 cir 1000 cbs 2000 -> 0' /tmp/omcid2.log 
 check "a later Set allocates the third slot" \
       "$got" "set slot 2 mask 1 kind 2 cir 1000 cbs 2000 -> 0"
 
+# The traffic descriptor itself changes: the limiters that name it follow, and
+# so does the rate of the bridge port that names it. The same Set again moves
+# nothing and sends nothing.
+inject_wait /tmp/omcid2.log "$(printf '0088480a002f000300108003%072d' 0)"
+rates() { grep -cE 'set slot . mask 1|uni port 0 dir . rate' /tmp/omcid2.log; }
+before=$(rates)
+inject_wait /tmp/omcid2.log "$(printf '0089480a01188003c000000007d000020000%060d' 0)"
+got=$(grep -E 'set slot . mask 1|uni port 0 dir . rate' /tmp/omcid2.log |
+      tail -n +$((before + 1)) | sed 's/^ *//' | sort)
+check "a changed traffic descriptor reaches the limiters and the port rate" "$got" \
+"[dry 298/0001] set slot 0 mask 1 kind 0 cir 2000 cbs 2000 -> 0
+[dry 298/0001] set slot 1 mask 1 kind 1 cir 3000 cbs 4000 -> 0
+[dry 298/0001] set slot 2 mask 1 kind 2 cir 2000 cbs 2000 -> 0
+[dry 47/0003] uni port 0 dir 1 rate 1024 kbit/s (td 8003) -> 0"
+before=$(rates)
+inject_wait /tmp/omcid2.log "$(printf '008a480a01188003c000000007d000020000%060d' 0)"
+check "and one Set to the values it has sends nothing" "$(($(rates) - before))" "0"
+
 # The two refusals the handler opens with, both logged and neither programmed.
 for f in 0085440a012a000200020280030000000000000000000000000000000000000000000000000000000000002835c88250 \
          0086440a012a0003009901800300000000000000000000000000000000000000000000000000000000000028f05d5327; do
@@ -1097,6 +1140,25 @@ check "and setting it again to the same value sends nothing" "$got" "1"
 got=$(grep -o '\[dry 45/0002\] mac learn limit port 0 = 9 -> 0' /tmp/omcid2.log | head -1)
 check "a changed MacLearningDepth sets the single UNI's limit" \
       "$got" "[dry 45/0002] mac learn limit port 0 = 9 -> 0"
+# The port gets a limit of its own (class 47 attribute 13), which a later
+# change of the limit of the bridge leaves alone.
+inject_wait /tmp/omcid2.log "$(printf '0093480a002f0003000804%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0094480a002d000200800c%074d' 0)"
+got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -1)
+check "and a port with its own limit keeps it" \
+      "$got" "mac learn limit port 0 = 4 -> 0"
+# 0 is no limit of its own: the one of the bridge, and with that 0 too the
+# whole table (1088), as at boot. The driver refuses a 0.
+inject_wait /tmp/omcid2.log "$(printf '0095480a002f0003000800%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0096480a002d0002008000%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0097480a002f0003000804%074d' 0)"
+inject_wait /tmp/omcid2.log "$(printf '0098480a002f0003000800%074d' 0)"
+got=$(grep -o 'mac learn limit port 0 = .*' /tmp/omcid2.log | tail -4)
+check "a limit of 0 takes the limit off" "$got" \
+"mac learn limit port 0 = 12 -> 0
+mac learn limit port 0 = 1088 -> 0
+mac learn limit port 0 = 4 -> 0
+mac learn limit port 0 = 1088 -> 0"
 
 # --------------------------------------------------- respawn: reclaiming 0x800
 #
@@ -1170,6 +1232,17 @@ check "and keeps the operation id readable" \
 out=$($Q cli/build/omcli mib 65530 --secrets 2>&1)
 check "--secrets shows the LOID and the password" \
       "$(echo "$out" | grep -ci -e "$LOIDX" -e "$LPWX")" "2"
+# ONU-G carries the same two as its logical id and password, and has a
+# renderer of its own in the vendor-shaped dump: text, not hex.
+out=$($Q cli/build/omcli mib get 256 --vendor 2>&1)
+check "the vendor-shaped ONU-G dump hides the LOID and the password" \
+      "$(echo "$out" | grep -c -e 'user-one' -e 'pw-current')" "0"
+check "and shows ** for every byte, on the same keys" \
+      "$(echo "$out" | grep -c -e '^LogicalOnuID: \*\{48\}$' -e '^LogicalPassword: \*\{24\}$')" "2"
+check "and keeps the serial number line" "$(echo "$out" | grep -c '^SerialNum: ')" "1"
+out=$($Q cli/build/omcli mib get 256 --vendor --secrets 2>&1)
+check "--secrets shows them there too" \
+      "$(echo "$out" | grep -c -e '^LogicalOnuID: user-one$' -e '^LogicalPassword: pw-current$')" "2"
 omcid_stop "$pid"
 rm -f /var/config/lastgood.xml /var/config/lastgood_hs.xml
 : > /tmp/omcid4.log
@@ -1255,14 +1328,27 @@ untagged vid -1 pri -1 / vid-filter vid 100 pri -1
 vid-filter vid 200 pri -1
 untagged vid -1 pri -1"
 
-# Negative filtering (g) and positive filtering by TCI and MAC address (j)
-# have no bridge rule: built as 0x10, and said once per code.
-check "0x06 (negative filtering): built as 0x10" "$(fwdop 06)" \
-      "vid-filter vid 100 pri -1
-vid-filter vid 200 pri -1"
+# Negative filtering (g), all but the listed VIDs, priorities or both, and
+# positive filtering by TCI and MAC address (j) have no bridge rule. The first
+# passes every tagged frame, with or without the untagged ones; the second is
+# built as 0x10. Each is said once per code.
+check "0x06 (all but the listed VIDs, untagged discarded): built as 0x02" "$(fwdop 06)" \
+      "tagged vid -1 pri -1"
 got=$(grep '^event=vlan_fwdop' /tmp/omcid4.log)
 check "and logged as an event line" "$got" \
-      "event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x10"
+      "event=vlan_fwdop code=0x06 inst=18 result=unsupported built_as=0x02"
+for code in 0a 0e; do
+	check "0x$code (the same by priority or TCI): built as 0x02" "$(fwdop $code)" \
+	      "tagged vid -1 pri -1"
+	check "with its own line (0x$code)" \
+	      "$(grep -c "^event=vlan_fwdop code=0x$code inst=18 result=unsupported built_as=0x02" /tmp/omcid4.log)" "1"
+done
+for code in 05 09 0d; do
+	check "0x$code (all but the listed ones, untagged bridged): built as 0x00" "$(fwdop $code)" \
+	      "forward-all vid -1 pri -1"
+	check "with its own line (0x$code)" \
+	      "$(grep -c "^event=vlan_fwdop code=0x$code inst=18 result=unsupported built_as=0x00" /tmp/omcid4.log)" "1"
+done
 fwdop 04 > /dev/null
 fwdop 06 > /dev/null
 got=$(grep -c '^event=vlan_fwdop code=0x06' /tmp/omcid4.log)
@@ -1319,6 +1405,44 @@ check "and the OLT code built" "$(fwdop 10)" \
 vid-filter vid 200 pri -1"
 check "an empty key: no override" "$(ovr '')" ""
 
+# A second GEM port whose bridge has no UNI (a service the OLT keeps for the
+# stick): GEM 1001, VID 707. A rule that names no VID would take its frames to
+# the router, so its VID gets a downstream drop row; without such a rule nothing
+# is added, and neither is it for a VID of the router service: one its rules
+# name, or one its class 84 list holds under a code that does not read it.
+for f in "$(f84 01e0 44 010c 0004 03e9800003800600)" \
+         "$(f84 01e1 44 010a 0004 00040500010000000200)" \
+         "$(f84 01e2 44 002f 0021 000201030004)" \
+         "$(f84 01e3 44 0054 0021 02c3000000000000000000000000000000000000000000001001)"; do
+	$Q cli/build/omcli --inject "$f" > /dev/null 2>&1
+done
+settled /tmp/omcid4.log
+drops() {   # drops <code>: the drop rules of the rebuild after setting it
+	n=$(wc -l < /tmp/omcid4.log)
+	fwdop "$1" > /dev/null
+	tail -n +"$((n + 1))" /tmp/omcid4.log | sed -n 's/.*\] \(gem [0-9]* rule other-service.*\)/\1/p'
+}
+D707="gem 1001 rule other-service drop vid 707 pri -1"
+check "another service, 0x10: every rule names a VID, no drop" "$(drops 10)" ""
+check "0x02, tagged frames of any VID: the other VID is dropped" "$(drops 02)" "$D707"
+got=$($Q cli/build/omcli services 2>&1 | grep -c 'dir=2 kind=drop .*pon_inner=707')
+check "and omcli services shows it" "$got" "1"
+check "0x00, everything: the same" "$(drops 00)" "$D707"
+check "0x12, a priority filter names no VID either" "$(drops 12)" "$D707"
+check "0x01, untagged only: no drop" "$(drops 01)" ""
+$Q cli/build/omcli --inject "$(f84 01e4 48 0054 0021 80000064)" > /dev/null 2>&1
+settled /tmp/omcid4.log
+check "0x02, a VID in the list of the router port is not dropped" "$(drops 02)" ""
+check "0x06, where that list says what to keep out: it is dropped" "$(drops 06)" \
+      "gem 1001 rule other-service drop vid 100 pri -1"
+$Q cli/build/omcli --inject "$(f84 01e7 48 0054 0021 8000012c)" > /dev/null 2>&1
+settled /tmp/omcid4.log
+check "the other service moved to VID 300: that one is dropped" "$(drops 02)" \
+      "gem 1001 rule other-service drop vid 300 pri -1"
+$Q cli/build/omcli --inject "$(f84 01e5 4b 0054 0021 "")" > /dev/null 2>&1
+$Q cli/build/omcli --inject "$(f84 01e6 46 002f 0021 "")" > /dev/null 2>&1
+settled /tmp/omcid4.log
+
 # The manual tag on (VID 10, priority 0 from the fixture store): an
 # untagged-bridging code builds the manual add-tag rule in place of the
 # plain untagged one, and a list entry that IS the manual VID becomes that
@@ -1329,6 +1453,9 @@ check "0x03 under the manual tag: the add-tag rule takes untagged frames" "$(fwd
 vid-filter vid 200 pri -1
 manual-add vid 10 pri 0"
 check "0x00 under the manual tag: add-tag for untagged, tagged unchanged" "$(fwdop 00)" \
+      "tagged vid -1 pri -1
+manual-add vid 10 pri 0"
+check "0x05 under the manual tag: the same" "$(fwdop 05)" \
       "tagged vid -1 pri -1
 manual-add vid 10 pri 0"
 $Q cli/build/omcli --inject "$(f84 01f0 48 0054 0012 80000064000a)" > /dev/null 2>&1

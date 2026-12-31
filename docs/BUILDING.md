@@ -1,5 +1,12 @@
 # Building
 
+> **In short.** How to build the firmware image from source on your own
+> computer. You do not need to build anything to use the stick: every
+> release comes with a ready image, and the
+> [README](../README.md#install-from-the-stock-firmware) says how to
+> install it. Read this page if you want to change the firmware or make
+> your own image; [`HACKING.md`](HACKING.md) is the next one after it.
+
 Everything that compiles for the target builds inside Docker containers.
 Nothing in this repo touches a stick.
 
@@ -7,8 +14,9 @@ Nothing in this repo touches a stick.
 
 On the build host: Docker, `bash`, GNU `make`, `git`, `curl`, `xz`, `gpg`,
 `gpgv` and `shasum` (the kernel fetch checks the tarball both ways), and
-about 20 GB free: the toolchain volume is 9 GB, the kernel build volume, the
-kernel tree and `build/` about 1.7 GB each, the Docker images 2.3 GB.
+about 20 GB free: the pulled toolchain images, the kernel build volume
+(`odi-kbuild-618`), the kernel tree and `build/` about 1.7 GB each, and the
+other Docker images about 2.3 GB.
 The containers are `amd64`; on any other host they run under emulation,
 which is slow for the toolchain and the kernel
 ([remote host](#building-on-a-remote-host)).
@@ -20,7 +28,7 @@ only raises the anonymous rate limit.
 
 ## From a clean clone
 
-    git clone git@github.com:AndreZiviani/odi-oss.git && cd odi-oss
+    git clone https://github.com/AndreZiviani/odi-oss.git && cd odi-oss
     make image-all
 
 That is the whole build. It runs these steps, in this order, each one its
@@ -31,13 +39,13 @@ RAM, default `JOBS=4`, measured 2026-09-25:
 
 | step | what it does | first run |
 |---|---|---|
-| `make kernel-tree` | fetches linux-6.18.68 from cdn.kernel.org, checks its SHA-256 and GPG signature, extracts it to `kernel/618/mainline` and packs it into `build/kernel-618/tree.tar` (`kernel/tree.sh`) | 1.5 min (mostly the 150 MB download) |
+| `make kernel-tree` | fetches linux-6.18.71 from cdn.kernel.org, checks its SHA-256 and GPG signature, extracts it to `kernel/618/mainline` and packs it into `build/kernel-618/tree.tar` (`kernel/tree.sh`) | 1.5 min (mostly the 150 MB download) |
 | `make toolchain` | pulls the two prebuilt toolchain images, pinned by digest in `toolchain/images.env`: gcc 16.2.0 / binutils 2.47 / uClibc-ng 1.0.59 for this CPU, and the freestanding Debian cross-gcc (see `toolchain/README.md`, and "The toolchain images" below) | under a minute, once the images pull |
 | `make toolchain-audit` | re-proves the target libraries in the uclibc image carry no instruction this CPU traps on (the image build already refused any) | seconds |
-| `make kernel` | Linux 6.18.68 for the RTL9602C (`VERSION=` stamps the ramlog build id, `CRUMBS_CORE=1` adds the debug crumbs) — `docs/KERNEL.md` | 2 min |
+| `make kernel` | Linux 6.18.71 for the RTL9602C (`VERSION=` stamps the ramlog build id, `CRUMBS_CORE=1` adds the debug crumbs) — `docs/KERNEL.md` | 2 min |
 | `make packages` | busybox (`make busybox`) with our applet list and config fragment, then dropbear (with `scp`) and iproute2, all ISA-audited | 2 min |
 | `make src` | our own tools (`diag`, `omcid`, `omcli`, `omciprobe`, `omcicap`, `nv`, `igmpd`), freestanding, into `out/bin` — `docs/CROSS-COMPILING.md` | 10 s |
-| `make releases` | fetches `confd` and `metricsd` as pinned release assets, checked against the release `SHA256SUMS` and the hashes committed in `src/release-sha256.txt` (confd v1.25.0, metricsd v1.13.0; `CONFD_TAG=`/`METRICSD_TAG=` to override, or `CONFD_TAG= CONFD_BIN=<binary>` / `METRICSD_TAG= METRICSD_BIN=<binary>` for a local `confd` / `metricsd` build) | 5 s |
+| `make releases` | fetches `confd` and `metricsd` as pinned release assets, checked against the release `SHA256SUMS` and the hashes committed in `src/release-sha256.txt` (confd v1.29.0, metricsd v1.14.0; `CONFD_TAG=`/`METRICSD_TAG=` to override, or `CONFD_TAG= CONFD_BIN=<binary>` / `METRICSD_TAG= METRICSD_BIN=<binary>` for a local `confd` / `metricsd` build) | 5 s |
 | `make image` | assembles the flashable tarball into `out/image/`: squashfs rootfs (with the register replay tables in `/lib/firmware/odi/`, built from `tools/regtrace/tables/`), the uImage, `fwu.sh` and `md5.txt` | 15 s |
 
 Total: about six minutes from `git clone` to `out/image/<version>.tar` once
@@ -102,11 +110,16 @@ implement, adding a `build.sh` there is a small, self-contained change.
 
     make test          # lint + test-host + test-diag + test-omci-respond + test-igmp + test-omci, run side by side: about a minute on a native x86_64 host, longer under emulation
     make lint           # shellcheck every script, plus a couple of repo-specific checks
-    make test-host      # host-side unit tests for driver logic that has no kernel dependency
+    make test-host      # host-side unit tests for driver logic that has no kernel dependency; -1, -2 and -3 are its parts
     make test-diag      # diag parser and conversions, and the exporter contract under qemu
     make test-omci      # omcid under qemu-user, over 1,000 checks in 20 suites, no stick needed; the suites run side by side
     make test-rcs       # the rcS action trace against its goldens; needs out/busybox, not in `make test`
     make test-qemu      # boots the real rootfs under qemu-system-mips; needs the built pieces, not in `make test`
+
+`make lint` and `make test-host` run on the build host itself, not in a
+container: they need `shellcheck`, a C compiler and Python 3 beside the
+prerequisites above. `make test-diag`, `make test-omci` and `make test-rcs`
+run in Docker; `make test-qemu` also needs `qemu-system-mips` on the host.
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test-host`,
 `make test-diag` and `make test-omci` (one job per suite) on every push to

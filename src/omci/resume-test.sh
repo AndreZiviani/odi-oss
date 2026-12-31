@@ -27,10 +27,11 @@
 #      second instance must hold not one `drv ` line -- the switch was
 #      never touched.
 #
-# Then four more: a wide row comes back whole, the wide slots go back to
+# Then five more: a wide row comes back whole, the wide slots go back to
 # the rows that had them, an omcid killed between
 # the answer to a Set and the rebuild that programs it leaves that rebuild
-# to the respawned one, and a save that fails leaves no snapshot to resume
+# to the respawned one, a delete after a resume finds the rate limiters set
+# before it, and a save that fails leaves no snapshot to resume
 # from.
 #
 # Run from src/omci, inside the toolchain image (make test-omci-resume):
@@ -52,6 +53,18 @@ rm -f /var/config/lastgood_hs.xml /var/run/omcid-mib.snap /var/run/omcid-mib.sna
 # the T-CONT bindings are part of what a resumed instance must answer.
 printf 'alloc_ids 5 282 794 1050 1306 538\n' > /tmp/resume-gpon-isp1
 printf 'alloc_ids 1 348\n' > /tmp/resume-gpon-isp2
+
+# state_is <isp> <when> <line>: omcli state prints exactly that line.
+state_is() {
+	if $Q cli/build/omcli state 2>&1 | sed 's/ gap_s=[0-9]*$/ gap_s=GAP/' |
+	   grep -aFqx -- "$3"; then
+		echo "ok    $1: omcli state says \"$3\" $2"
+	else
+		echo "FAIL  $1: omcli state does not say \"$3\" $2"
+		$Q cli/build/omcli state 2>&1 | grep -a "^${3%%:*}"
+		fail=$((fail + 1))
+	fi
+}
 
 for isp in isp1 isp2; do
 	cp "$FIX/omci-store-$isp.xml" /var/config/lastgood.xml
@@ -75,6 +88,10 @@ for isp in isp1 isp2; do
 		continue
 	fi
 	settled "$before_log"                    # the 1 s rebuilds have run
+
+	# The OLT writes the LOID authentication status: it is in the MIB, so the
+	# resumed omcid still has it.
+	inject_wait "$before_log" "$(printf '7f02480afffa0000100002%058d00000028%08d' 0 0)"
 
 	# SysUpTime is live: it is the one line two instances cannot share.
 	mib_before=$($Q cli/build/omcli mib get all 2>&1 | grep -v '^    SysUpTime ')
@@ -105,6 +122,21 @@ for isp in isp1 isp2; do
 	mib_after=$($Q cli/build/omcli mib get all 2>&1 | grep -v '^    SysUpTime ')
 	conn_after=$($Q cli/build/omcli conn 2>&1)
 	flows_after=$($Q cli/build/omcli flows 2>&1)
+	# The count of refused VLAN tables is not in the snapshot: unknown, not 0.
+	refused=$($Q cli/build/omcli services 2>&1 | sed -n 's/^summary .* refused=//p')
+	if [ "$refused" = "?" ]; then
+		echo "ok    $isp: omcli services says refused=? after the resume"
+	else
+		echo "FAIL  $isp: omcli services says refused=$refused after the resume, not ?"
+		fail=$((fail + 1))
+	fi
+	# Nor is the request before the last reset, which the first omcid saw.
+	state_is "$isp" "after the resume" 'pre-reset  : ?'
+	# Nor what the OLT read of it: what it reads now is added to an unknown.
+	state_is "$isp" "after the resume" 'olt read   : get=? upload=?'
+	state_is "$isp" "after the resume" 'loid status: onu_g=none ctc=loid_error'
+	inject_wait "$after_log" "$(printf '7f01490a010000002000%060d00000028%08d' 0 0)"
+	state_is "$isp" "after a Get of the serial" 'olt read   : get=serial,? upload=?'
 
 	# Plain temp files, not <(...): this runs under dash inside the
 	# toolchain image, which has no process substitution.
@@ -153,6 +185,9 @@ for isp in isp1 isp2; do
 	n=$(rebuilt "$after_log")
 	inject_wait "$after_log" "$(printf '7f004f0a00020000%064d00000028%08d' 0 0)"
 	wait_for "$after_log" 'bridge connections rebuilt' 30 $((n + 1))
+	# A reset is the first message this one got: still not known.
+	state_is "$isp" "after a reset" 'pre-reset  : op=get class=256 inst=0 result=success gap_s=GAP'
+	state_is "$isp" "after a reset" 'olt read   : get=none upload=none'
 	want_ids=$(printf '%s\n' "$conn_before" | sed -n 's/^SERVID \([0-9]*\):.*/\1/p' | sort -n)
 	got_ids=$(sed -n 's/^drv 50 4 //p' "$after_log" | while read -r id; do printf '%d\n' "$((0x$id))"; done | sort -n)
 	if [ -n "$want_ids" ] && [ "$got_ids" = "$want_ids" ]; then
@@ -385,6 +420,38 @@ if grep -q 'resume: onu state 5, snapshot loaded' "$olog3" &&
 else
 	echo "FAIL  pending rebuild: the snapshot saved after the rebuild still has one pending, or was not resumed"
 	sed -n '1,20p' "$olog3"
+	fail=$((fail + 1))
+fi
+omcid_stop "$pid"
+
+# ------------------------------------------- the rate limiters of class 298
+# The driver finds a limiter by the slot omcid gave it, so the delete after a
+# resume has to name the slots of the sets before it.
+rlog1=/tmp/omcid-resume-rl-before.log
+rlog2=/tmp/omcid-resume-rl-after.log
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+: > "$rlog1"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/resume-gpon-isp2 > "$rlog1" 2>&1 &
+pid=$!
+omcid_up "$rlog1"
+inject_wait "$rlog1" "$(frame 0001 44 002d 0009 "")"
+inject_wait "$rlog1" "$(frame 0002 44 002f 0009 00090101010100000000)"
+inject_wait "$rlog1" "$(frame 0003 44 0118 8003 000186a000000000000007d0)"
+inject_wait "$rlog1" "$(frame 0004 44 012a 0001 00090180038003)"
+sets=$(grep '^drv 59 ' "$rlog1" | cut -c8-34)
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+: > "$rlog2"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -s 5 -g /tmp/resume-gpon-isp2 > "$rlog2" 2>&1 &
+pid=$!
+omcid_up "$rlog2"
+inject_wait "$rlog2" "$(frame 0005 46 012a 0001 "")"
+dels=$(grep '^drv 60 ' "$rlog2" | cut -c8-34)
+if grep -q 'resume: onu state 5, snapshot loaded' "$rlog2" && [ -n "$sets" ] &&
+   [ "$dels" = "$sets" ]; then
+	echo "ok    rate limiters: a delete after the resume names the slots of the sets"
+else
+	echo "FAIL  rate limiters: set '$sets', deleted after the resume '$dels'"
 	fail=$((fail + 1))
 fi
 omcid_stop "$pid"

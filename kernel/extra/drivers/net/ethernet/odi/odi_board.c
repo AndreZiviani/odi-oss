@@ -29,7 +29,9 @@ static DEFINE_SPINLOCK(odi_board_gpio_lock);
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef ODI_BOARD_LOG
 #define ODI_BOARD_LOG(fmt, ...) printf("odi_board: " fmt, ##__VA_ARGS__)
+#endif
 #define ODI_BOARD_SLEEP_MS(ms)	((void)(ms))
 #define ODI_BOARD_GPIO_LOCK(f)		((void)(f))
 #define ODI_BOARD_GPIO_UNLOCK(f)	((void)(f))
@@ -61,6 +63,8 @@ static struct odi_board_laser odi_board_laser_state = { .laser_on = 0, .ldd_id =
 void odi_board_laser_get(struct odi_board_laser *out)
 {
 	*out = odi_board_laser_state;
+	/* The wish alone, with the line not driven yet, is not reported. */
+	out->emergency_stop = out->laser_on && out->emergency_stop;
 }
 
 /* A write to A2h byte 127 makes some laser drivers stop acknowledging for
@@ -95,17 +99,33 @@ static int odi_board_select_page(uint8_t want, uint8_t cur)
 	return rc;
 }
 
+/* Put the page select back, when it is not there already. A part that does
+ * not say which page it has is taken to be on page 2, and written. A failure
+ * is logged: the host reads A2h 128-255 through the same byte, and would see
+ * another page there.
+ */
+static void odi_board_restore_page(int rest)
+{
+	uint8_t cur;
+	int rc;
+
+	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1))
+		cur = ODI_BOARD_LDD_ID_PAGE;
+	rc = odi_board_select_page((uint8_t)rest, cur);
+	if (rc)
+		ODI_BOARD_LOG("laser: A2h page select not confirmed back at %d (error %d); a host may read wrong A2h bytes 128-255\n",
+			      rest, rc);
+}
+
 /* The id byte of the laser driver behind A2h: select page 2 (when it is
- * not already), read byte 0xa0, put the page select back. -1 when any step
- * fails. *rest is the page to put back: taken from the first attempt that
- * reads the select byte and kept for the next ones, because a failed
- * attempt can leave page 2 selected and a retry would otherwise take that
- * for the page at rest.
+ * not already), read byte 0xa0. -1 when any step fails. *rest is the page
+ * the caller puts back: taken from the first attempt that reads the select
+ * byte and kept for the next ones, because page 2 is selected by then and a
+ * retry would otherwise take that for the page at rest.
  */
 static int odi_board_ldd_id_once(int *rest)
 {
 	uint8_t page, id;
-	int rc;
 
 	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &page, 1))
 		return -1;
@@ -113,9 +133,9 @@ static int odi_board_ldd_id_once(int *rest)
 		*rest = page;
 	if (odi_board_select_page(ODI_BOARD_LDD_ID_PAGE, page))
 		return -1;
-	rc = odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_ID_OFF, &id, 1);
-	(void)odi_board_select_page((uint8_t)*rest, ODI_BOARD_LDD_ID_PAGE);
-	return rc ? -1 : (int)id;
+	if (odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_BOARD_LDD_ID_OFF, &id, 1))
+		return -1;
+	return id;
 }
 
 /* The module can stop acknowledging for a while (around an EEPROM copy, or
@@ -136,18 +156,14 @@ static int odi_board_ldd_id(void)
 			ODI_BOARD_SLEEP_MS(ODI_BOARD_LDD_WAIT_MS);
 		id = odi_board_ldd_id_once(&rest);
 		if (id >= 0)
-			return id;
+			break;
 		ODI_BOARD_LOG("laser: laser driver id read failed (try %d of %d)\n",
 			      i + 1, ODI_BOARD_LDD_TRIES);
 	}
-	/* Gave up: leave the page select where it was found. */
-	if (rest >= 0) {
-		uint8_t cur;
-
-		if (!odi_i2c_read_bytes(ODI_I2C_SEL_A2, ODI_I2C_A2_PAGE_SELECT, &cur, 1))
-			(void)odi_board_select_page((uint8_t)rest, cur);
-	}
-	return -1;
+	/* With an id or without: leave the page select where it was found. */
+	if (rest >= 0)
+		odi_board_restore_page(rest);
+	return id;
 }
 
 /* Set and cleared by the host-side SFP EEPROM under its own lock, read here
@@ -181,18 +197,30 @@ int odi_board_optics(void)
 	return 0;
 }
 
-int odi_board_laser(const char *arg)
+/* The level of the TX-disable line, the one place it is written: high (off)
+ * while Emergency Stop holds it. With the GPIO lock held.
+ */
+static int odi_board_tx_level(int disable)
 {
 	const uint32_t bit = 1U << ODI_BOARD_GPIO_TX_DISABLE;
+	uint32_t data = odi_soc_read(SOC_GPIO_DATA) & ~bit;
+
+	return odi_soc_write(SOC_GPIO_DATA, disable ? data | bit : data);
+}
+
+int odi_board_laser(const char *arg)
+{
 	int unverified = arg && !strcmp(arg, "unverified");
 	unsigned long flags = 0;
 	int rc, id;
+
+	if (odi_board_laser_state.laser_on)
+		return 0;	/* driven already: odi_board_tx_disable() owns the level now */
 
 	id = odi_board_ldd_id();
 	odi_board_laser_state.ldd_id = id;
 	odi_board_laser_state.unverified = unverified;
 	if (id != (int)ODI_BOARD_LDD_ID_GN25L95 && !unverified) {
-		odi_board_laser_state.laser_on = 0;
 		if (id < 0)
 			ODI_BOARD_LOG("laser: no answer from the laser driver id byte; laser left OFF, GPON activation refused\n");
 		else
@@ -201,18 +229,21 @@ int odi_board_laser(const char *arg)
 		return -ENODEV;
 	}
 
-	/* The level first, then the direction, so the pin never drives high. */
+	/* The level first, then the direction, so the pin never drives the
+	 * wrong one.
+	 */
 	ODI_BOARD_GPIO_LOCK(flags);
-	rc = odi_soc_write(SOC_GPIO_DATA, odi_soc_read(SOC_GPIO_DATA) & ~bit);
+	rc = odi_board_tx_level(odi_board_laser_state.emergency_stop);
 	if (!rc)
-		rc = odi_soc_write(SOC_GPIO_DIR, odi_soc_read(SOC_GPIO_DIR) | bit);
+		rc = odi_soc_write(SOC_GPIO_DIR,
+				   odi_soc_read(SOC_GPIO_DIR) | (1U << ODI_BOARD_GPIO_TX_DISABLE));
 	odi_board_laser_state.laser_on = !rc;
-	odi_board_laser_state.emergency_stop = 0;
 	ODI_BOARD_GPIO_UNLOCK(flags);
-	ODI_BOARD_LOG("laser: laser driver id 0x%02x%s, GPIO %u low: dir 0x%08x dat 0x%08x, rc %d\n",
+	ODI_BOARD_LOG("laser: laser driver id 0x%02x%s, GPIO %u %s: dir 0x%08x dat 0x%08x, rc %d\n",
 		      (unsigned int)(id < 0 ? 0xff : id),
 		      id == (int)ODI_BOARD_LDD_ID_GN25L95 ? " (GN25L95)" : " (UNVERIFIED, forced on)",
 		      ODI_BOARD_GPIO_TX_DISABLE,
+		      odi_board_laser_state.emergency_stop ? "high (emergency stop)" : "low",
 		      (unsigned int)odi_soc_read(SOC_GPIO_DIR),
 		      (unsigned int)odi_soc_read(SOC_GPIO_DATA), rc);
 	return rc;
@@ -220,26 +251,23 @@ int odi_board_laser(const char *arg)
 
 int odi_board_tx_disable(int disable)
 {
-	const uint32_t bit = 1U << ODI_BOARD_GPIO_TX_DISABLE;
 	unsigned long flags = 0;
-	int rc = 0;
+	int driven, rc = 0;
 
 	ODI_BOARD_GPIO_LOCK(flags);
-	if (!odi_board_laser_state.laser_on) {
-		/* The laser verb never drove the line (an unknown laser driver,
-		 * or the verb not run): it stays an input, the laser off. Not
-		 * an error: there is nothing to assert, and nothing to release.
-		 */
-		ODI_BOARD_GPIO_UNLOCK(flags);
-		return 0;
-	}
-	rc = odi_soc_write(SOC_GPIO_DATA, disable ? (odi_soc_read(SOC_GPIO_DATA) | bit)
-						  : (odi_soc_read(SOC_GPIO_DATA) & ~bit));
+	driven = odi_board_laser_state.laser_on &&
+		 odi_board_laser_state.emergency_stop != disable;
+	if (driven)
+		rc = odi_board_tx_level(disable);
+	/* Before the laser verb drove the line it stays an input, the laser
+	 * off, and only the wish is kept: the verb starts from it.
+	 */
 	if (!rc)
-		odi_board_laser_state.emergency_stop = disable ? 1 : 0;
+		odi_board_laser_state.emergency_stop = disable;
 	ODI_BOARD_GPIO_UNLOCK(flags);
-	ODI_BOARD_LOG("laser: %s (GPIO %u %s), rc %d\n",
-		      disable ? "OFF, emergency stop (O7)" : "on again, emergency stop left",
-		      ODI_BOARD_GPIO_TX_DISABLE, disable ? "high" : "low", rc);
+	if (driven)
+		ODI_BOARD_LOG("laser: %s (GPIO %u %s), rc %d\n",
+			      disable ? "OFF, emergency stop (O7)" : "on again, emergency stop left",
+			      ODI_BOARD_GPIO_TX_DISABLE, disable ? "high" : "low", rc);
 	return rc;
 }

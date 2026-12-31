@@ -15,11 +15,17 @@ the exporter (`metricsd`) are separate projects; report their issues there.
 
 Open an issue with:
 
-- the image version (`/etc/odi-build`, or the name of the tarball), and
-  which slot it ran from (`cat /proc/cmdline`);
+- the image version (`cat /etc/version`, the `image=` line of
+  `/etc/odi-build`, or the name of the tarball), and which slot it ran from
+  (`cat /proc/cmdline`);
+- your ISP, the line type (GPON), and the OLT vendor if you know it;
 - what you did and what happened, including whether it was a trial boot
   and where the stick came back up;
-- the evidence you have: `/proc/odi_ramlog_prev` or a `tools/memprobe`
+- the diagnostics bundle (web UI: System, Logs & tools, "Download diagnostics", or
+  `/etc/scripts/diag-bundle.sh` over ssh), taken before you reboot or power-cycle: it masks
+  the serial number, MACs and LOID and removes passwords
+  ([`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md) says what is in it and what is masked);
+- any other evidence you have: `/proc/odi_ramlog_prev` or a `tools/memprobe`
   read of the ramlog after a failed trial, `/etc/config/breadcrumbs`,
   `dmesg`, `/var/log/omcid.log`, `omcli state`.
 

@@ -391,14 +391,26 @@ static uint8_t wide_pool[MIB_WIDE_ROWS][MIB_WIDE_MAX - MIB_ROW_MAX];
  * class, computed from the model rather than listed: a class a later model
  * adds, or a wider one, is covered without anyone remembering this. Today it
  * is the large strings (157, 373, 307), the authentication method (148), the
- * IP host (134), the extended multicast profile (65531) and 65534. */
-static int class_wide(const struct omci_class *c)
+ * IP host (134), the extended multicast profile (65531), 65534 and the
+ * 64-bit threshold data (426). */
+static unsigned class_bytes(const struct omci_class *c)
 {
 	unsigned off = 0;
 
 	for (unsigned k = 1; c && k < c->nattr && k <= 16; k++)
 		off += attr_width(c, k);
-	return off > MIB_ROW_MAX;
+	return off;
+}
+
+/* Whether a stored row needs the side pool. A PM entity never does: its row
+ * holds only what the OLT writes, attribute 2 at the front, and the counts
+ * come from pm.c, however wide they are (ME 425). So the pool is not spent on
+ * the entities an OLT creates by the dozen. */
+static int class_wide(const struct omci_class *c)
+{
+	if (c && pm_class(c->classId))
+		return 0;
+	return class_bytes(c) > MIB_ROW_MAX;
 }
 
 static uint8_t *wide_alloc(void)
@@ -1044,7 +1056,9 @@ const struct mib_row *mib_view(const struct omci_class *c, uint16_t inst)
 	v.written = r ? r->written : 0;
 	/* The view of a wide class is whole even when the stored row is not
 	 * (pool full): what the OLT can read is what the dump shows. */
-	if (class_wide(c)) {
+	/* For the view it is the width of all the attributes that counts, the
+	 * ones pm.c answers included. */
+	if (class_bytes(c) > MIB_ROW_MAX) {
 		for (unsigned i = 0; i < sizeof view_tail; i++)
 			view_tail[i] = 0;
 		v.tail = view_tail;
@@ -1477,6 +1491,11 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 	 * service model from. Zeros here read as an ONU with nothing to
 	 * provision. The identity cases below still
 	 * override. */
+	/* G.988 9.12.17: the thresholds of ME 426 are all ones until set, which
+	 * is off (pm.c). */
+	if (c->classId == OMCI_ME_THRESHOLD_DATA_64 && k >= 1 && k < c->nattr)
+		for (uint16_t i = 0; i < n; i++)
+			out[i] = 0xff;
 	for (unsigned d = 0; d < omci_defaults_count; d++) {
 		const struct omci_default *df = &omci_defaults[d];
 		if (df->cls == c->classId && df->inst == canon_inst(c->classId, inst) &&

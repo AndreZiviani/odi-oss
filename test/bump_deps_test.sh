@@ -5,7 +5,8 @@
 # gh and curl: it moves a pin to the latest FINAL release, never to a
 # pre-release, never writes a suffix twice, and never moves a pin back. The
 # functions are cut out of the script, so the rest of it (kernel.org, the
-# package mirrors, docker) is not run. No network.
+# package mirrors, docker) is not run. No network. And doc_pin_package, which
+# moves a package version in the docs that name it.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d) || exit 1
@@ -110,6 +111,26 @@ ok "the newest final is taken, not the newest tag" "v1.20.1" "$(pin)"
 
 setup v1.21.0; out=$(bump "$T/r-final")
 ok "a pin that is current is left alone" "v1.21.0" "$(pin)"
+
+# doc_pin_package, on copies of the two docs that name the package versions:
+# the row of the table and the ssh line move, a CVE note about the old
+# version does not, and tools/check-doc-pins.sh accepts the result.
+docs() { rm -rf "$T/w"; mkdir -p "$T/w/docs"; cp docs/LICENSING.md docs/ACCESS.md "$T/w/docs/"; }
+pinpkg() { (cd "$T/w" && bash -c '. "$1"; shift; doc_pin_package "$@"' _ "$T/funcs.sh" "$@"); }
+ver() { sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "packages/$1/build.sh"; }
+
+docs; pinpkg dropbear "$(ver dropbear)" 9999.1
+ok "a dropbear bump moves its row of the component table" "1" "$(grep -cE '^\| dropbear[^|]*\| 9999\.1 \|' "$T/w/docs/LICENSING.md")"
+ok "  and the ssh line of ACCESS.md" "1" "$(grep -c 'dropbear 9999\.1,' "$T/w/docs/ACCESS.md")"
+ok "  and leaves no mention of the old version there" "0" "$(grep -c "dropbear $(ver dropbear)" "$T/w/docs/ACCESS.md")"
+
+docs; notes=$(grep -c "usybox $(ver busybox)" docs/LICENSING.md); pinpkg busybox "$(ver busybox)" 9.9.9
+ok "a busybox bump moves its row of the component table" "1" "$(grep -cE '^\| busybox \| 9\.9\.9 \|' "$T/w/docs/LICENSING.md")"
+ok "  and not the notes about the old version" "$notes" "$(grep -c "usybox $(ver busybox)" "$T/w/docs/LICENSING.md")"
+
+docs; pinpkg iproute2 "$(ver iproute2)" 9.9.9
+ok "an iproute2 bump moves its row of the component table" "1" "$(grep -cE '^\| iproute2 \| 9\.9\.9 \|' "$T/w/docs/LICENSING.md")"
+ok "  and no other row" "$(ver busybox)" "$(sed -n 's/^| busybox | \([0-9.]*\) |.*/\1/p' "$T/w/docs/LICENSING.md")"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

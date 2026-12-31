@@ -22,7 +22,7 @@ behind every rule here.
     test/                    host-side and qemu-based test harnesses
     tools/                   developer tooling: remote-build.sh, kernel-footprint.sh, objdiff.sh, fetch-refs.sh, memprobe, regdump, regtrace, lint helpers
       regtrace/tables/       the register replay tables as text, the source of /lib/firmware/odi/*.bin
-    docs/                    HACKING.md (contributor guide), BOOT.md, KERNEL.md, SWITCH.md, TOOLS.md, SETTINGS.md, BUILDING.md, FLASHING.md, ACCESS.md, CROSS-COMPILING.md, COMPARISON.md, QUALIFICATION.md, IMPROVEMENTS.md, LICENSING.md, REFERENCES.md; kb/ field notes
+    docs/                    HACKING.md (contributor guide), BOOT.md, KERNEL.md, SWITCH.md, TOOLS.md, SETTINGS.md, BUILDING.md, FLASHING.md, ACCESS.md, DIAGNOSTICS.md, CROSS-COMPILING.md, COMPARISON.md, QUALIFICATION.md, IMPROVEMENTS.md, LICENSING.md, REFERENCES.md; guide/ plain-language guides for users (index: guide/README.md, glossary.md), linking down into the reference pages; kb/ field notes
 
 ## Build and test commands
 
@@ -157,7 +157,9 @@ behind every rule here.
 - Also: no internal plan or task ids in code, the CI `omci` matrix names the
   same suites as `OMCI_SUITES`, every workflow action is pinned to a commit
   SHA, `tools/check-doc-pins.sh` (the version pins the docs state match the
-  code), and `reuse lint` when the tool is installed (always in CI).
+  code), every flowchart and state diagram starts with the init line that
+  makes its labels wrap (`docs/HACKING.md`, "Repo rules"), and `reuse lint`
+  when the tool is installed (always in CI).
 
 ## Stick safety rules
 
@@ -176,13 +178,14 @@ it:
   checked it yourself. Committing before that discards the only free safety
   net this mechanism gives you, and a committed image that later crashes
   reboots into itself with no way back to the other slot.
-- **rcS confirms userland to the watchdog within 120 s on every boot**, or
-  the board resets (`docs/FLASHING.md`). The confirmation needs no network;
+- **The boot confirms userland to the watchdog within 120 s, every boot**, or
+  the board resets (`docs/FLASHING.md`). `rcS.pon` does it
+  (`confirm_watchdog()`, `rcs-lib.sh`), not `rcS`. The confirmation needs no network;
   only with `/etc/config/confirm-arp` (development) does it wait for an ARP
   reply from the IPv4 address that file holds (`nv commit` refuses while it
   exists, unless forced). Do not change the
-  confirmation or the deadline without reading `rcS`, `rcS.dev` and
-  `odi_wdt.c` together.
+  confirmation or the deadline without reading `rcS.pon`, `rcs-lib.sh`,
+  `rcS.dev` and `odi_wdt.c` together.
 - **A reboot with no commit returns to the stock (or previously committed)
   firmware.** That is the whole point of the mechanism; do not "fix" a
   stuck trial by writing `sw_commit` to make it stick — power-cycle it

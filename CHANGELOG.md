@@ -25,14 +25,1209 @@ listed here.
   against a real OLT yet. Tests: the `ext` suite of `make test-omci`.
   Refs [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
 
+- Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
+  As one CI job it had grown to its 15-minute limit and was cut off on a slow runner. Every test still runs.
+  `test/ci_needs_test.sh` fails when the CI job leaves a part out, or when `HOST_PARTS` and the targets differ.
+
+- Docs: what to collect on the stock firmware before flashing a board that is
+  not listed (`docs/QUALIFICATION.md`), and a first-trial procedure for it with
+  the fibre unplugged and the laser held off (`docs/FLASHING.md`, "A board that
+  is not listed"). Corrected the sentence about where the stock firmware keeps
+  laser calibration: the lab sticks have no calibration file. The
+  procedure says that the stock firmware ignores `optics.off`, and includes every step of
+  "Before anything", the tarball copy too, and what to do when the trial
+  cannot be reached, and not to force a laser that stays off.
+  The full `nv getenv` output is for your own record, not for the issue.
+  The chip check names the line to read.
+  It says what to do when `fwu.sh` refuses the board.
+
+- `fwu.sh` refuses to flash a board that does not look like the reference
+  board: other flash partitions, sizes or order, or a `MemTotal` outside 20000
+  to 32768 kB. It refuses before anything is erased and says what differs.
+  `FWU_FORCE_BOARD=1` goes on anyway; `FWU_FORCE=1` does not. It is set in a
+  shell: the web pages cannot set it (`docs/FLASHING.md`,
+  `docs/COMPARISON.md`).
+
+- OMCI: an OLT that creates the 64-bit Ethernet statistics (class 425) with
+  their thresholds (426), or the performance monitoring of the MAC bridge (51),
+  IP host (135), GAL Ethernet (276) or 802.1X (292), is no longer answered
+  "unknown entity". 425 counts the Ethernet port like class 334, without
+  stopping at 4 294 967 295. Every count of 51, 135, 276 and 292 is always 0,
+  since nothing on the stick measures it. Up to 64 performance entities count
+  at once, 32 before. The MIB upload of a line whose OLT creates none of them is
+  the same; the list of classes in the OMCI entity (287) names the new ones.
+
+- The diagnostics bundle records the board, for a report from a stick that is
+  not the reference board: the flash partitions, the CPU, three pin setup
+  registers (read only) and which stock laser calibration files are in the config store
+  (names only, never their contents).
+
+- OMCI: a T-CONT, upstream queue, GEM flow or VLAN rule whose driver command fails for a
+  moment (the answer lost, a table write that times out) is sent again, up to
+  three times, 5 seconds apart. Before, it stayed missing, and the service with
+  it, until the OLT changed something or the stick restarted. What the driver
+  refuses is not sent again. When the last try fails too, the log says so.
+  For a queue that was missing, the other queues and flows of its T-CONT are
+  built again with it, a short interruption of their upstream traffic.
+  (`docs/COMPARISON.md`)
+
+- The signal fail and signal degrade alarms at thresholds 3, 4 and 5 are now
+  raised. The limits were computed from the bits in error, but the BIP-8 check
+  they are measured with shows about 4 errors a frame at the most: at 3 and 4
+  the alarm could never be raised, and at 5, the signal fail default, only at
+  about twice the error rate it stands for.
+
+- omcid no longer answers a MIB upload next that asks for no answer. It
+  answered one whose sequence number was past 2 and before the last record;
+  every other message without the acknowledge request already got none.
+
+- Tests: the fuzzer of omcid also checks the header of every message omcid
+  sends: each OMCI message that asks for an answer gets exactly one, with its
+  own transaction, type, class and instance, and alarms and value changes go
+  out with transaction 0. (`src/omci/fuzz/README.md`)
+
+- A firmware download, an activate or a commit from the OLT now counts in the
+  MIB data sync, as G.988 has it and as on the stock firmware. The OLT counts
+  them too, so its next check could find a difference, reset the service and
+  provision it again. (`docs/SETTINGS.md`)
+
+- The VLAN an OLT names in class 78 is also applied when the OLT names the
+  Ethernet port or the VEIP explicitly (association types 10, 11 and 3). Only
+  the default form (type 0) was read, and the others were ignored without a
+  word. (`docs/SETTINGS.md`)
+
+- omcid says in its log when the OLT puts a class 171 VLAN table where it is
+  not applied, on the GEM side for one, and `omcli services` counts it as
+  refused. It says the same of a class 78 tag there when it finds none on the
+  Ethernet port or the VEIP.
+
+- Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
+  sends the inner one) has now been run on a real line too, like adding both
+  (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
+  tried.
+
+- Releases: confd v1.29.0, metricsd v1.14.0. The Status page starts with the
+  answer and with what to set on the router, and *Watch live* reads the light
+  once a second while you clean a connector. Config > VLAN asks one question,
+  with the outer VLAN among the answers, a new ISP login is tried before it is
+  stored, and OMCI > Services draws what the stick does with each service.
+  metricsd is the same program; its alert rules have one more, for an ONU that
+  keeps losing the line. The asset hashes in src/release-sha256.txt are the
+  release SHA256SUMS; source.tar.gz is the GitHub tag archive.
+
+- Docs: the guides and `docs/SETTINGS.md` follow the current web UI: the new
+  Status page and *Watch live*, the VLAN question under Config > VLAN and the
+  outer VLAN fields, the *Rarely needed* folds, the trial of a new ISP login,
+  SGMII under Host port, and the OMCI > Services page. New screenshots of the
+  Status and VLAN pages in the README.
+
+- The management VLAN (`MGMT_VLAN`) also stands aside when its VLAN is one only
+  the VLAN filter of a multicast bridge port names. That VLAN was not counted
+  as one the OLT uses, so its frames went to the stick and not to the host.
+  (`docs/SWITCH.md`)
+
+- `diag`, `gpon get flows`: a flow the OLT deleted is no longer listed as GEM
+  port 0, and GEM port 4095 is no longer called the OMCI channel. A multicast
+  GEM port is marked `(multicast)`.
+
+- Tools: `src/omci/tools/session-from-log.py` reads an omcid log with a Get
+  current data message. It stopped with `unknown message type` before.
+
+- Tests: the fuzzer of omcid no longer reports a crash when the input itself
+  brings a config file that allows the reboot from the OLT.
+
+- After a restart of omcid the OLT can still take off a storm or rate limit it
+  had set before. The OLT got a success and the limit stayed in the switch.
+
+- Tests: `make selftest` in `src/diag` compares the module values (power,
+  temperature, voltage, bias) the MIPS build prints with those of the host
+  build. It only printed them before, so a wrong one passed.
+
+- After a restart of omcid the performance alarms work from the start: one that
+  was raised is told as over, and a new one is raised when its count is
+  reached. Before, an old alarm stayed and new ones were missing until the OLT
+  first read the performance counters.
+
+- omcid read the file of its running settings one byte past the end of its own
+  buffer when that file was longer than expected. It now reads no more than
+  the buffer holds.
+
+- A LAN port rate or a storm limit follows when the OLT changes the traffic
+  descriptor it uses. It kept the old value before. (`docs/SWITCH.md`)
+
+- The MAC learning limit the OLT set for a LAN port stays when the OLT changes
+  the limit of the bridge. The bridge's limit replaced it before. A limit
+  the OLT sets back to 0 ("no limit") is taken off. It stayed in the switch
+  before.
+
+- An OLT that clears the DSCP-to-priority table of an extended VLAN rule set
+  (all zero) gets it cleared in the switch. The old priorities stayed before.
+  A table that was never set is still left alone.
+
+- `omcli flows` keeps naming the right downstream broadcast flow when the OLT
+  has two bridge ports that lead to one, or deletes one of them. It could lose
+  it, or name the two in turn. Only this display changes: the switch driver
+  does nothing with it.
+
+- `omcli voip` said `voice vlan: untagged` when the OLT named the voice VLAN
+  only in a filter on the GEM side of the bridge. It now lists the VLANs those
+  filters let through, leaving out the GEM ports that carry nothing upstream
+  and the manual tag VID. A filter that does not go by VID names no VLAN, and
+  one that also discards untagged frames no longer reads `untagged`. Only this
+  display changes. (`docs/TOOLS.md`)
+
+- Upload works on a T-CONT whose queues the OLT never wrote. When the OLT gave
+  a GEM port a queue of another T-CONT and set none of the port's own T-CONT,
+  the port had no upload at all (`has no queue`). It now uses the queue of the
+  same priority that the stick created on that T-CONT. A T-CONT that already
+  has a queue in use is built as before. Two T-CONTs whose ports name the
+  queues of each other are both served. Seen in a replay only, not on a line.
+  (`docs/SWITCH.md`)
+
+- An upload that runs on the stand-in queue of its T-CONT (the OLT named a
+  queue of another one) follows when the OLT moves that queue to another
+  T-CONT. The upload stayed on the moved queue before.
+
+- NIC driver: the receive trace of `odi_nic.debug` (off by default) shows bytes
+  12 to 23 of the frame, as its text says. It showed the 12 bytes that start two
+  bytes earlier.
+
+- Two `omcli` (`omcicli`) commands run at the same time each print their own answer. They share one answer file, so
+  one could get the output of the other (clear values of a `--secrets` call included), or nothing. A second call now
+  waits for the first, up to 5 s.
+
+- `omcli voip` also strips the login from a SIP server URL whose user part holds a `/` or `?`. It was printed
+  in clear and left out of `--secrets-list`, so the diagnostics bundle did not remove it either.
+  A password with an unescaped `@`, or with a `/` or `?` in a URL with `://`, is stripped whole too: a part of it, or
+  all of it, was printed.
+
+- `omcli frames`, its pcap and so the diagnostics bundle mask the designated root of the bridge as well. It holds
+  the bridge MAC address, which was masked only in the attribute of its own.
+
+- `omcli frames`, its pcap and so the diagnostics bundle mask the answers of `OMCI_FIXED_ME`. The bundle already hid the
+  key, whose bytes come from another ONU. The class, instance, mask and result of such an answer stay.
+
+- Developer tool `session-from-log.py`: `--accept` and `--fill` by TCI now refuse a TCI that names different messages
+  in the log. An OLT reuses its TCIs, so `--accept` skipped the check for printable text for more than the one
+  message looked at.
+
+- A read error on `odi.conf` is reported as a failed read, not as an unset
+  value: applying the DNS servers no longer removes them then. The error is not
+  `GET fail.`, which means that the image does not know the key. `flash all cs`
+  still prints the stock keys then, and exits 1, so a config backup without the
+  odi-only keys fails and is not kept as a whole one.
+
+- Identity trial: an `omcid` that restarts without resuming registers the ONU
+  with the trial values, the ones it answers the OLT with. The driver got the
+  stored serial number and PLOAM password before, also after a trial that could
+  not be stored (`store_failed`), and the line could stay down. A trial that
+  goes back after such a restart waits for that registration: the two at once
+  could end in `revert_failed`.
+
+- IGMP snooping: a channel that the OLT grants while its preview runs is no
+  longer cut when the preview time ends.
+
+- Flashing refuses a slot that is armed for a trial boot (`sw_tryactive`): the
+  next boot would have started it, even when the write failed half way. Cancel
+  the trial with `nv setenv sw_tryactive 2`.
+
+- `apply.sh mgmt-vlan` brings the management VLAN device up again when it is
+  down and already has its VLAN and address.
+
+- A manual CI or release run on a branch with a `/` in its name no longer
+  fails in the image build.
+
+- The management VLAN probe scripts (`tools/mgmt-vlan/`) no longer report
+  `restored` when the VLAN table row cannot be read back. They say so, keep
+  their state file, and `restore` puts the row back. The same goes for the
+  VLAN device of `vlan-probe.sh` when `ip` does not answer.
+
+- `tools/cve-scan.sh` no longer deletes the content of a `CVE_FEED_DIR` that
+  holds something else than the CVE feed.
+
+- `apply.sh ntp`, `syslog`, `igmp` and `dns` also restart a service that is
+  waiting to be started again after it kept stopping. Before, it came up a
+  moment later with the old setting, and the apply said nothing was wrong.
+
+- With `/etc/config/lan-ip` present, a trial of the second address or of the
+  static routes no longer records `network:` as the address it goes back to.
+
+- Tests: the wait for the end of an OMCI session also asks omcid whether another rebuild is due. On a slow machine
+  it could stop at the rebuild of half a session (`vlan-test.sh`, "manual tag VID 10 is in the list").
+  `omci_respawn_test.sh` leaves no process behind.
+
+**Automated dependency bump.**
+- linux 6.18.70 -> 6.18.71
+- iproute2 7.3.0 -> 7.4.0
+
+- Fix: the switch ran out of rule rows on a line whose VLAN rules the OLT
+  changed many times without a new start (about 90 changes with two services),
+  and the changed service stopped until the OLT started over or the stick was
+  restarted. A changed rule left its old row unused. Those rows are used again. (`docs/SWITCH.md`)
+
+- Multicast: when the OLT puts the multicast stream on a VLAN that no other
+  service uses, that VLAN now has its entry in the switch VLAN table. Without
+  one the switch may drop the stream. Lines whose multicast rule names VLAN 0,
+  or a VLAN of a data service, are not changed. (`docs/SWITCH.md`)
+
+- Tests of the kernel drivers: six checks that passed with the fault they are
+  written for (the OMCI frame offset and length limit, two network error
+  counters swapped, a GEM port meant for another ONU, the default of
+  `ds_steer`, the downstream drop action) fail with it now. Nothing changes on
+  the stick.
+
+- Watchdog: the name of the program that missed its check goes with the reset
+  reason whatever compiler builds the driver. No change with the compiler the
+  releases use.
+
+- The boot reads the laser driver id from another page of the module EEPROM and
+  selects the old page again. When that fails or cannot be checked, the kernel
+  log says so now: the router can read wrong values in A2h 128-255 until the
+  next power cycle.
+  (`docs/BOOT.md`)
+
+- `rx_bytes` of the CPU port devices (`/proc/net/dev`, `ip -s link`) no longer
+  counts the 4 bytes of each frame's checksum, so it compares with `tx_bytes`,
+  which never did.
+
+- A switch ACL rule that could not be deleted (the write timed out twice, never
+  seen on a stick) keeps doing what it did. Its action words were cleared and
+  every action class turned on while it still matched frames.
+
+- `gponhold 0` after `gpondeact` watches the fibre again. With
+  `GPON_KEEP_DISABLE=1` and the ONU disabled by the OLT, this pair of commands
+  brought the ONU up without the 100 ms check of the light, so a fibre pulled
+  later did not take it out of O5. An omcid restart was not affected.
+
+- `/proc/odi_gpon/drops`: the age of a drop (`age_s`) is right after 49.7 days
+  too. The first drop of the boot is kept until the reboot, and on a stick that
+  runs for months its age started again from 0. (`docs/TOOLS.md`)
+
+- When the ONU leaves O5 for less than a second, signal degrade (SD) and signal
+  fail (SF) are cleared and the errors counted before are dropped, as after a
+  longer loss. A short one went unseen, so an alarm of the old session could
+  stay up.
+
+- Signal degrade (SD) and signal fail (SF) use the exact limits. At the default
+  threshold SD was raised at 24 bit errors in 10 s, just below the limit of
+  24.9, and two errors in 10 s did not clear it. Now 25 raise it and 2 clear
+  it.
+
+- An ONU left in O5 without grants: the wait before the driver gives up is
+  back to 30 s after 30 s of grants, as documented. It took 31 s.
+
+- Identity trial: `try` refuses on a working line while the store holds a serial number, password or LOID that
+  was saved and never applied, or that the driver refused when it was. A trial that failed went back to that
+  one, and not to the one the line ran. It also refuses while the line runs the values of a trial that could
+  not be stored (`store_failed`), except those values again. (`docs/TOOLS.md`)
+- Identity trial: a new `LOID` tried alone, where `LOID` and `LOID_OLD` differed, is stored with the LOID
+  password it ran with. The next registration sent the other one. (`docs/TOOLS.md`)
+- Tests: `identity_trial_line_test.sh` failed now and then on a busy machine ("phase watching never came"). Its clock
+  went on before the omcid model had run; it waits for the model now.
+
+- `flash set` takes several `KEY VALUE` pairs in one call, for stock keys that
+  belong together. Every pair is checked before anything is written, the keys
+  of one file go in with one rename, and when both files change both new ones
+  are ready before the first rename. With one pair nothing changes.
+  (`docs/TOOLS.md`)
+
+- Identity trial: values omcid already ran are stored also when a changed VLAN
+  setting was waiting in the store at that moment. The trial went back before,
+  with `ok` as its reason. (`docs/TOOLS.md`)
+
+- Identity trial: the new identity is stored with one `flash set`, not one key
+  at a time, so a refusal, a full partition or a power cut no longer leaves
+  some keys new and some old. One case is left: a trial of the serial number
+  together with the password or the LOID changes two files, and a power cut
+  between their two renames leaves one new and one old. A watcher killed while
+  it stored is undone or finished by `revert` or `keep`. Going back writes only
+  the keys that differ, so an entity the stock firmware wrote (`&amp;`) in a key
+  the trial left alone does not stop it. (`docs/TOOLS.md`)
+
+- Identity trial: a serial number, password or LOID saved from the web UI or
+  restored while a trial runs is no longer written over by the trial at its
+  end. The trial goes back to the identity saved last, with reason
+  `store_changed`. `try` also refuses a key the config store does not have,
+  which it could never have stored. (`docs/TOOLS.md`)
+
+- Identity trial: when omcid is restarted during the 600 s watch and does not
+  resume, the ONU registers with the stored identity, and the trial then
+  stored the new one because that line was up. It now goes back, with reason
+  `omcid_restarted`. (`docs/TOOLS.md`)
+
+- Identity trial: the new identity is stored only while the line is up with it.
+  A line that went down during the 600 s watch, a fibre pulled or an OLT that
+  dropped the ONU, was stored all the same at the end or at `keep`. Now it
+  has 60 s to come back, and otherwise the trial goes back with reason
+  `line_down` or `no_light`; `keep` is refused while the line is down.
+  (`docs/TOOLS.md`)
+
+- Identity trial: a trial can no longer be left halfway. A new trial is
+  refused while the last one has not ended (after `revert_failed`, or with
+  its watcher gone), where it used to start over it and could store the
+  values omcid was still running, never registered. The end of a trial waits
+  for a busy lock instead of giving up on the trial identity. `keep` and
+  `revert` always return at once, with a new watcher when the old one is
+  gone; `status` shows `storing` and `reverting` meanwhile, and a revert asked
+  for while the values are being stored is refused, not lost.
+  (`docs/TOOLS.md`)
+
+- Identity trial: `identity-trial.sh status` can now be read by a web page. It
+  always prints the same keys, in the form of the other trials, with the
+  seconds left (`seconds_left`, `trial_deadline`, `uptime`), whether there is
+  light from the OLT (`light`), the last event and `safe_mode_boot`. The
+  watch after a good registration is measured on the uptime, so it no longer
+  runs longer than its 600 s when omcid answers slowly. `try` is refused in a
+  safe-mode boot, where the fibre side is off. (`docs/TOOLS.md`)
+
+- Identity trial: a trial on a line that stays dark now goes back to the stored
+  serial number and password. omcid waits for light for up to 600 s, but the
+  trial gave it 170 s and its revert was then refused, so the trial ended as
+  `revert_failed` with the driver still on the trial identity. Light but no
+  registration with either identity also read as `revert_failed`; now it is
+  `reverted`, and the new `revert_result` in `identity-trial.sh status` says
+  whether the line came back. A trial on a dark line takes about 10 minutes to
+  end. (`docs/TOOLS.md`)
+
+- `omcli state` shows the LOID authentication status the OLT wrote, if it wrote one
+  (`loid status`: success, wrong LOID, wrong password, duplicate LOID), without the
+  LOID or the password. (`docs/TOOLS.md`)
+
+- `omcli state` names the identity attributes the OLT read since the last MIB reset
+  (`olt read`: serial, vendor ID, equipment ID, product code, versions, LOID and its
+  password), by Get and by MIB upload. Names only, never values. (`docs/TOOLS.md`)
+
+- `omcli state` keeps the last request the OLT sent before its last MIB reset, with
+  the answer it got (`pre-reset`), so a reset loop can be read without the log.
+  Operation, class, instance and result only, never contents. (`docs/TOOLS.md`)
+
+- `omcli services` says what each rule compares beyond the VLAN, in five new
+  fields at the end of the row: `us_frame` and `ds_frame` (untagged, priority
+  tagged, single, double, or any), `us_pri` and `ds_pri` (a priority or any), and
+  `ethertype` (a value, `other` or any). (`docs/TOOLS.md`)
+
+- VLAN: `VLAN_MANU_OUTER_VID`, experimental and off by default, for a line that
+  wants two tags with TPID 0x8100 and whose OLT sends no rule that adds the outer
+  one. With `VLAN_CFG_TYPE` 1 the stick adds this VLAN in front of the tag the
+  router sends (`VLAN_MANU_MODE` 0), or in front of `VLAN_MANU_TAG_VID` on
+  untagged frames (`VLAN_MANU_MODE` 1), and takes off coming down what it added.
+  It needs `SVLAN_TPID_8100=1` and a reboot, and only that one service of the
+  line is carried while it is on. When it is not applied, `omcli vlan` says why;
+  the rules are then the ones without it, except when the switch refuses the
+  rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
+  no rule changes. One user runs a line with two tags with the stick adding
+  both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
+  tried with traffic. Set it in the web UI under Config > VLAN or with
+  `flash set`.
+  Refs #520. (`docs/SETTINGS.md`)
+
+- A new host port mode, `HOST_SERDES=sgmii`: SGMII at 1 Gb/s with no
+  negotiation, the stock firmware's "SGMII Force" (`LAN_SDS_MODE` 7), for a
+  host whose SFP port runs at 1G with auto-negotiation off, or that has no
+  link in Fiber 1G. It uses the register values the stock firmware of a
+  DFP-34X-2C3 writes. Start with a trial over ssh,
+  `/etc/scripts/host-serdes.sh try sgmii`: it goes back by itself after 120 s
+  unless confirmed. A boot that sees no sync in this mode falls back to Fiber
+  1G, as in the other modes; a host that runs Fiber 1G shows as in sync, since
+  both modes run at the same rate, so with it there is no fallback. The safe
+  mode runs Fiber 1G for that boot only and keeps this setting, where it
+  removes the other modes, because a host that needs it may have no link in
+  Fiber 1G. With `HOST_PAUSE=1` the PAUSE is
+  forced on in this mode, as in HiSGMII. Trials passed frames on a DFP-34X-2C3
+  against a Banana Pi BPI-R4, saw the router port go off and on, and went back
+  by themselves; as a boot setting it has not been run on a stick. (Fiber 1G
+  failed on that router because of a bug in its OpenWrt 25.12 driver, with a
+  fix proposed in openwrt/openwrt#28044.) After the host resets its port,
+  or a reboot, the link can come up with nothing received from the host, in
+  `hisgmii` too: set the host port down and up. On the BPI-R4 that was the
+  same router driver, which sets up its SerDes again right after the link
+  comes up; without that, 18 of 18 mode changes and port resets passed frames
+  (no reboot among them). The web UI offers the mode too. The default
+  and the other modes are unchanged. Flashing from the stock firmware with
+  `LAN_SDS_MODE` 7, `fwu.sh` prints the line to add for a router port at 1G
+  with auto-negotiation off or no link in Fiber 1G.
+
+- kernel: a burst header shorter than 12 bytes now ends with its delimiter.
+  The delimiter was written past the end of such a header. This only matters
+  on an OLT that asks for a very short preamble, and none is known. Headers
+  of 12 bytes or more are written as before. The short case has not been
+  tried on a line.
+
+- Docs: why a program that reads the thread pointer dies on this chip: by
+  another open implementation's measurements, the core has a store at the
+  `rdhwr` opcode. `docs/KERNEL.md` said the cause had not been investigated.
+
+- gpon: an ONU in O5 that the OLT no longer grants upstream time goes back to
+  O2 to be ranged again, after 30 s with the light on and no accepted
+  allocation (`cause=no_grants` on the `event=onu_state` line). The OLT can
+  drop an ONU without the ONU seeing the Deactivate_ONU-ID, and that O5 then
+  lasted until a reboot, a fibre pull or a re-registration by hand. Each time
+  in a row doubles the wait, up to 16 minutes; 30 s of grants in one O5 bring
+  it back to 30 s. O7 is left alone. This is a robustness addition, G.984.3 has
+  no such timer. The test hook `gponsim no_grants` in `/proc/odi_init` makes a
+  served line go through it (`docs/TOOLS.md`, "O5 without grants"). Run on a
+  stick with that hook, twice in a row: O5 left after 31 s and 62 s, O5 again
+  2 to 3 s later with the same provisioning. No OLT was seen to stop granting.
+
+## v1.24.0 (2026-12-25)
+
+- Releases: confd v1.28.0. After an upload the Firmware page shows the SHA-256
+  of the file, the value a release page gives, instead of its md5. A script
+  that uses `/api/upload` reads `sha256` now, not `md5`. The write command the
+  page shows works on a stock-based image too. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS; source.tar.gz is the
+  GitHub tag archive.
+
+- Docs: the troubleshooting guide, under "Slow upload", says what to do with a
+  switch between the stick and the router, and how to limit the upload in the
+  router instead of using PAUSE.
+
+- `omcli check` also compares the VLAN rules with the switch. It compared
+  T-CONTs, queues and GEM flows only, so it said `0 differ` whatever the VLAN
+  rows held. It now prints `vlan rules: N rows ok`, a line per row that
+  differs with the words expected and found, and a row nobody asked for, all
+  counted in the total. A table read that times out is `not compared`. The
+  driver does the comparison when the new `/proc/odi_gpon/classifier` is read,
+  and never on its own; the diagnostics bundle has the file too.
+
+- Docs: `docs/SWITCH.md` now gives the bits of `PORT_DROP_REASON` (0x1c098:
+  dropped, handed to the CPU and a code), lists the values seen, and says that
+  the word goes back to 0 while frames are still being dropped. Refs #651.
+
+- OMCI: with a VLAN table applied entry by entry (class 171, DsMode 0), frames
+  the OLT sends at another priority than the one the table sets now come back
+  to the router with their VLAN undone. They were dropped, or passed with the
+  OLT's tag. An entry that names the priority still decides for its frames; the
+  first entry of that VLAN takes the others. Tables whose entries keep the
+  priority build the same rules as before, and so does a table beside a VLAN
+  filter (class 84) that goes by priority for that VLAN. Refs #652.
+
+- Docs: an install from the upgrade page of the stock web UI is not a trial.
+  After a successful write the stock firmware commits the new slot itself, so
+  use the stock shell for the first install (`docs/FLASHING.md`, "The stock web
+  page commits what it writes").
+
+- `tools/storm-control/storm-probe.sh` reads the registers back after it
+  restores them, and tries three times. If they are still not back it says so,
+  exits 1 and keeps the state file `restore` needs. It deleted that file even
+  when a write had failed. It also does not start when it cannot read or save
+  the registers first.
+
+## v1.23.0 (2026-12-25)
+
+- Releases: confd v1.27.0 and metricsd v1.13.1. When there is no internet or
+  the line keeps dropping, the web page now says what is probably wrong and
+  what to check. It offers the hardware version the stock firmware has, warns
+  before a VLAN change that may need another VLAN, and no longer waits for ever
+  for a stick that stopped answering. The exporter reports the
+  auto-negotiation the host port really runs. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS; source.tar.gz is the
+  GitHub tag archive.
+
+- `tools/storm-control/storm-probe.sh`: Ctrl-C or a SIGTERM now ends the run
+  after putting the switch back. It put the switch back and went on. In the
+  first window it then set the limit, left it on at the end, and had already
+  deleted the state `restore` needs.
+
+- `omcicli mib get 256` no longer prints the LOID and its password in clear.
+  The vendor-shaped dump of ONU-G has its own renderer, which did not mask
+  them; both now show `**` for every byte unless `--secrets` is given, as
+  `docs/TOOLS.md` says and `omcli mib 256` already did.
+
+- `flash` and `identity.sh` remove, at their next write, the temporary copies
+  of the config store that a killed run or a power cut left behind. Those on
+  the config partition stayed for good, one more for every such run.
+
+- Comment only, no change in behaviour: `trial-lib.sh` said the web UI knows
+  a trial by its deadline. It goes by `trial_id`; the deadline moves when the
+  apply had to wait for the lock.
+
+- Settings trials (`HOST_SERDES`, `HOST_AUTONEG`, management address, line
+  identity): the lock of a state change is now a `flock`. With the old lock
+  directory, a trial did not expire before a reboot when the directory could
+  not be made, or when a dead holder left it and its pid was reused; and two
+  scripts waiting on a dead holder could both take it.
+
+- Docs: a line that reaches O5 and drops was blamed on the PLOAM password
+  alone. A refused password ends it in a fraction of a second; a line that
+  stays in O5 for some seconds first may have an OLT that does not accept the
+  vendor id or the software version. Refs #589, Refs #559.
+
+- Flashing from the stock firmware: when its `LAN_SDS_MODE` is 4 or 6, a 2.5G
+  host link, and `HOST_SERDES` is not set, `fwu.sh` prints the `HOST_SERDES`
+  line to add if the router port runs in that mode. This image still starts in
+  Fiber 1G and sets nothing.
+
+- `omcli services` ends its summary line with `refused=N`: the VLAN tables of
+  the OLT that omcid could not apply in the last rebuild, which until now only
+  the log said (`?` after an omcid respawn, until the next rebuild). The
+  diagnostics bundle holds the output
+  (`pon/omcli_services.txt`), and `SUMMARY.txt` names a count above zero.
+
+- OMCI: a software download from the OLT is granted windows of 64 sections at
+  most, as on the stock firmware. The stick granted up to the 256 the OLT may
+  ask for, more than its receive ring holds. The image is still discarded.
+
+- VLAN filters from the OLT (class 84): the forward operations that mean "all
+  but the listed VLANs" (`0x05`, `0x06`, `0x09`, `0x0a`, `0x0d`, `0x0e`) were
+  built as "only the listed ones", so the VLANs the OLT meant to pass were
+  dropped. They now forward every tagged frame, and `0x05`, `0x09` and `0x0d`
+  the untagged ones too, as the stock firmware does. The listed VLANs are not
+  kept out; `event=vlan_fwdop` in the log says what each code was built as.
+  Checked under qemu; no diagnostics bundle so far shows an OLT sending them.
+
+- VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 row that
+  discards untagged frames is now carried out. It made the stick refuse the
+  whole table, so the line went transparent and none of the VLAN rules of the
+  OLT was applied. Untagged frames get no rule and are dropped, and the log
+  says so once. **If your line worked because those rules were refused, this
+  update can stop it**: traffic your router sends untagged no longer passes,
+  nor does a VLAN the rules of the OLT discard. Tag with the VLAN those rules
+  take, or set `VLAN_CFG_TYPE` 1 and `VLAN_MANU_MODE` 0 before the update to
+  keep passing frames as they come. When the row is all a table of the VEIP
+  holds, the table of the Ethernet port, or its class 78 tag, counts (with
+  that table refused, both are transparent as before). A row
+  that discards untagged frames of one EtherType is still refused. Checked
+  under qemu, not on a stick with a table from an OLT.
+  Refs #669, Refs #478.
+
+- VLAN rules from the OLT (`VLAN_CFG_TYPE` other than 1): a class 171 table
+  the stick cannot carry out no longer cancels the tables of the other ports.
+  An OLT that sends a good table for the Ethernet port and one we refuse for
+  the virtual port (VEIP) left the whole line transparent; now the rules of
+  the Ethernet port are applied, on both, as they share one switch port. With
+  the table of the Ethernet port refused, both are transparent as before. A
+  router set up for the transparent line may need the change described in the
+  entry above. The log line of a refused table names its port. Checked under qemu.
+  Refs #478.
+
+- `omcli ident` says when the stock store holds a hardware version
+  (`HW_HWVER`) and `ONU_HW_VERSION` is not set, with the key to set to report
+  it. The OLT still sees the device id until the owner sets the key.
+
+- Diagnostics bundle: a bundle that is killed while it runs no longer leaves
+  its work directory, up to several MB with nothing redacted, in RAM until
+  the next reboot. The next bundle removes it. The directory of a bundle that
+  is still running is left alone. One that is told to stop (SIGTERM) while it
+  writes the archive removes the unfinished file, `odi-diag.tar.gz.part`.
+
+- OMCI: a log line when one of the held optical alarms is sent to the OLT,
+  `event=alarm class=263 inst=32769 alarm=high_tx_power state=raised`, and
+  one when it is cleared; the hold keeps a value at its limit to two lines in
+  5 minutes. `SUMMARY.txt` of the diagnostics bundle adds the raised ones to
+  the optics line, when there are any. Refs #669.
+
+- OMCI: an optical value that sits at its alarm limit no longer sends the OLT
+  a message each time it crosses it. The low and high power alarms and the
+  laser bias alarm of the ANI-G are raised when the condition has stayed for
+  3 s and cleared when it has been gone for 300 s. On one line the high
+  transmit power alarm went up and down 651 times in 22 hours, which filled
+  most of the OMCI capture; the same hours with these times are 33 messages.
+  The false low power alarm of the first second of O5 is gone too. An alarm
+  that is over is now told up to 5 minutes later. The limits are unchanged,
+  and signal fail, signal degrade and the host link alarm are still told at
+  once. Refs #669, #559.
+
+- Diagnostics bundle: the `LOS / LOF` line of `SUMMARY.txt` says `LIGHT BUT
+  NO FRAME SYNC`, for about how long in all since boot and whether it is so
+  now, when the stick had light but could not lock to the signal of the OLT
+  for 10 s or more, all such times added up. The short loss of sync at boot
+  or when the light comes back, and a dark fibre, are not reported.
+
+- GPON: a vendor-specific form of Disable_Serial_Number (PLOAM type `0x81`)
+  is now obeyed with its own codes, as the stock kernel does: `0x11`
+  disables this ONU, `0x10` and `0x0f` enable it again, only in a broadcast
+  message with its serial number. It was read with the codes of the standard
+  message, so a disable was ignored and the ONU kept transmitting, and
+  `0x10` did not bring it back. With `GPON_KEEP_DISABLE=1` it is kept like
+  the standard one, and either form undoes the other. The standard message
+  (type `0x06`) is unchanged. Never seen on our two lines; host tests only.
+
+- Tests: every switch port counter is now checked against its name, so a
+  wrong row in the driver's table or in the list of names fails
+  `test/odi_reg_test.sh`. The table was right.
+
+- `fwu_starter.sh`: a comment described the time limit of an older web UI. No
+  change in what it does.
+
+- `apply.sh omci` keeps closer to its 20 s wait, and so further from the 25 s
+  after which the web UI gives up: the wait for the outcome no longer runs
+  `sed` and `head` (four processes a second).
+
+- Diagnostics bundle: half a password, serial number or MAC address can no
+  longer get through at the point where a log is cut. The bundle masks whole
+  values, and a log cut by size began in the middle of a line. That line is
+  now left out: in the logs the bundle shortens, in the once-a-minute trim of
+  `/var/log`, and at the two cuts of the previous boot log
+  (`ramlog_prev.txt`; a first page that is not full has no cut and stays
+  whole).
+
+- `gponkeep 0` written by hand while an OLT disable is held no longer leaves
+  the hold in place after the OLT enables the stick again. The hold stays
+  until that enable, as before, and ends with it. `GPON_KEEP_DISABLE` is
+  still off by default.
+
+- The scripts that change the address, the host port or the PON identity no
+  longer wait for ever when their lock cannot be made (`/var/run` full or
+  read-only) or when a dead holder's lock cannot be removed. They try for
+  `LOCK_S` seconds and once more, then say `cannot make the lock` or `busy`
+  and exit 1. The background part of an address or host port trial still
+  tries, once a second between rounds, for as long as its trial runs: giving
+  up would leave the trial in force.
+
+- Diagnostics bundle: it reads the three factory words that say whether the
+  chip wants corrections at boot, which the stock firmware applies and this
+  image does not. `SUMMARY.txt` says `none asked for`, or `WANTED` when it
+  does. The one stick read wants none (`docs/SWITCH.md`, "Chip corrections").
+
+- Diagnostics bundle: three new lines in `SUMMARY.txt`, from chip counters
+  the bundle did not read before. `omci frames` tells an OLT that sends none
+  (`NONE RECEIVED`) from frames lost inside the stick (`LOST IN THE STICK`),
+  for "fibre up but no service". `downstream` says `PACKETS LOST` when the
+  downstream buffer dropped packets, with the buffer peaks. `upstream` says
+  whether a rate limit is set on a queue, a T-CONT or the port, with the buffer
+  peak and the flows that went over their threshold. `pon/diag.txt` also has
+  the bytes the OLT granted and the stick did not use, counted over the seconds
+  the bundle takes, and the last drop reason of each port. A bundle taken before this reads `not read` on
+  those lines (`docs/SWITCH.md`, "Counters read by the bundle").
+
+- Register names, no change in what is written: `0x011058` to `0x011068`
+  were named as slots of a DSCP remark table and are the IGMP and MLD control
+  words (one for the switch, one a port). `0xf02144` bit 0 is the valid bit
+  of upstream flow 64, the OMCI flow, not of a second PON stream.
+  `docs/SWITCH.md` now says that a boot ends with ACL lookup on all four
+  ports (`0xf`), not the `0x5` of the platform step alone.
+
+- UNI egress rate on port 0: setting it now replaces the whole rate field
+  of the second shaper register `0x02d8b8` (19 bits). Bit 18 was left as it
+  was. No rate was wrong because of it: the register reads
+  `0x0004ffff` (bit 18 set) before its first write, but the boot writes the
+  whole word with that bit clear, and nothing sets it later.
+  `docs/SWITCH.md` gave the boot value, `0x0003ffff`, as the reset value.
+
+- NIC driver: the optional second receive ring for OMCI frames
+  (`odi_nic.omci_ring`, off by default) is gone, with its lines in
+  `/proc/odi_nic` (`omci_ring`, `rx1_taken`, `rx2_taken`, `rx2_other`). In a
+  30 s flood from the host every OMCI frame arrived with it off as well as
+  on. The likely reason is the NIC's flow control, which asks the switch to
+  hold frames back; that stays. A default boot makes the same register
+  writes to the NIC as before, in the same order
+  (`test/odi_nic_init_test.sh`), and no longer allocates the second ring,
+  its 32 receive buffers and the parking ring only the second one needed.
+  The kernel ignores `odi_nic.omci_ring=` on a command line that still has
+  it. A script that writes `/sys/module/odi_nic/parameters/omci_ring` now
+  gets an error, as the file is gone: remove that line.
+- The ACL rules of the extended VLAN discards, IGMP/MLD snooping, the group
+  counters and the management VLAN are written by one shared function instead
+  of a copy in each. A working line gets the same register writes in the same
+  order. When a write fails, every owner now clears the entry it was writing,
+  and a clear that fails is logged for all of them, not only for snooping.
+
+- Taking an ACL rule off (management VLAN, snooping, group counter, extended
+  VLAN discard) tries the write that invalidates it a second time. If the
+  switch table still does not answer, the part of the rule that limits it to
+  its own VLAN or protocol is left in place. Before, one timed-out write left
+  the rule valid without that part, so it could match other frames too.
+
+- Removed `diag acl-probe`, its `/dev/odi_sw` request and
+  `tools/mcast-probe/mcast-probe.sh`. They installed test rules by hand to
+  measure what an ACL rule does; those questions are answered
+  (`docs/SWITCH.md`, "Measured ACL rules"), and nothing in the image or the web
+  UI used them. `diag mc-count` still counts frames or bytes to a MAC or an IPv4
+  prefix; counting by IPv4 protocol, and copying or taking the host IGMP by
+  hand, are gone. An older `diag` on this kernel gets an error for it. The docs now
+  also say that a counting rule on the PON port was measured to count.
+- NIC driver: `odi_nic.debug` no longer dumps the NIC state 15 s and 45 s
+  after boot, nor the ring registers at the first open. That part only ran
+  with the parameter already on when the first interface opened, in practice
+  from the kernel command line; the traces of the first interrupts and
+  received descriptors stay. `/proc/odi_nic` has the counters,
+  and the line the watchdog rule for a NIC that takes no frames logs before
+  its reset now also has the two start words and the transmit ring
+  positions.
+- Kernel: reading and clearing a row of the GEM port CAM, the Alloc-ID CAM
+  and the multicast filter is one function instead of nine copies of the
+  same request. The registers written are the same, in the same order.
+- Kernel: the GPON state machine no longer calls five leaves that did
+  nothing (laser on/off, start and stop of TO1 and TO2). The timers follow
+  the state in `odi_gpon.c` and the TX-disable line follows it in
+  `odi_gpon_hw.c`, as before. No behaviour change.
+- The laser: a stick the OLT disabled (Emergency Stop, O7) now stays dark
+  when somebody writes `laser` to `/proc/odi_init` by hand. Before, a second
+  `laser` in O7 switched it back on, a `laser` written after `gponhold 1`
+  switched it on too, and one that could not read the laser driver id left
+  the laser on but noted it as off: the next disable from the OLT then did
+  not switch it off, and `gponact` was refused. Once the laser is on, `laser`
+  now does nothing. No boot step and no script of this image writes it
+  twice, so a normal boot makes the same writes as before.
+- Docs and register names (no change in what the firmware writes): the
+  registers of the host SerDes lane, the classifier hit and drop-reason words,
+  the upstream GPON setup words and others now have names of ours in
+  `src/diag/tools/regnames.txt`. `HOST_FIBER_TX` (0x22e4c) is renamed
+  `PON_FIBER_EXT_TX`: it is believed to be a word of the PON SerDes block, not
+  of the host lane. `docs/SWITCH.md` names the status registers worth reading on a link
+  problem, and several "not decoded" notes now say what is known and how.
+  Driver comments do the same: the NIC start words, the I2C setup word, the
+  classifier and VLAN words, the transient O6 write of a deactivate, and what
+  is believed to keep the laser off. `docs/SWITCH.md` also says now that rule
+  bits 30..23 are the downstream GEM flow from classifier row 128 up (measured;
+  this firmware does not use it yet). Two measurements are recorded too: the
+  classifier hit word 0x16000 reading `0x1ff` alone does not mean that no rule
+  matched (rows below 128 show in 0x16004), and `USF_SETUP` bit 14 turns the
+  laser off (not used by the firmware).
+- Diagnostics bundle: `SUMMARY.txt` has a `host link` line: in Fiber 1G, what
+  the router advertised in auto-negotiation, or that there is no signal, no
+  sync or no completed negotiation. `host-link.txt` also holds the two configuration words, the lane
+  state and the symbol error count, and `pon/diag.txt` four samples of the
+  classifier row the last packet hit (two words: the row is in one or the
+  other, `README.md` in the bundle says how to read them).
+- The error counters of the CPU-port NIC are now reported. On `eth0` (there is
+  one NIC behind all the devices): `rx_errors`, `rx_fifo_errors`,
+  `rx_frame_errors`, `rx_missed_errors`, `tx_errors`, `tx_aborted_errors` and
+  `tx_fifo_errors`; `/proc/odi_nic` has the same as `rx_err` to
+  `tx_underrun`, and `rx_missed` as before. In `/proc/net/dev` the missed
+  frames are part of the receive `drop` column. Before, only the count of
+  frames with no free descriptor (`rx_missed`) was read, and no interface
+  statistic had it. What each error counter counts is believed from a related
+  chip, not measured on a stick.
+- Deactivating the ONU (`gpondeact`, also part of re-registration) writes the
+  intermediate state O6 only when the ONU is in O5, as the stock kernel does.
+  Before, it wrote the next state number from any state, so from O7 a value
+  that is no state at all.
+- A received frame that the NIC marks with a DMA error is now dropped, as the
+  stock kernel does, and counted: `rx_errors` and `rx_fifo_errors` of `eth0`,
+  and `rx_dma_errors` in `/proc/odi_nic`. Before, it went on to the network
+  stack or to omcid.
+
+## v1.22.0 (2026-12-23)
+
+- Releases: confd v1.26.1. A command the web UI runs is stopped at its time
+  limit even while it keeps printing, so it can no longer hold the whole web
+  UI; on a wide screen a Config field stays near its label. The asset hashes
+  in src/release-sha256.txt are the release SHA256SUMS; source.tar.gz is the
+  GitHub tag archive.
+
+- Diagnostics bundle: the module date code (A0h bytes 84-91) and the check byte
+  at 95 are blanked in `module/a0.txt` with the module serial. The docs and the
+  bundle README now say that the ONU-ID, the Alloc-IDs, the ranging delay and
+  the traffic counters are not masked. Refs #530
+
+- Diagnostics bundle: SSH key fingerprints are masked. The SSH server logs one
+  at every key login, and the same key is often used elsewhere. `--full` keeps
+  them. Refs #530
+
+- Diagnostics bundle: a MAC setting that holds more than one MAC is masked as
+  a whole. The stock store writes 16 bytes for each `EPON_LLID_TBL` `macAddr`
+  in `config/lastgood.xml`; only the whole MACs inside were masked, and what
+  was left of the values was enough to put the MAC together. Look at bundles
+  you have already posted. Refs #530
+
+- A trial of the host port (`host-autoneg.sh`, `host-serdes.sh`) or of the
+  management address (`mgmt-addr.sh`) no longer outlives its time because
+  another call holds the lock. The expiry gave up after 10 s of waiting, and
+  the trial setting stayed until a reboot. It now waits until it has the
+  lock or the trial is over. The apply at the start of a trial waits the
+  same way, and `trial_deadline` then moves with it; it gave up too, and the
+  trial then stayed open and refused the next one.
+
+- Releases: confd v1.26.0. The Status page has a live Errors and drops card,
+  with Count from now (the browser does the counting, the stick keeps no
+  history); System > Logs has a search box; the identity fields fill in as soon
+  as the first password is saved; Download diagnostics copes with a bundle that
+  takes a minute; the clock line shows the stick's local time; web files are
+  sent in chunks, so they are no longer limited to 64 KB. The asset hashes in
+  src/release-sha256.txt are the release SHA256SUMS, checked by `make releases`;
+  source.tar.gz is the GitHub tag archive. Refs #669, #673
+
+- omcid: a VLAN tag that comes from the OLT's rules (class 171, with
+  `VLAN_CFG_TYPE` other than 1) is now taken off incoming frames whatever
+  their priority, as the manual tag already was. Before, a frame whose priority
+  was not the one in the OLT's rule was dropped. The priority still counts when
+  the OLT asks for it (DsMode 2 or 5), beside a VLAN filter that goes by
+  priority or names that VLAN with one, on a split 802.1p mapper port whose
+  list names it, and beside the rules of an IP host. A router that tags that
+  VLAN itself now gets those frames back untagged. Refs #652
+
+- omcid: with the OLT's class 78 tag in upstream mode 0x0f, on a GEM-side
+  bridge port with no class 84 list, frames the router tags itself now pass
+  unchanged beside the added tag, as with the class 171 shape of #302. On a
+  line whose OLT names VLAN 1 in class 78 while the router tags its PPPoE with VLAN 7,
+  the automatic mode built only the rule for untagged frames, and VLAN 7 had
+  nothing to match. Mode 1 is unchanged, and so is a line with class 84 lists.
+  Refs #530
+
+- VLANs of another service no longer reach the router when the VLAN filter
+  lets any tag through. With the forward operation 0x00 or 0x02 (from the OLT,
+  or set with `RTK_DEVINFO_SPECVER`), frames of a service the OLT keeps for
+  the stick itself, such as its own management VLAN, were also sent to the
+  router. The stick now drops that VLAN coming down, when the VLAN filter of
+  that service names it and no VLAN filter of a router port lists it. Lines
+  whose rules all name a VLAN are unchanged. (docs/SWITCH.md, "VLANs of other services".)
+  Refs #651
+
+**Automated dependency bump.**
+- linux 6.18.68 -> 6.18.70
+
+
+- Docs: the flowchart and state diagrams in the README, BOOT.md, SWITCH.md
+  and the guides no longer lose the end of a long label. GitHub draws a
+  label on one line and wraps it only when its measured width equals the
+  wrap width exactly; at some browser zoom levels (90% and 175% in Chrome,
+  among others) the two differ by a fraction of a pixel, the label stays on
+  one line and is cut at the box edge. Each such diagram now starts with an
+  init line whose `themeCSS` makes the label wrap by CSS, whatever was
+  measured; the labels themselves are unchanged. `make lint` checks that
+  every flowchart and state diagram has the line (`docs/HACKING.md`, "Repo
+  rules").
+- `omcli mib 171`: the "tagging" lines now say what each row matches, not
+  only what it does: the VLAN and priority of the tag it filters on (the outer
+  and the inner for a double-tag row) and the EtherType if it names one, e.g.
+  `single-tagged frames with VLAN 7 pri 7: remove 1 tag, add VLAN 196 pri 0
+  tpid 0x8100`. A table of rows that match one VID at different priorities no
+  longer reads as identical lines. A VID or priority the row holds outside the
+  legal range is shown marked `(undefined)`. Default rules and the untagged rows
+  print as before. Refs #669
+- network.sh: two comments said rcS calls `confirm_watchdog`; it is in
+  `rcs-lib.sh` and run by `rcS.pon`. Comments only.
+- Docs: the troubleshooting guide no longer mentions a web UI that is not
+  released (newer images make the diagnostics bundle faster, that is all it
+  says); BUILDING no longer counts a 9 GB toolchain volume, since the
+  toolchain is pulled as images; README step 1 asks for a backup of every
+  partition, as the getting-started guide does.
+- Docs: the guides read once more from the front page on, as a home user who
+  has never flashed a stick and as a contributor who wants to change a
+  script, and the places where that reader got stuck filled in. The getting
+  started guide and `README.md` now say how to open the command line of the
+  stock firmware (telnet, with the stock login), which no page on that path
+  said, and that the first install needs `telnet` and `nc` on the computer.
+  The guide also says to keep that telnet window open until the flash is
+  done, because some stock firmwares accept only the first telnet connection
+  after a boot (`docs/FLASHING.md`, "Flashing").
+  The backup before the first install is the whole flash, every partition
+  (the guide said "the settings area", while the updating guide relies on
+  that backup as the only copy of the stock firmware), and
+  `docs/FLASHING.md` says the `nc` pair copies one partition and is run once
+  for each. The guide names the two files to download, and says what a host
+  port mode that does not fit does to a first trial. `README.md`, step 3 of
+  the install: a port forced to 1 Gb/s takes `HOST_AUTONEG=off` in
+  `odi.conf` the same way as `HOST_SERDES`. The getting started guide no
+  longer says the stock firmware made itself the default "every time"; like
+  the updating guide, it says this has been seen, though not on every stick.
+  `docs/FLASHING.md`, "If it does not come up", opens with a short "In
+  short" for a first install that went back: nothing is damaged, the two
+  usual causes, and that the trial can be started again without writing the
+  image again. The glossary gains "image, flashing" and says the web UI
+  calls a slot a "partition". For contributors: `docs/HACKING.md`,
+  "Iterating", has the loop for a script that runs on the stick (lint, its
+  host test, `make test-rcs`, `make image`, a trial), and `docs/BUILDING.md`
+  says `make lint` and `make test-host` run on the host and need
+  `shellcheck`, a C compiler and Python 3 (`make test-diag`, `make test-omci`
+  and `make test-rcs` run in Docker; `make test-qemu` also needs
+  `qemu-system-mips` on the host).
+- Docs: the reference pages checked against the code once more.
+  The troubleshooting guide said "Try partition N" reboots the stick; in the
+  web UI it only arms the trial, and Reboot is a separate button on the same
+  page, so "How to try again" has both steps. `docs/BOOT.md`: the host port
+  boot watch runs in HiSGMII as well as 2500BASE-X, and stage 13 names the
+  three opt-in PON steps it left out (`GPON_DYING_GASP`, `GPON_KEEP_DISABLE`,
+  `GPON_MCAST_DROP`). `docs/HACKING.md`: the toolchain is pulled as images,
+  not "built in a container into a Docker volume"; the kernel parameter table
+  gains `odi_switch.service_vids` and `odi_switch.mgmt_vlan_clash`; the
+  exporter contract test is `make -C src/diag exporter-test` (there is no
+  such target at the top); a change adds its `CHANGELOG.md` entry itself, not
+  "when a release is cut"; `confirm-arp` is written with its path.
+  `AGENTS.md`: `rcS.pon` confirms the boot to the watchdog, through
+  `rcs-lib.sh`, not `rcS`. `docs/BUILDING.md` and `docs/HACKING.md` clone over
+  https like `README.md`, so no GitHub ssh key is needed.
+  `docs/FLASHING.md` uses v1.21.0 as its example release. `README.md`, "Going
+  back, and updating": the stock firmware making itself the default after a
+  one-shot boot of it is what was seen, repeatedly on one stick and not on
+  the other, not what "every such boot" does; check `sw_commit` before
+  flashing from the stock firmware.
+- Safe mode: the header comment of `safe-mode.sh` names all three keys a safe
+  mode reached by short boots removes (`HOST_AUTONEG=off`, a `HOST_SERDES`
+  mode other than `fiber1g`, `OMCI_UNI_LOCK=1`); it left the last one out. A
+  comment only, nothing changes on the stick.
+- Build: `make lint` now checks the busybox, dropbear and iproute2 versions
+  the docs state against `packages/*/build.sh` (their rows of the component
+  table in `docs/LICENSING.md`, and the dropbear version in `docs/ACCESS.md`).
+  `tools/check-doc-pins.sh` covered only the kernel and the confd and metricsd
+  tags, so the docs said dropbear 2026.94 for a while after the pin moved to
+  2026.95 and the check passed. `tools/bump-deps.sh` moves those lines when it
+  bumps a package, and the weekly bump commits the two files, so its pull
+  request stays green. Tests: `test/check_doc_pins_test.sh` (new, part of
+  `make test-host`) and `test/bump_deps_test.sh`.
+- Docs: a guide for the stick that already runs odi-oss,
+  `docs/guide/updating.md`, "Updating, going back, and keeping your
+  settings". In plain words: the bar that says a newer release exists (the
+  browser asks, the stick contacts nothing) and its switch under System >
+  Firmware; what to do before an update; the update from the web UI, button
+  by button (Upload, Write the uploaded image here, Try partition N, Reboot,
+  Commit to this image), and by ssh; that the first update writes over the
+  stock firmware unless it is done from the stock firmware, with the two
+  ways side by side; committing or going back after the trial; what happens
+  to the settings; the two kinds of backup; going back to the previous
+  release or to the stock firmware; and what a pre-release is and when to
+  install one. Two diagrams: the two slots at each step of an update, and
+  the decision after the trial. Linked from the guide index, the `README.md`
+  lists, the end of the getting started guide and the glossary entries for
+  slot, trial boot and commit.
+- Docs: a second pass over the guides, read as a newcomer and checked against
+  the code. The guides now agree on these points: the safe mode needs three
+  power cycles when the host port is set to 2.5G or HiSGMII or has
+  auto-negotiation off, and five otherwise (the getting started guide left
+  HiSGMII out); the LOID as the PLOAM password is one reported line, not "some
+  OLTs"; the three VLAN choices carry the Setup wizard's names everywhere ("Let
+  the OLT decide", "The stick tags it", "My router tags the VLAN"; the settings
+  guide had names of its own); an issue names the "OLT vendor", as the bug form
+  does. The glossary says its drawing of the ONU states is the simple one and
+  the troubleshooting guide that its own is the detailed one, and each lists
+  the paths it leaves out. The troubleshooting guide no longer calls v1.21.0
+  "the current release": the slow diagnostics download is "on v1.21.0 and
+  earlier", with what to do on any version, and it says that the stick (not
+  the page) gives up after 60 s and that the longer wait with a dialog is in
+  a web UI that is not released yet, only the faster bundle is in a later
+  image. The safe mode text says which
+  settings a safe mode reached by the power removes (the two Host port
+  settings and the OLT lock of the Ethernet port), that static routes and the
+  management VLAN are not used in it, and that the rescue address is named on
+  the sign-in page (the settings guide said on every page). The serial console
+  is "a UART on the board, with no connector" in `README.md` and the getting
+  started guide, as in `docs/HACKING.md`. Long paragraphs became lists (the
+  safe mode steps in the settings guide, the management VLAN and the OLT rule
+  limit in the VLAN guide, the reset of the service config), the getting
+  started word list gains GPON, host port and O5, and the glossary PPPoE and
+  DHCP. `docs/DIAGNOSTICS.md` and `docs/REFERENCES.md` open with an "In short"
+  block like the other reference pages.
+- Docs and the bug report form ask for the same things. The form said the
+  firmware version is on the web UI's Status page; it is the "Image" line of
+  the running partition under System > Firmware, or `cat /etc/version`
+  (`/etc/odi-build` carries it too, as `image=`; `CONTRIBUTING.md` names all
+  three). The form, `CONTRIBUTING.md` and a new part of
+  `docs/DIAGNOSTICS.md`, "What to say beside it", ask for the ISP, the line
+  type and the OLT vendor if known, as the `README.md` inside the bundle
+  already does, and say why. `docs/QUALIFICATION.md` says why its matrix
+  carries no OLT make while the form asks for it, and its hardware v06 row
+  names the last check of the ISP2 stick (the v1.21.0 release,
+  2026-12-15) in place of a build of 2026-11-10.
+- Docs: `docs/SETTINGS.md` names the web UI as the web UI does, and its
+  safe-mode list is complete. The "UI label" column of the settings table
+  carries the labels of the pinned web UI (27 differed: `HOST_SERDES` is
+  "Host port link mode", `OLT_SW_DOWNLOAD` "Firmware pushed by the ISP",
+  `GPON_KEEP_DISABLE` "Stay dark when the OLT disables this ONU
+  (experimental)", and the "(identity)" suffixes are gone). The switch
+  behind `/etc/config/omci-identity.on` is the "ONU identity switch"
+  everywhere, with the two texts and buttons it shows (it was also "the OLT
+  identity switch" and "the identity switch"; `docs/TOOLS.md` too). The
+  table of controls uses the real button names and places (the save bar
+  button is "Reboot", not "Reboot now", here and in the settings guide): there is no
+  "Firmware: Keep" (it is "Commit to partition N", or "Commit to this
+  image" on the Trial boot bar), no "Admin tab" (Restore is under System >
+  Backup & reset) and no "Tools tab" (System > Logs & tools). "A key cannot
+  be cleared from the UI" was wrong: saving an empty field removes the
+  odi-only text keys and stores the LOID keys, the PLOAM password, the time
+  zone and `RTK_DEVINFO_SPECVER` empty; the page now says which keys take an
+  empty value. "Recovery: the safe mode" lists everything a safe-mode boot
+  leaves unapplied (`LAN_ROUTES`, the management VLAN, `HOST_PAUSE`,
+  `SFP_HOST_DDM`, `SVLAN_TPID_8100`, `GPON_MCAST_DROP`,
+  `GPON_KEEP_DISABLE`, the identity snapshot) and the three keys it removes
+  after short boots, `OMCI_UNI_LOCK=1` included, which the list left out.
+- Docs: facts that two pages gave differently now agree with the build.
+  dropbear is 2026.95 in `docs/ACCESS.md` and `docs/LICENSING.md`, the
+  version `packages/dropbear/build.sh` pins (both said 2026.94). The serial
+  console is described the same way in `docs/ACCESS.md`, `docs/FLASHING.md`
+  and `docs/KERNEL.md` as in `docs/HACKING.md`: the stick has a UART, on the
+  board, with no connector, so there is no console without opening it
+  (FLASHING called it a "UART header" in two places and said there is no
+  serial console in a third). `docs/COMPARISON.md` counts 24 stock settings
+  offered for editing, as the other pages do (it said 22). `docs/ACCESS.md`
+  says how the web UI really signs in: a browser uses the sign-in page and
+  a session cookie, and HTTP Basic is what scripts and `curl` send (it said
+  HTTP Basic only).
+- Docs: the guides now know each other. `docs/guide/README.md` lists all of
+  them (glossary, getting started, settings, VLANs, troubleshooting) with one
+  line each and a reading order; each guide links the others and the glossary
+  where it only mentions what they explain (the VLAN choice, the trial boot,
+  the safe mode, the diagnostics bundle, the ONU states); the getting started,
+  VLAN and troubleshooting guides end with a list of the other guides; the top of `README.md` points at the getting started,
+  settings, VLAN and troubleshooting guides where a newcomer needs them; and
+  the "In short" block of each reference page links the matching guide
+  instead of naming `docs/guide/`. The settings guide no longer says a VLAN
+  guide "is planned". The ONU states have one convention: the name of the
+  GPON standard (G.984.3), so O5 is "Operation" and O6 "POPUP", and the web
+  UI's own words where the text says what the page shows ("Operational",
+  "In service" in the drawing of the Status page, "Intermittent" for O6);
+  the getting started guide called O5 "Operational" as if it were its name.
+  No fact changed, and the reference text below each "In short" block is
+  untouched.
+- OMCI: an upstream GEM port CTP that names a priority queue (ME 277) of another
+  T-CONT than its own is now served. Some OLTs name, for the second T-CONT of a
+  line, a queue that hangs off the first; the flow was never built (`gem N has no
+  queue ... on tcont ...` in the omcid log, no upstream flow, so PPPoE never left,
+  and `omcli check` listed the port as not set up). The flow now goes on the queue
+  of the CTP's own T-CONT with the same priority, `omcli check` expects it there,
+  and omcid logs `event=us_queue ... result=other_tcont` once. A Set of a queue of
+  that T-CONT rebuilds the upstream, as one of the queue named does. A CTP that
+  names a queue of its own T-CONT is built as before. Refs #639
+- Docs: each reference page under `docs/` (SWITCH, KERNEL, TOOLS, HACKING,
+  BOOT, BUILDING, CROSS-COMPILING, LICENSING, SETTINGS, FLASHING, ACCESS,
+  QUALIFICATION, IMPROVEMENTS, COMPARISON) now opens with a short "In short"
+  block in plain words: what the page covers, who needs it, and what to read
+  first or instead. `docs/BOOT.md` gains a diagram of the boot chain and
+  `docs/SWITCH.md` one of the path of a frame. The reference text itself is
+  unchanged.
+- Docs: new guide `docs/guide/troubleshooting.md`, "When something does not
+  work", in plain language and by symptom: no light, not registered (O1 to
+  O4, O7), O5 but no internet, drops, slow upload on a 2.5G router port,
+  a web UI that cannot be reached and the safe mode, a trial that went back
+  to the previous image, and the "Not live" bar. Each part gives the likely
+  causes in order, what to check in the web UI and the log, and links the
+  reference. Four Mermaid diagrams: where to start, the ONU states, who
+  started a drop, and the trial boot.
+- Docs: a plain-language guide to VLANs, `docs/guide/vlans.md`: what a VLAN tag
+  is, the three ways the stick can work (the OLT decides, the stick tags, the
+  router tags), how to tell which one a line needs, the management VLAN, the
+  settings for unusual lines, and where to see what the stick did. Diagrams
+  show several services on one fibre, what each of the three ways does to a
+  frame in both directions, and the questions that lead to a choice.
+- Docs: a plain-language guide to the settings, `docs/guide/settings.md`. It
+  follows the web UI's Config subtabs (Line, VLAN, ONU identity, Network,
+  Services, Stock keys): what each group is for, the few settings most lines
+  need, the ones to leave alone, what each cost badge means when you save,
+  and what happens to settings across a firmware update, a backup, a restore
+  and a reset. Four small diagrams show where the settings are, what a
+  save does for each badge, when a VLAN change waits, and how the two images
+  share one store of settings. Each part links the section of
+  `docs/SETTINGS.md` with the detail; the reference is unchanged.
+- Docs: `docs/guide/getting-started.md`, a plain-language page for home users,
+  from a stick and an image to a working line: what to have at hand, how to
+  reach the stick, the two slots and the trial boot, the first login and the
+  setup wizard, the line identity, the VLAN choice, how to read the Status
+  page, and what to send when it does not work, with diagrams of the whole
+  way, of the two ways to reach the stick and of the trial boot. It explains
+  the ideas and links to the reference pages for the exact steps; those are
+  unchanged.
+- Documentation: a plain-language layer on top of the reference pages. The
+  top of `README.md` is now a front door for a new user: what odi-oss is, who
+  it is for, what it can do, whether it will work (stick, line, router), what
+  is needed, how to start, where to get help, and how the documentation is
+  split into guides and reference. `docs/guide/README.md` is the index of the
+  guides and `docs/guide/glossary.md` explains the words a newcomer meets (ONT
+  and ONU, OLT, PON, GPON, SFP stick, serial number and its cloning, PLOAM
+  password, LOID, the states O1 to O7, OMCI, T-CONT, GEM port, VLAN, slot,
+  trial boot, commit, safe mode), with diagrams of where the stick sits, of
+  the OLT and its ONUs, and of the states. Nothing was removed from
+  `README.md`: the hardware facts of its old opening paragraph are under
+  "Highlights" and "Supported hardware", and the reference pages are
+  unchanged.
+- OMCI: an extended VLAN table (class 171) with a row that discards every
+  single-tagged frame (any VID, any priority) next to the row that adds a VLAN to
+  untagged frames is applied, no longer left transparent. Some OLTs send that
+  row in place of the single-tag default rule: it says the same, so the tagged
+  frames no other row names get no rule and are dropped, and the rule for the
+  untagged frames is built as for a table with the default discard. Before, the
+  row made omcid log `OLT rule not applied (a rule for tagged frames),
+  transparent`, the bridge stayed forward-all and the router's untagged frames
+  went up without the VLAN. A discard that names a VID or a priority, one of
+  double-tagged frames and a single-tag row behind this discard are refused as
+  before. For a table of just the add-tag row and a discard, as with the
+  default discard, a class 84 list on the GEM-side port still passes its VIDs
+  (every tagged frame under FwdOp 0x00); a port with no list, or an empty one,
+  drops the tagged frames.
+  Refs [#652](https://github.com/AndreZiviani/odi-oss/issues/652).
+- Diagnostics bundle: the identity masking missed two things on an HSGQ v08
+  stick. `HW_SERIAL_NO` (the board serial of `lastgood_hs.xml`, which on a
+  stick with the factory value is a unit of its own, made of the first bytes
+  of the ELAN MAC or a date and a counter) is now an identity key: masked as
+  `MASKED-` and its last four characters, by value in every file, like
+  `GPON_SN` (the factory default, zeros and one digit, is left alone). And the
+  i2cdump files under `module/` (`a0.txt`, `a2.txt`, the page files) have the
+  bytes of any identity value of eight characters or more blanked wherever they
+  are (a vendor area that repeats the board serial or the MAC), as text or as
+  raw bytes, across the line break of the dump; A0h bytes 68-83 stay blanked
+  as before. `SUMMARY.txt`, `README.md`, `docs/DIAGNOSTICS.md`,
+  `docs/TOOLS.md` and the bug form say exactly what is masked.
+  An identity that is one repeated byte (a GPON serial of sixteen zeros or ff,
+  never written) is no identity: it blanked every run of eight 00 or ff bytes
+  of the dumps, and is no longer collected. A MAC in text with a separator
+  other than the one collected, and a serial in text with the vendor id and the
+  digits in different cases, are blanked in the dumps too (the text rules
+  already knew those spellings). The blanking of a dump fails the bundle when
+  it wrote fewer lines than it read (busybox awk exits 0 on a full
+  filesystem). `docs/TOOLS.md` says what a dump blanking does not look for.
+  Refs #652.
+- CI: a pull request that changes documentation only runs the `changelog`
+  and `lint` jobs and skips the jobs that build and test code (cppcheck,
+  host, host-asan, diag, the omci matrix, mips-units, clean-build,
+  test-qemu, which show as skipped): 3 jobs run instead of 30. A new
+  `changes` job decides with `tools/ci-docs-only.sh`, from the diff of the
+  pull request merge commit against the base: documentation is `docs/`,
+  `LICENSES/`, `.github/ISSUE_TEMPLATE/` and markdown files, except those under
+  `rootfs/skeleton/` and `kernel/extra/`, which the image and the kernel ship. When the
+  diff cannot be made, everything runs. Pushes to `main`, tags, manual runs
+  and the release call run every job as before. `make test-host` tests the
+  script (`test/ci_docs_only_test.sh`). A new `ci` job passes when every job
+  passed or was skipped for one of those reasons, and is the one check the
+  `main` ruleset requires (it listed every job and matrix leg by name, and a
+  matrix job skipped as a whole never reports its legs). `make test-host` fails when a job of `ci.yml` is missing from its `needs:`
+  (`test/ci_needs_test.sh`, which also runs the script of the job on made-up results).
+- Diagnostics bundle: `pon/diag.txt` also reads DSF_LOS_SETUP (`register get
+  0x701040 1`), in the same `diag` run: which loss-of-signal sources count,
+  their polarity, and the live LOS state, so a report on a link that drops
+  carries it without a reporter looking for it by hand.
+  Refs [#646](https://github.com/AndreZiviani/odi-oss/issues/646).
+- Diagnostics bundle: the line search that picks the lines to scrub is checked
+  against a second count, so a search that stopped short because `/tmp` was full
+  (busybox `grep` exits 0 then) sends the file through `sed` whole instead of
+  leaving the lines it did not list. The lists of fixed-string values and of
+  hit line numbers are checked the same way, and a count that is not a number
+  no longer reads as 0.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Diagnostics bundle: if the sorted list of scrub rules comes out empty or short
+  (busybox `sort` exits 0 when a small output cannot be written, a full
+  `/tmp`), the bundle now fails. Before, no rules read as nothing to scrub and
+  the bundle was written as collected.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Diagnostics bundle: a secret with a backslash in it (a web UI or PLOAM
+  password can have one) is scrubbed. Its rule was quoted for `sed` without the
+  backslash, so the value was never matched and went out as collected, or the
+  pattern was invalid and the bundle failed.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Diagnostics bundle: taking it no longer runs every file through one `sed`
+  command per secret and identity value (about 290 on a stick with a few
+  settings, 65 s in all, past the 60 s the web UI waits). A file, or a line,
+  that holds none of the values is left as it is, found by one fixed-string
+  `grep` pass, and only the lines that hold a value go through the same sed
+  script, which has the same rules in the same order. A short value, scrubbed
+  as a whole token only, is looked for as one, so the factory `user` does not
+  select every `userland` line. The bundle is byte for byte what it was; if the
+  search fails or its counts do not agree, the file goes through sed whole, as
+  before. `test/diag_scrub_test.sh` compares the two paths.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
+- Docs: a note on the Luleey LL-XS2510 LOS polarity. A host that reads the
+  fixed `OEM` / `XPON-Stick` EEPROM sees LOS declared inverted (options byte
+  0x1C) and, in the one report, needed a device tree with LOS inverted; as far
+  as is known the stick does not drive that pin, so the fix is on the host.
+  Whether the pin follows the light is not yet confirmed. Refs #646.
 - OMCI: `omcli --inject` and the frames ring carry a whole extended frame
   (device identifier `0x0b`, up to 1980 bytes). `omcli frames` shows one in full
   instead of its first 48 bytes, masked by the extended layout, so a capture
-  from an OLT that tries the extended set is usable. Nothing changes for
-  baseline frames or the CLI protocol. The second ring is 124 KB of static
-  memory that is used only as extended frames arrive; the first one grows by
-  8 KB (a sequence number per frame). Refs
+  from an OLT that tries the extended set is usable. omcid still drops the
+  format; nothing changes for baseline frames or the CLI protocol. The second
+  ring is 124 KB of static memory that is used only as extended frames arrive;
+  the first one grows by 8 KB (a sequence number per frame). Refs
   [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
+- Docs: the bug report form now asks for the diagnostics bundle first, says
+  why it matters, how to make it (web UI, or `diag-bundle.sh` and `scp -O`
+  when the button fails) and to take it before a reboot or power-cycle
+  (a power-cycle wipes the previous-boot kernel log). CONTRIBUTING.md
+  "Reporting an issue" names the bundle too. New `docs/DIAGNOSTICS.md`, a
+  short user guide to the bundle (how to make it, what is inside, what is
+  masked and what is not), linked from the form, CONTRIBUTING.md, the README
+  and `docs/QUALIFICATION.md` (whose path to the button was stale: it is
+  System > Logs & tools); `docs/TOOLS.md` now lists `OMCI_FIXED_ME` and
+  `config-reseeded` among the redacted config copies, as the script does.
+  Refs [#641](https://github.com/AndreZiviani/odi-oss/issues/641).
 
 - OMCI: an extended VLAN table (class 171) with a double-tag row on two 0x8100
   tags, which names no S-tag (`SVLAN_TPID_8100` off), no longer leaves the whole

@@ -44,7 +44,7 @@ behind it.
 ## The MIB model is data
 
 `tools/mib-gen.py` emits `generated/omci_mib.[ch]` and `omci_mib.json`
--- 99 managed entities, 941 attributes, each with name, type, width, OLT
+-- 105 managed entities, 1006 attributes, each with name, type, width, OLT
 access and index -- from two checked-in sources, without a stock root
 filesystem:
 
@@ -138,7 +138,7 @@ those shipped binaries, kept here as provenance rather than in the code.
 | queue weights | `mibTable_init` of `mib_PriQ.so` | the initial values the stock queue table stages |
 | `tcont_apply()` | `TcontDrvCfg` | Alloc-IDs it refuses: 0xff and 4096 or more |
 | `tcont_alloc_id()` | the T-CONT AllocID values of the stock MIB on ISP1 | a T-CONT the OLT never set takes the next PLOAM Alloc-ID (`/proc/odi_gpon/status`, `alloc_ids`) in assignment order, as the stock MIB shows it doing; an OMCI-set one keeps its value (G.988 9.2.2). `tcont_bound_alloc_id()` is that value and is what the datapath uses; `tcont_alloc_id()` is what is reported, and with `OMCI_TCONT_ALLOC_UNSET=unassigned` reads 0x00FF for a T-CONT the OLT never set |
-| `bc_gem_update()`, `bc_gem_withdraw()` | `MacBriPortCfgDataDrvCfg` | the broadcast flow lookup and its delete arm |
+| `bc_gem_update()` | `MacBriPortCfgDataDrvCfg` | the broadcast flow lookup and its delete arm |
 | `apply_mbpcd()`, `delete_mbpcd()` | `MacBriPortCfgDataDrvCfg` | its create, set and delete arms; the global default learning limit is in `gInfo[0xe4]`, runtime data that no store in the binary writes, so it is not recovered |
 | `mbpcd_uni_rate()` | `omci_apply_traffic_descriptor_to_uni_port` | whole |
 | `uni_switch_port()` | `pptp_eth_uni_me_id_to_switch_port` | the stock one reaches the slot type through the entity id and its own data; ours takes it as an argument |

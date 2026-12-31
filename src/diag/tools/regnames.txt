@@ -35,6 +35,11 @@ block 0xf00000 0xffffff PONQ
 
 # ---- chip identity and packaging (read on a stick)
 
+# The one-time-programmed words, one at a time: WORD and READ in, then DATA
+# once BUSY is clear. WRITE is believed to program the chip for good: never set it.
+reg 0x00001c FUSE_READ_CMD     17:17=WRITE 16:16=READ 15:0=WORD
+reg 0x000020 FUSE_READ_DATA    16:16=BUSY 15:0=DATA
+
 # 0x96021800 on our sticks: 0x9602, then the suffix letters as 1 = A.
 reg 0x010000 CHIP_ID_WORD      31:16=PART_NUMBER 15:11=SUFFIX_1 10:6=SUFFIX_2 5:1=SUFFIX_3
 reg 0x010004 CHIP_REV_WORD
@@ -50,14 +55,73 @@ reg 0x700010 PONMAC_REVISION   31:0=REV
 # word 0x08082001 so the optics I2C pins come back from the mux.
 reg 0x000048 PIN_GPIO_SELECT   0:0=AS_GPIO
 # The host-side (LAN) SerDes: mode select and the Fiber 1G sequence.
-reg 0x000214 HOST_SERDES_MODE  15:15=PCIE_SELECT 13:13=HOLD_CLK_GLITCH 8:8=PHY_SIDE_SEL 4:0=LINK_MODE
+reg 0x000214 HOST_SERDES_MODE  21:21=RX_SYMBOL_ERROR 18:18=SIGNAL_DETECT 17:17=LINK_OK 16:16=PHY_SIGNAL_DETECT 15:15=PCIE_SELECT 13:13=HOLD_CLK_GLITCH 9:9=UNIDIRECTIONAL_TX 8:8=PHY_SIDE_SEL 7:7=RX_DISABLE 6:6=TX_DISABLE 4:0=LINK_MODE
 reg 0x000110 PHY_PATCH_STATUS  0:0=PATCH_DONE
 reg 0x0001d0 PON_SERDES_MODE   4:0=LINK_MODE
 # The 1000BASE-X PCS control word of the host port, laid out like a clause-22
 # control register (0x1140 on a running stick: AUTONEG, FULL_DUPLEX, SPEED_MSB).
 reg 0x021c00 HOST_FIBER_CTRL   15:15=RESET 14:14=LOOPBACK 13:13=SPEED_LSB 12:12=AUTONEG 11:11=POWER_DOWN 10:10=ISOLATE 9:9=AUTONEG_RESTART 8:8=FULL_DUPLEX 6:6=SPEED_MSB
-reg 0x022e4c HOST_FIBER_TX     15:14=TX_MODE
-reg 0x023004 I2C_MASTER_SETUP
+# Believed: a word of the PON SerDes block (0x022000 up), not of the host lane, though
+# the host mode sequence writes it; the host lane has the same layout at
+# 0x021e4c, which nothing here writes.
+reg 0x022e4c PON_FIBER_EXT_TX  15:14=TX_MODE
+reg 0x021e4c HOST_FIBER_EXT_TX 15:14=TX_MODE
+
+# ---- the host SerDes lane, for diagnosis and the mode sequences
+# (docs/SWITCH.md, "Status registers for a link problem"). Most field
+# meanings here are believed, not measured on a stick; that section says
+# which were read on one.
+
+reg 0x021800 HOST_LANE_CTRL    14:14=BYPASS_8B10B 9:9=RX_INVERT 8:8=TX_INVERT 1:1=RX_ENABLE 0:0=TX_ENABLE
+# In-band negotiation of the lane, two bits: the low one (register bit 8)
+# forces it, the high one is the forced value, 0 = off.
+reg 0x021808 HOST_LANE_AN_CTRL 9:8=FORCE_AN
+# LANE_RESET holds the lane digital logic in reset while it reads 1.
+reg 0x02180c HOST_LANE_RESET   6:6=LANE_RESET 4:0=ALIGN_COMMAS
+reg 0x021a00 HOST_LANE_ERRORS  15:0=SYMBOL_ERRORS
+reg 0x021a04 HOST_LANE_ERRORS_HIGH 15:8=SYMBOL_ERRORS
+reg 0x021a08 HOST_LANE_ERRORS_PER_LANE 15:0=SYMBOL_ERRORS
+reg 0x021a74 HOST_LANE_STATUS  8:8=SIGNAL 7:4=LINK 3:0=SYNC
+reg 0x021a78 HOST_LANE_STATUS_LATCHED 8:8=SIGNAL 7:4=LINK 3:0=SYNC
+reg 0x021a7c HOST_LANE_IDLE    1:1=SIGNAL_IDLE 0:0=SIGNAL_IDLE_LATCHED
+reg 0x021c04 HOST_FIBER_STATUS 5:5=AUTONEG_COMPLETE 4:4=REMOTE_FAULT 3:3=AUTONEG_ABILITY 2:2=LINK_STATUS
+# The clause-37 config words: ours, and the one received from the host.
+reg 0x021c10 HOST_FIBER_ADVERTISE 15:0=CONFIG_WORD
+reg 0x021c14 HOST_FIBER_PARTNER 15:0=CONFIG_WORD
+
+# ---- PON SerDes words the boot replays write (never write these by hand:
+# the fibre is shared)
+
+reg 0x022090 PON_LANE_PINS     12:12=BURST_ENABLE_OUTPUT 11:11=TX_DISABLE_OUTPUT 7:6=FORCE_TX_DISABLE 4:3=FORCE_TX_SIGNAL_DETECT 1:0=FORCE_BURST_ENABLE
+reg 0x022500 PON_LANE_RX_FORCE 5:5=RX_ENABLE_VALUE 4:4=RX_ENABLE_FORCE
+reg 0x0225b0 PON_LANE_RX_SETUP 15:15=SIGNAL_DETECT_SELECT
+
+# ---- switch words written at boot, or read in a diagnosis
+
+reg 0x023018 IO_MODE_ENABLE    14:13=I2C_MASTER_PADS
+# The setup word of I2C master n (0 or 1), odi_i2c.c.
+reg 0x023004 I2C_MASTER_SETUP  25:25=EXTRA_DELAY 24:24=CLOCK_WAIT 23:22=PIN_STYLE 21:21=BUS_ENABLE 20:14=DEV_ADDR 13:12=MEM_ADDR_WIDTH 11:10=DATA_WIDTH 9:0=CLK_DIV
+# The second egress shaper of port 0, the 2.5G override (docs/SWITCH.md,
+# "UNI limits").
+reg 0x02d8b8 PORT0_SHAPER_2G5  19:19=OVERRIDE_ON 18:0=RATE
+# Which 16-bit field each slot of each ACL template compares.
+reg 0x015008 ACL_TEMPLATE      6:0=FIELD_CODE
+reg 0x015048 ACL_ACT_EN 7:7=NEGATE 6:6=ROUTE 5:5=CLASSIFY_TAG 4:4=FORWARD 3:3=POLICE 2:2=PRIORITY 1:1=SVLAN 0:0=CVLAN
+# The classifier row hit last: 0x16000 shows rows 128 and up, 0x16004 the
+# rows below. 0x16000 = 0x1ff alone does not mean that no rule matched.
+reg 0x016000 CLASSIFY_LAST_HIT 8:0=HIT_WORD
+reg 0x016004 CLASSIFY_LAST_HIT_LAYOUT1 8:0=HIT_WORD
+# What the switch did with a recent frame of a port; it goes back to 0. The
+# binary table has one 10 bit field here: bit 9 dropped, bit 8 handed to the
+# CPU, bits 7:0 a code.
+reg 0x01c098 PORT_DROP_REASON  9:0=REASON_CODE
+reg 0x01c0f4 PRIO_SOURCE_WEIGHT 17:15=FROM_SVLAN 14:12=FROM_L4 11:9=FROM_ACL 8:6=FROM_DSCP 5:3=FROM_CTAG 2:0=FROM_PORT
+# Two words: bit 32 is bit 0 of the word at 0x0230c8, bits 31..0 are the word
+# at 0x0230cc, the one the driver writes.
+reg 0x0230c8 SVLAN_TPID_CFG    32:32=TPID2_ON 31:16=TPID2 15:0=TPID1
+reg 0x023144 FIELDSEL_CFG      10:3=OFFSET 2:0=ORIGIN
+# DBRu report period and block size.
+reg 0xf02568 PONQ_DBRU_REPORT  15:8=BLOCK_BYTES 7:0=REPORT_PERIOD
 
 # ---- switch MAC and forwarding, by the diag command that uses each field
 
@@ -76,6 +140,9 @@ reg 0x011054 PORT_OUT_DROP     0:0=DROP_ON
 # l2-table get arp-usage-as-known / cam full-act; IPMC_ON_GROUP: IPv4
 # multicast looked up on the group address rather than MAC + VID/FID
 reg 0x017000 L2_LOOKUP_SETUP   28:28=ARP_AS_KNOWN 29:29=CAM_FULL_ACTION 23:23=IPMC_ON_GROUP 22:22=AGE_ON_LINK_DOWN 21:21=CAM_OFF 20:0=AGE_TICKS
+# IGMP and MLD control frames, switch-wide: trap priority, and whether they
+# pass port isolation and VLAN membership (believed; the boot replay writes 0)
+reg 0x011058 IGMP_SETUP        7:5=TRAP_PRIORITY 4:4=ISOLATION_LEAK 3:3=VLAN_LEAK 2:2=STORM_FILTER_OFF
 # per port: what the switch does with IGMP/MLD control frames, 0 forward,
 # 1 drop, 2 trap to the CPU (the stock init writes 0x400: data on, all forward)
 reg 0x01105c IGMP_PORT_ACTION  10:10=MCAST_DATA_ON 9:8=MLD2 7:6=MLD1 5:4=IGMP3 3:2=IGMP2 1:0=IGMP1
@@ -119,7 +186,17 @@ reg 0x701000 DSF_IRQ_EVENT     0:0=LOS_CHG 1:1=LOF_CHG 2:2=FEC_CHG 3:3=LOM_CHG 8
 reg 0x701004 DSF_IRQ_ENABLE
 reg 0x701008 DSF_ALARM_STATE   0:0=LOS_NOW 1:1=LOF_NOW 2:2=FEC_NOW 3:3=LOM_NOW
 reg 0x701010 DSF_ONU_STATE     15:8=ASSIGNED_ONU_ID 3:0=ACTIVATION_STATE
-reg 0x701014 DSF_SETUP
+# Believed, not measured on a stick.
+reg 0x701014 DSF_SETUP         10:10=BWMAP_ONU_ID_FILTER 9:9=BWMAP_CRC_CHECK 8:8=PLEND_STRICT 7:6=SN_TX_EXTRA 4:4=FEC_CORRECT_OFF 3:1=FEC_DETECT_FRAMES 0:0=DESCRAMBLE_OFF
+reg 0x70101c DSF_PLOAM_FILTER  10:10=DROP_BAD_CRC 9:9=ACCEPT_BROADCAST 8:8=ONU_ID_FILTER 7:0=NO_MESSAGE_ID
+reg 0x700014 PONMAC_SCRATCH    31:0=VALUE
+reg 0x701204 DSF_OMCI_PTI      6:4=PTI_MASK 2:0=PTI_END
+reg 0x701208 DSF_ETH_PTI       6:4=PTI_MASK 2:0=PTI_END
+reg 0x70126c DSF_PPS_PULSE     12:0=PERIOD
+# The bandwidth-map capture: the grants the OLT sends (read path only).
+reg 0x70200c DSF_BWMAP_CAPTURE_CTL 15:15=ENABLE 14:14=CLEAR 7:0=FRAMES
+reg 0x702010 DSF_BWMAP_CAPTURE_STATE 8:8=OVERFLOW
+reg 0x702400 DSF_BWMAP_CAPTURE_WORD 15:0=DATA
 reg 0x701040 DSF_LOS_SETUP     0:0=OPTICS_LOS_ON 1:1=OPTICS_LOS_INVERT 2:2=CLOCK_LOS_ON 3:3=CLOCK_LOS_INVERT 4:4=LOS_DEBOUNCE 8:8=OPTICS_LOS_NOW 10:10=CLOCK_LOS_NOW
 reg 0x701080 DSF_PLOAM_RX_CTL  0:0=POP 4:4=FIFO_FULL 5:5=FIFO_EMPTY
 reg 0x7010a0 DSF_PLOAM_RX_WORD 15:0=MSG_WORD
@@ -184,6 +261,25 @@ reg 0x703020 DSK_KEY_LOAD      15:15=WRITE_REQ 14:14=WRITE_DONE 7:7=SLOT 2:0=WOR
 reg 0x703024 DSK_KEY_WORD      15:0=KEY_BITS
 
 # Upstream framer
+reg 0x704080 DS_MC_MODE        10:10=IPV6_FORCE_PASS 9:9=IPV6_DROP 6:6=PASS_BROADCAST 4:4=PASS_UNICAST 3:3=FCS_CHECK 2:2=IPV4_FORCE_PASS 1:1=IPV4_DROP 0:0=TABLE_DROPS
+reg 0x704098 DS_GEM_ASSEMBLY   4:0=TIMEOUT_FRAMES
+reg 0x70409c DS_MC_PREFIX_IPV4 23:0=PREFIX
+reg 0x7040a0 DS_MC_PREFIX_IPV6 15:0=PREFIX
+
+# Upstream setup, write protected by the key word. Bit 15 (LASER_FORCED_ON)
+# must never be set: a stick that lights the fibre blinds every ONU on it.
+# Bit 14 written under the key turned the laser off (measured on a stick);
+# the firmware does not use it.
+reg 0x705014 USF_SETUP         15:15=LASER_FORCED_ON 14:14=LASER_FORCED_OFF 10:10=IND_ANY_PLOAM 9:9=PLOAM_OFF 8:8=DBRU_OFF 4:4=AUTO_DYING_GASP 3:3=BURST_ENABLE_HIGH 0:0=SCRAMBLE_OFF
+reg 0x705018 USF_SETUP_KEY     15:0=KEY
+reg 0x705180 USF_RDI           0:0=REMOTE_DEFECT
+reg 0x705188 USF_OPTIC_SD_LIMITS 30:16=MISMATCH_TIME 14:0=TOO_LONG_TIME
+reg 0x705200 USF_PROC_MODE     1:1=LASER_SUPPRESS_OFF 0:0=SHORT_START
+reg 0x70526c USF_POWER_SAVE
+reg 0x706020 US_GEM_PTI
+reg 0x706024 US_LASER_POWER_SAVE 31:31=USE_TX_DISABLE 20:16=BEHIND_CYCLES 9:0=AHEAD_CYCLES
+reg 0x706260 US_EOB_MERGE      6:0=THRESHOLD
+
 reg 0x705000 USF_IRQ_EVENT     0:0=DYING_GASP_SENT 2:2=FEC_CHG 5:5=URGENT_Q_EMPTY 7:7=NORMAL_Q_EMPTY 8:8=SD_TOO_LONG 9:9=SD_MISMATCH 10:10=ALL_Q_EMPTY 15:15=ANY_EVENT
 reg 0x705004 USF_IRQ_ENABLE
 reg 0x705008 USF_STATE         7:7=NORMAL_Q_EMPTY 5:5=URGENT_Q_EMPTY 2:2=FEC_ON
@@ -191,7 +287,7 @@ reg 0x705010 USF_ONU_ID        15:8=TX_ONU_ID
 reg 0x705040 USF_MIN_RESP_DELAY 15:7=DELAY_HI 6:0=DELAY_LO
 reg 0x705044 USF_EQ_DELAY      26:24=FRAMES 17:0=EQD
 reg 0x70504c USF_LASER_MARGIN  13:8=ON_MARGIN 5:0=OFF_MARGIN
-reg 0x705054 USF_BURST_HDR_SETUP 11:8=REPEAT 7:0=LENGTH
+reg 0x705054 USF_BURST_HDR_SETUP 11:8=REPEAT_BYTE 7:0=LENGTH
 reg 0x705080 USF_BURST_HDR_BYTE 7:0=VALUE
 reg 0x7050c0 USF_PLOAM_TX_CTL  0:0=PUSH 4:4=URGENT_FULL 5:5=URGENT_EMPTY 6:6=NORMAL_FULL 7:7=NORMAL_EMPTY 10:8=MSG_TYPE
 reg 0x7050e0 USF_PLOAM_TX_WORD 15:0=MSG_WORD
@@ -250,7 +346,7 @@ reg 0x013008 VLAN_SETUP        4:4=VID4095_MODE 3:3=VID0_MODE 0:0=FILTER_ON
 reg 0x01300c PORT_VLAN_INDEX
 reg 0x013020 PROTO_VLAN_GROUP
 reg 0x013030 PORT_PROTO_VLAN   15:13=PRIO 12:1=VLAN_INDEX 0:0=IN_USE
-reg 0x014004 PORT_SVLAN_INDEX
+reg 0x014004 PORT_SVLAN_INDEX 11:0=PORT_SVID
 reg 0x01400c SVLAN_SETUP       27:27=FILTER_ON 3:2=UNTAGGED_ACTION 1:0=PRIO_SOURCE
 reg 0x0230c4 SVLAN_UPLINK_PORTS 0:0=UPLINK
 reg 0x02a000 PORT_EGRESS_TAG_MODE
@@ -297,7 +393,7 @@ reg 0x01c078 LINK_MCAST_22
 reg 0x01c07c LINK_MCAST_CDP
 reg 0x01c080 LINK_MCAST_SSTP
 reg 0x01c0b0 PRIO_QUEUE_MAP    2:0=QUEUE
-reg 0x01c0c0 PORT_QUEUE_MAP
+reg 0x01c0c0 PORT_QUEUE_MAP    1:0=QUEUE_GROUP
 
 # Chip interrupt controller (odi_gpon_isr.c): bit n is source ordinal n
 reg 0x01d000 CHIP_IRQ_SETUP    0:0=POLARITY_SEL
@@ -308,7 +404,41 @@ reg 0x01d010 CHIP_IRQ_PENDING  10:10=GPON 7:7=ACL 0:0=LINK_CHANGE
 reg 0x032000 PORT_TX_COUNTERS
 reg 0x032200 PORT_RX_COUNTERS
 reg 0x032400 PORT_OAM_COUNTERS
+# The OMCI frames as the chip counts them; a read does not clear them.
+reg 0x0329b8 OMCI_FRAMES_DROPPED 31:0=COUNT
+reg 0x0329bc OMCI_FRAMES_SENT  31:0=COUNT
+reg 0x0329c0 OMCI_FRAMES_RECEIVED 31:0=COUNT
+reg 0x0329c4 OMCI_BYTES_SENT   31:0=COUNT
+reg 0x0329c8 OMCI_BYTES_RECEIVED 31:0=COUNT
+reg 0x0329cc OMCI_CRC_ERRORS   31:0=COUNT
+
+# Buffer pages of the switch, in use now and the most since the peak was
+# last cleared: the total, and one word per output port.
+reg 0x023100 SWITCH_PAGES      25:16=PEAK 9:0=NOW
+reg 0x02d028 PORT_TX_PAGES     25:16=PEAK 9:0=NOW
+
+# Fault events of the upstream framer and of the downstream decryption. Not
+# a fault by themselves: 0x706000 reads 0x100 on a healthy line.
+reg 0x706000 US_GEM_EVENTS
+reg 0x703000 DSK_EVENTS
+# Idle bytes in the grants of each T-CONT, one 64-bit entry each, low word
+# first; a read clears them, a boot does not (the first read can be garbage).
+reg 0x706c00 US_GRANT_IDLE_BYTES
 
 # PON queue block
 reg 0xf020a8 PONQ_COUNT_MASK
+# The valid bits of the upstream flows 0 to 127, one bit a flow, 32 a word.
 reg 0xf0213c PONQ_STREAM_VALID 0:0=STREAM_ON
+# Upstream buffer pages, the flows over their threshold (now, and latched, one
+# bit a flow, 32 a word),
+# and the rate limits of each T-CONT and of the whole port (0x3ffff none).
+reg 0xf02560 PONQ_US_PAGES     31:31=PEAK_CLEAR 28:16=PEAK 12:0=NOW
+reg 0xf0256c PONQ_FLOW_OVER    0:0=OVER
+reg 0xf02578 PONQ_FLOW_OVER_LATCHED 0:0=OVER
+reg 0xf02584 PONQ_TCONT_RATE   17:0=RATE
+reg 0xf025c8 PONQ_PORT_RATE    17:0=RATE
+# The downstream buffer, before the switch: packets dropped, packets with an
+# error, and the pages of its first queue.
+reg 0xf0a060 PONQ_DS_DROPPED   31:0=COUNT
+reg 0xf0a064 PONQ_DS_ERRORS    31:0=COUNT
+reg 0xf0a100 PONQ_DS_PAGES     28:26=PEAK_CLEAR 25:13=PEAK 12:0=NOW

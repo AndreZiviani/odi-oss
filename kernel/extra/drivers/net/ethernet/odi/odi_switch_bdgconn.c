@@ -13,6 +13,14 @@
 
 #include "uapi/omci_bdgconn.h"
 
+#ifdef __KERNEL__
+#include <linux/kernel.h>
+#include <linux/string.h>
+#else
+#include <stdio.h>
+#include <string.h>
+#endif
+
 /* One slot per active service id (omci_bdgconn.service_id), holding the
  * CF rows that service owns and the VLAN row it contributes. A second activation of an active
  * service_id (omcid merging another ingress into its uni_mask) updates the
@@ -70,7 +78,7 @@ void odi_switch_bdgconn_reset(void)
 		odi_sw_cf[i].used = 0;
 	for (i = 0; i < ODI_SW_ACL_DROP_MAX; i++) {
 		if (odi_sw_acl[i].used)
-			odi_sw_acl_drop_del(ODI_SW_ACL_DROP_BASE + i);
+			odi_sw_acl_rule_clear(ODI_SW_ACL_DROP_BASE + i);
 		odi_sw_acl[i].used = 0;
 	}
 	odi_sw_cf_reset();
@@ -410,6 +418,18 @@ static void bdgconn_derive(const struct omci_bdgconn *b, struct odi_sw_cf_leg *u
 			      act_pri(&r->inner_act.set_tag), csact_of(r->outer_act.tag_op),
 			      act_vid(&r->outer_act.set_tag), act_pri(&r->outer_act.set_tag));
 		cf_act_ds_fwd(ds, pmsk);
+
+		/* The VID it matches needs its VLAN row too: no other rule may
+		 * name it (rule_passes_any_vid()). Members only: the row above
+		 * takes the tag off, and an untag bit would also strip the tag
+		 * for a two-way rule of the same VID.
+		 */
+		if ((r->filter.inner_mode & (OMCI_TAGF_VID | OMCI_TAGF_TCI)) &&
+		    r->filter.inner.vid >= 2U && r->filter.inner.vid <= 4094U) {
+			*vlan_vid = r->filter.inner.vid;
+			*vlan_val = ODI_SW_VLAN_ROW((uni ? uni : ODI_SW_BOARD_UNI_PORTS) |
+						    (1U << ODI_SW_PON_PORT), 0);
+		}
 	}
 }
 
@@ -659,7 +679,7 @@ static void cf_set(uint32_t idx, const struct odi_sw_cf_leg *l)
 		row->act[i] = l->act[i];
 }
 
-/* The slot owning CF row idx gets told it moved to idx + 1. */
+/* The slot owning CF row `from` gets told it moved to `to`. */
 static void cf_moved(uint32_t from, uint32_t to)
 {
 	unsigned int i;
@@ -674,17 +694,58 @@ static void cf_moved(uint32_t from, uint32_t to)
 	}
 }
 
+/* The insert at p that takes the nearest free row below p: the rows between
+ * move down by one, the lowest first, and the new one goes where the last of
+ * them was. The EtherType rows stay, they belong to the second layout. Only
+ * when h, the free row above, is past the first layout or there is none.
+ * Returns the row, or -1 with nothing changed.
+ */
+static int cf_insert_below(const struct odi_sw_cf_leg *l, uint32_t p, uint32_t h,
+			   uint32_t limit, uint32_t *top)
+{
+	uint32_t gap, to, r, layout1;
+
+	for (gap = p; gap > ODI_SW_CF_SORTED_BASE && odi_sw_cf[gap - 1U].used; gap--)
+		;
+	if (gap == ODI_SW_CF_SORTED_BASE)
+		return -1;
+	gap--;
+	layout1 = odi_sw_cf_layout1_row();
+	if (h < limit && h < layout1)
+		return -1;
+	if (l->tmpl && p > layout1)
+		return -1;	/* see cf_insert(): not in the second layout */
+	to = gap;
+	for (r = gap + 1U; r < p; r++) {
+		if (odi_sw_cf[r].et)
+			continue;
+		odi_sw_cf[to] = odi_sw_cf[r];
+		cf_moved(r, to);
+		cf_emit(to, to == gap);
+		to = r;
+	}
+	cf_set(to, l);
+	cf_emit(to, to == gap);
+	*top = gap;
+	return (int)to;
+}
+
 /* Place a new row, keeping the ordered region ordered: after the last row
  * of the same or a lower class; if that row is taken, every row from
  * there to the next free one moves up by one, the topmost first (ISP1
  * calls 5, 7 and 11 are exactly this). Returns the row, or -1 when full,
- * which changes nothing. *top is the highest row the insert filled: the
- * new row itself, or the free row the move ended on.
+ * which changes nothing. *top is the free row the insert used up: the new
+ * row itself, or the one the move ended on.
+ *
+ * A rule that is replaced leaves its old row free, so the ordered region
+ * creeps up with every change. An insert that would end in the second rule
+ * layout takes the nearest free row below instead (cf_insert_below()): that
+ * half is for the EtherType rows and the bottom region.
  */
 static int cf_insert(const struct odi_sw_cf_leg *l, uint32_t *top)
 {
 	uint32_t limit = ODI_SW_CF_BOTTOM + 1U, r, p, h;
-	int last = -1;
+	int last = -1, below;
 
 	if (l->key == ODI_SW_CF_KEY_BOTTOM) {
 		for (r = ODI_SW_CF_BOTTOM; r >= ODI_SW_CF_SORTED_BASE; r--) {
@@ -733,6 +794,9 @@ static int cf_insert(const struct odi_sw_cf_leg *l, uint32_t *top)
 	p = last < 0 ? ODI_SW_CF_SORTED_BASE : (uint32_t)last + 1U;
 	for (h = p; h < limit && odi_sw_cf[h].used; h++)
 		;
+	below = cf_insert_below(l, p, h, limit, top);
+	if (below >= 0)
+		return below;
 	if (h >= limit)
 		return -1;
 	/* The S-tag template is not known to work on a row matched with the
@@ -769,18 +833,25 @@ static int cf_insert(const struct odi_sw_cf_leg *l, uint32_t *top)
 
 /* Takes back a cf_insert() of this call whose rows are still only queued:
  * row p leaves the software table, and the rows the insert moved up, p + 1
- * to top, move back down with their owners: cf_moved() only sees rows
- * above p, those of other services and the other leg of this slot, if it
- * went in above p. The caller has already taken p out of its slot, so the
+ * to top, move back down with their owners, or those it moved down, top to
+ * p - 1, back up: cf_moved() only sees rows other than p, those of other
+ * services and of the other leg of this slot. The caller has already taken p out of its slot, so the
  * release of the slot that follows has no row there to delete on the chip.
  */
 static void cf_uninsert(uint32_t p, uint32_t top)
 {
-	uint32_t r;
+	uint32_t r, to = p;
 
 	for (r = p; r < top; r++) {
 		odi_sw_cf[r] = odi_sw_cf[r + 1U];
 		cf_moved(r + 1U, r);
+	}
+	for (r = p; r > top; r--) {
+		if (odi_sw_cf[r - 1U].et)
+			continue;
+		odi_sw_cf[to] = odi_sw_cf[r - 1U];
+		cf_moved(r - 1U, to);
+		to = r - 1U;
 	}
 	odi_sw_cf[top].used = 0;
 }
@@ -931,7 +1002,7 @@ static void bdgconn_release(struct odi_sw_bdgconn_slot *sl)
 	cf_remove(sl->ds_row);
 	if (sl->acl_row >= 0 && (unsigned int)sl->acl_row < ODI_SW_ACL_DROP_MAX &&
 	    odi_sw_acl[sl->acl_row].used) {
-		odi_sw_acl_drop_del(ODI_SW_ACL_DROP_BASE + (unsigned int)sl->acl_row);
+		odi_sw_acl_rule_clear(ODI_SW_ACL_DROP_BASE + (unsigned int)sl->acl_row);
 		odi_sw_acl[sl->acl_row].used = 0;
 	}
 	sl->acl_row = -1;
@@ -949,8 +1020,9 @@ static void bdgconn_release(struct odi_sw_bdgconn_slot *sl)
 /* ---- rule_gen OMCI_VLAN_OPER_EXTVLAN_DROP ---------------------------------
  *
  * An entry of the class 171 table that discards the C-tagged frames it names
- * (uapi/omci_bdgconn.h): one ACL row on the UNI ports of the descriptor, no
- * classifier row, no VLAN row. The ACL decides before the classifier, which
+ * (uapi/omci_bdgconn.h). Upstream it is one ACL row on the UNI ports of the
+ * descriptor, no classifier row, no VLAN row (downstream is
+ * bdgconn_derive_drop_ds(), below). The ACL decides before the classifier, which
  * is why omcid leaves out of a discard the priorities another entry of the
  * same VID names. What the row compares and how it drops is in
  * odi_sw_acl_drop_set().
@@ -1030,6 +1102,28 @@ static int bdgconn_activate_drop(const struct omci_bdgconn *b)
 	return 0;
 }
 
+/* The same descriptor downstream: a classifier row for the C-tagged frames
+ * (no S-tag) it names, with an empty port mask, which drops them. Class 0, the
+ * first class of the ordered region, so it is ahead of every row that names no
+ * VID.
+ */
+static int bdgconn_derive_drop_ds(const struct omci_bdgconn *b, struct odi_sw_cf_leg *us,
+				  struct odi_sw_cf_leg *ds)
+{
+	const struct omci_vlan_filter *f = &b->vlan_op.filter;
+	int pri = ((f->inner_mode & OMCI_TAGF_PRI) && f->inner.pri < 8U) ? (int)f->inner.pri : -1;
+
+	if (!(f->inner_mode & OMCI_TAGF_TAGGED) || !(f->inner_mode & OMCI_TAGF_VID) ||
+	    f->inner.vid < 1U || f->inner.vid > 4094U)
+		return -1;
+	us->present = 0;
+	cf_match(ds, 1, (int)f->inner.vid, pri, 0, 1, -1);
+	ds->key = 0;
+	ds->act[0] = ds->act[1] = ds->act[2] = 0;
+	cf_act_ds_fwd(ds, 0);
+	return 0;
+}
+
 int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 {
 	struct omci_bdgconn *b = (struct omci_bdgconn *)buf;
@@ -1038,14 +1132,21 @@ int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 	uint32_t vlan_vid, vlan_val, vlan_any;
 	uint32_t us_top = 0, ds_top = 0, r;
 	unsigned int i;
-	int ds_flow;
+	int ds_flow, drop;
 
 	if (!b || len < sizeof(*b))
 		return -1;
 
-	if (b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP)
+	drop = b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP;
+	if (drop && b->dir != OMCI_DIR_DS)
 		return bdgconn_activate_drop(b);
-	if (b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_GEN) {
+	if (drop) {
+		if (bdgconn_derive_drop_ds(b, &us, &ds)) {
+			ODI_SW_CMD_LOG("bdgconn: downstream VLAN drop not expressible, refused\n");
+			return ODI_SW_EOPNOTSUPP;
+		}
+		vlan_vid = vlan_val = vlan_any = 0;
+	} else if (b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_GEN) {
 		if (bdgconn_derive_gen(b, &us, &ds, &vlan_vid, &vlan_val, &vlan_any)) {
 			ODI_SW_CMD_LOG("bdgconn: extended VLAN rule not expressible, refused\n");
 			return ODI_SW_EOPNOTSUPP;
@@ -1056,8 +1157,8 @@ int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 	odi_sw_cf_out_n = 0;
 	/* The flow of the GEM port that carries the downstream leg: its queue
 	 * decides the priority the leg's frames take. */
-	ds_flow = (ds.present && b->ds_flow < ODI_SW_CMD_GEM_DS_MAX) ? (int)b->ds_flow : -1;
-	if (ds.present)
+	ds_flow = (!drop && ds.present && b->ds_flow < ODI_SW_CMD_GEM_DS_MAX) ? (int)b->ds_flow : -1;
+	if (ds.present && !drop)
 		ds.act[1] = ds_act1(ds.act[1], ds_flow);
 
 	for (i = 0; i < ODI_SW_CMD_BDGCONN_MAX; i++) {
@@ -1119,7 +1220,7 @@ int odi_switch_bdgconn_activate(void *buf, uint32_t len)
 				ODI_SW_CMD_LOG("bdgconn: no free row of the second layout for an EtherType rule\n");
 			else
 				ODI_SW_CMD_LOG("bdgconn: classification table full\n");
-			/* The leg that did go in, and the rows it moved up,
+			/* The leg that did go in, and the rows it moved,
 			 * are so far only in the software table: the chip
 			 * writes are still queued. Take it back out there, the
 			 * last insert first, so the table is again what the
@@ -1360,4 +1461,114 @@ int odi_switch_bdgconn_us_flow_known(uint32_t flow)
 			return 1;
 	}
 	return 0;
+}
+
+/* ---- /proc/odi_gpon/classifier -------------------------------------------
+ *
+ * A row as eight words: rule, mask and action as the tables hold them, then
+ * the template bit. Bits no table field has are left out, and so is bit 16
+ * of the mask, which says how the row was last written (cf_emit()) and
+ * matches nothing.
+ */
+#define CF_ROW_WORDS	8U
+
+/* Row 255, the one row no command writes: the downstream default of the
+ * module-load replay (docs/SWITCH.md#cf-rows). */
+static const uint32_t cf_row_default[CF_ROW_WORDS] = {
+	ODI_SW_CF_W0_VALID, ODI_SW_CF_W1_DS, 0, 0, 0, 0x00240000U, 0x80240000U, 0
+};
+
+/* What row idx should hold. Returns 0 when it should not be valid. */
+static int cf_row_expected(uint32_t idx, uint32_t w[CF_ROW_WORDS])
+{
+	const struct odi_sw_cf_row *r = &odi_sw_cf[idx];
+
+	if (idx == ODI_SW_CF_ROWS - 1U) {
+		memcpy(w, cf_row_default, sizeof(cf_row_default));
+		return 1;
+	}
+	if (!r->used)
+		return 0;
+	w[0] = ODI_SW_CF_W0_VALID | r->rule_w0;
+	w[1] = r->rule_w1;
+	w[2] = r->mask_w0;
+	w[3] = r->mask_w1;
+	w[4] = r->act[0];
+	w[5] = r->act[1];
+	w[6] = r->act[2];
+	w[7] = r->tmpl ? 1U : 0U;
+	return 1;
+}
+
+/* What the chip holds in row idx. Returns 1, 0 when the row is not valid
+ * (only its rule is read then), or the error of a read that did not finish.
+ * Both rule layouts and both directions are the same storage, so the B and
+ * the upstream descriptors read every row. */
+static int cf_row_read(uint32_t idx, uint32_t w[CF_ROW_WORDS])
+{
+	int rc = odi_switch_table_read(ODI_SW_TBL_CLS_RULE_B, idx, &w[0], 2);
+
+	if (rc)
+		return rc;
+	if (!(w[0] & ODI_SW_CF_W0_VALID))
+		return 0;
+	rc = odi_switch_table_read(ODI_SW_TBL_CLS_MASK_B, idx, &w[2], 2);
+	if (!rc)
+		rc = odi_switch_table_read(ODI_SW_TBL_CLS_US_ACTION, idx, &w[4], 3);
+	if (rc)
+		return rc;
+	w[0] &= ODI_SW_CF_W0_VALID | ODI_SW_CF_W0_ET_MASK;
+	w[2] &= ODI_SW_CF_W0_ET_MASK;
+	w[4] &= 0x7U;
+	w[7] = odi_sw_cf_row_template(idx);
+	return 1;
+}
+
+static void cf_row_put(const char *name, int valid, const uint32_t w[CF_ROW_WORDS],
+		       void (*put)(void *ctx, const char *line), void *ctx)
+{
+	char s[128];
+
+	if (valid)
+		snprintf(s, sizeof(s),
+			 " %s rule %08x %08x mask %08x %08x action %08x %08x %08x template %u",
+			 name, (unsigned int)w[0], (unsigned int)w[1], (unsigned int)w[2],
+			 (unsigned int)w[3], (unsigned int)w[4], (unsigned int)w[5],
+			 (unsigned int)w[6], (unsigned int)w[7]);
+	else
+		snprintf(s, sizeof(s), " %s none", name);
+	put(ctx, s);
+}
+
+void odi_switch_classifier_show(void (*put)(void *ctx, const char *line), void *ctx)
+{
+	uint32_t want[CF_ROW_WORDS], chip[CF_ROW_WORDS];
+	char s[32];
+	uint32_t i;
+
+	for (i = 0; i < ODI_SW_CF_ROWS; i++) {
+		int held = cf_row_expected(i, want);
+		int valid = cf_row_read(i, chip);
+
+		if (!held && !valid)
+			continue;
+		if (valid < 0) {
+			/* The engine may still be busy: no further command. */
+			snprintf(s, sizeof(s), "row %u timeout\n", (unsigned int)i);
+			put(ctx, s);
+			return;
+		}
+		if (held && valid && !memcmp(want, chip, sizeof(want))) {
+			snprintf(s, sizeof(s), "row %u ok\n", (unsigned int)i);
+			put(ctx, s);
+			continue;
+		}
+		snprintf(s, sizeof(s), "row %u differs:", (unsigned int)i);
+		put(ctx, s);
+		cf_row_put("expected", held, want, put, ctx);
+		put(ctx, ",");
+		cf_row_put("chip", valid, chip, put, ctx);
+		put(ctx, "\n");
+	}
+	put(ctx, "rows_read 256\n");
 }

@@ -14,8 +14,8 @@ and the answer on the lines after it. That is enough to rebuild each request
 as a baseline frame: the header, the first 16 bytes of the contents (all the
 log keeps; 20 for a GemPortCtp or T-CONT create, whose raw line is longer;
 the rest are zero), and the trailer (length 0x28, CRC zero --
-omcid does not check it on the injection path). A get carries the attribute
-mask of its answer, the closest the log comes to the request mask.
+omcid does not check it on the injection path). A get, or a get-current-data,
+carries the attribute mask the log has on the line of its answer.
 
 Scrubbing, so a rebuilt session can be committed:
   - classes whose contents are line credentials or addresses (AuthSecMethod,
@@ -26,7 +26,9 @@ Scrubbing, so a rebuilt session can be committed:
     the conversion, so a new identity field is looked at, not committed;
     --accept tTCI keeps the one message with that tci once it has been looked
     at and holds no identity (a DSCP map, whose bytes can read as text), and
-    says so in a comment line ahead of the frames.
+    says so in a comment line ahead of the frames. An OLT reuses its TCIs: a
+    tci that names different messages in the log is refused, here and in
+    --fill, since the rule was written for one of them.
 
 Restoring what the log cut off. Where an attribute the session needs lies
 past the logged bytes and its value is known from elsewhere (a MIB readback
@@ -50,11 +52,12 @@ MT = {
     'mib-reset': 15, 'test': 18, 'start-sw-download': 19,
     'end-sw-download': 21, 'activate-image': 22, 'commit-image': 23,
     'sync-time': 24, 'reboot': 25, 'get-next': 26,
+    'get-current-data': 28,
 }
 ZEROED = {131}   # OltG
 HDR = re.compile(r'^<- (\S+)\s+tci (\d+)\s+class (\d+)\s+.*\binst (\d+)\s*$')
 CONTENTS = re.compile(r'^\s+type (\d+) contents(.*)$')
-GET_MASK = re.compile(r'^-> ok, mask ([0-9a-f]{4})')
+GET_MASK = re.compile(r'^-> (?:ok|attribute failed), mask ([0-9a-f]{4})')
 UPLOAD_NEXT = re.compile(r'^-> \[(\d+)\]')
 RAW = re.compile(r'^\s+create mask [0-9a-f]{4} raw(.*)$')
 
@@ -66,6 +69,15 @@ def ascii_run(b, n=3):
         if run >= n:
             return True
     return False
+
+
+def one_message(msgs, tci, what):
+    """A rule by tci was written for one message; repeats of it are fine."""
+    found = {(c['cls'], c['inst'], c['mt'], c['body'])
+             for c in msgs if c['tci'] == tci}
+    if len(found) > 1:
+        raise SystemExit('%s: t%d names different messages in this log' % (what, tci))
+    return bool(found)
 
 
 def frames(lines, fills=(), accept=()):
@@ -97,7 +109,7 @@ def frames(lines, fills=(), accept=()):
             cur['ar'] = False
             continue
         m = GET_MASK.match(line)
-        if m and cur['name'] == 'get':
+        if m and cur['name'] in ('get', 'get-current-data'):
             cur['body'] = bytes.fromhex(m.group(1)) + bytes(30)
             continue
         m = UPLOAD_NEXT.match(line)
@@ -109,7 +121,7 @@ def frames(lines, fills=(), accept=()):
     for rule, n in apply_fills(msgs, fills).items():
         yield '# restored: %s (%d message%s)' % (rule, n, '' if n == 1 else 's')
     for tci in accept:
-        if not any(c['tci'] == tci for c in msgs):
+        if not one_message(msgs, tci, 'accept'):
             raise SystemExit('accept t%d matched no message' % tci)
         yield '# accepted: t%d (printable bytes looked at, no identity)' % tci
     for c in msgs:
@@ -140,6 +152,9 @@ def parse_fill(rule):
 
 def apply_fills(msgs, fills):
     used = {}
+    for key, _, _, rule in fills:
+        if key[0] == 'tci':
+            one_message(msgs, key[1], 'fill rule ' + rule)
     for c in msgs:
         for key, off, val, rule in fills:
             hit = (key == ('tci', c['tci']) if key[0] == 'tci'

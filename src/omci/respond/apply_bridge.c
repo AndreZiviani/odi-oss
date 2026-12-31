@@ -119,6 +119,12 @@ uint32_t veip_uni_port_mask(uint16_t veipId)
 	return all_eth_uni_mask();
 }
 
+static int ingress_is_veip(int ingress)
+{
+	return mib_find(OMCI_ME_VEIP, (uint16_t)ingress) ||
+	       instance_is_autonomous(OMCI_ME_VEIP, (uint16_t)ingress);
+}
+
 /* The host lane: the SFP's Ethernet side, toward the router, which is the
  * first Ethernet UNI slot of the capability table. -1 without one. */
 static int host_lane_port(void)
@@ -260,8 +266,7 @@ int bdgconn_add(int ingress, uint16_t gemPort, uint32_t dir,
 	 * on ISP2 the VEIP is the only ingress and a mask of 4 alone leaves
 	 * host frames on port 0 unmatched, although the stock dump reads 4
 	 * (docs/kb/rtl9601-omci-bridge-connection.md). */
-	if (mib_find(OMCI_ME_VEIP, (uint16_t)ingress) ||
-	    instance_is_autonomous(OMCI_ME_VEIP, (uint16_t)ingress))
+	if (ingress_is_veip(ingress))
 		r.uni_mask |= veip_uni_port_mask((uint16_t)ingress);
 
 	service_id = serv_avail();
@@ -345,8 +350,8 @@ void gen_no_vlan_filter_rule(struct omci_vlan_oper *vr)
  * `isMc` 2 is the same match with the tag kept as received, for a profile
  * whose downstream tag control (309 attribute 16) is type 0, transparent.
  * `any_pri` is 1 when the downstream half matches the VID alone (the manual
- * tag, any_pri_note() says when); 0 keeps the priority in the match, as the
- * stock rule does and as a class 171 tag needs (DsMode).
+ * tag, and a class 171 tag with DsMode 0; any_pri_note() says when); 0 keeps
+ * the priority in the match, as the stock rule does.
  */
 void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc, int any_pri)
 {
@@ -395,8 +400,8 @@ void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc,
 		 * ignore sentinel makes the row match the VID alone, whatever
 		 * the priority. A deliberate improvement over stock: the
 		 * priority only sets what the upstream tag carries. A class 171
-		 * tag keeps its priority in the match (DsMode), and so does any case
-		 * any_pri_note() stops. */
+		 * tag whose DsMode compares the priority (2, 5) keeps it in the
+		 * match, and so does any case any_pri_note() stops. */
 		vr->out.out_tag.pri  = any_pri ? OMCI_PRI_ANY : (uint32_t)pri;
 		vr->out.out_tag.vid  = (uint32_t)vid;
 		vr->out.out_tag.tpid = OMCI_TREAT_TPID_COPY_INNER;
@@ -466,19 +471,24 @@ static void gen_vid_filter_rule(struct omci_vlan_oper *vr, unsigned vid, int pbi
  * forward tagged only, and a positive filter on VID, priority or both --
  * the (h) action, "admitted if and only if it matches, both ways". It
  * cannot say (g), negative filtering (forward all BUT the listed TCIs), or
- * (j), positive filtering by TCI and destination MAC with no flooding:
- * those codes are built as 0x10 is, and logged once (event=vlan_fwdop).
+ * (j), positive filtering by TCI and destination MAC with no flooding.
+ * A code with (g) is built without its list, as the stock firmware does: all
+ * tagged frames are bridged, the listed ones too, and the untagged half is
+ * kept, so it is 0x00 or 0x02. Reading the list as a positive filter would
+ * pass the listed VIDs only, the opposite of the code. The (j) codes are
+ * built as 0x10 is. Both are logged once (event=vlan_fwdop).
  * The table repeats itself (0x0f/0x1c are 0x03 again, and so on); the
  * repeats differ only in the letter, not in what reaches a rule here. */
 enum { FWD_TAG_ALL, FWD_TAG_NONE, FWD_TAG_VID, FWD_TAG_PRI, FWD_TAG_TCI };
 
-struct fwdop { uint8_t tagged, untagged_fwd, supported; };
+/* `all_but`: a (g) code. Its list names what to keep out, which is not done. */
+struct fwdop { uint8_t tagged, untagged_fwd, supported, all_but; };
 
 #define FWDOP_MANDATORY 0x10
 
 static struct fwdop fwdop_decode(uint32_t code)
 {
-	struct fwdop f = { FWD_TAG_VID, 0, 1 };
+	struct fwdop f = { FWD_TAG_VID, 0, 1, 0 };
 
 	switch (code) {
 	case 0x00: f.tagged = FWD_TAG_ALL;  f.untagged_fwd = 1; break;
@@ -497,7 +507,11 @@ static struct fwdop fwdop_decode(uint32_t code)
 		f.tagged = FWD_TAG_TCI; f.untagged_fwd = 1; break;
 	case 0x0c: case 0x14: case 0x21:
 		f.tagged = FWD_TAG_TCI; break;
-	default:                         /* (g), (j), and past the table */
+	case 0x05: case 0x09: case 0x0d: /* (g) by VID, priority, TCI */
+		f.tagged = FWD_TAG_ALL; f.untagged_fwd = 1; f.all_but = 1; break;
+	case 0x06: case 0x0a: case 0x0e:
+		f.tagged = FWD_TAG_ALL; f.all_but = 1; break;
+	default:                         /* (j), and past the table */
 		f.supported = 0;
 		break;
 	}
@@ -567,6 +581,16 @@ static int tag_from_olt;
  * (its single-tag default rule passes, or it has none). Set by olt_tag(). */
 static int olt_tagged_pass;
 
+/* Whether that table undoes the tag downstream by DsMode 0, the inverse of
+ * the upstream operation, rather than by a mode that compares the priority
+ * (2 and 5). Set by olt_tag(). */
+static int olt_ds_inverse;
+
+/* Whether the class 78 tag the OLT names (me78_tag()) lets single-tagged
+ * frames through as they are: mode 0x0f does, as the class 171 shape with a
+ * passing default rule does. Set by me78_tag(). */
+static int me78_tagged_pass;
+
 /* The tag the OLT's class 171 provisions on the UNI, when the stick is not in
  * manual mode (VLAN_CFG_TYPE other than 1, as the stock firmware gates it):
  * the one shape evtocd_olt_tag() accepts, in the instance associated with the
@@ -577,6 +601,7 @@ static int olt_tagged_pass;
  * Called before the rules are built, so a change of class 171 (Set, Create,
  * Delete) is picked up by the rebuild it sets conn_dirty for. */
 #define EXTVLAN_ASSOC_ETH_UNI 2
+#define EXTVLAN_ASSOC_IP_HOST 3
 
 /* The entries of one class 171 table that are read: as many as an ingress
  * keeps (EV_RULES_MAX rules and EV_DROPS_MAX discards, below) and the default
@@ -630,6 +655,7 @@ static int ev_copy(const struct mib_row *r, uint8_t *tbl, uint8_t *place)
 
 static const char *olt_logged;
 static int olt_logged_vid = -1, olt_logged_pri = -1;
+static uint16_t olt_point;       /* the Ethernet port of the table olt_tag() read */
 
 /* Say once, and again only when it changes, why the OLT's class 171 was not
  * applied. NULL forgets what was said, so a reason that comes back after the
@@ -641,7 +667,8 @@ static void olt_note(const char *why)
 		return;
 	}
 	if (why != olt_logged) {
-		out_fmt("   ext vlan: OLT rule not applied (%s), transparent\n", why);
+		out_fmt("   ext vlan: OLT rule not applied (%s), transparent on Ethernet port %04x\n",
+			why, (long)olt_point);
 		olt_logged = why;
 		olt_logged_vid = -1;
 		olt_logged_pri = -1;
@@ -665,6 +692,7 @@ static int olt_tag(int *pri, const char **why_out)
 		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA ||
 		    row_u32(r, c171, 1) != EXTVLAN_ASSOC_ETH_UNI)
 			continue;
+		olt_point = (uint16_t)row_u32(r, c171, 7);
 		n = ev_copy(r, tbl, place);
 		if (n < 0) {
 			why = EV_TOO_LONG;
@@ -686,6 +714,7 @@ static int olt_tag(int *pri, const char **why_out)
 		if (!why) {
 			vid = v;
 			*pri = p;
+			olt_ds_inverse = row_u32(r, c171, 5) == EVTOCD_DSMODE_INVERSE;
 			if (olt_logged || olt_logged_vid != v || olt_logged_pri != p)
 				out_fmt("   ext vlan 171/%04x: untagged frames get VLAN %d pri %d from the OLT\n",
 					(long)r->inst, (long)v, (long)p);
@@ -713,14 +742,28 @@ static int olt_tag(int *pri, const char **why_out)
  *         both ways.
  * Mode 1 as G.988 words it also tags frames that arrive tagged; the rules
  * here tag untagged ones only, as the class 171 shape does, and the tagged
- * ones go by the class 84 rules of the line. Mode 0 (no tagging) and any
+ * ones go by the class 84 rules of the line. With mode 0x0f, a GEM-side
+ * bridge port with no class 84 list also passes the tagged ones as they are
+ * (me78_tagged_pass), as behind the ONU of the ISP, where the router may tag
+ * the service VLAN itself; mode 1 rewrites their tag in G.988, which the
+ * rules here do not do, so it gets no pass. Mode 0 (no tagging) and any
  * other mode are left alone, and the same goes for an instance on an IP host
  * (association type 1): that is the management path, not the UNI.
+ * The Ethernet UNI is association type 0 or 10, or the bridge port it is on
+ * (3); a VEIP (11, or its bridge port) is read when no instance on the UNI
+ * asks for a tag, for the two are one switch port (ev_share_port()), and
+ * unless a class 171 table names the same VEIP. An instance anywhere else, on
+ * the GEM side say, is not followed, and the log says so.
  * Class 171 on the Ethernet UNI wins: this is not read when one is there, nor
- * when another class 171 table is applied (ev_build()). Returns the VID with
+ * when another class 171 table is applied (ev_build()), but for one that only
+ * discards the untagged frames of a VEIP (ev_yields()). Returns the VID with
  * *pri set, or -1 for none. The tag is built as the manual one is (the same
  * rules, so the same downstream strip), not as a tag from class 171. */
-#define VLANTAG78_ASSOC_ETH_UNI   0
+#define VLANTAG78_ASSOC_DEFAULT   0     /* the Ethernet UNI, by instance id */
+#define VLANTAG78_ASSOC_IP_HOST   1
+#define VLANTAG78_ASSOC_BPORT     3
+#define VLANTAG78_ASSOC_ETH_UNI   10
+#define VLANTAG78_ASSOC_VEIP      11
 #define VLANTAG78_MODE_ADD        1
 #define VLANTAG78_MODE_UNTAGGED   0x0f
 #define VLANTAG78_DS_STRIP        1
@@ -728,12 +771,55 @@ static int olt_tag(int *pri, const char **why_out)
 static const char *me78_logged;
 static int me78_logged_vid = -1, me78_logged_pri = -1;
 
-static int me78_tag(int *pri)
+enum { ME78_UNI, ME78_VEIP, ME78_IPHOST, ME78_ELSEWHERE };
+
+/* The port a class 78 instance is on. A type 10 instance counts as the UNI
+ * whatever port it points at, as a class 171 table on an Ethernet UNI does
+ * (ev_match(), `legacy`): the stick has one. */
+static int me78_place(uint32_t type, uint32_t point, const int *ingress,
+		      const int *bport, const int *iphost, int ning)
+{
+	if (type == VLANTAG78_ASSOC_DEFAULT || type == VLANTAG78_ASSOC_ETH_UNI)
+		return ME78_UNI;
+	if (type == VLANTAG78_ASSOC_IP_HOST)
+		return ME78_IPHOST;
+	for (int g = 0; g < ning; g++) {
+		if (type == VLANTAG78_ASSOC_BPORT && point == (uint32_t)bport[g])
+			return iphost[g] ? ME78_IPHOST :
+			       ingress_is_veip(ingress[g]) ? ME78_VEIP : ME78_UNI;
+		if (type == VLANTAG78_ASSOC_VEIP && !iphost[g] &&
+		    ingress_is_veip(ingress[g]) && point == (uint32_t)ingress[g])
+			return ME78_VEIP;
+	}
+	return ME78_ELSEWHERE;
+}
+
+/* Whether a class 171 instance names a VEIP (type 10) or its bridge port. */
+static int ev_on_veip(const struct omci_class *c171, const int *ingress,
+		      const int *bport, const int *iphost, int ning)
+{
+	for (int i = 0; c171 && i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i);
+
+		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA)
+			continue;
+		for (int g = 0; g < ning; g++)
+			if (!iphost[g] && ingress_is_veip(ingress[g]) &&
+			    ((row_u32(r, c171, 1) == 10 &&
+			      row_u32(r, c171, 7) == (uint32_t)ingress[g]) ||
+			     (row_u32(r, c171, 1) == 0 &&
+			      row_u32(r, c171, 7) == (uint32_t)bport[g])))
+				return 1;
+	}
+	return 0;
+}
+
+static int me78_tag(int *pri, const int *ingress, const int *bport,
+		    const int *iphost, int ning)
 {
 	const struct omci_class *c78 = find_class(OMCI_ME_VLAN_TAGGING_OP_CFG_DATA);
 	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
 	const char *why = 0;
-	int vid = -1;
 
 	if (!c78 || !cfg_olt_tagging())
 		return -1;
@@ -744,35 +830,48 @@ static int me78_tag(int *pri)
 		    row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI)
 			return -1;
 	}
-	for (int i = 0; i < MIB_ROWS && vid < 0; i++) {
-		struct mib_row *r = mib_row_at(i);
-		uint32_t mode, tci;
+	for (int want = ME78_UNI; want <= ME78_ELSEWHERE && !why; want++) {
+		if (want == ME78_IPHOST)
+			continue;
+		for (int i = 0; i < MIB_ROWS; i++) {
+			struct mib_row *r = mib_row_at(i);
+			uint32_t mode, tci;
 
-		if (!r || r->classId != OMCI_ME_VLAN_TAGGING_OP_CFG_DATA ||
-		    row_u32(r, c78, 4) != VLANTAG78_ASSOC_ETH_UNI)
-			continue;
-		mode = row_u32(r, c78, 1);
-		tci = row_u32(r, c78, 2);
-		if (mode == 0)
-			continue;
-		if (mode != VLANTAG78_MODE_ADD && mode != VLANTAG78_MODE_UNTAGGED)
-			why = "an upstream mode the add-tag rule does not follow";
-		else if (mode == VLANTAG78_MODE_ADD && row_u32(r, c78, 3) != VLANTAG78_DS_STRIP)
-			why = "a downstream mode that does not strip the tag";
-		else if ((tci & 0xfff) < 1 || (tci & 0xfff) > 4094)
-			why = "the added VID is not a concrete 1..4094";
-		else if (tci & 0x1000)
-			why = "a drop-eligible tag";
-		else {
-			vid = (int)(tci & 0xfff);
-			*pri = (int)(tci >> 13);
-			if (me78_logged || me78_logged_vid != vid || me78_logged_pri != *pri)
-				out_fmt("   vlan tag 78/%04x: untagged frames get VLAN %d pri %d from the OLT\n",
-					(long)r->inst, (long)vid, (long)*pri);
-			me78_logged = 0;
-			me78_logged_vid = vid;
-			me78_logged_pri = *pri;
-			return vid;
+			if (!r || r->classId != OMCI_ME_VLAN_TAGGING_OP_CFG_DATA ||
+			    me78_place(row_u32(r, c78, 4), row_u32(r, c78, 5), ingress,
+				       bport, iphost, ning) != want)
+				continue;
+			mode = row_u32(r, c78, 1);
+			tci = row_u32(r, c78, 2);
+			if (mode == 0)
+				continue;
+			if (want == ME78_ELSEWHERE)
+				why = "it is not on the Ethernet port or a bridged VEIP";
+			else if (want == ME78_VEIP &&
+				 ev_on_veip(c171, ingress, bport, iphost, ning))
+				why = "the VEIP has a class 171 table";
+			else if (mode != VLANTAG78_MODE_ADD && mode != VLANTAG78_MODE_UNTAGGED)
+				why = "an upstream mode the add-tag rule does not follow";
+			else if (mode == VLANTAG78_MODE_ADD &&
+				 row_u32(r, c78, 3) != VLANTAG78_DS_STRIP)
+				why = "a downstream mode that does not strip the tag";
+			else if ((tci & 0xfff) < 1 || (tci & 0xfff) > 4094)
+				why = "the added VID is not a concrete 1..4094";
+			else if (tci & 0x1000)
+				why = "a drop-eligible tag";
+			else {
+				int vid = (int)(tci & 0xfff);
+
+				*pri = (int)(tci >> 13);
+				me78_tagged_pass = mode == VLANTAG78_MODE_UNTAGGED;
+				if (me78_logged || me78_logged_vid != vid || me78_logged_pri != *pri)
+					out_fmt("   vlan tag 78/%04x: untagged frames get VLAN %d pri %d from the OLT\n",
+						(long)r->inst, (long)vid, (long)*pri);
+				me78_logged = 0;
+				me78_logged_vid = vid;
+				me78_logged_pri = *pri;
+				return vid;
+			}
 		}
 	}
 	if (why && why != me78_logged) {
@@ -809,6 +908,10 @@ struct ev_ctl {
 	int skip_untagged;       /* an entry handles untagged frames */
 	int untagged_rest;       /* one of them names no EtherType: it takes the
 				  * untagged frames no EtherType entry names */
+	int drop_untagged;       /* that one discards them, so no rule may take
+				  * them up; the two above are set too */
+	uint16_t drop_inst;      /* that entry, for the log (ev_note_untagged()) */
+	uint8_t drop_entry;
 	int skip_tagged;         /* the single-tag default rule discards */
 };
 
@@ -988,10 +1091,10 @@ static int bp_eapol(struct bp_rule *rules)
 	return n;
 }
 
-/* Whether the downstream half of the manual add-tag rule matches the VID at
+/* Whether the downstream half of the add-tag rule matches the VID at
  * every priority (see gen_manual_vlan_rule()). Set by bdgconn_rebuild(); 0
  * whenever a guard below stops it, and then the rule is the stock one, VID
- * and VLAN_MANU_TAG_PRI. The idea and the guards follow a proposal by
+ * and tag priority. The idea and the guards follow a proposal by
  * Optic00 (odi-oss #370). */
 static int any_pri_on;
 static const char *any_pri_said;
@@ -1028,26 +1131,125 @@ static int c84_pri_filter(void)
 	return 0;
 }
 
-/* Whether the manual tag is stripped downstream at any priority, given the
- * manual VID (-1 none, or a tag from class 171), whether a class 84 filter of
- * the line goes by priority alone, and whether an IP host lane has rules from
- * its own class 171 table. The row that names the VID alone ranks after the
- * rows that name a priority, so either of the latter could take frames of the
- * manual VID first and pass them tagged; the manual VID 0 row would sort
- * behind the multicast VID 0 priority 0 row. In those cases the stock row
- * stays. Why is said once, and again when the reason changes. */
-static int any_pri_note(int mvid, int pri_filter, int lane_ev)
+/* Whether the class 84 filter of GEM-side port `bp` investigates by a list that
+ * names `vid`, by the VID or the whole TCI, as bp_rules() reads it. */
+int c84_vid_listed(uint16_t bp, int vid)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
+	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0;
+	struct fwdop f;
+	uint8_t tbl[24];
+
+	if (!nent)
+		return 0;
+	f = fwdop_decode(cfg_fwdop(bp, row_u32(vt, c84, 2)));
+	if (!f.supported)
+		f = fwdop_decode(FWDOP_MANDATORY);
+	if (f.tagged != FWD_TAG_VID && f.tagged != FWD_TAG_TCI)
+		return 0;
+	for (unsigned b = 0; b < sizeof tbl; b++)
+		tbl[b] = 0;
+	attr_value(c84, bp, 1, tbl);
+	for (unsigned e = 0; e < nent && e < 12; e++)
+		if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == vid)
+			return 1;
+	return 0;
+}
+
+/* Whether a class 84 list that filters on the whole TCI names `vid`, so a row
+ * with a priority passes that VID. The manual tag replaces such an entry; a
+ * tag from class 171 leaves it in place (bp_rules()). */
+static int c84_tci_names(int vid)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+
+	if (!c84)
+		return 0;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i);
+		uint8_t tbl[24];
+		uint32_t nent;
+
+		if (!r || r->classId != OMCI_ME_VLAN_TAGGING_FILTER_DATA)
+			continue;
+		nent = row_u32(r, c84, 3);
+		if (!nent || fwdop_decode(cfg_fwdop(r->inst, row_u32(r, c84, 2))).tagged != FWD_TAG_TCI)
+			continue;
+		if (nent > 12)
+			nent = 12;
+		for (unsigned b = 0; b < sizeof tbl; b++)
+			tbl[b] = 0;
+		attr_value(c84, r->inst, 1, tbl);
+		for (unsigned e = 0; e < nent; e++)
+			if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == vid)
+				return 1;
+	}
+	return 0;
+}
+
+/* Whether some GEM-side port gets a class 84 rule that names `vid` and a
+ * priority because the 802.1p mapper sends its GEM port one priority alone
+ * (tgt_pbit in bdgconn_plan()). Either mapper the port may resolve to there is
+ * looked at, so a port with two may be counted without need. */
+static int c84_pbit_names(int vid)
+{
+	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct omci_class *c130 = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
+	const struct omci_class *c266 = find_class(OMCI_ME_GEM_IW_TP);
+
+	if (!c47 || !c130 || !c266)
+		return 0;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i), *iw, *m[2];
+		uint16_t ptr;
+
+		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA ||
+		    row_u32(r, c47, 3) != 3 || !c84_vid_listed(r->inst, vid))
+			continue;
+		ptr = (uint16_t)row_u32(r, c47, 4);
+		iw = mib_find(OMCI_ME_GEM_IW_TP, ptr);
+		m[0] = mib_find(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE, ptr);
+		m[1] = iw ? mib_find(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE,
+				     (uint16_t)row_u32(iw, c266, 3)) : 0;
+		for (int k = 0; k < 2; k++)
+			for (int pri = 0; m[k] && pri < 8; pri++) {
+				uint32_t id = row_u32(m[k], c130, 2 + pri);
+				int same = 0;
+
+				for (int q = 0; q < 8; q++)
+					same += row_u32(m[k], c130, 2 + q) == id;
+				if (id != 0 && id != 0xffff && same == 1)
+					return 1;
+			}
+	}
+	return 0;
+}
+
+/* Whether the added tag is stripped downstream at any priority, given its VID
+ * (-1 none, or a class 171 tag whose DsMode compares the priority), whether it
+ * came from class 171, whether a class 84 filter of the line goes by priority
+ * alone, and whether an IP host lane has rules from its own class 171 table.
+ * A row that matches the VID at any priority ranks after the rows that name the
+ * VID, a priority and the tag flags. Beside a filter row that names the VID and
+ * a priority, which of the two takes a frame goes by the order they went in.
+ * The VID 0 row would sort behind the multicast VID 0 priority 0 row. In all of
+ * the cases below the stock row stays. Why is said once, and again when the
+ * reason changes. */
+static int any_pri_note(int vid, int from_olt, int pri_filter, int lane_ev)
 {
 	const char *why = 0;
 
-	if (mvid < 0) {
+	if (vid < 0) {
 		any_pri_said = 0;
 		return 0;
 	}
-	if (mvid < 1 || mvid > 4094)
+	if (vid < 1 || vid > 4094)
 		why = "with the manual VID 0";
 	else if (pri_filter)
 		why = "beside a VLAN filter (class 84) that goes by priority";
+	else if (from_olt && c84_tci_names(vid))
+		why = "beside a VLAN filter (class 84) that names its VID with a priority";
 	else if (lane_ev)
 		why = "beside the class 171 rules of an IP host";
 	if (!why) {
@@ -1055,8 +1257,9 @@ static int any_pri_note(int mvid, int pri_filter, int lane_ev)
 		return 1;
 	}
 	if (any_pri_said != why)
-		out_fmt("   vlan: the manual tag is stripped downstream only at"
-			" VLAN_MANU_TAG_PRI %s\n", why);
+		out_fmt("   vlan: the %s %s\n",
+			from_olt ? "tag from the OLT is stripped downstream only at its own priority" :
+				   "manual tag is stripped downstream only at VLAN_MANU_TAG_PRI", why);
 	any_pri_said = why;
 	return 0;
 }
@@ -1115,7 +1318,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0, code = vt ? row_u32(vt, c84, 2) : 0;
 	struct fwdop f;
 	uint8_t tbl[24];
-	int n = 0;
+	int n = 0, any_pri;
 
 	*manual = 0;
 	/* Downstream only (multicast) under the manual tag: the tag comes off. */
@@ -1134,6 +1337,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	 * line has been seen to mean. A tag from class 171 is added to
 	 * untagged frames only; the tagged ones go by the table's single-tag
 	 * default rule, which passes them unchanged unless it discards them.
+	 * A class 78 tag in mode 0x0f passes them too (me78_tagged_pass).
 	 * The manual tag keeps the stock stack's one rule. */
 	if (!vt || !nent) {
 		/* A FwdOp that says what happens to tagged or untagged frames
@@ -1141,7 +1345,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 		 * discards them whatever the list names. Only the codes that
 		 * investigate by the list read as before. */
 		const struct fwdop fo = vt ? fwdop_decode(cfg_fwdop(bp, code)) :
-					     (struct fwdop){ FWD_TAG_ALL, 1, 1 };
+					     (struct fwdop){ FWD_TAG_ALL, 1, 1, 0 };
 		const int no_tagged = fo.supported && fo.tagged == FWD_TAG_NONE;
 		const int no_untagged = fo.supported && fo.tagged == FWD_TAG_ALL && !fo.untagged_fwd;
 
@@ -1162,7 +1366,8 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 				n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 				gen_manual_vlan_rule(&rules[0].vr, mvid, tag_pri, 0, any_pri_on);
 			}
-			if (no_untagged || (tag_from_olt && olt_tagged_pass && !no_tagged)) {
+			if (no_untagged ||
+			    (((tag_from_olt && olt_tagged_pass) || me78_tagged_pass) && !no_tagged)) {
 				n = bp_put(rules, n, "tagged", -1, -1);
 				gen_tagged_rule(&rules[n - 1].vr);
 			}
@@ -1180,6 +1385,8 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	if (!f.supported) {
 		ev_vlan_fwdop(bp, (uint8_t)code, FWDOP_MANDATORY);
 		f = fwdop_decode(FWDOP_MANDATORY);
+	} else if (f.all_but) {
+		ev_vlan_fwdop(bp, (uint8_t)code, f.untagged_fwd ? 0x00 : 0x02);
 	}
 	if (nent > 12)
 		nent = 12;
@@ -1193,6 +1400,15 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 	}
 	if (ev && ev->skip_tagged)
 		f.tagged = FWD_TAG_NONE;
+	/* Beside a class 171 tag the entry of its VID stays, and with the one
+	 * priority of a mapper it names that priority. That row and a strip at
+	 * any priority are of one class, so which takes a frame would go by the
+	 * order they went in: the strip keeps its priority here. A list without
+	 * the VID has no such row. */
+	any_pri = any_pri_on;
+	for (unsigned e = 0; e < nent && tag_from_olt && f.tagged == FWD_TAG_VID && pbit >= 0; e++)
+		if ((int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff) == mvid)
+			any_pri = 0;
 	for (unsigned e = 0; e < nent && f.tagged >= FWD_TAG_VID; e++) {
 		int vid = (int)(((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff);
 		int pri = tbl[2 * e] >> 5;
@@ -1204,7 +1420,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 			 * rule. */
 			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 			if (n > had) {
-				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri_on);
+				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri);
 				*manual = 1;
 			}
 			had = n;
@@ -1243,7 +1459,7 @@ static int bp_rules(uint16_t bp, int pbit, int mvid, uint32_t dir,
 		if (mvid >= 0) {
 			n = bp_put(rules, n, KIND_MANUAL_ADD, mvid, tag_pri);
 			if (n > had)
-				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri_on);
+				gen_manual_vlan_rule(&rules[had].vr, mvid, tag_pri, 0, any_pri);
 		} else {
 			n = bp_put(rules, n, "untagged", -1, -1);
 			if (n > had)
@@ -1386,11 +1602,12 @@ static int ev_once(const struct mib_row *mapper, const struct omci_class *c130,
  * With the manual tag off and the one shape olt_tag() accepts not present,
  * the OLT's extended VLAN tagging operation is applied entry by entry
  * (extvlan.c, evtocd_plan()): one bridge rule upstream per entry, and the
- * downstream rule that undoes it when the entry's DsMode has one. The table
+ * downstream rule that undoes it when the entry's DsMode has one. A table
  * is applied whole or not at all -- one entry the classifier cannot carry out
- * leaves every frame as it comes, and says which entry and why, once. A line
- * on the manual tag never gets here, so none of this touches the shapes our
- * two lines run.
+ * leaves every frame of the ports the table is for as it comes, and says which
+ * entry and why, once. It decides for those ports only: see ev_share_port()
+ * for a VEIP and an Ethernet UNI on one switch port. A line on the manual tag
+ * never gets here, so none of this touches the shapes our two lines run.
  *
  * What the class 84 filter of the GEM-side port still says is kept: an entry
  * whose result is a VID the list does not admit is not installed on that port
@@ -1414,6 +1631,8 @@ struct ev_rule {
 	struct evtocd_plan u, d;
 	uint8_t dsmode;
 	uint8_t entry;           /* index in the table, for the log */
+	uint8_t any_pri;         /* undone at every priority: ev_any_pri() */
+	uint8_t manual;          /* not from a table: outer_plan() */
 	uint16_t inst;
 };
 
@@ -1428,6 +1647,19 @@ struct ev_drop {
 
 struct ev_ing {
 	int active, nrules, ndrops;
+	const char *bad_why;     /* the first entry that is not a plan, for which
+				  * the table is refused, or NULL (ev_bad()) */
+	uint8_t bad_entry;
+	uint16_t bad_inst;
+	int bad_none;            /* that table is one olt_tag() read, and not one
+				  * of its entries is a plan */
+	uint16_t own_inst;       /* the instance the rules come from, when it names
+				  * this ingress */
+	int own;                 /* own_inst is set */
+	int veip_drop;           /* applied, and all it does is discard untagged
+				  * frames, for a VEIP: ev_yields() */
+	int like;                /* the ingress whose rules or refusal stand in for
+				  * those of the own table, -1 none (ev_share_port()) */
 	int nskip;               /* entries left out (ev_skip()) */
 	const char *skip_why;    /* the reason of the first of them, for the log */
 	uint8_t skip_entry;      /* that first one */
@@ -1438,6 +1670,8 @@ struct ev_ing {
 };
 
 static struct ev_ing ev_tab[8];
+
+int ev_refused;
 
 /* The S-VLAN TPID setting as the switch driver reports it, read at every
  * rebuild (bdgconn_plan()): 1 plans an outer 0x8100 tag as the S-tag
@@ -1459,12 +1693,19 @@ int stag8100_now(void)
 	return n > 0 ? pp_stag8100(buf, (unsigned)n) : -1;
 }
 
+/* The VID of VLAN_MANU_OUTER_VID the last rebuild planned (outer_plan()), 0
+ * when it planned none; else the VID it was asked for, and why it did not. */
+static int outer_vid, outer_asked;
+static int outer_ran;            /* a rebuild ran in this omcid */
+static const char *outer_why;
+
 static void ev_note_s8100(int on)
 {
 	static int said;
 	/* 0 off, 1 on and read, 2 on while VLAN_CFG_TYPE 1 means the class 171
-	 * tables are not read (cfg_olt_tagging()), so nothing is planned with it. */
-	int state = on ? (cfg_olt_tagging() ? 1 : 2) : 0;
+	 * tables are not read (cfg_olt_tagging()), so nothing is planned with it,
+	 * unless VLAN_MANU_OUTER_VID is applied (3). */
+	int state = on ? (cfg_olt_tagging() ? 1 : outer_vid ? 3 : 2) : 0;
 
 	/* Nothing is said while it is off and was never on, so a line without
 	 * the setting logs what it always logged. */
@@ -1472,23 +1713,31 @@ static void ev_note_s8100(int on)
 		return;
 	out_fmt("   ext vlan: S-VLAN TPID %s (stag8100 %d): %s\n", on ? "0x8100" : "0x88a8",
 		(long)on, state == 1 ? "an outer 0x8100 tag is planned as the S-tag" :
+			  state == 3 ? "the outer tag of VLAN_MANU_OUTER_VID is the S-tag" :
 			  state == 2 ? "set, but no class 171 rule is planned with it: VLAN_CFG_TYPE 1 does not read the OLT rules" :
 				       "the S-tag is a 0x88a8 tag again");
 	said = state;
 }
 
-/* The first entry that was not a plan, of the table being read. */
-static const char *ev_bad_why;
-static int ev_bad_entry;
-static uint16_t ev_bad_inst;
-
-static void ev_bad(const char *why, int entry, uint16_t inst)
+/* An entry that is not a plan refuses the table for `ev`; the first is kept
+ * for the log. */
+static void ev_bad(struct ev_ing *ev, const char *why, int entry, uint16_t inst)
 {
-	if (ev_bad_why)
+	if (ev->bad_why)
 		return;
-	ev_bad_why = why;
-	ev_bad_entry = entry;
-	ev_bad_inst = inst;
+	ev->bad_why = why;
+	ev->bad_entry = (uint8_t)entry;
+	ev->bad_inst = inst;
+}
+
+/* Nothing read yet. */
+static void ev_reset(struct ev_ing *ev)
+{
+	ev->active = ev->nrules = ev->ndrops = ev->nskip = 0;
+	ev->bad_why = 0;
+	ev->bad_none = ev->own = ev->veip_drop = 0;
+	ev->like = -1;
+	ev->ctl = (struct ev_ctl){ 0 };
 }
 
 /* An entry left out (ev_read()), counted, the first kept for the log. */
@@ -1520,7 +1769,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 {
 	uint16_t in_tpid = (uint16_t)row_u32(r, c171, 3), out_tpid = (uint16_t)row_u32(r, c171, 4);
 	uint8_t dsmode = (uint8_t)row_u32(r, c171, 5);
-	int n, added = 0;
+	int n, added = 0, shadow = 0;
 	uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
 
 	if (!in_tpid)
@@ -1529,7 +1778,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 		out_tpid = EVTOCD_TPID_C;
 	n = ev_copy(r, tbl, place);
 	if (n < 0) {
-		ev_bad(EV_TOO_LONG, EXTVLAN_ENTRIES_MAX, r->inst);
+		ev_bad(ev, EV_TOO_LONG, EXTVLAN_ENTRIES_MAX, r->inst);
 		return 0;
 	}
 
@@ -1542,6 +1791,15 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 
 		evtocd_decode(tbl + i * EVTOCD_ENTRY_LEN, &e);
 		dt = evtocd_default_rule_tags(&e);
+		/* A rule for single-tagged frames that sorts behind the discard
+		 * of all of them (it names a TPID the discard does not) would
+		 * never be reached in the table order. */
+		if (shadow && dt < 0 && e.f_out_pri == EVTOCD_F_PRI_IGNORE_OTHER &&
+		    e.f_in_pri != EVTOCD_F_PRI_IGNORE_OTHER) {
+			ev_bad(ev, "a rule for single-tagged frames behind a discard of all of them",
+			       place[i], r->inst);
+			continue;
+		}
 		if (dt >= 0) {
 			/* A default rule discards or passes; one that adds or
 			 * removes a tag is not a shape the classifier has. */
@@ -1553,20 +1811,40 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 				   a.tags_in - a.tags_removed + a.tags_added > 2) {
 				ev_skip(ev, evtocd_three_tags, place[i], r->inst);
 			} else if (!a.transparent) {
-				ev_bad("a default rule adds or removes tags", place[i], r->inst);
+				ev_bad(ev, "a default rule adds or removes tags", place[i], r->inst);
 			}
 			continue;
 		}
 		if (e.remove_tags == EVTOCD_T_DISCARD_FRAME) {
 			struct ev_drop *dr = &ev->drops[ev->ndrops];
 
+			/* Every single-tagged frame: the single-tag default
+			 * discard, which the classifier carries out by having
+			 * no row for tagged frames (ev_forward_all()). */
+			if (evtocd_discards_tagged(&e)) {
+				ev->ctl.skip_tagged = 1;
+				shadow = 1;
+				continue;
+			}
+			/* Every untagged frame: no row for them either, and a
+			 * forward-all is kept to the tagged ones as it is for
+			 * a rule that takes them (ev_forward_all()). A frame no
+			 * row matches has no stream and is dropped
+			 * (docs/SWITCH.md, "Extended VLAN rules"). */
+			if (evtocd_discards_untagged(&e)) {
+				ev->ctl.skip_untagged = ev->ctl.untagged_rest = 1;
+				ev->ctl.drop_untagged = 1;
+				ev->ctl.drop_inst = r->inst;
+				ev->ctl.drop_entry = place[i];
+				continue;
+			}
 			if (ev->ndrops >= EV_DROPS_MAX) {
-				ev_bad("more discards than omcid keeps", place[i], r->inst);
+				ev_bad(ev, "more discards than omcid keeps", place[i], r->inst);
 				continue;
 			}
 			why = evtocd_drop(&e, in_tpid, &dr->d);
 			if (why) {
-				ev_bad(why, place[i], r->inst);
+				ev_bad(ev, why, place[i], r->inst);
 				continue;
 			}
 			dr->pmask = evtocd_drop_all(&dr->d);
@@ -1577,7 +1855,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			continue;
 		}
 		if (ev->nrules >= EV_RULES_MAX) {
-			ev_bad("more rules than omcid keeps", place[i], r->inst);
+			ev_bad(ev, "more rules than omcid keeps", place[i], r->inst);
 			continue;
 		}
 		er = &ev->rules[ev->nrules];
@@ -1588,10 +1866,12 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			continue;
 		}
 		if (why) {
-			ev_bad(why, place[i], r->inst);
+			ev_bad(ev, why, place[i], r->inst);
 			continue;
 		}
 		er->dsmode = dsmode;
+		er->any_pri = 0;
+		er->manual = 0;
 		er->entry = place[i];
 		er->inst = r->inst;
 		/* DsMode 5 to 8 say what else the OLT wants discarded; the
@@ -1628,72 +1908,180 @@ static int ev_match(const struct omci_class *c171, const struct mib_row *r,
 	return 0;
 }
 
+/* Read the class 171 tables of one ingress into `ev`: its own, or with
+ * `legacy` any on an Ethernet UNI (ev_match()). Returns the rules it got;
+ * ev->bad_why says when the table is refused. */
+static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
+		       uint16_t ingress, uint16_t bport, int legacy)
+{
+	int got = 0;
+
+	ev_reset(ev);
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i);
+
+		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA ||
+		    !ev_match(c171, r, ingress, bport, legacy))
+			continue;
+		got += ev_read(c171, r, ev, 1);
+		if (!legacy) {
+			ev->own = 1;
+			ev->own_inst = r->inst;
+		}
+	}
+	/* A discard is an ACL rule, which decides before the classifier: the
+	 * priorities of its VID that another entry names are left out of it,
+	 * and an overlap nothing orders is not a table to apply. */
+	for (int k = 0; k < ev->ndrops; k++) {
+		struct ev_drop *dr = &ev->drops[k];
+
+		for (int i = 0; i < ev->nrules; i++) {
+			const char *why = evtocd_drop_shadow(&dr->d, &ev->rules[i].u, &dr->pmask);
+
+			if (why) {
+				ev_bad(ev, why, dr->entry, dr->inst);
+				break;
+			}
+		}
+	}
+	/* Two tables of one port, or two spellings of the filter: nothing
+	 * orders a discard of the untagged frames and a rule that takes them. */
+	for (int i = 0; ev->ctl.drop_untagged && i < ev->nrules; i++) {
+		const struct evtocd_plan *u = &ev->rules[i].u;
+
+		if (!u->s.in && !u->c.in && !u->et_n) {
+			ev_bad(ev, "a discard and a rule with the same filter",
+			       ev->rules[i].entry, ev->rules[i].inst);
+			break;
+		}
+	}
+	if (ev->bad_why) {
+		const struct mib_row *r = mib_find(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA, ev->bad_inst);
+
+		/* Not one entry is a plan: the reason olt_tag() found is the one
+		 * to give (ev_note()). A table too long to read is said from
+		 * here, and so is every one with the S-VLAN TPID at 0x8100, where
+		 * olt_tag() is not asked. */
+		ev->bad_none = !got && ev->bad_why != EV_TOO_LONG && !ev_s8100 &&
+			       r && row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI;
+		ev->nskip = 0;
+	}
+	return got;
+}
+
+/* A VEIP fronts the Ethernet UNIs (veip_uni_port_mask()), so its rules and
+ * those of an Ethernet UNI ingress go on the same switch port and take the
+ * same frames: the two cannot be told apart there. A table refused on one of
+ * them alone would leave that one with the class 84 rules, forward-all among
+ * them, which take the frames the table of the other handles or discards. The
+ * Ethernet UNI is the port the router is on, so its table is the one that
+ * counts:
+ *  - the table of the VEIP is refused and the one of the UNI applied: the VEIP
+ *    gets the rules of the UNI, as one with no table does (`legacy`);
+ *  - the table of the UNI is refused: the port is transparent, and the VEIP
+ *    with it.
+ * Two tables that can both be applied are, as each says. */
+static void ev_share_port(const int *ingress, const int *iphost, int ning)
+{
+	for (int v = 0; v < ning; v++) {
+		struct ev_ing *ev = &ev_tab[v];
+		uint32_t front;
+
+		if (iphost[v] || !ingress_is_veip(ingress[v]))
+			continue;
+		front = veip_uni_port_mask((uint16_t)ingress[v]);
+		for (int g = 0; g < ning; g++) {
+			const struct ev_ing *uni = &ev_tab[g];
+			int port;
+
+			if (iphost[g] || ingress_is_veip(ingress[g]))
+				continue;
+			port = uni_switch_port((uint16_t)ingress[g], OMCI_UNI_SLOT_PPTP);
+			if (port < 0 || !(front >> port & 1u))
+				continue;
+			if (uni->bad_why && ev->active) {
+				ev->active = ev->nskip = 0;
+				ev->like = g;
+			} else if (uni->active && ev->bad_why) {
+				ev->nrules = uni->nrules;
+				ev->ndrops = uni->ndrops;
+				ev->ctl = uni->ctl;
+				for (int i = 0; i < uni->nrules; i++)
+					ev->rules[i] = uni->rules[i];
+				for (int i = 0; i < uni->ndrops; i++)
+					ev->drops[i] = uni->drops[i];
+				ev->active = 1;
+				ev->like = g;
+			}
+			if (ev->like >= 0)
+				break;
+		}
+	}
+}
+
 /* Read the table for every ingress into ev_tab. Returns how many ingresses
- * have one that is applied; 0, with ev_bad_why set, when an entry was not
- * a plan. An IP host's (`iphost`) is not read here: lane_ev_build(). */
+ * have one that is applied; one whose table is refused has ev->bad_why set.
+ * An IP host's (`iphost`) is not read here: lane_ev_build(). */
 static int ev_build(const int *ingress, const int *bport, const int *iphost, int ning)
 {
 	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
-	int active = 0, anygood = 0;
+	int active = 0;
 
-	ev_bad_why = 0;
 	for (int g = 0; g < 8; g++)
-		ev_tab[g].active = ev_tab[g].nskip = 0;
+		ev_reset(&ev_tab[g]);
 	if (!c171 || !cfg_olt_tagging())
 		return 0;
 	for (int g = 0; g < ning; g++) {
 		struct ev_ing *ev = &ev_tab[g];
-		int got = 0;
+		int got;
 
 		if (iphost[g])
 			continue;
-		ev->nrules = ev->ndrops = ev->nskip = 0;
-		ev->ctl.skip_untagged = ev->ctl.untagged_rest = ev->ctl.skip_tagged = 0;
-		for (int pass = 0; pass < 2 && !got; pass++) {
-			ev->nrules = ev->ndrops = ev->nskip = 0;
-			ev->ctl.skip_untagged = ev->ctl.untagged_rest = ev->ctl.skip_tagged = 0;
-			for (int i = 0; i < MIB_ROWS; i++) {
-				struct mib_row *r = mib_row_at(i);
+		got = ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 0);
+		if (!got && !ev->bad_why && ev->ctl.drop_untagged && !ingress_is_veip(ingress[g])) {
+			ev->active = 1;
+			continue;
+		}
+		if (!got && !ev->bad_why) {
+			const int drop = ev->ctl.drop_untagged;
 
-				if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA ||
-				    !ev_match(c171, r, (uint16_t)ingress[g], (uint16_t)bport[g], pass))
-					continue;
-				got += ev_read(c171, r, ev, 1);
+			/* A table with no rule: what the Ethernet UNI has, if
+			 * anything. A VEIP whose table only discards untagged
+			 * frames follows it too: the two are one switch port
+			 * (ev_share_port()), so the UNI table says what the
+			 * frames there get, or refuses to: the VEIP is then as
+			 * transparent as the UNI is, bridged or not, for that
+			 * table may tag the frames this one discards. With no
+			 * such table the discard is all there is, and it
+			 * applies. */
+			got = ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 1);
+			if (drop && !got && !ev->bad_why && !ev->ctl.drop_untagged) {
+				(void)ev_read_for(c171, ev, (uint16_t)ingress[g], (uint16_t)bport[g], 0);
+				ev->active = ev->veip_drop = 1;
+				continue;
 			}
 		}
-		/* A discard is an ACL rule, which decides before the classifier:
-		 * the priorities of its VID that another entry names are left
-		 * out of it, and an overlap nothing orders is not a table to
-		 * apply. */
-		for (int k = 0; k < ev->ndrops; k++) {
-			struct ev_drop *dr = &ev->drops[k];
-
-			for (int i = 0; i < ev->nrules; i++) {
-				const char *why = evtocd_drop_shadow(&dr->d, &ev->rules[i].u, &dr->pmask);
-
-				if (why) {
-					ev_bad(why, dr->entry, dr->inst);
-					break;
-				}
-			}
-		}
-		ev->active = got > 0;
-		active += ev->active;
-		anygood += got;
+		ev->active = (got > 0 || ev->ctl.drop_untagged) && !ev->bad_why;
 	}
-	/* Not one entry was a plan: that is not a table to apply, and the
-	 * reason olt_tag() found is the one to give. A table too long to read
-	 * is said here, as olt_tag() reads only the instances on the UNI.
-	 * With the S-VLAN TPID at 0x8100 olt_tag() is not asked, so the
-	 * reason is the one found here. */
-	if (ev_bad_why && !anygood && ev_bad_why != EV_TOO_LONG && !ev_s8100)
-		ev_bad_why = 0;
-	if (ev_bad_why) {
-		for (int g = 0; g < 8; g++)
-			ev_tab[g].active = 0;
-		return 0;
-	}
+	ev_share_port(ingress, iphost, ning);
+	for (int g = 0; g < ning; g++)
+		active += ev_tab[g].active;
 	return active;
+}
+
+/* Every table that is applied is one of a VEIP that only discards untagged
+ * frames. The tag of class 78 on the Ethernet UNI, on the same switch port,
+ * says what those get, and takes the place of the discard. */
+static int ev_yields(int ning)
+{
+	int n = 0;
+
+	for (int g = 0; g < ning; g++) {
+		if (ev_tab[g].active && !ev_tab[g].veip_drop)
+			return 0;
+		n += ev_tab[g].active;
+	}
+	return n > 0;
 }
 
 /* Whether a table ev_build() applied names EAPOL (EtherType 0x888e) for
@@ -1709,21 +2097,174 @@ static int ev_names_eapol(int ning)
 	return 0;
 }
 
-/* Say what is wrong with the table, once per reason. */
-static const char *ev_said_why;
-static int ev_said_entry = -1;
-static uint16_t ev_said_inst;
+/* What became of the tables that are not applied, a line for each table with
+ * the port it is for. Each is said once, and again only after a rebuild it did
+ * not hold in. */
+struct ev_said {
+	const char *why;         /* NULL: nothing wrong with it, the port is held
+				  * by the refused table of `like` */
+	uint16_t inst, port, like;
+	uint8_t entry, veip, follows;
+};
 
-static void ev_note_bad(void)
+/* `spoken`: olt_tag() has a reason to give for the table it read and nothing
+ * is applied, so olt_note() says that one when no entry of it is a plan.
+ * Returns whether a table olt_tag() read was said here instead. */
+static int ev_note(const int *ingress, int ning, int spoken)
 {
-	if (ev_bad_why == ev_said_why && ev_bad_entry == ev_said_entry &&
-	    ev_bad_inst == ev_said_inst)
-		return;
-	out_fmt("   ext vlan 171/%04x entry %d: OLT rule not applied (%s), transparent\n",
-		(long)ev_bad_inst, (long)ev_bad_entry, ev_bad_why);
-	ev_said_why = ev_bad_why;
-	ev_said_entry = ev_bad_entry;
-	ev_said_inst = ev_bad_inst;
+	static struct ev_said said[8];
+	static int nsaid;
+	struct ev_said now[8];
+	int n = 0, uni_said = 0;
+
+	/* The Ethernet UNIs first: a VEIP with no table of its own reads the
+	 * same instance (`legacy`), which is said once. */
+	for (int pass = 0; pass < 2; pass++)
+		for (int g = 0; g < ning; g++) {
+			const struct ev_ing *ev = &ev_tab[g];
+			struct ev_said *w = &now[n];
+			int held = ev->like >= 0 && !ev->bad_why, k;
+
+			if (ingress_is_veip(ingress[g]) != pass ||
+			    (!ev->bad_why && !(held && ev->own)))
+				continue;
+			w->why = ev->bad_why;
+			w->inst = held ? ev->own_inst : ev->bad_inst;
+			w->entry = held ? 0 : ev->bad_entry;
+			w->port = (uint16_t)ingress[g];
+			w->veip = (uint8_t)pass;
+			w->follows = ev->like >= 0;
+			w->like = ev->like >= 0 ? (uint16_t)ingress[ev->like] : 0;
+			for (k = 0; k < n && now[k].inst != w->inst; k++)
+				;
+			if (k < n || (ev->bad_none && spoken))
+				continue;
+			{
+				const struct omci_class *c171 =
+					find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+				const struct mib_row *r =
+					mib_find(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA, w->inst);
+
+				uni_said |= r && row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI;
+			}
+			n++;
+		}
+	for (int i = 0; i < n; i++) {
+		const struct ev_said *w = &now[i];
+		int k;
+
+		for (k = 0; k < nsaid; k++)
+			if (said[k].why == w->why && said[k].inst == w->inst &&
+			    said[k].entry == w->entry && said[k].port == w->port &&
+			    said[k].follows == w->follows && said[k].like == w->like)
+				break;
+		if (k < nsaid)
+			continue;
+		if (!w->why)
+			out_fmt("   ext vlan 171/%04x: not applied on VEIP %04x, transparent as Ethernet port %04x on the same switch port\n",
+				(long)w->inst, (long)w->port, (long)w->like);
+		else if (w->follows)
+			out_fmt("   ext vlan 171/%04x entry %d: OLT rule not applied (%s), VEIP %04x gets the rules of Ethernet port %04x\n",
+				(long)w->inst, (long)w->entry, w->why, (long)w->port, (long)w->like);
+		else
+			out_fmt("   ext vlan 171/%04x entry %d: OLT rule not applied (%s), transparent on %s %04x\n",
+				(long)w->inst, (long)w->entry, w->why,
+				w->veip ? "VEIP" : "Ethernet port", (long)w->port);
+	}
+	for (int i = 0; i < n; i++)
+		said[i] = now[i];
+	nsaid = n;
+	return uni_said;
+}
+
+/* The class 171 tables this rebuild could not apply, by instance, for the
+ * summary line of omcli services: the ones ev_note() and lane_ev_build()
+ * name. A table of default rules alone is not one, though olt_note() may say
+ * it was not applied: it asks for nothing. */
+static void ev_count_refused(int ning)
+{
+	uint16_t seen[8];
+	int n = 0;
+
+	for (int g = 0; g < ning; g++) {
+		const struct ev_ing *ev = &ev_tab[g];
+		uint16_t inst;
+		int k;
+
+		if (ev->bad_why)
+			inst = ev->bad_inst;
+		else if (ev->like >= 0 && ev->own)
+			inst = ev->own_inst;
+		else
+			continue;
+		for (k = 0; k < n && seen[k] != inst; k++)
+			;
+		if (k == n)
+			seen[n++] = inst;
+	}
+	ev_refused = n;
+}
+
+/* Whether a class 171 table asks for something: one of default rules alone
+ * does not. */
+static int ev_has_rule(const struct mib_row *r)
+{
+	for (uint8_t t = r->tbl_head; t != MIB_TBL_NONE; t = tblpool[t].next) {
+		struct evtocd_entry e;
+
+		evtocd_decode(tblpool[t].data, &e);
+		if (evtocd_default_rule_tags(&e) < 0)
+			return 1;
+	}
+	return 0;
+}
+
+/* The class 171 tables no port reads (ev_match(), lane_ev_build()): one on the
+ * GEM side (the 802.1p mapper, a GEM interworking point or a GEM-side bridge
+ * port) or on a port no bridge has. They are counted with the refused ones, and
+ * each is said once, again only after a rebuild it was not there in. One on the
+ * Ethernet UNI is read whatever port it points at, and one on an IP host is
+ * the voice or the management path. */
+static void ev_note_unplaced(const int *ingress, const int *bport, int ning)
+{
+	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+	struct unplaced { uint16_t inst, type, point; } now[8];
+	static struct unplaced said[8];
+	static int nsaid;
+	int n = 0;
+
+	for (int i = 0; c171 && i < MIB_ROWS && n < 8; i++) {
+		struct mib_row *r = mib_row_at(i);
+		uint32_t type, point;
+		int g, k;
+
+		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA)
+			continue;
+		type = row_u32(r, c171, 1);
+		point = row_u32(r, c171, 7);
+		if (type == EXTVLAN_ASSOC_ETH_UNI || type == EXTVLAN_ASSOC_IP_HOST)
+			continue;
+		for (g = 0; g < ning; g++)
+			if ((type == 10 && point == (uint32_t)ingress[g]) ||
+			    (type == 0 && point == (uint32_t)bport[g]))
+				break;
+		if (g < ning || !ev_has_rule(r))
+			continue;
+		for (k = 0; k < nsaid; k++)
+			if (said[k].inst == r->inst && said[k].type == type &&
+			    said[k].point == point)
+				break;
+		if (k == nsaid)
+			out_fmt("   ext vlan 171/%04x: not applied, it is not on the Ethernet port or a bridged VEIP (association type %d, %04x)\n",
+				(long)r->inst, (long)type, (long)point);
+		now[n].inst = r->inst;
+		now[n].type = (uint16_t)type;
+		now[n++].point = (uint16_t)point;
+	}
+	for (int i = 0; i < n; i++)
+		said[i] = now[i];
+	nsaid = n;
+	ev_refused += n;
 }
 
 /* Say the entries a table that was not refused left out (ev_read(), skip),
@@ -1738,8 +2279,15 @@ static void ev_note_skip(int ning)
 	int n = 0, entry = -1, inst = -1, active = 0;
 
 	for (int g = 0; g < ning; g++) {
+		int k;
+
 		active |= ev_tab[g].active;
-		if (!ev_tab[g].nskip)
+		/* The table of the Ethernet UNI, read for a VEIP too, is
+		 * counted once. */
+		for (k = 0; k < g; k++)
+			if (ev_tab[k].nskip && ev_tab[k].skip_inst == ev_tab[g].skip_inst)
+				break;
+		if (!ev_tab[g].nskip || k < g)
 			continue;
 		if (!n) {
 			why = ev_tab[g].skip_why;
@@ -1760,6 +2308,35 @@ static void ev_note_skip(int ning)
 	said_why = why;
 }
 
+/* Say that the untagged frames of the router are dropped because the OLT says
+ * so, once, and again only when another entry says it or after a rebuild in
+ * which none did. Not said while a port of the switch still takes them: one
+ * with no table, or whose table tags them. An Ethernet UNI the stick does not
+ * have gets no rule (bdgconn_add()) and does not count. */
+static void ev_note_untagged(const int *ingress, const int *iphost, int ning)
+{
+	static int said_inst = -1, said_entry = -1;
+	int inst = -1, entry = -1;
+
+	for (int g = 0; g < ning; g++) {
+		if (iphost[g] || ingress_switch_port(ingress[g]) < 0)
+			continue;
+		if (!ev_tab[g].active || !ev_tab[g].ctl.drop_untagged) {
+			inst = entry = -1;
+			break;
+		}
+		if (inst < 0) {
+			inst = ev_tab[g].ctl.drop_inst;
+			entry = ev_tab[g].ctl.drop_entry;
+		}
+	}
+	if (inst >= 0 && (inst != said_inst || entry != said_entry))
+		out_fmt("   ext vlan 171/%04x entry %d: untagged frames are discarded, as the OLT says: the router must tag its traffic\n",
+			(long)inst, (long)entry);
+	said_inst = inst;
+	said_entry = entry;
+}
+
 /* ---- an IP host's table, on the host lane
  *
  * With OMCI_POTS_PORTS on, the bridge port of the voice IP host is the host
@@ -1774,8 +2351,6 @@ static void ev_note_skip(int ning)
  * not applied there. One entry that cannot go on the lane leaves the table
  * out, said once, and the IP host gets the class 84 rules that name a VID
  * (lane_rule_ok()). */
-#define EXTVLAN_ASSOC_IP_HOST 3
-
 static const char *lane_said_why;
 static int lane_said_entry = -1;
 static uint16_t lane_said_inst;
@@ -1792,9 +2367,7 @@ static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
 	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
 	int n = 0;
 
-	ev->active = ev->nrules = ev->ndrops = ev->nskip = 0;
-	ev->ctl.skip_untagged = ev->ctl.untagged_rest = ev->ctl.skip_tagged = 0;
-	ev_bad_why = 0;
+	ev_reset(ev);
 	if (!c171)
 		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
@@ -1813,16 +2386,16 @@ static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
 			ev_read(c171, r, ev, 0);
 	}
 	ev->ndrops = 0;
-	ev->ctl.skip_untagged = ev->ctl.untagged_rest = ev->ctl.skip_tagged = 0;
+	ev->ctl = (struct ev_ctl){ 0 };
 	/* Made into lane rules in place; entries that become the same rule
 	 * (IPoE and ARP of one VLAN, say) are one. */
-	for (int i = 0; i < ev->nrules && !ev_bad_why; i++) {
+	for (int i = 0; i < ev->nrules && !ev->bad_why; i++) {
 		struct ev_rule *er = &ev->rules[i];
 		const char *why = evtocd_plan_lane(&er->u, &er->dsmode);
 		int k;
 
 		if (why) {
-			ev_bad(why, er->entry, er->inst);
+			ev_bad(ev, why, er->entry, er->inst);
 			break;
 		}
 		for (k = 0; k < n; k++)
@@ -1834,15 +2407,14 @@ static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
 		if (k == n)
 			ev->rules[n++] = *er;
 	}
-	if (ev_bad_why) {
-		if (ev_bad_why != lane_said_why || ev_bad_entry != lane_said_entry ||
-		    ev_bad_inst != lane_said_inst)
+	if (ev->bad_why) {
+		if (ev->bad_why != lane_said_why || ev->bad_entry != lane_said_entry ||
+		    ev->bad_inst != lane_said_inst)
 			out_fmt("   ext vlan 171/%04x entry %d: IP host %04x rule not applied on the host lane (%s)\n",
-				(long)ev_bad_inst, (long)ev_bad_entry, (long)iphost, ev_bad_why);
-		lane_said_why = ev_bad_why;
-		lane_said_entry = ev_bad_entry;
-		lane_said_inst = ev_bad_inst;
-		ev_bad_why = 0;
+				(long)ev->bad_inst, (long)ev->bad_entry, (long)iphost, ev->bad_why);
+		lane_said_why = ev->bad_why;
+		lane_said_entry = ev->bad_entry;
+		lane_said_inst = ev->bad_inst;
 		ev->nrules = 0;
 		return 0;
 	}
@@ -1869,7 +2441,8 @@ static void lane_refused(uint16_t bp, uint32_t gem, const char *kind, int iphost
 
 struct ev_out {
 	struct omci_vlan_oper us, ds;
-	int has_ds;
+	struct omci_vlan_oper ds_any;   /* ds without the priority (ev_any_pri()) */
+	int has_ds, has_any;     /* ds_any goes with ds, never alone */
 	int pt;                  /* matches priority-tagged frames (C-VID 0) */
 	int untag_add;           /* takes the untagged frames of every EtherType
 				  * no entry names and adds a tag: the rule the
@@ -1885,7 +2458,7 @@ static struct ev_out ev_outs[EV_OUT_MAX];
  * outermost tag is (vid, pri), or which has none (vid < 0 and tags 0)
  * through. No filter, an empty list, or a code that bridges everything:
  * everything. */
-static int ev_admits(uint16_t bp, int tags, int vid, int pri)
+int ev_admits(uint16_t bp, int tags, int vid, int pri)
 {
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
@@ -1951,6 +2524,90 @@ static void ev_match_of(const struct evtocd_plan *u, int *vid, int *pri)
 	*pri = q->f_pri;
 }
 
+/* What the downstream rule of an entry compares: returns the VID, -1 for none,
+ * with the priority (-1 any) and the tags of the frame in *pri and *tags (-1
+ * both when it has no such rule).
+ * *keeps: the frame leaves with the VIDs it came with. */
+static int ev_ds_match(const struct ev_rule *er, int *pri, int *tags, int *keeps)
+{
+	struct evtocd_plan d;
+	const struct evtocd_plane *q[2] = { &d.c, &d.s };
+	const char *why;
+	int k;
+
+	*pri = *tags = -1;
+	*keeps = 1;
+	if (!evtocd_plan_ds(&er->u, er->dsmode, &d, &why))
+		return -1;
+	for (k = 0; k < 2; k++)
+		if (q[k]->op != EVTOCD_OP_PASS &&
+		    !(q[k]->op == EVTOCD_OP_REWRITE && q[k]->vid == q[k]->f_vid))
+			*keeps = 0;
+	k = d.cmp == EVTOCD_CMP_S;
+	*pri = q[k]->f_pri;
+	*tags = k | d.c.in << 1 | d.s.in << 2;
+	return q[k]->in ? q[k]->f_vid : -1;
+}
+
+/* Which entries are undone at every priority. With DsMode 0 the downstream
+ * rule of an entry that sets the priority matches that priority, as the stock
+ * one does, and an OLT that answers at another one loses its frames (odi-oss
+ * #652). So when no rule matches a VID of the OLT at any priority, one entry
+ * gets a second downstream rule that does. It ranks behind every rule that
+ * names the priority as well, so an entry whose priority matches still decides,
+ * and of several entries with the VID it is the first of the table that
+ * undoes the rest (G.988 9.3.13, many-to-one mappings), a rule for
+ * priority-tagged frames only when there is no other (ev_yield_pt()). Not for
+ * an entry that keeps the VID while the table passes tagged frames: they pass
+ * as they come. Nor beside the class 171 rules of an IP host, which match a
+ * VID alone too (any_pri_note()). Nor beside a rule of the same class in the
+ * switch, one that names two of VID, priority and tag flags, where which takes
+ * a frame would go by the order they went in: a class 84 row of the VID and a
+ * priority, or an entry for one priority of every VID. A class 84 filter that
+ * goes by priority also refuses the frames of the ones it does not list. */
+static void ev_any_pri(const int *iphost, int ning)
+{
+	if (c84_pri_filter())
+		return;
+	for (int g = 0; g < ning; g++)
+		if (iphost[g] && ev_tab[g].active)
+			return;
+	for (int g = 0; g < ning; g++) {
+		struct ev_ing *ev = &ev_tab[g];
+
+		for (int i = 0; ev->active && i < ev->nrules; i++) {
+			struct ev_rule *er = &ev->rules[i];
+			int pri, tags, keeps, pt = er->u.c.in && !er->u.s.in && er->u.c.f_vid == 0;
+			int vid = er->dsmode == EVTOCD_DSMODE_INVERSE ?
+				  ev_ds_match(er, &pri, &tags, &keeps) : -1;
+
+			if (vid < 1 || vid > 4094 || pri < 0 || (keeps && !ev->ctl.skip_tagged) ||
+			    c84_tci_names(vid) || (!ev->ctl.skip_tagged && c84_pbit_names(vid)))
+				continue;
+			er->any_pri = 1;
+			for (int h = 0; h < ning && er->any_pri; h++)
+				for (int j = 0; ev_tab[h].active && j < ev_tab[h].nrules; j++) {
+					const struct ev_rule *o = &ev_tab[h].rules[j];
+					int opri, otags, okeeps;
+					int opt = o->u.c.in && !o->u.s.in && o->u.c.f_vid == 0;
+
+					int ovid = ev_ds_match(o, &opri, &otags, &okeeps);
+
+					if (otags != tags || (ovid != vid && ovid >= 0))
+						continue;
+					/* One priority of every VID. */
+					if (ovid < 0) {
+						if (opri >= 0)
+							er->any_pri = 0;
+						continue;
+					}
+					if (opri < 0 || (h == g && (opt == pt ? j < i : pt)))
+						er->any_pri = 0;
+				}
+		}
+	}
+}
+
 /* `rest`: the rule is for untagged frames and the table has rules that name
  * an EtherType, which must come first. An entry that names one is a rule for
  * each EtherType (PPPoE is two); the downstream rule undoes the tag by its
@@ -1975,12 +2632,18 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 		o->has_ds = k == 0 && evtocd_plan_ds(u, er->dsmode, &d, &dwhy);
 		if (o->has_ds)
 			evtocd_plan_oper(&d, &o->ds);
+		o->has_any = o->has_ds && er->any_pri &&
+			     evtocd_plan_ds(u, EVTOCD_DSMODE_VID, &d, &dwhy);
+		if (o->has_any)
+			evtocd_plan_oper(&d, &o->ds_any);
 		o->pt = !u->s.in && u->c.in && u->c.f_vid == 0;
 		o->untag_add = !u->s.in && !u->c.in && !u->et_n && u->out_tags;
 		ev_match_of(u, &o->vid, &o->pri);
 		o->inst = er->inst;
 		o->entry = er->entry;
-		if (u->c.pri_dscp || u->s.pri_dscp)
+		if (er->manual)
+			o->kind = "manual-outer";
+		else if (u->c.pri_dscp || u->s.pri_dscp)
 			o->kind = u->et_n ? "ext-vlan ethertype pri-from-dscp" : "ext-vlan pri-from-dscp";
 		else
 			o->kind = u->et_n ? "ext-vlan ethertype" : "ext-vlan";
@@ -1999,7 +2662,7 @@ static int ev_add_drop(int n, const struct ev_drop *dr, int pri)
 		return n;
 	o = &ev_outs[n];
 	evtocd_drop_oper(&dr->d, pri, &o->us);
-	o->has_ds = 0;
+	o->has_ds = o->has_any = 0;
 	o->pt = 0;
 	o->untag_add = 0;
 	o->vid = dr->d.vid;
@@ -2168,6 +2831,9 @@ static uint8_t uc_vids[MCV_VIDMAP_BYTES];
  * VLAN list (svc_vids_publish()) reads uc_vids, where a discarded VID is
  * still a VLAN of the OLT. */
 static uint8_t uc_row_vids[MCV_VIDMAP_BYTES];
+/* The VIDs the own rules of the multicast bridge ports name (their class 84
+ * list), for svc_vids_publish() alone: they are no VLAN of a unicast rule. */
+static uint8_t mc_vids[MCV_VIDMAP_BYTES];
 
 static void uc_mark(const struct omci_vlan_oper *vr, int discard)
 {
@@ -2375,13 +3041,14 @@ static void serv_commit(void)
 
 static int plan_ning, plan_added;
 static int bdgconn_plan(void);
+static void outer_check(void);
 
 /* ------------------------------------- the VLANs of the OLT, for the management VLAN
  *
- * Every VID the bridge rules of this rebuild name (uc_vids: the filters, the
- * tags they add or rewrite to, the tag a rule leaves on the PON side) plus
- * the multicast VLANs of the profile, as a list written to the odi_switch
- * parameter service_vids. The driver keeps the management VLAN (MGMT_VLAN)
+ * Every VID the bridge rules of this rebuild name (uc_vids and mc_vids: the
+ * filters, the tags they add or rewrite to, the tag a rule leaves on the PON
+ * side) plus the multicast VLANs of the profile, as a list written to the
+ * odi_switch parameter service_vids. The driver keeps the management VLAN (MGMT_VLAN)
  * off the switch while its VID is in the list, so a VLAN the OLT uses for a
  * service is never trapped to the CPU nor dropped from the PON. The list is
  * written after every rebuild, empty included, so the rules come back by
@@ -2485,7 +3152,7 @@ static void svc_vids_publish(void)
 	long fd;
 
 	for (unsigned i = 0; i < sizeof svc; i++)
-		svc[i] = uc_vids[i];
+		svc[i] = uc_vids[i] | mc_vids[i];
 	/* A multicast rule names the VLAN it matches and, for a replace or an
 	 * add, the one it writes: the stream reaches the host port on that one,
 	 * so mcv_mark() counts both, as for the unicast rules. */
@@ -2578,6 +3245,7 @@ void bdgconn_rebuild(void)
 		if (bdgconn_plan() == 0) {
 			out_fmt("   [dry] bridge connections rebuilt: %d ingress x gem = %d\n",
 				(long)plan_ning, (long)plan_added);
+			outer_check();
 			svc_vids_publish();
 		}
 		return;
@@ -2589,14 +3257,15 @@ void bdgconn_rebuild(void)
 	if (rc == 0) {
 		out_fmt("   [hw] bridge connections rebuilt: %d ingress x gem = %d\n",
 			(long)plan_ning, (long)plan_added);
+		outer_check();
 		svc_vids_publish();
 	}
 }
 
 /* OMCI_MCAST_VID: the multicast GEM an OLT creates (class 281) and never
  * attaches to a bridge port of TP type 6. Nothing above then builds a rule
- * for it, the switch has no row for its frames and drops them (its
- * classifier has no GEM match: a row compares tags, never the GEM port).
+ * for it, the switch has no row for its frames and drops them (the
+ * classifier rows here compare tags, and none names the GEM port).
  * With the key set, each such class 281 instance gets one downstream-only
  * connection to every UNI-side ingress, matching the key VID alone and
  * forwarding the frames as they come, plus the VLAN row of that VID with the
@@ -2675,6 +3344,286 @@ static int mcast_vid_install(const struct omci_class *c47, const struct omci_cla
 	return added;
 }
 
+/* The VLANs of the services the OLT keeps for the stick itself: a unicast
+ * GEM port whose bridge has no Ethernet or VEIP port (an IP host for the OLT
+ * own management, say). No rule is built for them, and that alone keeps their
+ * frames from the router while every other rule names its VID. A downstream
+ * rule that names none (class 84 bridging tagged frames without looking, or
+ * filtering on priority only) takes them too, since no rule built here names
+ * the GEM port (docs/SWITCH.md, "Downstream queues"). So, only when such a rule is in
+ * the plan, each of those VLANs gets a downstream drop row, which ranks ahead
+ * of it. A VLAN some rule of the plan names is left alone, and so is one of
+ * the multicast profile, and one the class 84 list of a port on a reached
+ * bridge holds: with such a code that list is the only place that says the
+ * VLAN of the router service. */
+#define OTHER_SVC_MAX 16
+static struct { uint16_t port; int16_t vid, pri; } other_svc[OTHER_SVC_MAX];
+static int n_other_svc;
+/* The VIDs of the class 84 lists of the GEM-side ports on a reached bridge,
+ * whatever their forward operation. */
+static uint8_t uni_listed[MCV_VIDMAP_BYTES];
+
+static void uni_list_mark(uint16_t bp)
+{
+	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
+	struct mib_row *vt = c84 ? mib_find(OMCI_ME_VLAN_TAGGING_FILTER_DATA, bp) : 0;
+	uint32_t nent = vt ? row_u32(vt, c84, 3) : 0;
+	uint8_t tbl[24];
+
+	/* The list of a code that passes all but the listed names no VID of the
+	 * router. */
+	if (!nent || fwdop_decode(cfg_fwdop(bp, row_u32(vt, c84, 2))).all_but)
+		return;
+	for (unsigned b = 0; b < sizeof tbl; b++)
+		tbl[b] = 0;
+	attr_value(c84, bp, 1, tbl);
+	for (unsigned e = 0; e < nent && e < 12; e++) {
+		unsigned vid = ((unsigned)tbl[2 * e] << 8 | tbl[2 * e + 1]) & 0xfff;
+
+		if (vid >= 1 && vid <= 4094)
+			uni_listed[vid >> 3] |= (uint8_t)(1u << (vid & 7));
+	}
+}
+
+static void other_svc_note(uint16_t port, const struct bp_rule *r)
+{
+	/* A TCI filter names the priority with the VID. The one of a VID
+	 * filter is the mapper choice of GEM port going up: not a match here. */
+	int pri = r->kind == KIND_TCI_FILTER ? r->pri : -1;
+
+	if ((r->kind != KIND_VID_FILTER && r->kind != KIND_TCI_FILTER) ||
+	    r->vid < 1 || r->vid > 4094)
+		return;
+	for (int i = 0; i < n_other_svc; i++)
+		if (other_svc[i].vid == r->vid && other_svc[i].pri == pri)
+			return;
+	if (n_other_svc == OTHER_SVC_MAX) {
+		out_fmt("   vlan: too many VLANs of other services, VID %d not kept out\n",
+			(long)r->vid);
+		return;
+	}
+	other_svc[n_other_svc].port = port;
+	other_svc[n_other_svc].vid = (int16_t)r->vid;
+	other_svc[n_other_svc++].pri = (int16_t)pri;
+}
+
+/* Whether the downstream half of a descriptor takes tagged frames of any VID.
+ * A both-ways rule matches coming down the tag it leaves going up. */
+static int ds_any_vid(const struct omci_bdgconn *b)
+{
+	const struct omci_vlan_filter *f = &b->vlan_op.filter;
+	const uint32_t named = OMCI_TAGF_VID | OMCI_TAGF_TCI;
+
+	if (!(b->dir & OMCI_DIR_DS) || b->vlan_op.rule_gen == OMCI_VLAN_OPER_EXTVLAN_DROP)
+		return 0;
+	if (b->dir == OMCI_DIR_BI && b->vlan_op.out.out_tag.vid < OMCI_VID_ANY)
+		return 0;
+	return !(f->inner_mode & (named | OMCI_TAGF_UNTAGGED)) && !(f->outer_mode & named);
+}
+
+static int other_svc_install(const int *ingress, const int *ingress_iphost, int ning)
+{
+	static uint8_t named[MCV_VIDMAP_BYTES];
+	int any = 0, added = 0, g = 0;
+
+	while (g < ning && ingress_iphost[g])
+		g++;
+	if (!n_other_svc || g == ning)
+		return 0;
+	for (unsigned i = 0; i < sizeof named; i++)
+		named[i] = 0;
+	for (int i = 0; i < SERV_MAX; i++) {
+		if (servtab[i].in_use != 1)
+			continue;
+		any |= ds_any_vid(&servtab[i]);
+		mcv_mark(named, &servtab[i].vlan_op);
+	}
+	if (!any)
+		return 0;
+	for (int k = 0; k < mc_nani; k++)
+		if (mc_ani[k] >= 1 && mc_ani[k] <= 4094)
+			named[mc_ani[k] >> 3] |= (uint8_t)(1u << (mc_ani[k] & 7));
+	for (int i = 0; i < n_other_svc; i++) {
+		const struct evtocd_drop d = { .vid = other_svc[i].vid };
+		struct omci_vlan_oper vr;
+
+		if (svc_has(named, (unsigned)d.vid) || svc_has(uni_listed, (unsigned)d.vid))
+			continue;
+		out_fmt("   [%s] gem %d rule other-service drop vid %d pri %d\n",
+			apply_hw ? "hw" : "dry", (long)other_svc[i].port,
+			(long)d.vid, (long)other_svc[i].pri);
+		evtocd_drop_oper(&d, other_svc[i].pri, &vr);
+		/* One row does for every UNI: it names no port. */
+		if (bdgconn_add(ingress[g], other_svc[i].port, OMCI_DIR_DS, &vr) >= 0)
+			added++;
+	}
+	return added;
+}
+
+/* ---- VLAN_MANU_OUTER_VID: the manual keys with an outer tag
+ *
+ * For a line that stacks two 0x8100 tags and sends no class 171 to say so. The
+ * rule is planned as the class 171 entry that would say it, by the same planner
+ * (evtocd_plan_stag()), and takes the place of the table of every UNI-side
+ * ingress but the host lane:
+ *  - VLAN_MANU_MODE 0: a frame with one tag gets the outer one in front;
+ *  - VLAN_MANU_MODE 1: an untagged frame gets both.
+ * Coming down the outer VID alone is compared, at any priority, and what was
+ * added comes off. ev_for_port() picks the GEM port: the one whose class 84
+ * filter lets the outer VID through. That is the only service of the line that
+ * is carried: the filters of the others would each pass a router tag up as it
+ * is, in rows of the same class as this one. */
+
+/* Whether the switch holds the upstream rule of the manual keys as loaded with
+ * this outer VID. Read from servtab, which has what the driver took and, after
+ * a respawn, what the last omcid left in force. */
+static int outer_in_rules(int vid)
+{
+	const int inner = cfg_manual_vid();
+
+	for (int i = 0; i < SERV_MAX; i++) {
+		const struct omci_vlan_oper *v = &servtab[i].vlan_op;
+
+		if (servtab[i].in_use == 1 && servtab[i].dir == OMCI_DIR_US &&
+		    v->rule_gen == OMCI_VLAN_OPER_EXTVLAN_GEN &&
+		    v->outer_act.tag_op == OMCI_TAGOP_PUSH &&
+		    v->outer_act.set_tag.vid == (uint32_t)vid &&
+		    v->outer_act.set_tag.pri == (uint32_t)vlanCfg.pri &&
+		    (inner < 0 ? v->inner_act.tag_op == OMCI_TAGOP_PASS :
+		     v->inner_act.tag_op == OMCI_TAGOP_PUSH &&
+		     v->inner_act.set_tag.vid == (uint32_t)inner))
+			return 1;
+	}
+	return 0;
+}
+
+const char *outer_not_applied(int vid)
+{
+	if ((!outer_ran || vid == outer_vid) && outer_in_rules(vid))
+		return 0;
+	if (vid == outer_asked && outer_why)
+		return outer_why;
+	return "the rules in force were not built with it (omcli services lists them)";
+}
+
+/* Whether a unicast GEM-side port of a bridge with a UNI-side ingress lets the
+ * outer tag through; -1 when there is no such port yet. The downstream
+ * broadcast GEM (interworking option 6) gets no rule (bdgconn_plan()) and does
+ * not count: it has no filter, and would let every VID through. */
+static int outer_carried(const int *ingress_bridge, const int *iphost, int ning,
+			 int vid, int pri)
+{
+	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct omci_class *c266 = find_class(OMCI_ME_GEM_IW_TP);
+	int seen = 0;
+
+	for (int i = 0; i < MIB_ROWS; i++) {
+		struct mib_row *r = mib_row_at(i), *iw;
+		uint32_t tp;
+
+		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
+			continue;
+		tp = row_u32(r, c47, 3);
+		if (tp != 3 && tp != MBPCD_TP_GEM_IWTP)
+			continue;
+		iw = tp == 3 ? 0 : mib_find(OMCI_ME_GEM_IW_TP, (uint16_t)row_u32(r, c47, 4));
+		if (tp != 3 && (!iw || row_u32(iw, c266, 2) == 6))
+			continue;
+		for (int g = 0; g < ning; g++) {
+			if (iphost[g] || ingress_bridge[g] != (int)row_u32(r, c47, 1))
+				continue;
+			seen = 1;
+			if (ev_admits(r->inst, 1, vid, pri))
+				return 1;
+		}
+	}
+	return seen ? 0 : -1;
+}
+
+/* Fills ev_tab when the key applies, and says once what became of it. When it
+ * does not apply the rules are the ones without the key. */
+static int outer_plan(const int *ingress_bridge, const int *iphost, int ning)
+{
+	static const char *said_why;
+	static int said_vid;
+	struct evtocd_entry e = {
+		.f_out_pri = EVTOCD_F_PRI_IGNORE_OTHER, .f_out_vid = EVTOCD_F_VID_DO_NOT_FILTER,
+		.f_in_pri = EVTOCD_F_PRI_DO_NOT_FILTER, .f_in_vid = EVTOCD_F_VID_DO_NOT_FILTER,
+		.t_out_pri = EVTOCD_T_PRI_DO_NOT_ADD, .t_out_vid = EVTOCD_T_VID_COPY_INNER,
+		.t_in_tpid = EVTOCD_T_TPID_8100,
+	};
+	const int both = cfg_manual_vid() >= 0;
+	const char *why;
+	int vid = cfg_outer_vid(&why), carried = 1;
+	struct evtocd_plan p;
+
+	outer_vid = 0;
+	outer_ran = 1;
+	outer_asked = vid;
+	if (vid && !ev_s8100)
+		why = "the switch S-VLAN TPID is not 0x8100 (SVLAN_TPID_8100=1 and a reboot)";
+	if (vid && !why) {
+		carried = outer_carried(ingress_bridge, iphost, ning, vid, vlanCfg.pri);
+		if (carried < 0)
+			why = "the OLT has set up no service yet";
+		else if (!carried)
+			why = "no service of the line carries it (the class 84 VLAN filters)";
+	}
+	e.t_in_pri = (uint8_t)vlanCfg.pri;
+	e.t_in_vid = (uint16_t)vid;
+	if (both) {
+		e.f_in_pri = EVTOCD_F_PRI_IGNORE_OTHER;
+		e.t_out_pri = e.t_in_pri;
+		e.t_out_vid = (uint16_t)vid;
+		e.t_out_tpid = EVTOCD_T_TPID_8100;
+		e.t_in_vid = (uint16_t)vlanCfg.vid;
+	}
+	if (vid && !why)
+		why = evtocd_plan_stag(&e, EVTOCD_TPID_C, EVTOCD_TPID_C, 1, &p);
+	outer_why = why;
+	if (carried >= 0 && (why != said_why || vid != said_vid)) {
+		if (why)
+			out_fmt("   vlan: VLAN_MANU_OUTER_VID not applied, the rules are the ones without it: %s\n",
+				why);
+		else if (vid)
+			out_fmt("   vlan: outer VLAN %d pri %d goes in front of %s, no other service of the line is carried\n",
+				(long)vid, (long)vlanCfg.pri,
+				both ? "the manual tag" : "the router tag");
+		said_why = why;
+		said_vid = vid;
+	}
+	if (why || !vid)
+		return 0;
+	outer_vid = vid;
+	for (int g = 0; g < ning; g++) {
+		struct ev_ing *ev = &ev_tab[g];
+
+		if (iphost[g])
+			continue;
+		ev->active = ev->nrules = 1;
+		ev->rules[0] = (struct ev_rule){ .u = p, .dsmode = EVTOCD_DSMODE_VID, .manual = 1 };
+		ev->ctl.skip_tagged = 1;
+		ev->ctl.skip_untagged = ev->ctl.untagged_rest = both;
+	}
+	return 1;
+}
+
+/* The rules are planned and the switch has none of them, looked at after they
+ * were sent: a mapper that sends the priority of the outer tag to no GEM port,
+ * or the driver refused them. Nothing of the service is carried then. */
+static void outer_check(void)
+{
+	static int said;
+	const int none = outer_vid && !outer_in_rules(outer_vid);
+
+	if (none) {
+		outer_why = "no GEM port of its service takes VLAN_MANU_TAG_PRI, or the rule was refused; no frame of it passes";
+		if (!said)
+			out_fmt("   vlan: VLAN_MANU_OUTER_VID %d: %s\n", (long)outer_vid, outer_why);
+	}
+	said = none;
+}
+
 static int bdgconn_plan(void)
 {
 	const struct omci_class *c47 = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
@@ -2684,11 +3633,13 @@ static int bdgconn_plan(void)
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	const struct omci_class *c130 = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
 	int ingress[8], ingress_bridge[8], ingress_bport[8], ingress_iphost[8];
-	int ning = 0, added = 0, mvid, nev = 0;
+	int ning = 0, added = 0, mvid, mc_mvid, nev = 0, olt_read = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
-		uc_vids[i] = uc_row_vids[i] = 0;
+		uc_vids[i] = uc_row_vids[i] = mc_vids[i] = uni_listed[i] = 0;
 	mcast_vid_on = 0;
+	n_other_svc = 0;
+	ev_refused = 0;
 	if (!c47 || !c266 || !c268 || !c281 || !c84)
 		return -1;
 	for (int i = 0; i < MIB_ROWS && ning < 8; i++) {
@@ -2715,23 +3666,29 @@ static int bdgconn_plan(void)
 	}
 	/* The manual tag, gated on VLAN_CFG_TYPE and VLAN_MANU_MODE as the
 	 * stock stack gates it (cfgstore.c); -1 builds no manual tag. */
-	mvid = cfg_manual_vid();
+	mvid = mc_mvid = cfg_manual_vid();
 	eapol_on = cfg_eapol_untagged();
 	eapol_at.set = 0;
 	eapol_olt_names = 0;
 	tag_pri = vlanCfg.pri;
 	tag_from_olt = 0;
 	olt_tagged_pass = 0;
+	olt_ds_inverse = 0;
+	me78_tagged_pass = 0;
 	for (int g = 0; g < 8; g++)
-		ev_tab[g].active = 0;
+		ev_reset(&ev_tab[g]);
 	/* Read for every rebuild: a replay of the svlan verb can clear it
 	 * under a running omcid (procparse.h, pp_stag8100()). Only the class
 	 * 171 tables are planned by it. */
 	ev_s8100 = stag8100_now() == 1;
+	nev = outer_plan(ingress_bridge, ingress_iphost, ning);
 	ev_note_s8100(ev_s8100);
-	if (mvid < 0) {
+	if (nev) {
+		mvid = -1;               /* the multicast ports keep mc_mvid */
+	} else if (mvid < 0) {
 		const char *why = 0;
 
+		olt_read = cfg_olt_tagging();
 		/* With the S-VLAN TPID at 0x8100 the one shape is planned with
 		 * the rest of the table, where its added tag is the S-tag that
 		 * the PON reads, not the C-tag of the manual rule. */
@@ -2742,33 +3699,42 @@ static int bdgconn_plan(void)
 			 * entry, may still be. */
 			nev = ev_build(ingress, ingress_bport, ingress_iphost, ning);
 			eapol_olt_names = nev && ev_names_eapol(ning);
-			if (!ev_bad_why)
-				ev_note_skip(ning);
+			ev_note_skip(ning);
+			if (ev_note(ingress, ning, !nev && why))
+				why = 0;
 			if (nev)
 				olt_note(0);
-			else if (ev_bad_why)
-				ev_note_bad();
 			else if (why)
 				olt_note(why);
 		}
 		/* No class 171 applied: the OLT may say it in class 78. Built
 		 * as the manual tag is (tag_from_olt stays 0). */
-		if (mvid < 0 && !nev)
-			mvid = me78_tag(&tag_pri);
+		if (mvid < 0 && (!nev || ev_yields(ning)))
+			mvid = me78_tag(&tag_pri, ingress, ingress_bport, ingress_iphost, ning);
+		if (mvid >= 0 && nev) {
+			for (int g = 0; g < ning; g++)
+				ev_tab[g].active = 0;
+			nev = 0;
+		}
 	}
+	ev_note_untagged(ingress, ingress_iphost, ning);
 	/* The loop above set the first ning entries. */
 	for (int g = 0; g < ning; g++)
 		/* cppcheck-suppress uninitvar */
 		if (ingress_iphost[g])
 			lane_ev_build(&ev_tab[g], (uint16_t)ingress[g], (uint16_t)ingress_bport[g]);
+	ev_count_refused(ning);
+	if (olt_read)
+		ev_note_unplaced(ingress, ingress_bport, ning);
+	ev_any_pri(ingress_iphost, ning);
 	{
 		int lane_ev = 0;
 
 		for (int g = 0; g < ning; g++)
 			lane_ev |= ingress_iphost[g] && ev_tab[g].active;
-		/* The manual tag only (tag_from_olt: the class 171 path). */
-		any_pri_on = any_pri_note(tag_from_olt ? -1 : mvid,
-					  c84_pri_filter(), lane_ev);
+		/* A class 171 tag whose DsMode compares the priority keeps it. */
+		any_pri_on = any_pri_note(tag_from_olt && !olt_ds_inverse ? -1 : mvid,
+					  tag_from_olt, c84_pri_filter(), lane_ev);
 	}
 	/* Service ids are classifier priority. OEM installs the configured
 	 * untagged service first, the other unicast services in reverse MIB order,
@@ -2905,7 +3871,7 @@ static int bdgconn_plan(void)
 			 * target to: all of them unless the mapper really splits. */
 			unsigned split_pmask = splits ? tgt_pmask[t] : 0xffu;
 			uint32_t port, dir;
-			int nrules, manual, use_ev, plain = 0;
+			int nrules, manual, use_ev, plain = 0, reach = 0;
 
 			iw = tgt_iw[t];
 			ctp = mib_find(OMCI_ME_GEM_PORT_CTP, (uint16_t)row_u32(iw, tpType == 6 ? c281 : c266, 1));
@@ -2913,7 +3879,8 @@ static int bdgconn_plan(void)
 				continue;
 			port = row_u32(ctp, c268, 1);
 			dir = row_u32(ctp, c268, 3);
-			nrules = bp_rules(r->inst, tgt_pbit[t], mvid, dir, rules, &manual, 0);
+			nrules = bp_rules(r->inst, tgt_pbit[t], tpType == 6 && mvid < 0 ? mc_mvid : mvid,
+					  dir, rules, &manual, 0);
 			if (tpType != 6 && ((pass == 0 && !manual) ||
 					    (pass == 1 && manual)))
 				continue;
@@ -2926,10 +3893,15 @@ static int bdgconn_plan(void)
 					if (ev_tab[g].active &&
 					    ingress_bridge[g] == (int)row_u32(r, c47, 1))
 						use_ev++;
-			for (int g = 0; g < ning; g++)
-				if (ingress_bridge[g] == (int)row_u32(r, c47, 1) &&
-				    !(use_ev && ev_tab[g].active))
+			for (int g = 0; g < ning; g++) {
+				if (ingress_bridge[g] != (int)row_u32(r, c47, 1))
+					continue;
+				reach++;
+				if (!(use_ev && ev_tab[g].active))
 					plain++;
+			}
+			if (reach)
+				uni_list_mark(r->inst);
 			/* A multicast port: the profile's tag control first, on
 			 * the VLANs it names; the port's own rules below take
 			 * every other frame. Downstream only, as the port is. */
@@ -2956,6 +3928,10 @@ static int bdgconn_plan(void)
 				rules[k].kind, (long)rules[k].vid, (long)rules[k].pri);
 			if (tpType != 6)
 				uc_mark(&rules[k].vr, 0);
+			else
+				mcv_mark(mc_vids, &rules[k].vr);
+			if (tpType != 6 && !reach && (dir & OMCI_DIR_DS))
+				other_svc_note((uint16_t)port, &rules[k]);
 			for (int g = 0; g < ning; g++) {
 				/* Only ingresses of the SAME bridge. Two bridges are
 				 * covered only by the ISP2 fixture in QEMU; every stick
@@ -3021,6 +3997,9 @@ static int bdgconn_plan(void)
 						id = bdgconn_add(ingress[g], (uint16_t)port, OMCI_DIR_DS, &o->ds);
 						if (id >= 0)
 							added++;
+						if (o->has_any &&
+						    bdgconn_add(ingress[g], (uint16_t)port, OMCI_DIR_DS, &o->ds_any) >= 0)
+							added++;
 					}
 				}
 				nrest = bp_rules(r->inst, tgt_pbit[t], mvid, dir, rest, &mf, &ev->ctl);
@@ -3042,6 +4021,7 @@ static int bdgconn_plan(void)
 		}
 	}
 	added += mcast_vid_install(c47, c281, c268, ingress, ingress_iphost, ning);
+	added += other_svc_install(ingress, ingress_iphost, ning);
 	plan_ning = ning;
 	plan_added = added;
 	return 0;

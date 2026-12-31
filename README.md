@@ -4,18 +4,15 @@
 [![Latest release](https://img.shields.io/github/v/release/AndreZiviani/odi-oss)](https://github.com/AndreZiviani/odi-oss/releases/latest)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
 
-Open firmware for the **ODI DFP-34X-2C2** GPON SFP ONU stick
-(Realtek RTL9602C SoC, Lexra RLX5281 CPU, 32 MB RAM, 8 MB NOR flash),
-built from source: a current mainline Linux kernel, our own drivers and
-userland, and our own toolchain. It replaces the closed stock image, which
-runs Linux 2.6.30; it is not a repack of it. Users report it working on a
-few close relatives of the stick on the same SoC, listed below.
+odi-oss is open firmware for a **GPON SFP stick**: a small fibre modem
+in the shape of an SFP module. You plug the stick into the SFP port of your
+own router and connect the fibre to it, and it takes the place of the box
+your internet provider (ISP) installed, the ONT. It is written for the
+**ODI DFP-34X-2C2** stick and replaces the firmware the stick ships with
+(the "stock" firmware).
 
-| | boards | what stands behind it |
-|---|---|---|
-| **Maintainer-tested** | ODI DFP-34X-2C2, hardware v06 | written for this board; two sticks on two ISPs' GPON lines run it as their committed image |
-| **Community-reported** | ODI DFP-34X-2C3, ODI DFP-34X-2IY3, Luleey LL-XS2510, and the DFP-34X-2C2 hardware v08 sold as the HSGQ XPON stick | issues linked under [Supported hardware](#supported-hardware); not reproduced in the lab |
-| **Untested** | every other stick, also with the same SoC | the image drives the board directly; do not flash it without reading that section |
+New to the words? The [glossary](docs/guide/glossary.md) explains ONT, OLT,
+GPON, O5 and the others in one or two sentences each.
 
 > [!WARNING]
 > **This repository was written with AI assistance ("vibecoded") and
@@ -31,11 +28,23 @@ few close relatives of the stick on the same SoC, listed below.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ui-status-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/ui-status-light.png">
-    <img alt="The web UI's Status page: the stick drawn from fibre to router, receive and transmit power on the class B+ window, the registration ladder at O5 with every link check passed, and the transceiver readings" src="docs/images/ui-status-dark.png" width="900">
+    <img alt="The web UI's Status page: a headline that says the line is up and what to set on the router, receive and transmit power on the class B+ window, the registration ladder at O5 with every link check passed, and the stick drawn from fibre to router" src="docs/images/ui-status-dark.png" width="900">
   </picture>
 </p>
 
 ## Contents
+
+Start here:
+
+- [Who it is for](#who-it-is-for)
+- [What it can do](#what-it-can-do)
+- [Will it work for me?](#will-it-work-for-me)
+- [What you need](#what-you-need)
+- [How to start](#how-to-start)
+- [Where to get help](#where-to-get-help)
+- [Finding your way in the documentation](#finding-your-way-in-the-documentation)
+
+The detail:
 
 - [Highlights](#highlights)
 - [Supported hardware](#supported-hardware)
@@ -52,7 +61,203 @@ few close relatives of the stick on the same SoC, listed below.
 - [License](#license)
 - [Related repositories](#related-repositories)
 
+## Who it is for
+
+- You have a GPON fibre line and want to use your own router without the
+  ISP's ONT in between.
+- You own one of the sticks listed under
+  [Will it work for me?](#will-it-work-for-me), or plan to buy one.
+- You want firmware you can read, build and check yourself, with a web
+  page that shows what the line is doing.
+
+The documented first install is done by typing commands in the shell of
+the stock firmware (one user installed from the stock web page instead, see
+[Install from the stock firmware](#install-from-the-stock-firmware)).
+You do not need to be a network engineer, but you should be comfortable
+following a procedure step by step. After that, the web UI covers daily
+use: status, settings, updates and diagnostics.
+
+## What it can do
+
+The picture shows where the stick sits: it takes the fibre itself, inside
+your router, in place of the ISP's box.
+
+```mermaid
+%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%
+flowchart TB
+    subgraph before["With the ISP's box"]
+        direction LR
+        f1(["Fibre from the ISP"]) --- ont["ISP's box, the ONT"] --- r1["Your router"] --- h1["Home network"]
+    end
+    subgraph after["With the stick"]
+        direction LR
+        f2(["Fibre from the ISP"]) --- r2["Your router, with the stick in its SFP port"] --- h2["Home network"]
+    end
+    before ~~~ after
+```
+
+- **Bring the fibre line up.** The stick registers with the ISP's
+  equipment and passes traffic between the fibre and your router. Your
+  router still does the login to the ISP (PPPoE or DHCP).
+- **Show you the line.** A web UI with the light levels, the state of the
+  registration, what the ISP configured, and the settings.
+- **Handle the VLAN for you, or leave it to the router.** The stick can
+  add the [VLAN](docs/guide/glossary.md#carrying-the-traffic) tag the ISP expects, pass your router's own tags through,
+  or follow the rule the ISP sends. The [VLAN guide](docs/guide/vlans.md)
+  helps you choose; the reference is
+  [`docs/SETTINGS.md`](docs/SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does).
+- **Run at 1 Gb/s or 2.5 Gb/s towards the router**, depending on the stick
+  and on your router's port.
+- **Protect you from a bad update.** A new image starts once "on trial".
+  If it does not start, or you cannot reach it, the stick goes back to the
+  image it ran before. You make it permanent yourself.
+- **Let you back in.** If you lose the password or pick a port mode your
+  router does not speak, a [safe mode](docs/guide/glossary.md#firmware-and-updates) that needs only the power plug gets
+  you back in.
+- **Keep the ISP side out.** By default nothing from the fibre can reach
+  the stick's web UI or ssh. The ISP cannot replace the firmware, and a
+  reboot request from the ISP is refused by default.
+- **Help you find a problem.** A system log, metrics for Prometheus, and
+  a one-click [diagnostics bundle](docs/DIAGNOSTICS.md) to attach to a bug
+  report.
+
+Users report IPTV and phone service working through it
+([#300](https://github.com/AndreZiviani/odi-oss/issues/300)). The
+maintainer's own lines carry neither, so those are not tested in the lab.
+[Highlights](#highlights) and
+[Status and limitations](#status-and-limitations) have the detail and the
+limits.
+
+## Will it work for me?
+
+Three things decide it: the stick, the ISP's line, and your router.
+
+**The stick.** The firmware is written for one board. On a different board
+it will at best not start.
+
+| | boards | what stands behind it |
+|---|---|---|
+| **Maintainer-tested** | ODI DFP-34X-2C2, hardware v06 | written for this board; two sticks on two ISPs' GPON lines run it as their committed image |
+| **Community-reported** | ODI DFP-34X-2C3, ODI DFP-34X-2IY3, Luleey LL-XS2510, and the DFP-34X-2C2 hardware v08 sold as the HSGQ XPON stick | issues linked under [Supported hardware](#supported-hardware); not reproduced in the lab |
+| **Untested** | every other stick, also with the same SoC | the image drives the board directly; do not flash it without reading that section |
+
+**The ISP's line.** The line must be GPON. This firmware does not do EPON,
+and the stick cannot do XGS-PON (the 10 Gb/s kind).
+
+- The ISP's equipment (the OLT) accepts a stick by its identity: a serial
+  number, and on some lines a password (the [PLOAM password](docs/guide/glossary.md#joining-the-line) or the
+  LOID).
+  You enter the values of the line in the stick; a wrong serial number
+  means no service. Usually they are the values of the ISP's ONT, so
+  keep it.
+- Some OLTs also check what the stick says about itself (vendor, model,
+  software version). There are settings for that
+  ([`docs/SETTINGS.md`](docs/SETTINGS.md#the-olt-identity-keys-and-their-switch)).
+- It runs on the maintainer's two lines, from two ISPs, and users have
+  reported it working on others. Every other line is untested, and
+  several OLT behaviours were found only on a user's line. Expect that
+  yours may be the next one, and keep a way back.
+
+**Your router.** It needs an SFP or SFP+ port, or a media converter with
+one. The default is 1 Gb/s with auto-negotiation. A 2.5 Gb/s port needs
+one setting ([`docs/SETTINGS.md`](docs/SETTINGS.md#host-port-serdes-mode)),
+and so does a port forced to 1 Gb/s
+([`docs/SETTINGS.md`](docs/SETTINGS.md#host-port-auto-negotiation)).
+
+[`docs/QUALIFICATION.md`](docs/QUALIFICATION.md) lists every board, router
+and line that was checked, by whom, and on which release.
+[Supported hardware](#supported-hardware) says what each board needs.
+
+## What you need
+
+- A stick from the table above, still running its stock firmware.
+- A router, switch or network card with an SFP port that fits (see above).
+- A computer that can reach the stick's management address. The stock
+  default is 192.168.1.1.
+- Access to the shell of the stock firmware, to make the backup and to
+  flash: `telnet <stick>`, with the stock login (`admin`/`admin` unless it
+  was changed).
+- The identity of your line (serial number, and the PLOAM password or
+  LOID if your ISP uses them). The stick keeps its settings when you flash
+  it, so a stick that is already set up for your line stays set up.
+- A backup of the stick's flash, made before you change anything. It holds
+  the identity, and no image can rebuild it.
+- A way back while you try: the ISP's ONT, or the stock firmware that
+  stays in the stick's other slot.
+
+## How to start
+
+The [getting started guide](docs/guide/getting-started.md) tells the whole
+way in plain words, with pictures: what to collect, the safe install, the
+first login, the line identity, the VLAN choice and the check that it
+works. The steps, in short:
+
+1. Read [`docs/FLASHING.md`](docs/FLASHING.md) once, from the top. It is
+   the full procedure, with the recovery.
+2. Follow [Install from the stock firmware](#install-from-the-stock-firmware)
+   below: back up the flash, write the image to the slot you are not
+   running, start it once on trial.
+3. Open the web UI at the stick's address and log in
+   ([Logging in, and getting back in](#logging-in-and-getting-back-in)).
+4. Check that the Status page shows O5 (the line is registered) and that
+   your router is online. Then make the image permanent ("commit"). If the
+   line does not come up, the
+   [troubleshooting guide](docs/guide/troubleshooting.md) starts from what
+   the Status page shows.
+
+Afterwards, the [settings guide](docs/guide/settings.md) is a map of the
+web UI's Config tab: what most people change and what to leave alone.
+
+If the trial does not come up, the stick returns to the stock firmware by
+itself: [`docs/FLASHING.md`](docs/FLASHING.md), "If it does not come up".
+
+## Where to get help
+
+- **Something does not work:** look in the
+  [troubleshooting guide](docs/guide/troubleshooting.md) first. It goes by
+  what you see: no light, not registered, registered but no internet,
+  drops, a web UI you cannot reach. If that does not solve it, open an
+  [issue](https://github.com/AndreZiviani/odi-oss/issues) and attach the
+  diagnostics bundle. Make the bundle while the problem is there and
+  before you reboot: web UI, System > Logs & tools, "Download
+  diagnostics". [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md) says how to
+  make it, what is in it and what it hides. Look it over before you post
+  it.
+- **Your stick, router or line is not in the lists:** a report helps,
+  working or not ([`docs/QUALIFICATION.md`](docs/QUALIFICATION.md),
+  "Adding a report").
+- **The web UI or the metrics exporter:** they are separate projects
+  ([Related repositories](#related-repositories)); report their issues
+  there.
+- **A security problem:** report it privately
+  ([`SECURITY.md`](SECURITY.md)), not in a public issue.
+
+## Finding your way in the documentation
+
+The documentation has two layers.
+
+- **Guides** are written in plain words, for someone who uses a stick.
+  They explain one task or one idea each and link to the reference for
+  the rest. Start at [`docs/guide/README.md`](docs/guide/README.md). The
+  guides are the [glossary](docs/guide/glossary.md),
+  [getting started](docs/guide/getting-started.md),
+  [settings](docs/guide/settings.md), [VLANs](docs/guide/vlans.md),
+  [troubleshooting](docs/guide/troubleshooting.md) and
+  [updating](docs/guide/updating.md).
+- **Reference** pages are complete and detailed: every setting, every
+  tool, the procedures with their edge cases, how the firmware works
+  inside. They are listed under [Documentation](#documentation).
+
+The rest of this page is reference: the same ground as above, with the
+detail.
+
 ## Highlights
+
+The image is built from source: a current mainline Linux kernel, our own
+drivers and userland, and our own toolchain. It replaces the closed stock
+image, which runs Linux 2.6.30; it is not a repack of it. Users report it
+working on a few close relatives of the stick on the same SoC, listed under
+[Supported hardware](#supported-hardware).
 
 - **Open and buildable.** Mainline Linux 6.18 (LTS), our own GPL switch
   and GPON MAC driver, our own OMCI daemon (`omcid`) and tools; no
@@ -73,7 +278,8 @@ few close relatives of the stick on the same SoC, listed below.
 - **Something to look at when it goes wrong.** A system log with one
   greppable `event=` line per link or provisioning event, a Prometheus
   exporter, GPON line counters sampled every second, records of the time
-  around a drop out of O5, and a one-click diagnostics bundle.
+  around a drop out of O5, and a one-click diagnostics bundle
+  ([what is in it](docs/DIAGNOSTICS.md)).
 - **Tested before it reaches a stick.** Host tests against register
   models, the OMCI daemon replayed under qemu against captures from two
   ISPs, CI on every pull request.
@@ -83,6 +289,9 @@ Each point is backed by
 with its evidence in [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 ## Supported hardware
+
+The reference board is the ODI DFP-34X-2C2 GPON SFP ONU stick: a Realtek
+RTL9602C SoC with a Lexra RLX5281 CPU, 32 MB of RAM and 8 MB of NOR flash.
 
 The image drives the board directly (GPIO numbers, I2C wiring of the
 optics, flash layout, switch and PON registers), so on a stick with another
@@ -96,6 +305,10 @@ board it will at best not boot and at worst leave it unreachable.
 | ODI DFP-34X-2IY3 (SC/APC) | Community-reported | nothing in an auto-negotiating 1G port. One report ran `HOST_SERDES=hisgmii` through a 2.5G media converter. The image still calls the stick a 2C2 | [#530](https://github.com/AndreZiviani/odi-oss/issues/530) (v1.19.0, board STICK3V08, installed from stock, committed), [#532](https://github.com/AndreZiviani/odi-oss/issues/532) (v1.20.0-beta.1, `HOST_SERDES=hisgmii`), [#535](https://github.com/AndreZiviani/odi-oss/issues/535) (v1.20.0-beta.1, board STICK3V08) |
 | Luleey LL-XS2510 | Community-reported | `HOST_SERDES=2500basex` before the first boot: its host side runs at 2.5 Gb/s (what the reports up to v1.16.0 ran). Fiber 1G works in a UniFi Cloud Gateway Fiber with the defaults (auto-negotiation on, no `HOST_*` keys), reported on v1.21.0 | [#302](https://github.com/AndreZiviani/odi-oss/issues/302), [#319](https://github.com/AndreZiviani/odi-oss/issues/319), [#321](https://github.com/AndreZiviani/odi-oss/issues/321#issuecomment-6771622410) (v1.15.0 and v1.16.0-beta.1 on trial; tagged PPPoE from v1.16.0-beta.1 on), [#637](https://github.com/AndreZiviani/odi-oss/issues/637) (v1.21.0, Fiber 1G) |
 | anything else (other ODI models, other RTL9601/RTL9602C sticks, rebrands with a different board) | Untested | | no run of any kind |
+
+**Is your board not in the table?**
+[Collect this first](docs/QUALIFICATION.md#before-you-flash-a-board-that-is-not-listed),
+then follow [A board that is not listed](docs/FLASHING.md#a-board-that-is-not-listed).
 
 The states are those of [`docs/QUALIFICATION.md`](docs/QUALIFICATION.md):
 **Maintainer-tested** means the maintainer ran it on a stick;
@@ -171,8 +384,9 @@ odi-oss image. Each step names the section with the detail; read
 - [ ] which slot is running, that `sw_commit` names it, and that no trial
       is pending (`sw_tryactive=2`).
 
-1. **Back up the flash**, and keep the copy private: the `config`
-   partition holds the identity the OLT authenticates the line on, in
+1. **Back up the flash**, every partition (one `nc` pair each, the
+   `config` one below as the example), and keep the copy private: the
+   `config` partition holds the identity the OLT authenticates the line on, in
    clear text, and no image can rebuild it. With telnet only, the shell is
    one connection and `nc` a second one: the stick listens, the host
    connects, and a pull needs `-d` on the host or it is silently cut short
@@ -199,7 +413,9 @@ odi-oss image. Each step names the section with the detail; read
        grep HOST_SERDES /var/config/odi.conf        # stock shell; expect nothing
        echo HOST_SERDES=2500basex >> /var/config/odi.conf
 
-   A v06 or a 2C3 in an auto-negotiating 1G port skips this
+   A port forced to 1 Gb/s, with auto-negotiation off, takes
+   `HOST_AUTONEG=off` in the same file, the same way. A v06 or a 2C3 in an
+   auto-negotiating 1G port skips this
    ([`docs/SETTINGS.md`](docs/SETTINGS.md), "Host port SerDes mode").
 
 4. **Flash the slot you are not running.** In the stock shell:
@@ -222,11 +438,14 @@ odi-oss image. Each step names the section with the detail; read
        cd /tmp && tar xf IMG fwu.sh md5.txt     # stock shell
        ./fwu.sh NEW IMG
 
-   `fwu.sh` refuses the running slot and the slot `sw_commit` names,
+   `fwu.sh` refuses a board whose flash map or RAM size differs from the
+   reference one, the running slot and the slot `sw_commit` names,
    verifies both members before it erases anything, and never touches the
    config partition ([`docs/FLASHING.md`](docs/FLASHING.md), "Before
    anything" and "Flashing"). One user installed from the stock web page
-   instead ([#299](https://github.com/AndreZiviani/odi-oss/issues/299)).
+   instead ([#299](https://github.com/AndreZiviani/odi-oss/issues/299)). That
+   way has no trial: the stock firmware commits the slot it wrote
+   ([`docs/FLASHING.md`](docs/FLASHING.md#the-stock-web-page-commits-what-it-writes)).
 
 5. **Boot it once, on trial**, from the stock shell:
 
@@ -297,8 +516,8 @@ nothing but the power:
    a new password, acknowledge, reboot.
 
 The passwords are temporary; the host port keys are not: a safe mode
-reached by power cycles removes `HOST_AUTONEG`, `HOST_SERDES` and
-`OMCI_UNI_LOCK=1` from the saved configuration. Physical access to the
+reached by power cycles removes `HOST_AUTONEG`, `HOST_SERDES` (but not
+`sgmii`) and `OMCI_UNI_LOCK=1` from the saved configuration. Physical access to the
 power is enough for all of this, which is the documented trade-off. On
 hardware, the three-cycle path ran with real power cycles and the
 five-cycle path by setting the counter
@@ -311,7 +530,7 @@ Which way back you have depends on where you are:
 | where you are | the way back | what it does not undo |
 |---|---|---|
 | on an uncommitted trial | any reboot or power cycle boots the stock slot again | settings saved on the shared config partition. The stock firmware's own management has been seen to write `sw_commit` by itself: read it back (`nv getenv sw_commit`) |
-| committed, stock still in the other slot | from a working shell, `nv setenv sw_tryactive OLD` and a reboot boot the stock slot. On the maintainer's sticks every such boot had stock write `sw_commit` to its own slot in both environment copies, so expect to stay on stock; `nv getenv sw_commit` under stock shows the copy it reads ([`docs/FLASHING.md`](docs/FLASHING.md)) | the same settings. Nothing sends a committed image back by itself |
+| committed, stock still in the other slot | from a working shell, `nv setenv sw_tryactive OLD` and a reboot boot the stock slot. The stock firmware has been seen to write `sw_commit` to its own slot, in both environment copies, after such a boot: repeatedly on one of the maintainer's sticks, and not on the other the one day it was watched. So the stick may stay on stock: read `sw_commit` back before you reboot or flash from the stock firmware; `nv getenv sw_commit` under stock shows the copy it reads ([`docs/FLASHING.md`](docs/FLASHING.md)) | the same settings. Nothing sends a committed image back by itself |
 | after the first update | the update normally went into the slot that held the stock firmware, so the way back is the odi-oss release you left | the stock image is then gone from the stick; your flash backup is the only copy |
 
 **Updating** is the same procedure with this firmware in the place of the
@@ -334,7 +553,7 @@ the stick itself. The Status page is at the top of this README.
 
 | Config: every setting with what applying it costs | OMCI: what the OLT provisioned, from the fibre to the ports |
 |---|---|
-| <img alt="Config, VLAN subtab: each setting tagged Live, Service restart, Interrupts internet or Reboot" src="docs/images/ui-config-vlan.png" width="440"> | <img alt="OMCI topology: T-CONTs, GEM ports, interworking points, 802.1p mappers, bridge ports and UNIs, linked as the MIB pointers connect them" src="docs/images/ui-omci-topology.png" width="440"> |
+| <img alt="Config, VLAN subtab: the question What does your router send, with one answer picked, and what each answer puts on the fibre and at the router" src="docs/images/ui-config-vlan.png" width="440"> | <img alt="OMCI topology: T-CONTs, GEM ports, interworking points, 802.1p mappers, bridge ports and UNIs, linked as the MIB pointers connect them" src="docs/images/ui-omci-topology.png" width="440"> |
 | **A trial boot: Commit, or reboot back** | **`diag` over ssh** |
 | <img alt="Firmware page during a trial: the banner on every page, the running and the committed partition, Commit to this image" src="docs/images/ui-firmware-trial.png" width="440"> | <img alt="diag output: optics readings, ONU state O5, all GPON alarms clear" src="docs/images/term-diag.png" width="300"> |
 
@@ -354,7 +573,7 @@ tells it as prose. "Stock" is the OEM image as observed on the lab sticks.
 | source and kernel | closed; Linux 2.6.30 | fully open, built from source; Linux 6.18 (LTS), carried as 19 changed lines in 6 mainline files plus our own overlay | [`KERNEL.md`](docs/KERNEL.md) |
 | switch, GPON MAC and OMCI | closed | our own GPL driver built into the kernel, our own `omcid` with `omcli`, `omciprobe` and `omcicap` | [`SWITCH.md`](docs/SWITCH.md), [`TOOLS.md`](docs/TOOLS.md) |
 | fibre loss | leaves O5 and ranges again | the same, by G.984.3; the line is sampled every 100 ms; on a stick, three fibre pulls of 16 to 27 s each came back to O5 with no reboot | [`SWITCH.md`](docs/SWITCH.md) |
-| host port | negotiates PAUSE (an Intel 10G NIC behind one stick received about 5.9 million XOFF frames and reset itself in a loop); no setting for auto-negotiation; no trial | sends no PAUSE by default; `HOST_AUTONEG` and `HOST_SERDES` (Fiber 1G, 2500BASE-X, HiSGMII), each change a trial that reverts after 120 s unless confirmed; a 2500BASE-X or HiSGMII lane out of sync is re-latched every 5 s during a trial, in the boot watch and, once in sync, whenever it loses the sync while the stick keeps power | [`SETTINGS.md`](docs/SETTINGS.md) |
+| host port | negotiates PAUSE (an Intel 10G NIC behind one stick received about 5.9 million XOFF frames and reset itself in a loop); no setting for auto-negotiation; no trial | sends no PAUSE by default; `HOST_AUTONEG` and `HOST_SERDES` (Fiber 1G, 2500BASE-X, HiSGMII, SGMII), each change a trial that reverts after 120 s unless confirmed; a 2500BASE-X, HiSGMII or SGMII lane out of sync is re-latched every 5 s during a trial, in the boot watch and, once in sync, whenever it loses the sync while the stick keeps power | [`SETTINGS.md`](docs/SETTINGS.md) |
 | VLAN and multicast | manual tag, or the VLAN the OLT asks for; closed IGMP handling | stick tags, router tags, or the OLT's own table; up to 12 VLAN filter entries; read-only installed VLAN rule status; IGMP and MLD snooping as opt-ins, not yet run against a real multicast stream | [`SETTINGS.md`](docs/SETTINGS.md), [`SWITCH.md`](docs/SWITCH.md) |
 | what the OLT can do to the stick | a software download flashes the ISP image and reboots into it | the download is answered and discarded, nothing is flashed; a reboot request is refused unless `OMCI_ACCEPT_REBOOT` allows it | [`SETTINGS.md`](docs/SETTINGS.md) |
 | login | telnet on by default with `admin`/`admin`; an old dropbear | no telnet; a current dropbear with `scp`; release images keys-only | [`ACCESS.md`](docs/ACCESS.md) |
@@ -388,7 +607,7 @@ This is new, actively developed firmware. Before relying on it:
   [Supported hardware](#supported-hardware). It is not a general MIPS or
   GPON-ONU firmware.
 - **No serial console without opening the stick.** The console is a UART
-  header on the board. If a trial boot goes wrong and you cannot reach the
+  on the board, with no connector. If a trial boot goes wrong and you cannot reach the
   stick, [`docs/FLASHING.md`](docs/FLASHING.md) covers what to do (and
   what it does not); the UART is the last resort, and the point of the
   safety model is to make that resort as rare as possible.
@@ -451,6 +670,30 @@ the timings and their conditions, and the remote-build option.
 
 ## Documentation
 
+**Guides** (plain words, one task or idea each)
+
+- [`docs/guide/README.md`](docs/guide/README.md): the index of the guides.
+- [`docs/guide/glossary.md`](docs/guide/glossary.md): the words a newcomer
+  meets (ONT, OLT, GPON, O5, OMCI, VLAN and others), each in one or two
+  sentences.
+- [`docs/guide/getting-started.md`](docs/guide/getting-started.md): from a
+  stick with the stock firmware to working internet, step by step.
+- [`docs/guide/settings.md`](docs/guide/settings.md): a map of the web
+  UI's Config tab: what most people change, what to leave alone, and what
+  saving a change costs.
+- [`docs/guide/vlans.md`](docs/guide/vlans.md): what a VLAN tag is, the
+  three ways the stick can handle it, and how to find the one a line
+  needs.
+- [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md): what
+  to check when something does not work, by what you see.
+- [`docs/guide/updating.md`](docs/guide/updating.md): updating to a new
+  release, committing it or going back, keeping the settings, and
+  returning to the stock firmware.
+- [`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md): the diagnostics bundle for
+  bug reports: how to make it, what is in it, what is masked.
+
+The pages below are the **reference**: complete and detailed.
+
 **Using a stick**
 
 - [`docs/FLASHING.md`](docs/FLASHING.md): verifying a release, backing up
@@ -510,7 +753,8 @@ contribution: several OLT behaviours were found only on a user's line.
 version, what you did, the evidence) and what a pull request must pass
 (`make test`, and an entry under `## Unreleased` in `CHANGELOG.md`). Remove
 serial numbers, MAC addresses, LOIDs and passwords before you post a log;
-the diagnostics bundle masks them by default.
+the diagnostics bundle masks them by default
+([`docs/DIAGNOSTICS.md`](docs/DIAGNOSTICS.md) says what it holds and what it does not mask).
 
 The web UI and the exporter are separate projects
 ([Related repositories](#related-repositories)); report their issues there.

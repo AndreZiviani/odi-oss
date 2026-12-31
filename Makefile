@@ -5,8 +5,11 @@
 #
 # Read README.md and docs/FLASHING.md before expecting a working image.
 
+# The parts of test-host (below).
+HOST_PARTS := 1 2 3
+
 .PHONY: help kernel-tree toolchain toolchain-audit kernel packages busybox \
-	src releases image image-all clean distclean lint test test-host test-host-asan test-omci \
+	src releases image image-all clean distclean lint test test-host $(HOST_PARTS:%=test-host-%) test-host-asan test-omci \
 	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets cppcheck \
 	fuzz-omci fuzz-omci-replay
 
@@ -107,8 +110,8 @@ image-all:
 # QEMU system harnesses under test/ that need a staged rootfs or a built kernel
 # stay manual; each says so in its header.
 #
-# The legs of `make test` -- lint, test-host, test-diag and one per OMCI suite
-# -- run side by side (tools/test-legs.sh, which says why that is not `make
+# The legs of `make test` -- lint, the parts of test-host, test-diag and one per
+# OMCI suite -- run side by side (tools/test-legs.sh, which says why that is not `make
 # -j`): each is its own docker container or its own host process and writes
 # nothing in common (the OMCI suites keep /tmp, /var/config and the SysV queues
 # inside their container; a failed one leaves its daemon log in out/test-logs/).
@@ -119,7 +122,7 @@ image-all:
 # `make test TEST_JOBS=1` runs them one by one. `make test-<leg>` runs one leg
 # on its own, its output streaming.
 OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services ext
-TEST_LEGS := lint test-host test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
+TEST_LEGS := lint $(HOST_PARTS:%=test-host-%) test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
 TEST_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
 test:
@@ -157,7 +160,14 @@ test-host-asan:
 	[ $$fail = 0 ] || { echo "test-host-asan: failures above" >&2; exit 1; }; \
 	echo "test-host-asan: ok"
 
-test-host:
+# In three parts of about the same length, for the legs of `make test` and the
+# host job of ci.yml, where one job no longer fitted its 15 minutes. In the
+# tree, only out/firmware/odi/ is written by more than one part (replayblob.py
+# build-tables, which renames a whole file into place). The slow scripts: slot_state, apply (1),
+# host_serdes, identity_trial (2), diag_summary, diag_scrub, vlan_probe (3).
+test-host: $(HOST_PARTS:%=test-host-%)
+
+test-host-1:
 	sh src/omci/testlib-test.sh
 	bash test/root_pw_test.sh
 	bash test/image_modes_test.sh
@@ -168,6 +178,9 @@ test-host:
 	bash test/bump_deps_test.sh
 	bash test/check_applets_test.sh
 	bash test/check_doc_links_test.sh
+	bash test/check_doc_pins_test.sh
+	bash test/ci_docs_only_test.sh
+	bash test/ci_needs_test.sh
 	bash test/fetch_releases_test.sh
 	bash test/flash_test.sh
 	bash test/identity_test.sh
@@ -186,6 +199,8 @@ test-host:
 	bash test/network_vlan_test.sh
 	bash test/apply_test.sh
 	bash test/host_autoneg_test.sh
+
+test-host-2:
 	bash test/host_serdes_test.sh
 	bash test/sfp_host_ddm_test.sh
 	bash test/host_pause_test.sh
@@ -195,6 +210,7 @@ test-host:
 	bash test/mcast_drop_test.sh
 	bash test/mgmt_addr_test.sh
 	bash test/identity_trial_test.sh
+	bash test/identity_trial_line_test.sh
 	bash test/safe_mode_test.sh
 	bash test/config_reseed_test.sh
 	bash test/ntp_event_test.sh
@@ -202,31 +218,37 @@ test-host:
 	bash test/gponact_retry_test.sh
 	bash test/svc_igmpd_test.sh
 	bash test/omci_respawn_test.sh
+
+test-host-3:
 	bash test/omcli_table_test.sh
 	bash test/omci_defaults_test.sh
+	sh test/session_from_log_test.sh
 	bash test/omci_mib_gen_test.sh
 	bash test/rcs_cs_value_test.sh
 	bash test/rcs_kmsg_level_test.sh
 	bash test/log_trim_test.sh
 	bash test/diag_summary_test.sh
+	bash test/diag_scrub_test.sh
 	bash test/services_off_test.sh
 	bash test/respawn_budget_test.sh
 	bash test/regtrace_decode_test.sh
 	bash test/regtrace_compare_test.sh
 	bash test/regtrace_compare_stream_test.sh
 	bash test/odi_nic_hw_test.sh
+	bash test/odi_nic_init_test.sh
 	bash test/odi_nic_raw_tx_test.sh
+	bash test/odi_nic_rx_test.sh
 	bash test/odi_switch_test.sh
 	bash test/odi_switch_mcast_test.sh
-	bash test/odi_switch_acl_probe_test.sh
 	bash test/odi_switch_mgmt_test.sh
 	bash test/odi_switch_mgmt_row_test.sh
 	bash test/odi_switch_mc_count_test.sh
-	bash test/mcast_probe_test.sh
+	bash test/odi_switch_acl_owners_test.sh
 	bash test/count_proof_test.sh
 	bash test/vlan_probe_test.sh
 	bash test/egress_probe_test.sh
 	bash test/dscp_probe_test.sh
+	bash test/storm_probe_test.sh
 	bash test/odi_igmp_rx_test.sh
 	bash test/odi_switch_mmio_bounds_test.sh
 	bash test/odi_switch_tbl_desc_test.sh
@@ -299,6 +321,7 @@ test-host:
 	bash test/odi_switch_flows_test.sh
 	bash test/odi_switch_ponq_test.sh
 	bash test/odi_switch_ponq_show_test.sh
+	bash test/odi_switch_classifier_show_test.sh
 	bash test/boot_golden_test.sh
 	python3 test/regnames_kernel_test.py
 	$(MAKE) -s -C src/omci/fuzz replay
@@ -321,7 +344,8 @@ test-diag:
 # (transparent) and checks the bridge rules. voip-test.sh provisions a SIP
 # line the way an OLT does, with OMCI_POTS_PORTS on, and checks that with it
 # off the VoIP classes are still unknown to the OLT. check-test.sh runs
-# omcli check against written /proc/odi_gpon/ponq and cam files.
+# omcli check against written /proc/odi_gpon/ponq, cam and
+# classifier files.
 # One target per suite (test-omci-<suite>) so CI can run them as parallel
 # jobs; test-omci runs them all side by side, as `make test` does (see there).
 # Each suite needs only omcli and omcid (plus its drvtrace build), which
@@ -394,7 +418,7 @@ test-qemu:
 # tarball, but under bash rules for shellcheck (it is checked with image/).
 DEVICE_SCRIPTS = rootfs/skeleton/etc/init.d/* rootfs/skeleton/etc/scripts/*.sh \
 	rootfs/skeleton/etc/scripts/flash tools/regdump/dump.sh \
-	tools/mcast-probe/mcast-probe.sh tools/mcast-probe/count-proof.sh \
+	tools/mcast-probe/count-proof.sh \
 	tools/mgmt-vlan/vlan-probe.sh tools/mgmt-vlan/egress-probe.sh \
 	tools/storm-control/storm-probe.sh \
 	test/qemu/diag-stub.sh test/qemu/memhog.sh
@@ -547,6 +571,15 @@ lint:
 	@echo "documentation links and anchors resolve: clean"
 	@./tools/check-doc-pins.sh
 	@echo "documented version pins match the code: clean"
+	@# GitHub wraps a flowchart or state diagram label only when its measured
+	@# width equals the wrap width exactly, which fails at some browser zoom
+	@# levels: the label then stays on one line and is cut at the box edge.
+	@# The init line makes it wrap by CSS (docs/HACKING.md, "Repo rules").
+	@if git grep -n -A1 -E '^ *```mermaid' -- '*.md' | grep -E '^[^:]+-[0-9]+- *(flowchart|graph|stateDiagram)'; then \
+		echo "lint: a flowchart or state diagram above does not start with the init line that makes its labels wrap (docs/HACKING.md, Repo rules)" >&2; \
+		exit 1; \
+	fi
+	@echo "diagram labels wrap by CSS: clean"
 	@# REUSE: every file has a copyright and a license, in its header or in
 	@# REUSE.toml, and every license used has its text in LICENSES/. The tool
 	@# is optional locally (pip install --require-hashes -r

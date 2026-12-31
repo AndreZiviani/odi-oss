@@ -536,6 +536,45 @@ check "omcli debug detectiotvlan, a stale file around: not printed as its answer
       "$rc:$(printf '%s' "$got" | grep -c STALE)" "1:0"
 rm -f /tmp/temp_omcicli*
 
+# Every command that answers through a file uses the same one. Two clients at
+# once, with omcid stopped so both are under way before it reads anything:
+# each still prints its own answer. STOP and CONT are by name, the numbers
+# differ between targets.
+two() {
+	kill -STOP "$pid"
+	$Q cli/build/omcli get sn > /tmp/two-a 2>&1 &
+	a=$!
+	$Q cli/build/omcli mib get 256 > /tmp/two-b 2>&1 &
+	b=$!
+	sleep 1
+}
+own() {
+	printf '%s:%s:%s' "$(grep -c '^SerialNumber:' /tmp/two-a)" \
+		"$(grep -c '^SerialNumber:' /tmp/two-b)" "$(grep -c 'VID' /tmp/two-b | sed 's/^[1-9][0-9]*$/yes/')"
+}
+two
+kill -CONT "$pid"
+wait_bounded "$a" 30; wait_bounded "$b" 30
+check "two clients at once: each prints its own answer" "$(own)" "1:0:yes"
+# A client killed while it waits, as by timeout, leaves no lock behind.
+two
+kill -TERM "$a"
+wait_bounded "$a" 30
+kill -CONT "$pid"
+wait_bounded "$b" 30
+check "a killed client holds nobody up" "$(grep -c 'VID' /tmp/two-b | sed 's/^[1-9][0-9]*$/yes/')" "yes"
+# A lock that stays taken: said, status 1, and nothing sent. Bounded.
+flock /var/run/omcli.lock sleep 30 &
+holder=$!
+sleep 1
+n=$(grep -c 'omcicli command' "$log")
+got=$($Q cli/build/omcli get sn 2>&1); rc=$?
+check "the answer file taken by another client: refused, status 1" \
+      "$rc:$got" "1:% another omcli is still waiting for its answer; nothing was sent"
+check "and omcid was not asked" "$(grep -c 'omcicli command' "$log")" "$n"
+kill "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
+
 omcid_stop "$pid"
 
 # OMCI_UNKNOWN_ME_OK=1 answers a Delete of an unknown class with success, as

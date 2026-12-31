@@ -2,7 +2,7 @@
 
 `src/omci/generated/omci_mib.*` no longer needs a stock root filesystem to regenerate: about 95% of the attribute fields of the standard classes follow from ITU-T G.988 alone, and the rest is an explicit, reviewable profile.
 
-*Last verified: 2026-11-15*
+*Last verified: 2026-12-30*
 
 ---
 
@@ -10,7 +10,7 @@
 
 `src/omci/tools/mib-gen.py` builds the three generated files from two checked-in sources.
 
-- `src/omci/model/g988.json` holds facts of G.988 (11/2022) with Amendment 1 (03/2024) and Amendment 2 (05/2025): 75 classes and 746 attributes, each with its clause. The prepublished Amendment 3 (08/2026) is not public and is not covered. The table carries numbers and flags, no wording of the Recommendation; the PDF is a developer input and is never stored here.
+- `src/omci/model/g988.json` holds facts of G.988 (11/2022) with Amendment 1 (03/2024) and Amendment 2 (05/2025): 81 classes and 811 attributes, each with its clause. The prepublished Amendment 3 (08/2026) is not public and is not covered. The table carries numbers and flags, no wording of the Recommendation; the PDF is a developer input and is never stored here.
 - `src/omci/model/profile.json` holds what G.988 does not define: which classes the device implements and in which order, the names the CLI output depends on, row sizes and class flags, the 23 private classes, the private attributes inside standard classes, and class 267, whose identifier G.988 lists as obsolete without a definition.
 
 The generator derives type, stored size, OLT access, index, AVC and option flags from the fact table. A profile override replaces a derived value and must name a classification and a reason:
@@ -25,7 +25,7 @@ The generator derives type, stored size, OLT access, index, AVC and option flags
 
 ## Why it matters
 
-Of the 4554 attribute fields of the 76 standard classes (six fields for each of 759 attributes), 4322 match the pure derivation, 94.91%. The ten attributes of class 267 and the twelve private attributes count as profile values in that figure. The names are not from G.988: they are the ones the earlier model carried.
+Of the 4944 attribute fields of the 82 standard classes (six fields for each of 824 attributes), 4711 match the pure derivation, 95.29%. The ten attributes of class 267 and the twelve private attributes count as profile values in that figure. The names are not from G.988: they are the ones the earlier model carried.
 
 65 fields are `SUSPECT`. They are candidates for a check against an OLT, not known errors, and changing one changes what omcid puts on the wire.
 

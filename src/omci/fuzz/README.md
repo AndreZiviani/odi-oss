@@ -63,10 +63,25 @@ here. `fuzz_local` can patch the snapshot in between.
 
 The model stops a run with `abort()` for defects no sanitizer sees: a frame
 put on the line that is not 48 bytes, or an extended frame of the length it
-declares, with a correct CRC, a signal to a
-process group, a receive or send that would block for good. `stick.c` adds
-two after the run: a file descriptor left open, and any signal other than
+declares, with a correct CRC, a message that breaks the rules below, a signal
+to a process group, a receive or send that would block for good. `stick.c`
+adds two after the run: a file descriptor left open, and any signal other than
 the SIGTERM to pid 1 of an OLT Reboot the configuration allowed.
+
+The rules of an OMCI message (`line_rules_check()`, `req_note()`):
+
+- a message that asks for an answer gets exactly one, before omcid takes the
+  next; one that asks for none, or that omcid drops, gets none;
+  An extended message gets one at most: whether omcid takes it is up to the
+  OMCC version it reports, which the model does not know;
+- the answer repeats the transaction, message type, class and instance, and
+  comes in the format of the request; what omcid sends on its own is baseline;
+- an alarm or attribute value change has transaction 0, and a Test result
+  the transaction of its Test;
+- DB is 0 and AR is not set in anything omcid sends.
+
+What an answer says (the result code, the attribute values) is not checked
+here; the suites of `src/omci` do that.
 
 ## State between two inputs (`state.c`)
 

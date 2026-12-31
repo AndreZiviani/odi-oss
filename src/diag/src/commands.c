@@ -9,7 +9,6 @@
 #include "mib.h"
 #include "omci_flows.h"
 #include "l2.h"
-#include "acl_probe.h"
 #include "mc_count.h"
 
 /* Width of the syntax column in the help listing: the longest syntax line
@@ -230,12 +229,14 @@ static int cmd_transceiver_limits(void)
 
 /* What odi_switch recorded when omcid programmed each flow (cmd 25): the
  * software record, not a read of the hardware tables. The traffic type is
- * the byte written at creation, so a later AES enable does not show, and a
- * row programmed by anything else is invisible. */
+ * the byte written at creation (bit 0: multicast), so a later AES enable does
+ * not show, and a row programmed by anything else is invisible: the OMCI
+ * channel is one. A deleted flow leaves its row with GEM port 0. */
 static int cmd_gpon_flows(void)
 {
 	struct omci_flows f;
 	uint32_t nds, nus;
+	long ds = 0, us = 0;
 	int rc = hw_gpon_flows_get(&f);
 
 	if (rc == 2) {
@@ -248,16 +249,22 @@ static int cmd_gpon_flows(void)
 	}
 	nds = f.ds_count < OMCI_FLOWS_MAX ? f.ds_count : OMCI_FLOWS_MAX;
 	nus = f.us_count < OMCI_FLOWS_MAX ? f.us_count : OMCI_FLOWS_MAX;
-	out_fmt("odi_switch record (what omcid programmed; not a hardware read): "
-		"%d ds, %d us\n", (long)f.ds_count, (long)f.us_count);
 	for (uint32_t i = 0; i < nds; i++)
-		out_fmt("ds %d gem %d traffic 0x%x%s\n", (long)i, (long)f.ds_gem[i],
-			(unsigned long)f.ds_cfg[i],
-			f.ds_gem[i] == 0xfff ? " (omci)" : "");
+		ds += f.ds_gem[i] != 0;
 	for (uint32_t i = 0; i < nus; i++)
-		out_fmt("us %d gem %d\n", (long)i, (long)f.us_gem[i]);
+		us += f.us_gem[i] != 0;
+	out_fmt("odi_switch record (what omcid programmed; not a hardware read): "
+		"%d ds, %d us\n", ds, us);
+	for (uint32_t i = 0; i < nds; i++)
+		if (f.ds_gem[i])
+			out_fmt("ds %d gem %d traffic 0x%x%s\n", (long)i,
+				(long)f.ds_gem[i], (unsigned long)f.ds_cfg[i],
+				f.ds_cfg[i] & 1 ? " (multicast)" : "");
+	for (uint32_t i = 0; i < nus; i++)
+		if (f.us_gem[i])
+			out_fmt("us %d gem %d\n", (long)i, (long)f.us_gem[i]);
 	if (f.ds_count > nds || f.us_count > nus)
-		out_fmt("(only the first %d of each are kept)\n", (long)OMCI_FLOWS_MAX);
+		out_fmt("(only flows 0 to %d are kept)\n", (long)OMCI_FLOWS_MAX - 1);
 	return 0;
 }
 
@@ -434,14 +441,6 @@ int cmd_run(const struct parsed *p)
 		return cmd_l2_all();
 	case CMD_L2_INDEX:
 		return cmd_l2_index(p->u[0]);
-	case CMD_PROBE_SET:
-		return cmd_probe_set(p->cmd->sel, p->u);
-	case CMD_PROBE_SHOW:
-		return cmd_probe_show(p->u[0]);
-	case CMD_PROBE_DELETE:
-		return cmd_probe_delete(p->u[0]);
-	case CMD_PROBE_DELETE_ALL:
-		return cmd_probe_delete(ODI_SW_PROBE_ALL);
 	case CMD_MCC_SET:
 		return cmd_mcc_set(p->cmd->sel, p->u);
 	case CMD_MCC_SHOW:

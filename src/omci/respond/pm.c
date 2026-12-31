@@ -3,7 +3,8 @@
 
 /* Performance monitoring history data: the 15-minute interval framework, and
  * ME 312 (FEC PMHD), ME 341 (GEM port network CTP PMHD), ME 267 (GEM port
- * PMHD) and the Ethernet classes 24, 296, 321, 322 and 334 on it.
+ * PMHD), the Ethernet classes 24, 296, 321, 322, 334 and 425, and the classes
+ * 51, 135, 276 and 292 on it.
  *
  * G.988 9.2.9 and the PM rules of clause I.4 in short: a history entity
  * counts in an interval of 15 minutes. At the end of one the counts are kept
@@ -169,13 +170,16 @@
  * in the entity bitmap (alarm.c sends the notification in the next second).
  * A threshold of 0 or 4 294 967 295 is off, as the stock stack takes it.
  * The alarms end with the interval, and on Synchronize time, as a message
- * with the bit cleared. Which attribute has which alarm number:
+ * with the bit cleared. ME 425 compares with threshold data 64 bit (ME 426,
+ * one instance for thresholds 1 to 14, G.988 9.12.17); there a threshold of 0
+ * or of all ones is off. Which attribute has which alarm number:
  *   ME 24     alarm n for attribute n + 3, thresholds 1 to 14
  *   ME 296    0 drop events, 1 undersize, 2 fragments, 3 jabbers
  *   ME 321/322 0 drop events, 1 CRC errored, 2 undersize, 3 oversize
  *   ME 334    the same four, numbered 1 to 4 (alarm 0 is not used); its
  *             thresholds are those of the id in the control block, and a
  *             control block with any TCA disable bit set raises nothing
+ *   ME 425    as ME 334
  * Alarms for attributes whose counter is not mapped never fire: the count
  * stays 0. The GEM classes and ME 312 raise none (see above).
  *
@@ -185,13 +189,27 @@
  * between two looks, a second apart, is read as one that only grew. With no
  * flows file nothing advances and every count is 0.
  *
+ * ME 425 (Ethernet frame extended PM 64 bit, G.988 9.3.34) is ME 334 with
+ * attributes of 8 bytes: the same control block, the same counters, alarms and
+ * limits; only the threshold data is ME 426. The counts of every Ethernet
+ * entity are kept in 64 bits, and a 32-bit attribute shows at most
+ * 4 294 967 295.
+ *
+ * ME 51 (MAC bridge PM, 9.3.3), ME 135 (IP host PM, 9.4.2), ME 276 (GAL
+ * Ethernet PM, 9.2.8) and ME 292 (Dot1X PM, 9.3.16) keep the intervals and
+ * answer 0 for every count, so they raise no alert: nothing here counts
+ * learning entries discarded (dot1dTpPortInDiscards of a switch port counts
+ * discarded frames, not entries), the stick runs no IP host and no 802.1X
+ * authenticator, and no counter is known to mean GEM frames discarded per
+ * interworking termination point.
+ *
  * Counts stop at the most their attribute holds (4 294 967 295, 65 535 for
  * FEC seconds) rather than wrap.
  *
  * Not kept across a respawn of omcid: an entity the MIB snapshot brings back
  * starts counting at the first look, with Interval end time 0, as one just
- * created would. The OLT sees a PM entity whose history began again, which
- * is true of it.
+ * created would, and an alarm it had is told as over (pm_resume()). The OLT
+ * sees a PM entity whose history began again, which is true of it.
  *
  * Time comes from CLOCK_MONOTONIC, or from the -t file in tests, so a test
  * moves the 15 minutes by writing a number.
@@ -199,7 +217,8 @@
 #include "omcid.h"
 #include "../procparse.h"
 
-#define PM_MAX        32                 /* 7 GEM ports are 14 entities with both classes */
+#define PM_MAX        64                 /* 7 GEM ports are 14 entities with both
+                                          * GEM classes; 20 of ME 425 were seen */
 #define PM_INTERVAL_S 900
 #define PM_CTRS       5                  /* the order of pm_ctr_name below */
 #define PM_CLS_FEC    312
@@ -210,6 +229,12 @@
 #define PM_CLS_ETHDS  321                /* Ethernet frame PMHD downstream */
 #define PM_CLS_ETHUS  322                /* Ethernet frame PMHD upstream */
 #define PM_CLS_ETHEXT 334                /* Ethernet frame extended PMHD */
+#define PM_CLS_ETHX64 425                /* the same, 64-bit */
+#define PM_CLS_TH64   426                /* threshold data 64 bit */
+#define PM_CLS_BRIDGE 51                 /* MAC bridge PMHD */
+#define PM_CLS_IPHOST 135                /* IP host PMHD */
+#define PM_CLS_GAL    276                /* GAL Ethernet PMHD */
+#define PM_CLS_DOT1X  292                /* Dot1X PMHD */
 #define ME_PPTP_UNI   11
 #define ME_MBPCD      47
 #define MBPCD_TP_ATTR 3                  /* termination point type */
@@ -237,13 +262,14 @@ struct pm_ent {
 	uint64_t gcur;                   /* the interval in progress */
 	uint64_t gprev;                  /* the completed interval */
 	/* The Ethernet classes: attributes 3 to 16, by their number less 3. */
-	uint32_t ecur[ETH_SLOTS];
-	uint32_t eprev[ETH_SLOTS];
+	uint64_t ecur[ETH_SLOTS];
+	uint64_t eprev[ETH_SLOTS];
 	uint16_t esig;                   /* ME 334: the control block it counts by */
 	uint8_t esig_ok;
 };
 
 static struct pm_ent ent[PM_MAX];
+static int full_said;                    /* one log line until a MIB reset */
 
 /* The latest totals, and whether there has ever been a reading: with none
  * (no driver, as under a test with no -n file) every value is 0 and nothing
@@ -343,7 +369,20 @@ static int gem_class(uint16_t cls)
 static int eth_class(uint16_t cls)
 {
 	return cls == PM_CLS_ETH || cls == PM_CLS_ETH3 || cls == PM_CLS_ETHDS ||
-	       cls == PM_CLS_ETHUS || cls == PM_CLS_ETHEXT;
+	       cls == PM_CLS_ETHUS || cls == PM_CLS_ETHEXT || cls == PM_CLS_ETHX64;
+}
+
+/* The classes with a control block in attribute 2. */
+static int ext_class(uint16_t cls)
+{
+	return cls == PM_CLS_ETHEXT || cls == PM_CLS_ETHX64;
+}
+
+/* The classes with intervals and no counter behind any count. */
+static int idle_class(uint16_t cls)
+{
+	return cls == PM_CLS_BRIDGE || cls == PM_CLS_IPHOST ||
+	       cls == PM_CLS_GAL || cls == PM_CLS_DOT1X;
 }
 
 
@@ -643,7 +682,7 @@ static const struct eth_slot prof_eth3[ETH_SLOTS] = {
 	S1(E_RX_64), S1(E_RX_127), S1(E_RX_255), S1(E_RX_511), S1(E_RX_1023),
 	S1(E_RX_1518),
 };
-/* ME 322 and ME 334 upstream: the frames the port received. */
+/* ME 322, and ME 334 and 425 upstream: the frames the port received. */
 static const struct eth_slot prof_us[ETH_SLOTS] = {
 	S1(E_RX_DROP), S1(E_RX_OCT),
 	{ { E_RX_UNDER, E_RX_FRAG, E_RX_64, E_RX_127, E_RX_255, E_RX_511,
@@ -652,7 +691,7 @@ static const struct eth_slot prof_us[ETH_SLOTS] = {
 	S1(E_RX_64), S1(E_RX_127), S1(E_RX_255), S1(E_RX_511), S1(E_RX_1023),
 	S1(E_RX_1518),
 };
-/* ME 321 and ME 334 downstream: the frames the port sent. */
+/* ME 321, and ME 334 and 425 downstream: the frames the port sent. */
 static const struct eth_slot prof_ds[ETH_SLOTS] = {
 	S0, S1(E_TX_OCT),
 	{ { E_TX_UNDER, E_TX_64, E_TX_127, E_TX_255, E_TX_511, E_TX_1023,
@@ -714,14 +753,11 @@ static void eth_step(void)
 	eth_seeded = 1;
 }
 
-static void sat_add(uint32_t *p, uint64_t d)
+static void sat_add(uint64_t *p, uint64_t d)
 {
-	uint64_t s;
+	uint64_t s = *p + d;
 
-	if (d > 0xffffffffULL)
-		d = 0xffffffffULL;
-	s = (uint64_t)*p + d;
-	*p = s > 0xffffffffULL ? 0xffffffffU : (uint32_t)s;
+	*p = s < d ? ~0ULL : s;
 }
 
 static uint16_t be16(const uint8_t *b)
@@ -747,7 +783,7 @@ static int eth_cfg(const struct pm_ent *e, const struct eth_slot **prof,
 	*abase = 0;
 	if (!c)
 		return 0;
-	if (e->cls != PM_CLS_ETHEXT) {
+	if (!ext_class(e->cls)) {
 		if (attr_width(c, 2) != 2 || !instance_is_autonomous(ME_PPTP_UNI, e->inst))
 			return 0;
 		attr_value(c, e->inst, 2, b);
@@ -810,21 +846,25 @@ static int eth_cfg(const struct pm_ent *e, const struct eth_slot **prof,
 }
 
 /* Threshold `idx` (1 to 14) of the threshold data `id`: ME 273 holds 1 to 7,
- * ME 274 8 to 14. 0 and *v, or -1 when there is no such value or it is off
- * (0 and 4 294 967 295 are, as the stock stack takes them). */
-static int eth_threshold(uint16_t id, unsigned idx, uint32_t *v)
+ * ME 274 8 to 14, and ME 426 all 14 of the 64-bit classes. 0 and *v, or -1
+ * when there is no such value or it is off (0 and all ones are, as the stock
+ * stack takes them). */
+static int eth_threshold(uint16_t ent_cls, uint16_t id, unsigned idx, uint64_t *v)
 {
-	uint16_t cls = idx <= 7 ? 273 : 274;
-	unsigned k = idx <= 7 ? idx : idx - 7;
+	int wide = ent_cls == PM_CLS_ETHX64;
+	uint16_t cls = wide ? PM_CLS_TH64 : idx <= 7 ? 273 : 274;
+	unsigned k = wide || idx <= 7 ? idx : idx - 7;
 	const struct omci_class *c = find_class(cls);
-	uint8_t b[4];
-	uint32_t t;
+	uint16_t w = wide ? 8 : 4;
+	uint8_t b[8];
+	uint64_t t = 0;
 
-	if (!c || !mib_find(cls, id) || attr_width(c, k) != 4)
+	if (!c || !mib_find(cls, id) || attr_width(c, k) != w)
 		return -1;
 	attr_value(c, id, k, b);
-	t = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
-	if (t == 0 || t == 0xffffffffU)
+	for (uint16_t i = 0; i < w; i++)
+		t = (t << 8) | b[i];
+	if (t == 0 || t == (wide ? ~0ULL : 0xffffffffULL))
 		return -1;
 	*v = t;
 	return 0;
@@ -835,8 +875,8 @@ static void eth_tca(const struct pm_ent *e, const uint8_t *tca, unsigned ntca,
 		    unsigned abase, uint16_t thr)
 {
 	for (unsigned j = 0; j < ntca; j++) {
-		uint32_t t;
-		int on = eth_threshold(thr, j + 1, &t) == 0 &&
+		uint64_t t;
+		int on = eth_threshold(e->cls, thr, j + 1, &t) == 0 &&
 			 e->ecur[tca[j] - 3] >= t;
 
 		alarm_pm_set(e->cls, e->inst, abase + j, on);
@@ -908,7 +948,8 @@ static struct pm_ent *ent_find(uint16_t cls, uint16_t inst)
 }
 
 /* An entity that exists in the MIB but not here is one the snapshot brought
- * back, or one created when all slots were taken. */
+ * back, or one created when all slots were taken: that one answers 0 to every
+ * count, and its interval does not move. */
 static struct pm_ent *ent_get(uint16_t cls, uint16_t inst)
 {
 	struct pm_ent *e = ent_find(cls, inst);
@@ -924,12 +965,18 @@ static struct pm_ent *ent_get(uint16_t cls, uint16_t inst)
 		ent_restart(&ent[i]);
 		return &ent[i];
 	}
+	if (!full_said) {
+		full_said = 1;
+		out_fmt("   pm: no room for class %d instance %d (%d held): it counts nothing\n",
+			(long)cls, (long)inst, (long)PM_MAX);
+	}
 	return 0;
 }
 
 int pm_class(uint16_t cls)
 {
-	return cls == PM_CLS_FEC || gem_class(cls) || eth_class(cls);
+	return cls == PM_CLS_FEC || gem_class(cls) || eth_class(cls) ||
+	       idle_class(cls);
 }
 
 void pm_create(uint16_t cls, uint16_t inst)
@@ -950,6 +997,21 @@ void pm_create(uint16_t cls, uint16_t inst)
 		eth_refresh();
 }
 
+/* After a resume: a slot for every PM entity of the MIB, so that a Delete and
+ * Synchronize time find it, and its thresholds are watched, before the OLT
+ * first asks for it. Its interval starts here, which ends an alarm that was
+ * standing. */
+void pm_resume(void)
+{
+	look();                          /* the totals the counts start from */
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+
+		if (r && pm_class(r->classId))
+			(void)ent_get(r->classId, r->inst);
+	}
+}
+
 void pm_delete(uint16_t cls, uint16_t inst)
 {
 	struct pm_ent *e = ent_find(cls, inst);
@@ -968,6 +1030,7 @@ void pm_mib_reset(void)
 			alarm_pm_forget(ent[i].cls, ent[i].inst);
 		ent[i].used = 0;
 	}
+	full_said = 0;
 }
 
 /* Synchronize time: hour, minute, second of the OLT's clock. The next
@@ -1023,9 +1086,9 @@ int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n)
 	} else if (cls == PM_CLS_GEM) {
 		if (k != 1 && k != 5)
 			return 0;
-	} else if (eth_class(cls)) {
+	} else if (eth_class(cls) || idle_class(cls)) {
 		/* Interval end time and the counts; 2 is the threshold pointer
-		 * (or the ME 334 control block), which belong to the OLT. */
+		 * (or the control block), which belong to the OLT. */
 		if (k != 1 && (k < 3 || k > 16))
 			return 0;
 	} else {
@@ -1044,9 +1107,8 @@ int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n)
 		v = k == 1 ? e->end_time : cur_view ? e->ecur[k - 3] : e->eprev[k - 3];
 	} else if (gem_class(cls)) {
 		v = k == 1 ? e->end_time : cur_view ? e->gcur : e->gprev;
-		/* 32-bit attributes stop at the most they hold. */
-		if (n == 4 && v > 0xffffffffULL)
-			v = 0xffffffffULL;
+	} else if (idle_class(cls)) {
+		v = k == 1 ? e->end_time : 0;
 	} else {
 		switch (k) {
 		case 1: v = e->end_time; break;
@@ -1061,6 +1123,9 @@ int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n)
 			break;
 		}
 	}
+	/* 32-bit attributes stop at the most they hold. */
+	if (n == 4 && v > 0xffffffffULL)
+		v = 0xffffffffULL;
 	/* Byte by byte from two 32-bit halves: a variable shift of a 64-bit
 	 * value would call libgcc, which the freestanding build does not link. */
 	hi = (uint32_t)(v >> 32);

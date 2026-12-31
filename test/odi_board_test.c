@@ -48,6 +48,8 @@ static int fake_page_writes;
  * down, fake_stall_reads is how many reads the stall has swallowed.
  */
 static int fake_stall_after_write, fake_stall_left, fake_stall_reads;
+/* This page-select write (1 the first) fails; 0 = none. */
+static int fake_write_fails;
 static int fake_i2c_read_bytes(uint32_t sel, uint32_t addr, uint8_t *out, unsigned int n)
 {
 	(void)sel;
@@ -67,11 +69,20 @@ static int fake_i2c_write_byte(uint32_t sel, uint32_t addr, uint8_t val)
 	(void)sel;
 	if (addr != 0x7fU)
 		return -EPERM;
+	if (++fake_page_writes == fake_write_fails)
+		return -ENXIO;
 	fake_a2_page = val;
-	fake_page_writes++;
 	fake_stall_left = fake_stall_after_write;
 	return 0;
 }
+
+/* The log line of a page select that was not put back, kept. */
+static int page_logs;
+#define ODI_BOARD_LOG(...) do { \
+	char line_[300]; \
+	snprintf(line_, sizeof line_, __VA_ARGS__); \
+	page_logs += strstr(line_, "page select not confirmed back at 0 ") != NULL; \
+} while (0)
 
 #define odi_i2c_read_bytes fake_i2c_read_bytes
 #define odi_i2c_write_byte fake_i2c_write_byte
@@ -144,10 +155,13 @@ static void optics_setup(int ldd_id, uint8_t page)
 	odi_soc_mock_reset();
 	odi_soc_mock.regs[SOC_GPIO_DATA / 4] = 0x00002001U;
 	odi_soc_mock.regs[SOC_GPIO_DIR / 4] = 0x00000004U;
+	odi_board_laser_state = (struct odi_board_laser){ .ldd_id = -1 };	/* a fresh boot */
 	fake_ldd_id = ldd_id;
 	fake_a2_page = page;
 	fake_page_writes = 0;
 	fake_stall_after_write = fake_stall_left = fake_stall_reads = 0;
+	fake_write_fails = 0;
+	page_logs = 0;
 }
 
 /* Any laser driver but the GN25L95, or none answering: the I2C pins are
@@ -189,6 +203,12 @@ static void test_optics_page_select(void)
 	optics_setup(0x6a, 0U);
 	CHECK(odi_board_optics() == 0 && odi_board_laser(NULL) == 0, "page 0 at rest: laser verb ok");
 	CHECK(fake_a2_page == 0U && fake_page_writes == 2, "page 0 at rest: selected 2, put back to 0");
+	CHECK(page_logs == 0, "page 0 at rest: nothing to log");
+
+	optics_setup(0x6a, 0U);
+	fake_write_fails = 2;
+	CHECK(odi_board_optics() == 0 && odi_board_laser(NULL) == 0, "the page is not put back: laser on all the same");
+	CHECK(fake_a2_page == 2U && page_logs == 1, "the page is not put back: logged");
 
 	optics_setup(0x6a, 0U);
 	fake_stall_after_write = 3;
@@ -200,9 +220,10 @@ static void test_optics_page_select(void)
 	optics_setup(0x6a, 0U);
 	fake_stall_after_write = 1000;
 	CHECK(odi_board_optics() == 0 && odi_board_laser(NULL) == -ENODEV, "a part that never answers: refused");
-	CHECK(fake_stall_reads == 23, "a part that never answers: the wait is bounded (20 reads, then one per retry and one to put the page back)");
+	CHECK(fake_stall_reads == 43, "a part that never answers: the wait is bounded (20 reads, one per retry, then 1 + 20 to put the page back)");
 	odi_board_laser_get(&l);
 	CHECK(!l.laser_on && l.ldd_id == -1, "a part that never answers: laser off");
+	CHECK(fake_a2_page == 0U && page_logs == 1, "a part that never answers: page 0 written all the same, logged as not confirmed");
 }
 
 /* The first reads of the id fail and the part answers on a later try. */
@@ -263,6 +284,8 @@ static void test_tx_disable(void)
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U, "O7: GPIO 13 high, bit 0 kept");
 	odi_board_laser_get(&l);
 	CHECK(l.emergency_stop && l.laser_on, "O7: recorded, laser verb state kept");
+	odi_mock.log_n = 0;
+	CHECK(odi_board_tx_disable(1) == 0 && odi_mock.log_n == 0, "O7 again: nothing written");
 	CHECK(odi_board_tx_disable(0) == 0, "leaving O7: tx_disable(0) returns 0");
 	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "leaving O7: GPIO 13 low again");
 	odi_board_laser_get(&l);
@@ -275,6 +298,49 @@ static void test_tx_disable(void)
 	      "refused laser: both calls return 0");
 	CHECK(odi_mock.log_n == 0 && odi_soc_mock.regs[SOC_GPIO_DIR / 4] == 0x00000004U,
 	      "refused laser: GPIO 13 never driven, still an input");
+}
+
+/* The laser verb written a second time by hand: it cannot light a laser
+ * Emergency Stop holds off, and a failed id read then cannot leave a lit
+ * laser that Emergency Stop no longer reaches.
+ */
+static void test_laser_verb_again(void)
+{
+	struct odi_board_laser l;
+
+	optics_setup(0x6a, 0U);
+	(void)odi_board_laser(NULL);
+	(void)odi_board_tx_disable(1);
+	CHECK(odi_board_laser(NULL) == 0 && odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U,
+	      "laser again in O7: the line stays high");
+	(void)odi_board_tx_disable(0);
+	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "and O7 still ends with it low");
+
+	fake_ldd_id = -1;
+	odi_mock.log_n = 0;
+	CHECK(odi_board_laser(NULL) == 0 && odi_mock.log_n == 0, "laser again: returns 0, nothing written");
+	odi_board_laser_get(&l);
+	CHECK(l.laser_on && odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U,
+	      "laser again, no answer from the id byte: still on, and still recorded as on");
+	CHECK(l.ldd_id == 0x6a, "laser again: the id is not read again");
+	(void)odi_board_tx_disable(1);
+	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00002001U, "then O7: the line goes high");
+
+	/* A held O7 (gponhold 1) while the verb had not turned the laser on. */
+	optics_setup(0x55, 0U);
+	(void)odi_board_laser(NULL);
+	(void)odi_board_tx_disable(1);
+	odi_board_laser_get(&l);
+	CHECK(!l.laser_on && !l.emergency_stop, "O7 held, the line not driven: not reported as high");
+	fake_ldd_id = 0x6a;
+	odi_mock.log_n = 0;
+	CHECK(odi_board_laser(NULL) == 0 && odi_mock.log_n == 2 && odi_mock.log[0].addr == 0xb800330cU &&
+	      odi_mock.log[0].val == 0x00002001U && odi_mock.log[1].val == 0x00002004U,
+	      "laser turned on under a held O7: driven high from the first write");
+	odi_board_laser_get(&l);
+	CHECK(l.laser_on && l.emergency_stop, "and now reported");
+	(void)odi_board_tx_disable(0);
+	CHECK(odi_soc_mock.regs[SOC_GPIO_DATA / 4] == 0x00000001U, "released: low");
 }
 
 /* Pin 27, the SoC SFP slave's on v08: the optics verb leaves it out of
@@ -305,6 +371,7 @@ static int run_unit_checks(void)
 	test_optics_unknown_laser_driver();
 	test_optics_sfp_slave_pin();
 	test_tx_disable();
+	test_laser_verb_again();
 
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

@@ -406,6 +406,87 @@ int main(void)
 		ok(rc == ODI_SW_ENOSPC && !slot_of(127), "the downstream one: refused, no room");
 	}
 
+	/* The VLAN of another service kept from the router (apply_bridge.c,
+	 * other_svc_install()): a downstream row with no output port, ahead of
+	 * the any-VID row whichever went in first, and no VLAN row. */
+	puts("a downstream drop row beside an any-VID rule:");
+	{
+		struct omci_vlan_oper any, drop;
+		struct omci_bdgconn b;
+		const struct odi_sw_bdgconn_slot *sa, *sd;
+		int round;
+
+		bdg_gen_forward_all(&any);
+		memset(&drop, 0, sizeof drop);
+		drop.rule_gen = OMCI_VLAN_OPER_EXTVLAN_DROP;
+		drop.filter.inner_mode = OMCI_TAGF_TAGGED | OMCI_TAGF_VID;
+		drop.filter.inner.vid = 707;
+		for (round = 0; round < 2; round++) {
+			odi_mock_reset();
+			odi_switch_cmd_reset_state();
+			bdg_conn(&b, 50 + round, OMCI_DIR_BI, 5, 4, 5, &any);
+			if (round) {
+				bdg_conn(&b, 50, OMCI_DIR_DS, 5, 0, 6, &drop);
+			}
+			ok(odi_switch_cmd(51, &b, sizeof b) == 0, "the first rule: accepted");
+			if (round)
+				bdg_conn(&b, 51, OMCI_DIR_BI, 5, 4, 5, &any);
+			else
+				bdg_conn(&b, 51, OMCI_DIR_DS, 5, 0, 6, &drop);
+			ok(odi_switch_cmd(51, &b, sizeof b) == 0, "the second: accepted");
+			sa = slot_of(round ? 51 : 50);
+			sd = slot_of(round ? 50 : 51);
+			ok(sa && sd && sd->ds_row >= 0 && sd->ds_row < sa->ds_row,
+			   "the drop row is ahead of the any-VID one");
+			ok(sd && sd->us_row < 0 && sd->acl_row < 0 && !sd->vlan_vid,
+			   "it has no upstream, ACL or VLAN row");
+			r = sd && sd->ds_row >= 0 ? &odi_sw_cf[sd->ds_row] : NULL;
+			ok(r && ((r->rule_w1 & ODI_SW_CF_W1_VID_MASK) >> ODI_SW_CF_W1_VID_SHIFT) == 707 &&
+			   (care(r) & ODI_SW_CF_W1_VID_MASK) == ODI_SW_CF_W1_VID_MASK &&
+			   (r->rule_w1 & ODI_SW_CF_W1_DS) && (r->rule_w1 & ODI_SW_CF_W1_CTAG) &&
+			   !(r->rule_w1 & ODI_SW_CF_W1_STAG) && (care(r) & ODI_SW_CF_W1_STAG) &&
+			   !(care(r) & ODI_SW_CF_W1_PRI_MASK),
+			   "it matches a C-tag of VID 707, any priority, no S-tag, downstream");
+			ok(r && !((r->act[2] >> ODI_SW_CF_A2_DS_PMSK_SHIFT) & 0xfU) &&
+			   ((r->act[1] & 1U) << 1 | r->act[2] >> 31) == ODI_SW_CF_DS_UNI_ACT_FWD,
+			   "and forwards to no port");
+			id = round ? 50 : 51;
+			ok(odi_switch_cmd(50, &id, 4) == 0 && !slot_of(id), "and is released");
+		}
+	}
+
+	/* A multicast port whose class 84 list names a VID: a downstream-only
+	 * rule. The VID gets its VLAN row also when no other rule names it. */
+	puts("a downstream-only rule with a VID of its own:");
+	{
+		struct omci_vlan_oper vidrule, mc;
+		struct omci_bdgconn b;
+
+		odi_mock_reset();
+		odi_switch_cmd_reset_state();
+		vlan_replay();
+		bdg_gen_vid_filter(&vidrule, 20, -1);
+		ok(activate(60, &vidrule) == 0, "the data rule, VID 20");
+		bdg_gen_vid_filter(&mc, 2104, -1);
+		bdg_conn(&b, 61, OMCI_DIR_DS, 5, 0, 6, &mc);
+		ok(odi_switch_cmd(51, &b, sizeof b) == 0, "the downstream-only rule, VID 2104");
+		vlan_replay();
+		ok(vlan[2104] == both, "VLAN row 2104: the UNI and the PON, tagged");
+		ok(vlan[20] == both && vlan[2103] == 0 && vlan[2105] == 0, "row 20 as before, no other row");
+		bdg_conn(&b, 62, OMCI_DIR_DS, 5, 0, 6, &vidrule);
+		ok(odi_switch_cmd(51, &b, sizeof b) == 0, "one with the VID of the data rule");
+		mc.inner_act.tag_op = OMCI_TAGOP_POP;
+		mc.filter.inner.vid = 20;
+		bdg_conn(&b, 63, OMCI_DIR_DS, 5, 0, 6, &mc);
+		ok(odi_switch_cmd(51, &b, sizeof b) == 0, "and one that takes the tag off");
+		vlan_replay();
+		ok(vlan[20] == both, "leave row 20 as the data rule has it, not untagged");
+		id = 61;
+		ok(odi_switch_cmd(50, &id, sizeof id) == 0, "the rule of VID 2104 released");
+		vlan_replay();
+		ok(vlan[2104] == 0 && vlan[20] == both, "its VLAN row goes with it");
+	}
+
 	if (failures) {
 		printf("odi_switch_bdgconn_vlan_test: %d failure(s)\n", failures);
 		return 1;

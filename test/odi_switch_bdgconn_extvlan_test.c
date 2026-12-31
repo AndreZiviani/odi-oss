@@ -423,6 +423,30 @@ int main(void)
 		}
 	}
 
+	puts("the second downstream rule of an entry that sets the priority (issue 652):");
+	{
+		int any_us, any_ds;
+
+		/* C-VID 7 to 196 priority 0, undone on the VID alone, goes in
+		 * first; the rule that names priority 5 still ranks ahead. */
+		build(e, 15, 4096, 0,  8, 7, 0, 0,   1, 15, 4096, 0,  0, 196, 4);
+		ok(add_entry(e, 0x8100, 0x8100, EVTOCD_DSMODE_VID, &why) == 0, "undone at any priority: accepted");
+		any_us = upstream_id;
+		any_ds = downstream_id;
+		r = row_of(any_ds, 1);
+		d = W1_DS | W1_CT | W1_VID(196);
+		care = CARE_DS_BASE | VIDM;
+		ok(r && r->rule_w1 == RULE(d) && r->mask_w1 == MASK(care, d),
+		   "it matches VID 196 and no priority");
+		build(e, 15, 4096, 0,  8, 8, 0, 0,   1, 15, 4096, 0,  5, 196, 4);
+		ok(add_entry(e, 0x8100, 0x8100, 0, &why) == 0, "C-VID 8 to 196 priority 5, after it");
+		ok(row_index(downstream_id, 1) < row_index(any_ds, 1),
+		   "the row that names priority 5 ranks ahead of the one at any priority");
+		drop_entry();
+		release(any_us);
+		release(any_ds);
+	}
+
 	puts("untagged frames: add a C-tag, add an S-tag, add both:");
 	build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  2, 100, 4);
 	ok(add_entry(e, 0x8100, 0x8100, 0, &why) == 0, "untagged -> C-tag VID 100 pri 2");
@@ -966,8 +990,8 @@ int main(void)
 			struct omci_bdgconn b;
 
 			evtocd_drop_oper(&d, -1, &vr);
-			bdg_conn(&b, 98, OMCI_DIR_DS, 5, 4, 5, &vr);
-			ok(odi_switch_cmd(51, &b, sizeof b) != 0, "downstream: refused");
+			bdg_conn(&b, 98, OMCI_DIR_BI, 5, 4, 5, &vr);
+			ok(odi_switch_cmd(51, &b, sizeof b) != 0, "both ways: refused");
 		}
 		/* The ACL lookup is turned on, never off: a stick that reads it off. */
 		odi_mock_reset();
@@ -1214,6 +1238,53 @@ int main(void)
 		bdg_conn(&b, next_id, OMCI_DIR_US, 5, 4, 5, &vr);
 		ok(odi_switch_cmd(51, &b, sizeof b) != 0, "an S-tag priority from the DSCP is refused by cmd 51");
 		release(next_id);
+	}
+
+	puts("VLAN_MANU_OUTER_VID (SVLAN_TPID_8100=1): S 1001 over C 100, both 0x8100:");
+	{
+		static const struct { const char *what; int both; } k[] = {
+			{ "the router sends the C-tag", 0 },
+			{ "the router sends no tag", 1 },
+		};
+		unsigned int i;
+
+		for (i = 0; i < 2; i++) {
+			struct evtocd_entry t;
+			struct evtocd_plan u, dn;
+			const char *dwhy;
+
+			odi_mock_reset();
+			odi_switch_cmd_reset_state();
+			/* The entries outer_plan() of omcid states. */
+			if (k[i].both)
+				build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 0, 1001, 4,  0, 100, 4);
+			else
+				build(e, 15, 4096, 0,  8, 4096, 0, 0,   0, 15, 4096, 0,  0, 1001, 4);
+			evtocd_decode(e, &t);
+			ok(!evtocd_plan_stag(&t, 0x8100, 0x8100, 1, &u) &&
+			   evtocd_plan_ds(&u, EVTOCD_DSMODE_VID, &dn, &dwhy) == 1 &&
+			   !send_leg(&u, OMCI_DIR_US, &upstream_id) &&
+			   !send_leg(&dn, OMCI_DIR_DS, &downstream_id), k[i].what);
+			r = row_of(upstream_id, 0);
+			d = (k[i].both ? 0 : W1_CT) | UNI0;
+			care = CARE_US_BASE;
+			ok_row(k[i].both ? "upstream: no tags from port 0 -> S 1001 and C 100 added, one row" :
+			       "upstream: any C-tag and no S-tag from port 0 -> S 1001 added, the C-tag left",
+			       RULE(d), MASK(care, d),
+			       k[i].both ? (1U << 21) | (1U << 18) | (100U << 3) | (1U << 1) : (3U << 1),
+			       US_FLOW | (1U << 21) | (1U << 18) | (1001U << 3) | ODI_SW_CF_CSACT_ADD, r);
+			r = row_of(downstream_id, 1);
+			d = W1_DS | W1_ST | W1_CT | W1_VID(1001);
+			care = CARE_DS_BASE | VIDM;
+			ok_row(k[i].both ? "downstream: S 1001 over a C-tag, any priority -> both tags off" :
+			       "downstream: S 1001 over a C-tag, any priority -> the S-tag off",
+			       RULE(d), MASK(care, d), ((k[i].both ? 2U : 3U) << 1) | DS_FWD_A1,
+			       DS_FWD_A2 | ODI_SW_CF_CSACT_DEL, r);
+			ok(r && r->tmpl, "on the S-tag template");
+			ok(r && ((r->act[2] >> ODI_SW_CF_A2_DS_PMSK_SHIFT) & 0xfU) == 0x1U,
+			   "forwarded to the UNI port only, not the CPU port");
+			drop_entry();
+		}
 	}
 
 	puts("registers a line with no rule of this kind sees:");

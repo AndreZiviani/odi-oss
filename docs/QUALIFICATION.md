@@ -1,5 +1,15 @@
 # Qualification: what has been checked, on what
 
+> **In short.** What was really tested on real hardware, and what was only
+> tested in software or not at all. Read it before you buy or flash a
+> stick, to see if your board, your router and your kind of line are
+> covered; the short list is in the
+> [README](../README.md#supported-hardware), and
+> [What you need](guide/getting-started.md#1-what-you-need) in the getting
+> started guide says the same in plain words. The tables are dense, but
+> [Adding a report](#adding-a-report) is a procedure for users: if you
+> ran this firmware on your own hardware, follow it to say what worked.
+
 This page says which boards, optics, hosts, SerDes modes, OLT lines and
 feature paths of odi-oss have been run on real hardware, by whom, and on
 which release, and which have only been run against a model or not at all.
@@ -41,11 +51,11 @@ tagged), with the stock firmware kept in the other slot.
 
 | board | state | last checked / evidence | notes |
 |---|---|---|---|
-| DFP-34X-2C2, hardware v06 | Maintainer-tested | ISP2: `main` after v1.16.0-beta.3 (2026-11-10), v1.15.0 (2026-11-02). ISP1: v1.16.0-beta.3 content plus the PON-ID decoding (2026-11-10) | The reference board. |
+| DFP-34X-2C2, hardware v06 | Maintainer-tested | ISP2: the v1.21.0 release (2026-12-15): O5, bridge connections unchanged, every binary identical to the published image; the v1.15.0 release (2026-11-02). ISP1: v1.16.0-beta.3 content plus the PON-ID decoding (2026-11-10) | The reference board. |
 | DFP-34X-2C2 sold as the HSGQ XPON stick, hardware v08 | Community-reported | [#229](https://github.com/AndreZiviani/odi-oss/issues/229#issuecomment-6583121932), [#231](https://github.com/AndreZiviani/odi-oss/issues/231#issuecomment-6486156947): v1.13.0 and v1.14.0 pre-releases, then v1.15.0 held 2.5G for about 3 h with O5 and the router showing diagnostics. [#300](https://github.com/AndreZiviani/odi-oss/issues/300): v1.15.0 carrying the reporter's household, PPPoE, IPTV and voice, the router reading diagnostics (2026-11-07). [#369](https://github.com/AndreZiviani/odi-oss/issues/369#issuecomment-6871277343): v1.16.0 at 2.5G with IPTV, a second reporter (2026-11-14). [#543](https://github.com/AndreZiviani/odi-oss/issues/543): v1.20.0 in a MikroTik RB5009 at `2500basex`, behind a Huawei OLT with three services on three T-CONTs; O5 through reboots, PPPoE, IPTV and voice, `omcli check` clean, on the reporter's build that changes only confd and the web pages (2026-12-01). [#554](https://github.com/AndreZiviani/odi-oss/issues/554): v1.19.0 in a MikroTik RB5009 on OpenWrt at `2500basex`, PPPoE, 3 d 10 h in O5 with no drops, `omcli check` clean, a warm reboot and a fibre pull recovered (2026-12-02). [pull request #556, comment](https://github.com/AndreZiviani/odi-oss/pull/556#issuecomment-7667186713): `2500basex` and `hisgmii` against an RTL9302C switch on OpenWrt, v1.20.0, with a [diagnostics bundle](https://github.com/AndreZiviani/odi-oss/pull/556#issuecomment-7672267110) (2026-12-13) | Listed in the README as Community-reported. Same U-Boot, environment and flash layout as the v06; nothing on the board tells the two apart, so the settings that differ are keys (`HOST_SERDES`, `SFP_HOST_DDM`). Never run by the maintainer. |
 | DFP-34X-2C3 (SC/APC) | Community-reported | [#241](https://github.com/AndreZiviani/odi-oss/issues/241): v1.14.0 unmodified, installed from stock `V1.1.4-250620`, trial, committed; O5, full OMCI provisioning, IPv4 and IPv6. [#42](https://github.com/AndreZiviani/odi-oss/issues/42#issuecomment-6082067761): a 2C3 hardware v2.0 on v1.2.2-beta.1 and beta.2, committed. [#299](https://github.com/AndreZiviani/odi-oss/issues/299): v1.15.0 flashed from the stock web page | A diagnostics bundle from #241 compared with a 2C2's on the same release: same flash layout, memory and laser driver. That makes it a 2C2 with another connector; it is not a hardware run here. The image still calls it a 2C2. |
 | DFP-34X-2IY3 (SC/APC) | Community-reported | [#530](https://github.com/AndreZiviani/odi-oss/issues/530): v1.19.0 installed from stock `V1.1.4-250620` with `fwu.sh`, trial, committed after two days; board marked STICK3V08, hardware V2.0; O5, PPPoE with IPv4 and IPv6, Fiber 1G with auto-negotiation on (2026-11-27). [#532](https://github.com/AndreZiviani/odi-oss/issues/532): v1.20.0-beta.1 installed from stock with `fwu.sh`, trial, committed; `HOST_SERDES=hisgmii` through a 2.5G media converter (2026-11-29). [#535](https://github.com/AndreZiviani/odi-oss/issues/535): v1.20.0-beta.1, board STICK3V08, flashed with `fwu.sh`, trial, committed; O5 for hours through reboots, PPPoE, Fiber 1G (2026-11-30) | A hardware extract of a diagnostics bundle from #532 compared with a 2C2: same flash layout, laser driver (GN25L95, 0x6a) and memory, and the module EEPROM names itself `DFP-34X-2C2`. As far as the image can read it, it is a 2C2 under another label; it is not a hardware run here. The image still calls it a 2C2. |
-| Luleey LL-XS2510 | Community-reported | [#302](https://github.com/AndreZiviani/odi-oss/issues/302), [#319](https://github.com/AndreZiviani/odi-oss/issues/319), [#321](https://github.com/AndreZiviani/odi-oss/issues/321#issuecomment-6771622410): v1.15.0 and v1.16.0-beta.1 trial-booted from stock `V1.0.2-241026`; O5, full OMCI provisioning, PPPoE, with `HOST_SERDES=2500basex` set from the stock shell before the first boot | A rebrand on the same SoC (RTL9602C) and laser driver (id 0x6a); its host side runs at 2.5 Gb/s in the reports above, and links in Fiber 1G with the defaults in a UniFi Cloud Gateway Fiber ([#637](https://github.com/AndreZiviani/odi-oss/issues/637): v1.21.0, committed, auto-negotiation on, traffic both ways, a first-day report). The reporter's diagnostics bundles show the same flash layout. Never run by the maintainer. |
+| Luleey LL-XS2510 | Community-reported | [#302](https://github.com/AndreZiviani/odi-oss/issues/302), [#319](https://github.com/AndreZiviani/odi-oss/issues/319), [#321](https://github.com/AndreZiviani/odi-oss/issues/321#issuecomment-6771622410): v1.15.0 and v1.16.0-beta.1 trial-booted from stock `V1.0.2-241026`; O5, full OMCI provisioning, PPPoE, with `HOST_SERDES=2500basex` set from the stock shell before the first boot | A rebrand on the same SoC (RTL9602C) and laser driver (id 0x6a); its host side runs at 2.5 Gb/s in the reports above, and links in Fiber 1G with the defaults in a UniFi Cloud Gateway Fiber ([#637](https://github.com/AndreZiviani/odi-oss/issues/637): v1.21.0, committed, auto-negotiation on, traffic both ways, a first-day report). The reporter's diagnostics bundles show the same flash layout. One host (a Turris Omnia) reads a fixed EEPROM whose options byte declares LOS inverted, and needed a device tree with LOS inverted; no setting on the stick is known to change that (whether the pin follows the light is unconfirmed; [#646](https://github.com/AndreZiviani/odi-oss/issues/646), "LOS polarity on the LL-XS2510" in [SETTINGS.md](SETTINGS.md)). Never run by the maintainer. |
 | Other ODI models, other RTL9601/RTL9602C sticks, rebrands | Untested | none | Not supported. Open an issue with the model, the stock version and the `mtdparts` line (see "Adding a report"). |
 
 ### Optics (laser driver)
@@ -85,6 +95,7 @@ tagged), with the stock firmware kept in the other slot.
 | `2500basex` link lost and found again while the stick keeps power (the keeper) | Host-tested | `test/host_serdes_test.sh` (the host port set to 1G and back, a single read out of sync, a single read back in sync, a lane that syncs between the keeper's reads and its re-latch (no `serdes_lost`; in a trial and the boot watch, no re-latch or failure said), a busy lock, a trial started between the keeper's load and its lock, a `fiber1g` trial applied, Fiber 1G running, a second keeper, `keeper=` in `status`, the spawns). Community: #477, HSGQ sticks with a downstream build of v1.18.1 carrying it: a MikroTik hEX S 2025 (E60iUGS), the port set to 1G and back to 2.5G-baseX (`serdes_back` after 52 s, most of it at 1G) and disabled and enabled (after 10 s); a MikroTik RB5009, a `fiber1g` trial that expired back to 2500BASE-X with the port still at 1G, set back to 2.5G-baseX by hand (after 83 s, the time at 1G included). On v1.20.0 ([#477](https://github.com/AndreZiviani/odi-oss/issues/477#issuecomment-7298921025)), the hEX S: the port at 1G for 30 s and back (`serdes_back` after 42 s), disabled for 30 s (after 32 s), and at 1G for about 5 min (after 323 s), the same keeper each time | The mode stayed `2500basex`, `fallback=0`. Not run against the UniFi Cloud Gateway Fiber of #477, which moves its port from 1G to 2.5G about 250 s after its kernel starts: whether the stick keeps power through that reboot is not measured, and if it does not, that case is the boot watch's, not the keeper's. |
 | `2500basex` fallback whose Fiber 1G link goes down (the watch again) | Host-tested | `test/host_serdes_test.sh` (a host at 1G that moves its port to 2.5G before and after the keeper's first read, a short drop, a state file that cannot be written, a `fallback_nolink`, also after a watch started again, a `host-autoneg.sh` trial and its end). Community: [#477](https://github.com/AndreZiviani/odi-oss/issues/477#issuecomment-7298921025), v1.20.0 on an HSGQ stick in a MikroTik hEX S 2025: a boot with the port at 1G fell back to Fiber 1G after 34 s; a 4 s drop left it on Fiber 1G with no `fallback_lost`; the port then set to 2.5G-baseX gave `fallback_lost` about 13 s later and 2500BASE-X, `fallback=0`, reachable 15 s after the change | The case it is for: an LL-XS2510 in a UniFi Cloud Gateway Fiber with the public SGMII+ patch, which switches the SFP+ port to 2.5G after it saw a 1G carrier; twice the stick stayed on Fiber 1G with no link (v1.19.0 and v1.20.0-beta.1). |
 | `hisgmii` | Host-tested | `test/host_serdes_test.sh`, `test/odi_host_forced_test.c`. Community: [#321](https://github.com/AndreZiviani/odi-oss/issues/321#issuecomment-6771622410), v1.15.0 on an LL-XS2510 against a 2.5G router port, before 0x21808 bit 8 was set: SerDes sync, no frames, and the trial went back to stock. #476: an HSGQ stick of a 2026 batch against a MikroTik RB5009 with its port already at 2.5G-baseX, a v1.18.1 trial: in sync at the first read and passing frames, then reverted (not confirmed; throughput above 1 Gbit/s not measured). [pull request #556, comment](https://github.com/AndreZiviani/odi-oss/pull/556#issuecomment-7667186713): an HSGQ v08 against an RTL9302C switch on OpenWrt with auto-negotiation off and the speed forced to 2.5G, which the reporter says linked immediately on reboot (v1.20.0; the [diagnostics bundle](https://github.com/AndreZiviani/odi-oss/pull/556#issuecomment-7672267110) was taken in `2500basex`, and the end of its previous boot log shows a `hisgmii` trial confirmed and two drops in `hisgmii`, each back after about 48 s; 2026-12-13) | Downstream report, not a release of this repo, A/B on two sticks (this sequence against the one before it, without the 3.125G page, the receive pulse and 0x21808 bit 8): a MediaTek MT7988A host (Banana Pi BPI-R4), a MikroTik RB5009 (2026 batch) and a media converter with no 1G mode (2026 batch) passed frames only with this sequence; a media converter of 2022 passed frames with both. Which of the three writes the newer hosts need is not isolated. The RB5009 ran with module EEPROM A0h byte 12 at 0x1F (3100 MBd); the EEPROMs of these sticks report 1200 or 1300 MBd, so a host that picks its rate from the EEPROM is untested with it. Boot watch and keeper (bit 17 as the link, since this was measured): host-tested; #478, an LL-XS2510 behind an LL-25SFMC converter on v1.20.0-beta.1, bit 17 followed five drops and restores of the converter side within about a second with no wrong read in about 900. On v1.20.0-beta.2 the watch and the keeper ran on two sticks: [#478](https://github.com/AndreZiviani/odi-oss/issues/478#issuecomment-7288036585), the same bench, the converter at 1G for about 35 s and for about 2 min synced again by itself in HiSGMII, and a boot with the converter at 1G fell back to Fiber 1G and synced in HiSGMII 2 s after it was moved to 2.5G; [#540](https://github.com/AndreZiviani/odi-oss/pull/540#issuecomment-7286779077), an LL-XS2510 in a MikroTik RB5009, the port off for 9 s and 16 s and at 1G for 30 s came back by itself each time. |
+| `sgmii` | Host-tested | `test/host_serdes_test.sh` (the sequence, the boot watch, the fallback, the keeper, a confirmed trial) | Community: #680, trials on a DFP-34X-2C3 with this sequence passed frames to a Banana Pi BPI-R4 (6 of 6 with the host port left alone), bit 17 of 0x214 was clear with the host port off for 30 s (23 of 23 samples) and set at once with it on again, and the trial went back to `hisgmii` by itself after 120 s. On a DFP-34X-2C2 of ours, one 25 s trial against a host port left in Fiber 1G read that bit set, received a few frames and reverted by itself; sustained traffic was not tested. Not run on a stick: the mode as a boot setting, and its fallback. The mode on the stock firmware: a DFP-34X-2C3 on its stock firmware (`LAN_SDS_MODE` 7) linked to a MediaTek MT7988A host (Banana Pi BPI-R4, OpenWrt) with the port at 1G and auto-negotiation off, 0x214 = 0x00260002. Known problem, in `hisgmii` too: after the host resets its port, or a reboot, the link can come up with nothing received from the host until its port is set down and up (`docs/SWITCH.md`, "A link with no frames"). That router did not keep a Fiber 1G link because of a bug in its Ethernet driver (OpenWrt 25.12, kernel 6.12; a fix is proposed in [openwrt#28044](https://github.com/openwrt/openwrt/pull/28044)); with the fix, Fiber 1G linked with auto-negotiation on and passed frames. Not known: bit 17 of 0x214 with a host that negotiates in Fiber 1G and gets no link from this mode, which decides whether the boot watch falls back. |
 | Whether the HSGQ board links in Fiber 1G | Untested | none | The one unmodified run changed two things at once. Until known, a safe-mode boot on that board may be unreachable. |
 
 ### OLT lines
@@ -124,7 +135,7 @@ a directory is given. A feature that is **off by default** says so.
 | Safe mode, five short boots (the default) | Maintainer-tested, partly | the five-count path was driven by setting the counter and rebooting, not by five power cycles | Counting window is about 60 to 110 s after power-on. |
 | Safe mode after three watchdog resets | Maintainer-tested | v1.6.0 candidate (2026-10-17) | |
 | Safe mode when the config partition is not mounted | Host-tested | `safe_mode_test.sh` | |
-| What safe mode clears: `HOST_AUTONEG=off`, a `HOST_SERDES` mode other than `fiber1g`, `OMCI_UNI_LOCK=1` | Host-tested | `safe_mode_test.sh`; only `HOST_AUTONEG` was seen on a stick | A safe-mode boot also keeps the PON off and accepts `admin`/`admin` for that boot only. |
+| What safe mode clears: `HOST_AUTONEG=off`, `HOST_SERDES=2500basex` or `hisgmii` (not `sgmii`), `OMCI_UNI_LOCK=1` | Host-tested | `safe_mode_test.sh`; only `HOST_AUTONEG` was seen on a stick | A safe-mode boot also keeps the PON off and accepts `admin`/`admin` for that boot only. |
 | Safe mode with `HOST_SERDES` set, or with `OMCI_UNI_LOCK=1` | Untested | none | |
 | Safe mode login: the default password only after a power cycle (`login=default`), the saved one otherwise (`login=stored`) | Maintainer-tested, partly | `safe_mode_test.sh`, every cause against every `reason=`; the confd half in the odi-ui smoke test. On a test stick (2026-11-22): the boot counter set and a reboot kept the saved login; a real power cut gave the safe mode with `admin`/`admin` on the web UI and the saved password refused, the PON off and the ssh banner line there | Seen with one power cut, not five real power cycles in a row; what a short power cut leaves in the DRAM is not measured. The web UI half of `login=stored` (confd v1.20.0 and later, pinned) is covered by the odi-ui smoke test. |
 | Safe mode timed exit (reboot at 1800 s unless acknowledged, waits for a firmware write) | Maintainer-tested, partly | `safe_mode_test.sh`, with a stub `reboot`, a stub `sleep` and a stand-in for the writer lock. On a test stick (2026-11-22), left unacknowledged: it rebooted by itself and the next boot was normal | Not seen on a stick: the wait behind a real `fwu.sh`, what it boots with a trial armed, and the cycle with a fault that persists. |
@@ -146,6 +157,7 @@ a directory is given. A feature that is **off by default** says so.
 | OLT software download (`OLT_SW_DOWNLOAD`) | Host-tested | omcid under qemu with a syscall trace: no flash, no exec, no reboot | |
 | UNI lock by the OLT (`OMCI_UNI_LOCK`, off by default) | Maintainer-tested, injected | ISP2, v1.16.0-beta.1 content (2026-11-04): a lock and unlock played in, with the key absent (kept up) and set (port down for the lock window) | In the v1.16.0 pre-releases. Recovery by a boot with the fibre out is described in `SETTINGS.md`. |
 | PON-ID message (G.984.3 Annex C: ODN class, launch power, PON identifier) | Maintainer-tested, partly | ISP1, v1.16.0-beta.3 content plus the decoding (2026-11-10): one message 14 minutes after boot, `pon_id` matching the raw PLOAM bytes, class B+, the launch power not reported by that OLT | ISP2's OLT sends none. A reported launch power (the path-loss estimate) has not been seen on a lab line; the LL-XS2510 reporter's OLT sends one ([#321](https://github.com/AndreZiviani/odi-oss/issues/321)). |
+| Outer VLAN added by the stick (`VLAN_MANU_OUTER_VID` with `SVLAN_TPID_8100=1`, off by default) | Community-reported | `vlan` and `reload` omcid tests with a session made like the #520 line, `odi_switch_bdgconn_extvlan_test.c` for the classifier rows | ISP2, 2026-12-28, unreleased: both modes installed their rules, `omcli check` found no difference, and the rules came back as they were. Community: [#520](https://github.com/AndreZiviani/odi-oss/issues/520#issuecomment-8155929912), v1.25.0-beta.1: the stick adds both 0x8100 tags to untagged frames, about 500 Mbit/s down and 200 up; [v1.25.0-beta.2](https://github.com/AndreZiviani/odi-oss/issues/520#issuecomment-8196175506): the stick adds only the outer tag, the router sends the inner one, internet works (no speed given). Both lab lines have one tag. |
 | Upstream and downstream flow handling | Maintainer-tested | flows identical to a recorded baseline after every image on both lines | Not a feature of its own; it is the check that stops a regression. |
 | Management never reachable from the fibre | Maintainer-tested | ISP1, v1.6.1 content (2026-10-17): a 30 minute passive check with real PON traffic, only OMCI frames reached the CPU | Nothing was sent at the stick from the OLT side. `odi_pon_isolation_test.c`. |
 | Host PAUSE off | Maintainer-tested | ISP2, v1.3.0 content (2026-10-12): the host NIC's XOFF counter stayed flat through a stall | |
@@ -231,21 +243,73 @@ Open an issue on this repository (the bug template has the fields) with:
   `host-serdes.sh status`.
 - **Release:** the image version (`/etc/odi-build`) and whether it was
   committed or a trial.
-- **Line:** a name for it (ISP1, "my line"), not the OLT's make, and what the
-  line provisions (internet, IPTV, voice).
+- **Line:** a name for it (ISP1, "my line"), and what the line provisions
+  (internet, IPTV, voice). This page names no OLT, so the row will not carry
+  its make; the bug report form asks for the OLT vendor, for diagnosing a
+  fault, and that is the only place it is needed.
 - **What you ran:** which rows above, and what you saw. A negative result is
   as useful as a positive one.
-- **A diagnostics bundle**, from the web UI (Admin, download diagnostics) or
+- **A diagnostics bundle** ([`DIAGNOSTICS.md`](DIAGNOSTICS.md)), from the web UI
+  (System > Logs & tools, "Download diagnostics") or
   `/etc/scripts/diag-bundle.sh`, **without** `--full`. In that default mode
   it redacts every password, key and secret in the configuration and scrubs
   them from every file as text and hex, and it masks the serial number, the
   MACs, the LOID, the module serial and the phone numbers to `MASKED-` and
   their last four characters. The web UI never passes `--full`. Read it once
-  before you attach it: the bundle holds your public address range and your
-  ISP's names in logs, which are not masked.
+  before you attach it: addresses and the names in logs and settings are not
+  masked.
 
 A maintainer then adds or updates the row, with your issue linked and the
 release you used.
+
+### Before you flash a board that is not listed
+
+If your board is not in the README, "[Supported hardware](../README.md#supported-hardware)",
+collect these on the **stock** firmware first and put them in a new issue.
+The stock firmware is the only description of your board you have before
+this image runs on it. All of these only read.
+
+Log in ([Reach the stick](guide/getting-started.md#2-reach-the-stick)) and
+type one line at a time. Do not pipe commands into the stock `diag`: it
+[can spin](kb/rtl9601-vendor-diag-spins-when-stdin-closes.md).
+
+| command | why |
+|---|---|
+| `cat /proc/cmdline` | the running slot and the flash layout |
+| `cat /proc/mtd` | the flash partitions and their sizes |
+| `cat /proc/meminfo` | how much RAM there is |
+| `nv getenv sw_commit` | the slot the stick falls back to |
+| `nv getenv sw_tryactive` | whether a trial boot is possible |
+| `nv getenv sw_active` | the slot the bootloader last started |
+| `nv getenv sw_version0` and `nv getenv sw_version1` | what is in each slot |
+| `diag 'debug get version detail'` | which chip it is |
+| `flash get HW_HWVER` | the hardware version the maker stored |
+| `ls /var/config` | **names only**: shows any laser calibration file (`rtl-3320-backup.bin`, `bosa_calibrate.bin`, `europa.data`, `rtl8290b.data`) |
+| `diag 'pon get transceiver vendor-name'` | the optics maker |
+| `diag 'pon get transceiver part-number'` | the optics model |
+
+Run these four only if the `Chip probe result` line of
+`debug get version detail` says `RTL9602C` (the line under it may say
+`RTL9601D`, the same chip). On another chip a register read can stall the
+stick. They show how the pins are set up:
+
+    diag 'register get 0x48 1'
+    diag 'register get 0x4c 1'
+    diag 'register get 0x2ac 1'
+    diag 'register get 0x23018 1'
+
+Add the stock firmware version, and photos of the board and the laser chip
+if you have it open.
+
+**Do not send** serial numbers, MAC addresses, the PLOAM password, the
+registration ID, `lastgood*.xml` or any other file from `/var/config`, or
+host keys. Cover the label in photos. Do not post the output of `nv getenv`
+with no name: it prints the whole bootloader environment, which can hold a
+MAC address. Do not use `devmem`, and do not read addresses that are not
+listed here.
+
+Then see [A board that is not listed](FLASHING.md#a-board-that-is-not-listed)
+before you flash.
 
 ## Keeping it up to date
 

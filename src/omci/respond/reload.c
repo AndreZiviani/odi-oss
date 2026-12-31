@@ -129,7 +129,9 @@ static int applied_load(void)
 
 	if (fd < 0)
 		return 0;
-	n = sys_read((int)fd, &applied, sizeof applied + 1);
+	/* A file of another build, which may be longer, is told by the size it
+	 * names. */
+	n = sys_read((int)fd, &applied, sizeof applied);
 	sys_close((int)fd);
 	if (n != (long)sizeof applied || applied.magic != RL_APPLIED_MAGIC ||
 	    applied.size != (uint32_t)sizeof applied)

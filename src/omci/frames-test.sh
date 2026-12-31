@@ -60,7 +60,9 @@ printf 'state 5 (O5)\nonu_id 1\nsn 4f44495400000001\nalloc_ids 0\n' > /tmp/frame
 
 log=/tmp/omcid-frames.log
 : > "$log"
-$Q respond/build/omcid -d -g /tmp/frames-gpon > "$log" 2>&1 &
+MACX=02aabbccddee
+printf '02:aa:bb:cc:dd:ee\n' > /tmp/frames-mac
+$Q respond/build/omcid -d -g /tmp/frames-gpon -m /tmp/frames-mac > "$log" 2>&1 &
 pid=$!
 omcid_up "$log"
 
@@ -163,6 +165,20 @@ check "masked: header and result stay, the table contents do not" \
       "$(printf '%s' "$masked" | cut -c1-18):$(printf '%s' "$masked" | cut -c23-80)" \
       "$(printf '%s' "$full" | cut -c1-18):eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
+# --------------------------- MAC bridge configuration data: the bridge MAC
+# Attribute 1 is the bridge MAC, and attribute 3, the designated root, holds
+# it after two bytes of priority. The entity comes with a service profile (45).
+# A Get of both (mask a000).
+send "$log" 0013 44 002d 0001 ""
+send "$log" 0012 49 002e 0001 a000
+full=$(frames --full | line '->' 0012290a)
+masked=$(frames | line '->' 0012290a)
+check "--full: the bridge MAC, alone and in the designated root" \
+      "$(printf '%s' "$full" | grep -o "$MACX" | grep -c .)" "2"
+check "masked: neither attribute carries it" \
+      "$(printf '%s' "$masked" | cut -c17-54)" \
+      "00a000eeeeeeeeeeeeeeeeeeeeeeeeeeee0000"
+
 # ------------------------------------------------------ MIB upload next
 send "$log" 0006 4d 0002 0000 ""                         # MIB upload
 n=$(frames --full | line '->' 00062d0a | cut -c17-20)
@@ -183,6 +199,10 @@ check "masked: no upload-next answer carries it" "$onug_masked" "0"
 # The circuit packs carry the same serial number (attribute 3).
 check "masked: no frame at all carries it" \
       "$(frames | grep -c 4f44495400000001)" "0"
+check "--full: an upload-next answer carries the bridge MAC too" \
+      "$(frames --full | grep -- '^-> ....2e0a00020000' | grep -c "$MACX" | sed 's/^[1-9][0-9]*$/yes/')" "yes"
+check "masked: no frame at all carries the bridge MAC" \
+      "$(frames | grep -c "$MACX")" "0"
 
 # ------------------------------------------- a frame that is not baseline
 raw=$(frame 0007 49 0100 0000 a000 | sed 's/^\(......\)0a/\10b/')
@@ -360,9 +380,35 @@ check "and captures it outside the bundle" \
 check "and one place puts it into the bundle" \
       "$(grep -v '^[[:space:]]*#' "$B" | grep -c '"\$b/pon/omci.pcap"')" "1"
 check "after the text scrub and before tar" \
-      "$(awk '/sed -f "\$script" "\$f"/ { s = NR } /mv "\$pcap" "\$b\/pon\/omci.pcap"/ { m = NR } /tar -czf/ { t = NR }
+      "$(awk '/sed -f "\$script" / { s = NR } /mv "\$pcap" "\$b\/pon\/omci.pcap"/ { m = NR } /tar -czf/ { t = NR }
 	      END { print (s && s < m && m < t) ? "yes" : "no" }' "$B")" "yes"
 
+omcid_stop "$pid"
+
+# ------------------------------- OMCI_FIXED_ME: the answers are hidden too
+# Bytes of another ONU, for classes omcid does not model: class 200 for any
+# instance, class 201 for one, which the MIB upload lists last.
+printf 'OMCI_FIXED_ME=200:4658313233,201:7:1:4658343536\n' > /var/config/odi.conf
+: > "$log"
+$Q respond/build/omcid -d -g /tmp/frames-gpon -m /tmp/frames-mac > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+send "$log" 7001 49 00c8 0000 8000
+send "$log" 7002 49 00c9 0007 8000
+send "$log" 7003 4d 0002 0000 ""
+n=$(frames --full | line '->' 70032d0a | cut -c17-20)
+send "$log" 7004 4e 0002 0000 "$(printf '%04x' $((0x$n - 1)))"
+send "$log" 7005 48 00ca 0000 8000465831
+check "--full: the fixed answers and the upload record of one" \
+      "$(frames --full | grep '^->' | grep -c -e 4658313233 -e 4658343536)" "3"
+masked=$(frames)
+check "masked: no frame carries the fixed bytes" \
+      "$(printf '%s\n' "$masked" | grep -c -e 4658313233 -e 4658343536)" "0"
+check "masked: result and mask of the answer stay" \
+      "$(printf '%s\n' "$masked" | line '->' 7001290a | cut -c1-32)" "7001290a00c80000008000eeeeeeeeee"
+check "masked: what the OLT sets in a class omcid does not model stays" \
+      "$(printf '%s\n' "$masked" | line '<-' 7005480a | cut -c17-26)" "8000465831"
+rm -f /var/config/odi.conf
 omcid_stop "$pid"
 [ "$fail" -eq 0 ] || keep_log "$log" frames-test.log
 if [ "$fail" -eq 0 ]; then echo "frames-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi

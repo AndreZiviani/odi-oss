@@ -41,8 +41,8 @@
  * test.
  */
 static const char *const odi_init_gpon_verbs[] = {
-	"gpondrv", "gpondev", "gponsn", "gponpw", "gpondg", "gponkeep", "gponhold", "gponact", "gpondeact",
-	"gponstat",
+	"gpondrv", "gpondev", "gponsn", "gponpw", "gpondg", "gponkeep", "gponhold", "gponsim", "gponact",
+	"gpondeact", "gponstat",
 };
 
 static int odi_init_is_gpon_verb(const char *name)

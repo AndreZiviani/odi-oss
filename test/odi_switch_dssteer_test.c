@@ -273,7 +273,6 @@ static void test_defaults(void)
 
 	setup();
 	ds_flow(5, 1562, 7, 0);
-	ok(odi_sw_ds_steer, "ds_steer defaults on");
 	setup();
 	odi_sw_ds_steer = false;
 	ok(ds_flow(5, 1562, 7, 0) == 0 && data_service(0, 5) == 0 && row_pri(ds_row(0)) == -1,
@@ -312,6 +311,8 @@ static void test_mib_reset(void)
 
 int main(void)
 {
+	/* Before the first setup(), which sets it. */
+	ok(odi_sw_ds_steer, "ds_steer defaults on");
 	test_flow_then_connection();
 	test_connection_then_flow();
 	test_change_and_same();

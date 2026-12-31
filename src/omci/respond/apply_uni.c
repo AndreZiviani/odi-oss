@@ -99,8 +99,8 @@ static void mbpcd_uni_rate(uint16_t inst, int port, uint32_t dir, uint32_t tdPtr
  * different guards:
  *
  *   171  the extended VLAN tagging operation: sent when the attribute is in
- *        the mask and the map is not all zero (the stock stack compares it
- *        against 24 zero bytes and returns).
+ *        the mask and the map is not all zero, or was not before (the stock
+ *        stack compares it against 24 zero bytes and returns).
  *   130  the 802.1p mapper: sent when the attribute is in the mask and the
  *        mapper's UnmarkFrmOpt is 0 (G.988: DSCP to P-bit). No all-zero test.
  *
@@ -192,6 +192,14 @@ static struct {
 	uint32_t portMask;
 	uint32_t kind;
 } dot1rl[OMCI_DOT1RL_SLOTS];
+
+/* The slots the driver holds, for the snapshot: a delete after a resume has
+ * to name the slot its set used. */
+void *uni_rl_state(uint32_t *len)
+{
+	*len = (uint32_t)sizeof dot1rl;
+	return dot1rl;
+}
 
 /* A slot already holding this (portMask, kind), else, when setting, the
  * first free one. -1 is "no such slot" on a delete and "table full" on a
@@ -338,6 +346,37 @@ void dot1rl_apply(const struct omci_class *c, uint16_t inst,
 	}
 }
 
+/* A traffic descriptor (class 280) that changed: the UNI rates of class 47
+ * and the limiters of class 298 that name it are sent again. */
+void uni_td_changed(uint16_t td)
+{
+	const struct omci_class *bp = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct omci_class *rl = find_class(OMCI_ME_DOT1_RATE_LIMITER);
+
+	if (!bp || !rl || !td || td == 0xffff)
+		return;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+		int in, out, port;
+
+		if (r && r->classId == OMCI_ME_DOT1_RATE_LIMITER &&
+		    (row_u32(r, rl, 3) == td || row_u32(r, rl, 4) == td ||
+		     row_u32(r, rl, 5) == td))
+			dot1rl_apply(rl, r->inst, r, 0, 1);
+		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
+			continue;
+		in = row_u32(r, bp, 12) == td;
+		out = row_u32(r, bp, 11) == td;
+		if (!in && !out)
+			continue;
+		port = mbpcd_uni_port(r, bp, r->inst);
+		if (port >= 0 && in)
+			mbpcd_uni_rate(r->inst, port, OMCI_UNIRATE_DIR_IN, td);
+		if (port >= 0 && out)
+			mbpcd_uni_rate(r->inst, port, OMCI_UNIRATE_DIR_OUT, td);
+	}
+}
+
 /* OMCI_UNI_LOCK in CFG_ODI_PATH: 1 honours an OLT lock of the Ethernet UNI
  * as the stock firmware does (the host link goes down until the OLT
  * unlocks it); anything else, or absent, ignores it: the lock is still
@@ -478,7 +517,7 @@ void apply_mbpcd(const struct omci_class *c, uint16_t inst,
 {
 	int port;
 
-	bc_gem_update();
+	bc_gem_update(-1);
 	port = mbpcd_uni_port(r, c, inst);
 	if (port < 0)
 		return;
@@ -487,6 +526,9 @@ void apply_mbpcd(const struct omci_class *c, uint16_t inst,
 	if (creating || (mask & (1u << (16 - 13)))) {
 		int lim = mbpcd_learn_limit(r, c);
 
+		/* A limit the OLT takes back: the port learns without one. */
+		if (lim < 0 && !creating && mib_changed(r, c, 13))
+			lim = OMCI_LEARN_LIMIT_TABLE;
 		if (lim < 0) {
 			out_fmt("   [47/%04x] no mac learn limit: neither "
 				"attribute set and the global default is "
@@ -627,16 +669,16 @@ void delete_mbpcd(const struct omci_class *c, uint16_t inst)
 		mbpcd_uni_rate(inst, port, OMCI_UNIRATE_DIR_OUT,
 			       0xffff);
 	}
-	if (row_u32(r, c, 3) == MBPCD_TP_GEM_IWTP)
-		bc_gem_withdraw(inst);
-	return;
+	if (row_u32(r, c, 3) == MBPCD_TP_GEM_IWTP || row_u32(r, c, 3) == 6)
+		bc_gem_update(inst);
 }
 
 /* Class 171, the extended VLAN tagging operation. Its VLAN rules do not go
  * to the driver from here: they are carried in the bridge connection
  * (apply_bridge.c). What goes, straight off a Set, is the DSCP-to-P-bit
  * map, when that attribute is in the mask and not all zero (ISP1's is, so
- * this has never run there). */
+ * this has never run there). An all-zero map is sent only when it takes the
+ * place of another one. */
 void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 			 const struct mib_row *r, uint16_t mask)
 {
@@ -655,7 +697,7 @@ void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 	for (int i = 0; i < 24; i++)
 		if (p[i])
 			any = 1;
-	if (!any)
+	if (!any && !mib_changed(r, c, k))
 		return;
 	dscp_remap_send(p, "171", 171, inst);
 	return;
@@ -720,7 +762,7 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 			 * only when the bridge has exactly one, as in
 			 * the stock stack. */
 			const struct omci_class *bp = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
-			int port = -1, n = 0;
+			int port = -1, n = 0, lim = -1;
 
 			for (int i = 0; bp && i < MIB_ROWS; i++) {
 				if (!mib[i].used || mib[i].classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
@@ -731,15 +773,20 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 				    != MBPCD_TP_PPTP_ETH_UNI)
 					continue;
 				n++;
+				/* The limit of the port comes first; with
+				 * neither, the OLT took the limit back. */
+				lim = mbpcd_learn_limit(&mib[i], bp);
+				if (lim < 0)
+					lim = OMCI_LEARN_LIMIT_TABLE;
 				port = uni_switch_port((uint16_t)
 					row_u32(&mib[i], bp, 4),
 					OMCI_UNI_SLOT_PPTP);
 			}
 			if (n == 1 && port >= 0) {
-				uint32_t lim = row_u32(r, c, kk);
 				int rc2 = apply_hw
 					? omci_setMacLearnLimit(
-						(uint32_t)port, lim) : 0;
+						(uint32_t)port,
+						(uint32_t)lim) : 0;
 
 				out_fmt("   [%s 45/%04x] mac learn "
 					"limit port %d = %d -> %d\n",

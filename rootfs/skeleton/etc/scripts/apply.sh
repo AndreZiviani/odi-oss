@@ -47,10 +47,11 @@
 #                          - nothing changed: says so, touches nothing;
 #                          - only the VLAN keys (VLAN_CFG_TYPE, VLAN_MANU_MODE,
 #                            VLAN_MANU_TAG_VID, VLAN_MANU_TAG_PRI,
-#                            VLAN_EAPOL_UNTAGGED, OMCI_CUSTOM_MCAST bit 1,
-#                            RTK_DEVINFO_SPECVER, OMCI_MCAST_VID): rebuilds
-#                            the bridge connections in place from the MIB it
-#                            holds. LIVE: the fibre stays in O5, nothing is
+#                            VLAN_EAPOL_UNTAGGED, VLAN_MANU_OUTER_VID,
+#                            OMCI_CUSTOM_MCAST bit 1, RTK_DEVINFO_SPECVER,
+#                            OMCI_MCAST_VID): rebuilds the bridge
+#                            connections in place from the MIB it holds.
+#                            LIVE: the fibre stays in O5, nothing is
 #                            re-ranged;
 #                          - anything the OLT has to see again (GPON_SN, the
 #                            PLOAM password, the LOID keys, the identity keys
@@ -241,7 +242,19 @@ mgmt_vlan() {
 # status_get <key>: one value of the status file, empty when absent.
 status_get() { sed -n "s/^$1=//p" "$RELOAD_STATUS" 2>/dev/null | head -n 1; }
 # snap_get <key>: the same from $snap, the file as read once.
-snap_get() { printf '%s\n' "$snap" | sed -n "s/^$1=//p" | head -n 1; }
+# In the shell alone: the wait for the outcome asks twice a second for up to
+# APPLY_WAIT seconds, and each process it starts adds to the bound.
+nl='
+'
+snap_get() {
+	case $nl$snap in
+	*"$nl$1="*)
+		_v=$nl$snap
+		_v=${_v#*"$nl$1="}
+		printf '%s\n' "${_v%%"$nl"*}"
+		;;
+	esac
+}
 
 # run_alive <id> <pids>: 0 when the run <id> (pid.sequence) is of one of
 # the omcid <pids>.
@@ -483,14 +496,20 @@ rereg_warn() {
 
 # restart_respawn <name>: kill whatever runs under the respawn entry of
 # this daemon and let init bring it back, rereading the store.
-# respawn.sh execs each daemon in place, so pidof names its init entry.
+# respawn.sh execs each daemon in place, so pidof names its init entry. One
+# that keeps dying is still respawn.sh, waiting before the exec (up to 60 s)
+# with the old settings already read, so that shell is signalled too. It is
+# looked for first: an exec between the two looks keeps the pid.
 # Disabled services share anonymous respawn-off.sh placeholders. Wake all
 # of them on the fallback path, as services start does: each wrapper reads
 # its own enable flag again, and unrelated disabled services stay disabled.
 # Returns 1 when a process that is still alive could not be signalled.
 restart_respawn() {
 	name=$1
-	pids=$(pidof "$name" 2>/dev/null)
+	pids=$(
+		pgrep -f "/etc/scripts/respawn.sh $name " 2>/dev/null
+		pidof "$name" 2>/dev/null
+	)
 	what="$name"
 	if [ -z "$pids" ]; then
 		pids=$(pgrep -f "/etc/scripts/respawn-off.sh" 2>/dev/null)

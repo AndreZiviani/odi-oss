@@ -131,6 +131,19 @@ out=$(run omci); rc=$?
 t "identity: exit 0" "^0$" "$rc"
 t "identity: back in O5 with services, and how long" "back in O5 with 6 service(s) after 2.1 s" "$out"
 
+# The wait for the outcome starts no process but cat and sleep, once a second
+# each: the web UI allows 25 s for APPLY_WAIT (20) sleeps and all the rest.
+mkdir -p "$T/count"
+for c in cat sed head; do
+	printf '#!/bin/sh\necho %s >> "%s/calls"\nexec %s "$@"\n' "$c" "$T" "$(command -v "$c")" > "$T/count/$c"
+done
+chmod +x "$T/count/"*
+printf 'running identity reregister pending GPON_SN 100 - 0 0\ndone identity reregister ok GPON_SN 2600 2100 6 3\n' > "$T/script"
+out=$(PATH="$T/count:$PATH" run omci); rc=$?
+t "a waited outcome is reported whole" "^0 .*identity changed (GPON_SN).*6 service(s) after 2.1 s" "$rc $(echo "$out" | tail -n 1)"
+t "and the wait ran neither sed nor head" "^waited$" \
+	"$(awk '$1 != "cat" { if (w) bad = 1; s = 1 } $1 == "cat" && s { w++ } END { if (bad || w < 2) print "bad"; else print "waited" }' "$T/calls")"
+
 # A failure is reported and exits 1.
 for r in failed timeout no_light refused no_services sn_not_applied pw_not_applied; do
 	printf 'done identity reregister %s GPON_SN 900 - 0 0\n' "$r" > "$T/script"
@@ -409,7 +422,12 @@ t "and returns at once" "applying in one second" "$out"
 respawn_run() {
     env PATH="$T/bin:$PATH" APPLY_SCRIPT="$A" APPLY_ACTION=igmp bash -c '
         pidof() { printf "%s\n" "${DAEMON_PIDS:-}"; }
-        pgrep() { printf "%s\n" "${OFF_PIDS:-}"; }
+        pgrep() {
+            case "$2" in
+            */respawn-off.sh) printf "%s\n" "${OFF_PIDS:-}" ;;
+            "/etc/scripts/respawn.sh igmpd ") printf "%s\n" "${WAIT_PIDS:-}" ;;
+            esac
+        }
         kill() {
             if [ "$1" = -0 ]; then return "${KILL_PROBE_RC:-0}"; fi
             printf "signal %s\n" "$*"; return "${KILL_RC:-0}";
@@ -423,6 +441,11 @@ t "disabled apply reports placeholders honestly" "placeholders" "$out"
 out=$(DAEMON_PIDS='3333 4444' OFF_PIDS=1111 respawn_run)
 t "active apply signals every daemon pid separately" "signal 3333.*signal 4444" "$(echo "$out" | tr '\n' ' ')"
 t "active apply leaves placeholders alone" "^0$" "$(echo "$out" | grep -c 'signal 1111')"
+# A daemon that keeps dying is still the waiting respawn.sh, which pidof
+# does not name: it is signalled, or it would start with the old settings.
+out=$(WAIT_PIDS=5555 OFF_PIDS=1111 respawn_run)
+t "a daemon waiting for its respawn is restarted" "signal 5555.*igmpd restarted" "$(echo "$out" | tr '\n' ' ')"
+t "and the placeholders are left alone" "^0$" "$(echo "$out" | grep -c 'signal 1111')"
 out=$(OFF_PIDS=2222 KILL_RC=1 respawn_run); rc=$?
 t "failed placeholder signal fails apply" "^1$" "$rc"
 out=$(OFF_PIDS=2222 KILL_RC=1 KILL_PROBE_RC=1 respawn_run); rc=$?

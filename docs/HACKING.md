@@ -1,5 +1,10 @@
 # Hacking on odi-oss
 
+> **In short.** The guide for people who want to change this firmware:
+> how it is built, tested and kept from bricking a stick. If you only
+> want to use the stick you do not need this page; see the
+> [README](../README.md) and the [guides](guide/README.md).
+
 For a developer who has never seen this project and wants to change it.
 The rest of the docs describe the firmware as a user sees it; this one is
 about how it is built, how it is kept from bricking a stick, how it is
@@ -71,8 +76,8 @@ activates the GPON MAC once `omcid` has registered.
 | path | what | read first |
 |---|---|---|
 | `Makefile` | the whole build and the gates; `make help` | `lint:` and `test-host:` |
-| `toolchain/` | gcc 16.2.0, binutils 2.47, uClibc-ng 1.0.59 for this CPU, built in a container into a Docker volume | [`toolchain/README.md`](../toolchain/README.md) |
-| `kernel/618/fetch.sh`, `mainline/` | fetches and GPG-verifies linux-6.18.68; `mainline/` is the pristine tree (gitignored) | |
+| `toolchain/` | which toolchain images the build uses: `images.env` (the digest pins) and `image.sh` (pulls them). gcc 16.2.0, binutils 2.47 and uClibc-ng 1.0.59 for this CPU are built in the odi-toolchain repository, not here | [`toolchain/README.md`](../toolchain/README.md) |
+| `kernel/618/fetch.sh`, `mainline/` | fetches and GPG-verifies linux-6.18.71; `mainline/` is the pristine tree (gitignored) | |
 | `kernel/618/patches/` | **only** edits to files mainline already has: 19 lines in 6 files today (`tools/kernel-footprint.sh`) | [`docs/KERNEL.md`](KERNEL.md) "Patches and the overlay" |
 | `kernel/618/debug/` | debug-only mainline edits, applied with `CRUMBS_CORE=1` | |
 | `kernel/618/config` | the seed config, completed by `olddefconfig`; every line has its reason | "The config" in KERNEL.md |
@@ -136,13 +141,13 @@ file by file against one built with the old pin.
 
 ### From a clean clone
 
-    git clone git@github.com:AndreZiviani/odi-oss.git && cd odi-oss
+    git clone https://github.com/AndreZiviani/odi-oss.git && cd odi-oss
     make image-all                 # out/image/<version>.tar, a few minutes on an 8-core x86_64 host
 
 The toolchain images bring their own kernel headers, so `kernel-tree` no
 longer gates them; `image-all` still runs it first, since `kernel` needs
 it. `make image-all` runs, in order: `kernel-tree` (fetch and verify
-linux-6.18.68, pack it into `build/kernel-618/tree.tar`), `toolchain` (pull
+linux-6.18.71, pack it into `build/kernel-618/tree.tar`), `toolchain` (pull
 the two pinned images, under a minute), `toolchain-audit`, `kernel`
 (2 min), `packages`, `src`, `releases`, `image`. After the first build
 every target skips work it has already done; a second `make image-all`
@@ -200,6 +205,16 @@ command on stdin. The command is any shell line, so
   removing an overlay file, or changing a patch, the seed config or
   `kernel/build.sh`, re-extracts the tree. `FRESH=1` forces that.
   `COMPILE_ONLY=1` stops at `vmlinux` (no uImage), for disassembly checks.
+- **A script that runs on the stick** (`rootfs/skeleton/etc/`): `make
+  lint` checks it as POSIX `sh` and that every command it runs exists on
+  the image (a new busybox applet needs its line in
+  `packages/busybox/applets.txt`). The scripts with a host test have it as
+  `test/<name>_test.sh`, each a line of one of the parts of `test-host` in
+  the Makefile and runnable alone (`bash test/apply_test.sh`); `make test-rcs` covers what
+  `rcS` runs. Then `make image` packs the new tarball, in under a minute once
+  the other pieces are built. The root filesystem on the stick is
+  read-only, so a changed script reaches a stick only in a new image:
+  trial it as under [On hardware](#on-hardware).
 - **Image**: `KERNEL=` and `KCONFIG=` point `image/build.sh` at a kernel
   built elsewhere; `VERSION=` names the build (and should match the
   `VERSION=` the kernel was built with, so the ramlog build id matches the
@@ -266,6 +281,27 @@ runs it adds `make src` on its own and a
 `reproducible` job: `make image-all` twice in two checkouts, compared byte
 for byte with `tools/compare-images.sh`. The full image is **not** built on
 a pull request.
+
+A pull request that changes documentation only runs `changelog` and `lint`
+(`make lint` checks the doc links, anchors and pins) and none of the jobs
+that build and test code. A `changes` job decides, with
+`tools/ci-docs-only.sh`: every path the pull request merge commit changes
+against the base must be under `docs/`, `LICENSES/` or
+`.github/ISSUE_TEMPLATE/`, or be a markdown file anywhere
+but in `rootfs/skeleton/` and `kernel/extra/` (the image and the kernel ship
+what is there; only the `README.md` files of `kernel/extra/` are left out).
+Renames count as a deletion and an addition, and a diff
+that cannot be made runs everything. Pushes, tags, manual runs and the
+release call always run every job. A markdown file that a build or a test
+starts to read needs a rule of its own in the script.
+
+The `main` ruleset requires one check, `ci`: the last job of `ci.yml`, which
+passes when every other job (but the tag-only `full` and `reproducible`)
+passed, or was skipped for a reason the file gives (`changelog` outside pull
+requests, the build and test jobs on a documentation-only one), and fails on
+any failure, cancellation or other skip. A new job goes into its `needs:`
+list; the ruleset does not change. `test/ci_needs_test.sh`
+(`make test-host`) fails when one is missing.
 
 `.github/workflows/kernel.yml` builds this repository's own kernel, on pull
 requests and pushes to `main` that change what `kernel/build.sh` reads
@@ -580,8 +616,8 @@ every window aborts the test rather than corrupting a slot, and the mock
 aborts on a recursive lock or on releasing a lock not held. Kernel-only
 code sits behind `#ifdef __KERNEL__`. A new driver file gets a
 `test/<name>_test.c` and a `test/<name>_test.sh` wrapper (copy one, it is
-five lines), and the wrapper goes into the `test-host` list in the
-Makefile.
+five lines), and the wrapper goes into one of the `test-host-N`
+lists in the Makefile.
 
 Tests replay what real sticks did: captured register sequences
 (`test/fixtures/`), the replay tables built from `tools/regtrace/tables/`
@@ -601,7 +637,7 @@ shape when you add one.
 `metricsd` sends one fixed batch of commands to `diag` per scrape and
 parses the output. The same exporter build also reads the **stock**
 firmware's `diag`, so those commands keep the stock syntax and output byte
-for byte. `make exporter-test` (inside `test-diag`) runs the batch in
+for byte. `make -C src/diag exporter-test` (part of `make test-diag`) runs the batch in
 `src/diag/test/exporter.txt` through the real binary under qemu, answered
 by a fake hardware layer, and compares the output with
 `src/diag/test/exporter.golden` (and once more without the trailing
@@ -679,7 +715,7 @@ pid across every apply, a child of init, no second `event=start`.
 
 #### Running the suites, and writing one
 
-`make test` builds omcli and omcid, then runs its legs (`lint`, `test-host`,
+`make test` builds omcli and omcid, then runs its legs (`lint`, the parts of `test-host`,
 `test-diag`, `test-omci-respond`, `test-igmp` and one per OMCI suite) side by side with `tools/test-legs.sh`,
 `TEST_JOBS` of them at once (default: the CPUs; `TEST_JOBS=1` is one by one).
 It is `xargs -P` and not `make -j` because the make 3.81 macOS ships hangs at
@@ -1096,6 +1132,17 @@ Each of these has cost real time. The pointer says where the evidence is.
   hostname or user, and nothing may depend on directory order or the host
   umask. A new build step that embeds one of those breaks
   `tools/compare-images.sh`; `docs/BUILDING.md`, "Reproducible builds".
+- **A flowchart or state diagram starts with the label-wrap line**, right
+  after the opening fence:
+  `%%{init: {"themeCSS": "foreignObject div { white-space: normal !important; }"}}%%`.
+  GitHub draws a label on one line, about 120 px wide in a box and 200 px
+  on an arrow, and wraps it only when its measured width equals that
+  number exactly. At some browser zoom levels it does not, and the label
+  is cut at the box edge. The line makes every label wrap by CSS, so
+  write a label as plain text and leave the breaking to the renderer; a
+  `<br>` is for a break the meaning needs. GitHub has no repo-wide diagram
+  configuration, hence one line per diagram; `make lint` checks it is
+  there. Sequence diagrams do not need it.
 
 ## Feature toggles
 
@@ -1123,7 +1170,7 @@ read at boot unless stated. rcS paths are
 | `omci-identity.on` | `src/omci/respond/omcid.h` (`CFG_REPORT_SWITCH`), `cfgstore.c` | omcid reports the OLT identity keys (`OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, ...); `apply.sh omci` | absent: built-in values | prod |
 | `breadcrumbs.on` | `rcS.dev` | boot crumbs to `breadcrumbs`, `trial-diag.txt`, a 30 s heartbeat to the kernel log (its soft-lockup and hung-task writes change nothing on 6.18, `docs/BOOT.md`) | absent | dev |
 | `confirm-arp` | `rcS.dev`, `dev_confirm_ok()`; `nv commit` (`src/nv/commit.c`); `slot-state.sh` | the file holds one IPv4 address: confirm the watchdog only after an ARP reply from it; **resets every 120 s if the host stops answering**; `nv commit` refuses while it exists (`--force`) and the login banner names it | absent, empty or not an IPv4 address: confirm unconditionally | dev |
-| `odi.conf` | `etc/scripts/flash` (`ODI_KEYS`), written by `flash set`; `ODI_LASER_UNVERIFIED` is read by `pon_step_laser()` | odi-only keys: `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `OMCI_MCAST_VID`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `HOST_AUTONEG`, `HOST_SERDES`, `IGMP_SNOOPING`, `IGMP_PON_DROP`, `MLD_SNOOPING`, `GPON_DYING_GASP`, `GPON_KEEP_DISABLE`, `GPON_MCAST_DROP`, `SFP_HOST_DDM`, `HOST_PAUSE`, `SVLAN_TPID_8100`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`, `ODI_DEVICE_NAME`, `DNS_SERVERS`, `ODI_LASER_UNVERIFIED` (`docs/SETTINGS.md`); `ODI_LASER_UNVERIFIED=1` lights the laser on an unvalidated laser driver | absent: none set | prod |
+| `odi.conf` | `etc/scripts/flash` (`ODI_KEYS`), written by `flash set`; `ODI_LASER_UNVERIFIED` is read by `pon_step_laser()` | odi-only keys: `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `HOST_AUTONEG`, `HOST_SERDES`, `IGMP_SNOOPING`, `IGMP_PON_DROP`, `MLD_SNOOPING`, `GPON_DYING_GASP`, `GPON_KEEP_DISABLE`, `GPON_MCAST_DROP`, `SFP_HOST_DDM`, `HOST_PAUSE`, `SVLAN_TPID_8100`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`, `ODI_DEVICE_NAME`, `DNS_SERVERS`, `ODI_LASER_UNVERIFIED` (`docs/SETTINGS.md`); `ODI_LASER_UNVERIFIED=1` lights the laser on an unvalidated laser driver | absent: none set | prod |
 | `confd.auth`, `confd/`, `dropbear.d/authorized_keys` | confd (odi-ui); dropbear via `svc-dropbear.sh` (`-D`) | UI credential, UI overrides, root SSH keys | admin/admin; image assets; none | prod |
 
 State files, not switches: `seedrng/` (entropy seed, rcS),
@@ -1143,16 +1190,17 @@ added to `CONFIG_CMDLINE` takes effect after a kernel rebuild; U-Boot's
 
 | parameter | defined | effect | default | when | class |
 |---|---|---|---|---|---|
-| `odi_nic.debug` | `odi_nic.c` (bool, 0644) | trace the first interrupts and RX descriptors to the console; at the first open (so only when set on the command line) also the ring register read-backs and a NIC state dump 15 s and 45 s later | off | boot, or live for the traces | dev |
-| `odi_nic.omci_ring` | `odi_nic.c` (bool, 0644) | run a second receive ring and route the OMCI frames the switch traps to the CPU (internal priority 7) to it, so a flood from the host side cannot fill the ring OMCI needs (`kernel/extra/drivers/net/ethernet/odi/README.md`); `N` (the default) runs one ring with the register values the NIC always had. Both rings are served either way, so a change loses nothing in flight. `/proc/odi_nic` `omci_ring` shows what is in effect | off | boot, or live: applied at once | experimental: run live on a stick (`docs/COMPARISON.md`, "OMCI under a flood from the host side"); turn it on live from a script that turns it off again unless told to keep it |
+| `odi_nic.debug` | `odi_nic.c` (bool, 0644) | trace the first interrupts and RX descriptors to the console | off | boot, or live | dev |
 | `odi_switch.host_pause` | `odi_switch.c` (bool, 0644) | let the host port send PAUSE frames to the host, as the stock image does (`docs/SWITCH.md`, "Host port PAUSE"); off, the switch drops at its own buffers instead | off | boot, or live: applied at once; `host-pause.sh` writes it from `HOST_PAUSE=1` | prod (through `HOST_PAUSE`) |
 | `odi_switch.stag8100` | `odi_switch.c` (bool, 0644) | S-VLAN TPID 0x8100 and the UNI out of S-VLAN uplink mode, for a line whose two tags both use TPID 0x8100 (`docs/SWITCH.md`, "S-VLAN TPID 0x8100"); applied after the module-load replay of `switch_init`, or at once when that has run; `/proc/odi_omci` `stag8100` says whether it read back | off (registers untouched) | boot (REBOOT class); `svlan-tpid.sh` writes it from `SVLAN_TPID_8100=1` | prod (through `SVLAN_TPID_8100`) |
 | `odi_switch.pon_isolate` | `odi_switch.c` (bool, 0644) | clear the CPU side from the PON port's isolation mask and the PON port from the CPU port's, so the switch never forwards a frame from the fibre to the CPU, nor one from the CPU to the fibre by lookup (`docs/SWITCH.md`, "PON port isolation"); `N` leaves both masks open, as the stock image does. The NIC drops non-OMCI frames from the PON port either way | on | boot (with the platform settings), or live: applied at once | prod (escape hatch) |
 | `odi_switch.mgmt_vlan` | `odi_switch.c` (uint, 0644) | the VID of the management VLAN of the host link, 0 none (`docs/SWITCH.md`, "The management VLAN"): ACL entry 6 takes the frames of that VID from the UNI to the CPU alone, entry 7 drops them from the PON, and its VLAN row keeps the host port out of the untag set, so the stick sends the VID tagged provisioned or not; 1 and past 4094 are refused, and a write the switch could not take fails and reads 0. Written by `network.sh` from `MGMT_VLAN` | 0 | boot (after the ACL clean of the platform step, before omcid), or live: applied at once, the old rules out first | prod |
+| `odi_switch.service_vids` | `odi_switch.c` (list, 0644) | the VLANs the OLT provisions for a service, a list of VIDs and ranges (`2,100-110`, empty for none); omcid writes it at the end of every rebuild of the bridge connections. The management VLAN never takes one of them: its rules are taken out while its VID is in the list and put back when it leaves (`docs/SWITCH.md`, "The management VLAN"). A list that does not parse changes nothing | empty | live, written by omcid | prod (omcid) |
+| `odi_switch.mgmt_vlan_clash` | `odi_switch.c` (read-only) | the management VLAN asked for, while a service of the OLT holds that VID and its rules are out; `0` when none. `network.sh vlan-status` reads it | -- | read at any time | prod |
 | `odi_switch.ds_sched` | `odi_switch.c` (bool, 0644) | schedule the UNI downstream queues, strict or weighted and the weight, from the OLT's class 277 rows (`docs/SWITCH.md`, "Downstream queues"); `N` leaves them all strict, weight 1, as the stock driver does. Read at each cmd 23, so a write covers the next provisioning and does not undo what is programmed | on | boot, or live for the next provisioning | prod |
 | `odi_switch.ds_steer` | `odi_switch.c` (bool, 0644) | the downstream rows of a bridge connection assign the internal priority of the queue their GEM port points at, so the frames land in that queue (`docs/SWITCH.md`, "Downstream queues"); `N` leaves every downstream frame in queue 0, as the stock driver does. Read at each cmd 25, so a write covers the flows provisioned after it | on | boot, or live for the next flows | prod |
 | `odi_switch.host_autoneg` | `odi_switch.c` (bool, 0644) | the 1000BASE-X auto-negotiation of the host port; `N` forces 1000BASE-X full duplex (`docs/SWITCH.md`, "Host port auto-negotiation"). `host-autoneg.sh` drives it from `HOST_AUTONEG`; set by hand it lasts until the next boot | on | boot (with the platform settings), or live: applied at once | prod (through `HOST_AUTONEG`) |
-| `odi_switch.host_forced` | `odi_switch.c` (bool, 0644) | force the host port up, full duplex, 1000 Mb/s (`PORT_FORCE_ABILITY(0)` 0x16, `PORT_FORCE_SELECT(0)` 0xfff), as the 2500BASE-X and HiSGMII host SerDes modes need; cmd 32 then moves the forced link value (`docs/SWITCH.md`, "Host port SerDes mode"). `host-serdes.sh` drives it from `HOST_SERDES`; set by hand it lasts until the next boot | off | boot (with the platform settings, only when on), or live: applied at once; `N` while already `N` writes nothing | prod (through `HOST_SERDES`) |
+| `odi_switch.host_forced` | `odi_switch.c` (bool, 0644) | force the host port up, full duplex, 1000 Mb/s (`PORT_FORCE_ABILITY(0)` 0x16, `PORT_FORCE_SELECT(0)` 0xfff), as the 2500BASE-X, HiSGMII and SGMII host SerDes modes need; cmd 32 then moves the forced link value (`docs/SWITCH.md`, "Host port SerDes mode"). `host-serdes.sh` drives it from `HOST_SERDES`; set by hand it lasts until the next boot | off | boot (with the platform settings, only when on), or live: applied at once; `N` while already `N` writes nothing | prod (through `HOST_SERDES`) |
 | `odi_switch.host_link` | `odi_switch.c` (read-only) | `1` while the host port has a link (always `1` while `host_forced` is on) | -- | read at any time | prod |
 | `odi_switch.sfp_mirror` | `odi_switch.c` (bool, 0644) | the host-side SFP EEPROM (`odi_sfp_mirror.c`, `docs/SETTINGS.md` "Host-side diagnostics"): `Y` fills the SoC SFP slave from the module and turns it on, in a work item, and refreshes A2h 96-119 every second; `N` turns it off before the write returns. `sfp-host-ddm.sh` drives it from `SFP_HOST_DDM`; set by hand it lasts until the next boot | off until written; the boot writes `Y` unless `SFP_HOST_DDM=0` or a safe-mode boot | live; refused on the command line (the optics I2C answers only after the PON steps) | prod (through `SFP_HOST_DDM`) |
 | `odi_switch.sfp_mirror_state` | `odi_switch.c` (read-only) | `off`, `filling`, `on` (the host is served) or `failed` (the kernel log says why) | -- | read at any time | prod |
@@ -1215,7 +1263,7 @@ read side.
 
 | file | defined | write | read | class |
 |---|---|---|---|---|
-| `/proc/odi_init` | `odi_init.c` | one verb, optional argument: the SDK-init verbs (`intr` ... `ponmac`, `i2c`, `i2cen`, `gpon`, `rxsd`), `optics`, `laser` (or `laser unverified`: light the laser whatever the laser driver id says), and the GPON verbs (`gpondrv`, `gpondev`, `gponsn <sn>`, `gponpw <pw>`, `gpondg 0|1` (the GPON_DYING_GASP switch of the driver reboot notifier), `gponkeep 0|1` (the GPON_KEEP_DISABLE switch) and `gponhold 1|0|sim` (restore a kept Emergency Stop at boot, release it by hand, or the test hook that acts as if the OLT had disabled this ONU; `docs/SETTINGS.md`, "Keeping the OLT's disable"), `gponact` (refused with `-EPERM` while the laser is off), `gpondeact`, `gponstat`); `<pw>` is 20 hex digits, `0x` plus up to 20 hex digits, or up to 10 characters of text. A verb the driver refuses fails the write with its errno | the last verb's return code | prod (`rtk_init` under the stock firmware) |
+| `/proc/odi_init` | `odi_init.c` | one verb, optional argument: the SDK-init verbs (`intr` ... `ponmac`, `i2c`, `i2cen`, `gpon`, `rxsd`), `optics`, `laser` (or `laser unverified`: light the laser whatever the laser driver id says), and the GPON verbs (`gpondrv`, `gpondev`, `gponsn <sn>`, `gponpw <pw>`, `gpondg 0|1` (the GPON_DYING_GASP switch of the driver reboot notifier), `gponkeep 0|1` (the GPON_KEEP_DISABLE switch) and `gponhold 1|0|sim` (restore a kept Emergency Stop at boot, release it by hand, or the test hook that acts as if the OLT had disabled this ONU; `docs/SETTINGS.md`, "Keeping the OLT's disable"), `gponsim no_grants` (test hook, takes the line down: this O5 looks to the driver like one the OLT stopped granting; `docs/TOOLS.md`, "O5 without grants"), `gponact` (refused with `-EPERM` while the laser is off), `gpondeact`, `gponstat`); `<pw>` is 20 hex digits, `0x` plus up to 20 hex digits, or up to 10 characters of text. A verb the driver refuses fails the write with its errno | the last verb's return code | prod (`rtk_init` under the stock firmware) |
 | `/proc/odi_omci` | `odi_omci.c` | `switch_init`: the platform settings and the module-load replay | redirect registrations and pids, `stag8100 <0|1>` (the S-VLAN TPID 0x8100 setting verified by readback), frame and command counters (`igmp_delivered`, `igmp_dropped`: the host's IGMP copies to igmpd; `igmp_sent_to_pon`, `igmp_send_fail`: the reports igmpd sent up in their place) | prod |
 | `/proc/odi_wdt/userland_ok` | `odi_wdt.c` | `1`: userland is up, cancel the 120 s reset | `userland_ok=N deadline=120 uptime=N` | prod (`luna_watchdog` under the stock firmware) |
 | `/proc/odi_wdt/watchdog_flag` | `odi_wdt.c` | `1` arm and kick; `0` disable the watchdog and stop the kicker | `watchdog_flag=N` | dev |
@@ -1224,7 +1272,7 @@ read side.
 | `/proc/odi_wdt/clients` | `odi_wdt.c` | none | one line per client: `name=... deadline=... armed=... last_ping_age=...` | dev (debugging) |
 | `/proc/odi_gpon/status`, `counters`, `ploam` | `odi_gpon.c` | none | `status`: ONU state and `in_state_s` (seconds in it), `o7_hold keep X held Y` (GPON_KEEP_DISABLE: the feature is on, a kept Emergency Stop is in force), `boot_replay not_run|done|failed <errno>` (the boot replay; `failed -5`/`-145` after a GPON table clean that failed, another errno when the boot `gponact` was refused), ONU id, serial, Alloc-IDs, the laser line (`laser on X ldd_id Y unverified Z`), alarm and state times; `counters`: the GPON link counters; `ploam`: PLOAM counters (`ploam_us_dropped`: upstream replies that found no room) and the ring (`docs/TOOLS.md`) | prod (`diag`, `omcid` and `metricsd` read it; its format is an interface) |
 | `/proc/odi_ramlog_prev`, `_raw` | `odi_ramlog.c` | none | the previous boot's ramlog (root only) | prod (debug aid) |
-| `/dev/odi_sw` | `odi_reg.c` | ioctls `REG_SET`, `L2_MC_ADD`/`DEL`, `MC_SNOOP` (the snooping lease, held by the open file), `ACL_PROBE` set and delete (`diag acl-probe`, held by the open file the same way), `MC_SEND` (igmpd's re-sent report, the lease holder only), `MC_COUNT` set and delete (`diag mc-count`) | ioctls `REG_GET`, `MIB_GET`, `DDM_GET`, `L2_GET`/`NEXT`, `L2_MODE`, `ACL_PROBE` get, `MC_ROUTE` (the flow igmpd's re-sent report goes up on), `MC_COUNT` get (`odi_reg.h`) | prod; the probes are a measuring aid nothing in the image uses |
+| `/dev/odi_sw` | `odi_reg.c` | ioctls `REG_SET`, `L2_MC_ADD`/`DEL`, `MC_SNOOP` (the snooping lease, held by the open file), `MC_SEND` (igmpd's re-sent report, the lease holder only), `MC_COUNT` set and delete (`diag mc-count`) | ioctls `REG_GET`, `MIB_GET`, `DDM_GET`, `L2_GET`/`NEXT`, `L2_MODE`, `MC_ROUTE` (the flow igmpd's re-sent report goes up on), `MC_COUNT` get (`odi_reg.h`) | prod |
 
 The `odi_omci` netlink transport rides on its own private protocol number
 (`NETLINK_ODI`; the stock firmware used `NETLINK_USERSOCK`) and refuses
@@ -1247,12 +1295,14 @@ senders without `CAP_NET_ADMIN`.
    commit body.
 4. **Trial it on your own stick**, never on one carrying someone's only
    connection: stock committed in the other slot, `: >
-   /etc/config/breadcrumbs.on` first, `echo <host address> > confirm-arp`
+   /etc/config/breadcrumbs.on` first, `echo <host address> > /etc/config/confirm-arp`
    if you want an unreachable trial to revert, `sw_tryactive`, never `sw_commit` before it has run. Record what
    you saw.
 5. **Update the docs in the same change**: `docs/SETTINGS.md` for a
    setting, `docs/TOOLS.md` for a command, `docs/KERNEL.md` for a driver,
-   this file for a toggle or a trap, `CHANGELOG.md` when a release is cut.
+   this file for a toggle or a trap, and an entry under `## Unreleased` in
+   `CHANGELOG.md` (CI refuses a pull request without one, unless it is docs
+   or CI only).
 6. **Write down what you learned about the hardware** as a field note in
    `docs/kb/`: one claim per note, a title that states the claim, a
    one-paragraph summary, `*Last verified: <date>*`, then `## What`, `##

@@ -39,6 +39,9 @@
  * persistent send failure costs a log line every few seconds, short enough
  * that a transient one is gone before the next provisioning. */
 #define PENDING_RETRY_S 5
+/* How many times what a failed setup command left out is sent again
+ * (setup_retry(), main.c), one try every PENDING_RETRY_S. */
+#define SETUP_RETRY_MAX 3
 #define CLI_RETRIES    100
 #define CLI_RETRY_NS   (5 * 1000 * 1000)
 #define DRV_OPT        0x310au
@@ -407,6 +410,10 @@ int mcast_tagstrip(void);
  * have moved. */
 extern int qos_full;
 void bdgconn_rebuild(void);
+/* The class 171 tables the last bdgconn_rebuild() of this process could not
+ * apply, whole tables only. 0 before the first one, -1 (unknown) from a resume
+ * until the next one: the snapshot does not hold it. */
+extern int ev_refused;
 int bdgconn_retry_pending(void);
 void us_qos_rebuild(void);
 /* The upstream state the driver holds as omcid programmed it, one block,
@@ -423,6 +430,14 @@ int omci_drv_call(uint32_t cmd, void *buf, uint32_t len);
 /* 1 when the last omci_drv_call() was refused by the kernel as a command it
  * has no handler for (-EOPNOTSUPP), 0 for success or any other failure. */
 int omci_drv_last_refused(void);
+/* The setup commands that failed since the caller last cleared it: a T-CONT,
+ * upstream queue or upstream flow (SETUP_US), a downstream flow (SETUP_DS), a bridge
+ * connection (SETUP_CONN). A command the kernel refuses, or has no room in a
+ * table for, is not in it: the same request would get the same answer. */
+#define SETUP_US   1u
+#define SETUP_DS   2u
+#define SETUP_CONN 4u
+extern unsigned setup_failed;
 /* After a driver call that failed: say once per class and command, in an
  * event line, that the OLT asked for something the hardware path does not
  * build, if the kernel refused it. `what` names the request. */
@@ -443,6 +458,8 @@ int bdgconn_add(int ingress, uint16_t gemPort, uint32_t dir, const struct omci_v
 void gen_no_vlan_filter_rule(struct omci_vlan_oper *vr);
 void gen_manual_vlan_rule(struct omci_vlan_oper *vr, int vid, int pri, int isMc, int any_pri);
 int manual_any_pri(void);
+int c84_vid_listed(uint16_t bp, int vid);
+int ev_admits(uint16_t bp, int tags, int vid, int pri);
 extern struct tcont_slot tcont_map[TCONT_MAX];
 void mib_reset_all(void);
 extern uint16_t alarm_snapshot;
@@ -514,8 +531,7 @@ int us_td_referenced(uint16_t td);
  * 278)? Only then can its Policy change what is programmed. */
 int us_scheduler_referenced(uint16_t ts);
 int flow_find(int ds, uint16_t port);
-void bc_gem_update(void);
-void bc_gem_withdraw(uint16_t going);
+void bc_gem_update(int going);
 void apply_priq(uint16_t inst);
 void apply_gem_ctp(const struct omci_class *c, const struct mib_row *r);
 /* A class 281 changed (`skip`: the instance being deleted, else -1): resend
@@ -526,11 +542,15 @@ void mcast_flag_refresh(int skip);
  * class being deleted, else -1). */
 void mcast_extra_refresh(int skip281, int skip309, int skip268);
 void qos_reset(void);
+/* apply_qos.c: send again the downstream flows the driver does not hold. */
+void ds_flows_retry(void);
 /* apply_uni.c */
 uint32_t bridge_uni_port_mask(uint16_t bridge_id);
 /* Class 50: the table of a bridge port read from the switch (apply_uni.c);
  * the bytes written to out, never more than max, 0 without a driver. */
 uint16_t bridge_table_read(uint16_t inst, uint8_t *out, uint16_t max);
+void uni_td_changed(uint16_t td);
+void *uni_rl_state(uint32_t *len);
 void dot1rl_apply(const struct omci_class *c, uint16_t inst,
 		  const struct mib_row *r, int drop, int all);
 void apply_pptp_uni(const struct omci_class *c, uint16_t inst,
@@ -555,7 +575,7 @@ int iphost_switch_port(uint16_t id);
 void cli_row(const struct mib_row *r, int secrets);
 void v_banner(const struct omci_class *c);
 int vendor_row_exists(const struct omci_class *c);
-int vendor_row(const struct mib_row *r, const struct omci_class *c);
+int vendor_row(const struct mib_row *r, const struct omci_class *c, int secrets);
 uint32_t cli_mib(void);
 uint32_t cli_flows(void);
 uint32_t cli_caps(void);
@@ -651,6 +671,19 @@ void ev_mib_reset(const char *side);
 /* Every request handled, before its answer: the last few go on the next OLT
  * MIB reset line (before=). Not the upload Nexts or download sections. */
 void ev_rx_msg(uint8_t mt, uint16_t cls, uint16_t inst);
+/* The last request and its answer, for the `pre-reset` line of `omcli state`:
+ * a result code, or no answer asked for, or a Get answered in part because
+ * the rest did not fit. Class, instance and result only, never contents. */
+#define EV_RES_NONE       (-1)
+#define EV_RES_PARTIAL    (-2)
+void ev_request(uint8_t mt, uint16_t cls, uint16_t inst, int result);
+void ev_pre_reset_show(void);
+/* Attributes of an entity answered to the OLT, by a Get or in the MIB upload:
+ * the identity ones are named by the `olt read` line of `omcli state`. */
+void ev_attrs_read(int upload, uint16_t cls, uint16_t mask);
+void ev_ident_show(void);
+/* omcid resumed from a snapshot: what came before is not known to it. */
+void ev_set_resumed(void);
 /* MIB resets since omcid started, the OLT resets within the loop window, and
  * whether they are a loop now (events.c, "mib_reset_loop"). */
 #define MIBLOOP_RESETS    3
@@ -678,6 +711,8 @@ void ev_sw_image(const char *op, uint16_t inst, long size, unsigned window,
  * `used` instead: logged once per code for the life of the process. */
 void ev_vlan_fwdop(uint16_t inst, uint8_t code, uint8_t used);
 void ev_vlan_fwdop_override(uint16_t inst, uint8_t code, uint8_t used);
+void ev_us_queue(uint16_t gem, uint16_t ctp, uint16_t tcont, uint16_t named,
+		 uint16_t used);
 /* An OLT lock or unlock of an Ethernet UNI, or a lock a MIB reset or start
  * undid (apply_uni.c): event=uni_lock, once per change of a port's state. */
 void ev_uni_lock(uint16_t inst, int port, const char *action);
@@ -690,6 +725,8 @@ void ev_mgmt_vlan(unsigned vid, const char *action);
 extern const char *mgmt_param_dir;
 /* The VID of the management VLAN a service of the OLT holds out, 0 for none. */
 unsigned mgmt_vlan_clash(void);
+/* A measured alarm of the ANI-G the OLT was just told of (alarm.c). */
+void ev_alarm(uint16_t cls, uint16_t inst, const char *name, int up);
 void ev_tick(void);
 
 /* ------------------------------------------- alarms and AVCs (alarm.c)
@@ -700,7 +737,8 @@ void ev_tick(void);
 void alarm_init(void);
 void alarm_tick(void);
 /* Performance monitoring history data (pm.c): the 15-minute intervals and
- * ME 312, 341, 267, 24, 296, 321, 322 and 334 on them. pm_attr answers a PM attribute from them, 1 when it is
+ * ME 312, 341, 267, 24, 296, 321, 322, 334,
+ * 425, 51, 135, 276 and 292 on them. pm_attr answers a PM attribute from them, 1 when it is
  * one; pm_view(1) makes the calls that follow answer the interval in
  * progress (Get current data), pm_view(0) the completed one. */
 extern const char *pm_counters_path;
@@ -710,6 +748,7 @@ extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
 void pm_delete(uint16_t cls, uint16_t inst);
+void pm_resume(void);
 void pm_mib_reset(void);
 void pm_sync_time(unsigned hh, unsigned mm, unsigned ss);
 void pm_tick(void);
@@ -889,6 +928,10 @@ struct onu_vlan_cfg {
 	 * and is ignored (said once, by the plan). */
 	uint16_t mcast_vid;
 	uint8_t mcast_vid_bad;
+	/* VLAN_MANU_OUTER_VID in odi.conf: the VID of the outer tag the manual
+	 * keys add, 2 to 4094, 0 off; outer_vid_bad as mcast_vid_bad. */
+	uint8_t outer_vid_bad;
+	uint16_t outer_vid;
 	/* RTK_DEVINFO_SPECVER, the stock FwdOp override (cfgstore.c): class 84
 	 * instance and the code to build it with. nfwdop -1: malformed, off. */
 	int nfwdop;
@@ -1027,6 +1070,7 @@ struct cfg_snap {
 #define CFGD_FWDOP        (1u << 24)
 #define CFGD_EAPOL        (1u << 25)
 #define CFGD_MCAST_VID    (1u << 27)
+#define CFGD_OUTER_VID    (1u << 28)
 /* VLAN class: the four keys that pick how a connection is tagged. */
 #define CFGD_VLAN_TYPE  (1u << 12)
 #define CFGD_VLAN_MODE  (1u << 13)
@@ -1116,6 +1160,13 @@ int cfg_eapol_untagged(void);
  * then ignored whole). */
 int cfg_mcast_vid(void);
 int cfg_mcast_vid_bad(void);
+/* VLAN_MANU_OUTER_VID (odi.conf), loaded with the VLAN keys. The VID, or 0 when
+ * the key is unset or the other keys leave nothing to do with it: *why then says
+ * what is wrong, NULL when the key is unset. */
+int cfg_outer_vid(const char **why);
+/* What the last rebuild made of an outer VID (apply_bridge.c): NULL when its
+ * rules are in, else the reason they are not. */
+const char *outer_not_applied(int vid);
 uint32_t cfg_fwdop(uint16_t inst, uint32_t olt_code);
 void cfg_load_report(void);
 void cfg_load_report_from(const char *cs, const char *hs, const char *sw,
@@ -1134,9 +1185,11 @@ int cfg_get(const char *path, const char *key, char *out, int max);
 extern const char *cfg_trial_path;
 int cfg_odi_get(const char *path, const char *key, char *out, int max);
 extern const char *const CFG_CS_PATH;
+extern const char *const CFG_HS_PATH;
 void cfg_load_identity(void);
 void cfg_load_identity_from(const char *cs, const char *hs);
 int cfg_set(const char *path, const char *dir, const char *key, const char *value);
 void cfg_show_identity(void);
+void cfg_show_stock_hw(const char *cs, const char *hs);
 
 #endif

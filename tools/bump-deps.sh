@@ -43,6 +43,17 @@ doc_pin() {
 	done
 }
 
+# doc_pin_package <busybox|dropbear|iproute2> <old> <new>: the places the docs
+# name a package version, which make lint checks (tools/check-doc-pins.sh):
+# its row of the component table in docs/LICENSING.md and, for dropbear, the
+# ssh line of docs/ACCESS.md. Other mentions are left alone: a CVE note in
+# LICENSING.md is about the version it names.
+doc_pin_package() {
+	sed -i.bak -E "s/^(\\| ${1}[^|]*\\| )${2//./\\.} \\|/\\1$3 |/" docs/LICENSING.md
+	rm -f docs/LICENSING.md.bak
+	[ "$1" != dropbear ] || doc_pin "dropbear ${2//./\\.}" "dropbear $3" docs/ACCESS.md
+}
+
 sha256_of() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
 
 # --- Linux kernel (kernel/618/fetch.sh) -------------------------------
@@ -104,6 +115,7 @@ bump_package() {
 	sed -i.bak -E "s/^VERSION=[0-9.]+/VERSION=$latest/" "$file"
 	sed -i.bak -E "s/^SHA256=[0-9a-f]+/SHA256=$newsum/" "$file"
 	rm -f "$file.bak"
+	doc_pin_package "$dir" "$current" "$latest"
 	note "$dir $current -> $latest"
 	rm -rf "$tmp"
 }
