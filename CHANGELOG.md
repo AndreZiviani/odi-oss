@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- Diagnostics bundle: the serial number, board serial, MACs, LOID and module
+  serial now read `MASKED`, without their last four characters, which gave away
+  half of the part of a serial that tells one unit from another. `omcli voip`
+  masks phone numbers, user names and display names the same way. The `OUI`
+  settings, a MAC vendor prefix, now read `MASKED` in the config copies too.
+  `--full` keeps everything, as before. Refs #552
+
 - Network: the stick no longer drops off the network after it sends a large
   OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.
   `176`), an OLT that reads the MIB in large messages made the stick send frames

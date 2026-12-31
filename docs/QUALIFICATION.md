@@ -254,8 +254,8 @@ Open an issue on this repository (the bug template has the fields) with:
   `/etc/scripts/diag-bundle.sh`, **without** `--full`. In that default mode
   it redacts every password, key and secret in the configuration and scrubs
   them from every file as text and hex, and it masks the serial number, the
-  MACs, the LOID, the module serial and the phone numbers to `MASKED-` and
-  their last four characters. The web UI never passes `--full`. Read it once
+  MACs, the LOID, the module serial and the phone numbers to `MASKED`.
+  The web UI never passes `--full`. Read it once
   before you attach it: addresses and the names in logs and settings are not
   masked.
 

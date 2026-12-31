@@ -1386,8 +1386,8 @@ when there is no such VLAN and a filter discards untagged frames), and
 the line status the stick reports to the OLT ("config done", never
 "registered": the stick does not register). Server URLs are printed without
 any `user:password@`. By default the number, the display name and the login
-name are masked the way the diag bundle masks the serial (`MASKED-` and the
-last four characters), and the password is only said to be set. `--secrets`
+name are masked the way the diag bundle masks the serial (`MASKED`), and the
+password is only said to be set. `--secrets`
 prints all of them in clear, the one place a SIP password is printed.
 `--secrets-list` prints nothing but the secret strings, one per line (number,
 display name, usernames, passwords, and the user and password cut out of any
@@ -2341,10 +2341,10 @@ the seven MACs after `ELAN_MAC_ADDR` (the WAN `MacAddr` and the eight
 `macAddr` and `WLAN_MAC_ADDR` values of the config store. A value of one of
 those keys, or of `ELAN_MAC_ADDR`, that holds more than twelve hex digits
 (the stock store writes 16 bytes for an LLID `macAddr`: two MACs and the start
-of a third) is replaced whole, by `MASKED-` and the last four characters of
-its first MAC, also where another file holds the same value run together or
-in groups of two or four. Each whole MAC inside it is masked wherever it
-appears. A cut copy of such a value keeps the bytes after its last whole MAC.
+of a third) is replaced whole, by `MASKED`, also where another file holds the
+same value run together or in groups of two or four. Each whole MAC inside it
+is masked wherever it appears. A cut copy of such a value keeps the bytes
+after its last whole MAC.
 All-zero and all-ones values are left as they are.
 
 Two files at the top are the way in for someone who did not take the
@@ -2490,8 +2490,10 @@ that keeps the factory value, so masked like the MAC; the factory default
 MACs (`ELAN_MAC_ADDR`, `WLAN_MAC_ADDR` and every interface), the LOID
 (`LOID`, `LOID_OLD`) and the module serial (A0h bytes 68-83) are
 replaced in every file, in every spelling
-(text, hex, a MAC with or without separators), by `MASKED-` and their last
-four characters, which still tells two sticks apart. The i2cdump files under
+(text, hex, a MAC with or without separators), by `MASKED`, with no part of
+the value kept. The `OUI` and `RTK_DEVID_OUI` settings, a MAC vendor prefix,
+read `MASKED` in the config copies only: three bytes are too short to search
+for in the other files without cutting into counters. The i2cdump files under
 `module/` print sixteen bytes a line, so no text rule finds a value that
 crosses a line: there the module serial (bytes 68-83) is always blanked as
 `XX` (and `X` in the ASCII column), with the date code (bytes 84-91) and the

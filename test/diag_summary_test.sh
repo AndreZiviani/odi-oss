@@ -100,7 +100,7 @@ RTK.0> pon get transceiver voltage
 Voltage: 3.170300 V
 EOF
 cat > "$D/pon/omcli_state.txt" <<'EOF'
-serial     : MASKED-0001
+serial     : MASKED
 device     : x
 onu state  : O5
 mib sync   : 184
@@ -119,7 +119,7 @@ has "$out" "image          : v1.16.0  (odi-build.txt)" "image from odi-build.txt
 has "$out" "taken          : 2026-11-15 12:00:00 stick clock  (MANIFEST.txt)" "taken from the manifest"
 has "$out" "uptime         : 2h 02m  (MANIFEST.txt)" "uptime as hours and minutes"
 has "$out" "slot           : active 1, committed 1, trial none  (nv.txt)" "slot: sw_tryactive 2 is no trial"
-has "$out" "identity       : masked, serial, board serial, MACs, LOID and module serial cut to their last four  (MANIFEST.txt)" "identity from the manifest"
+has "$out" "identity       : masked, serial, board serial, MACs, LOID and module serial hidden  (MANIFEST.txt)" "identity from the manifest"
 has "$out" "onu state      : O5  (pon/odi_gpon-status.txt)" "the ONU state"
 has "$out" "last change    : at 2322.500000 s, 5000 s ago: from=O4 to=O5 cause=ranging_time side=olt  (dmesg.txt)" \
 	"the last state change and how long ago"
@@ -632,15 +632,15 @@ for m in 0a1b2c3d4eff 0a1b2c3d4f00 0a1b2c3d4f03 0a1b2c3d4f04 0a1b2c3d4f05 0a1b2c
 	done
 done
 [ -z "$macleft" ] && ok "no spelling of the stick MACs (base to base+7) is in any file" || no "no spelling of the stick MACs (base to base+7) is in any file" "left:$macleft"
-grep -q 'Name="MacAddr" Value="MASKED-4f00"' "$X/config/lastgood.xml" && ok "MacAddr (plain hex, base+1) is masked" || no "MacAddr (plain hex, base+1) is masked" "$(grep MacAddr "$X/config/lastgood.xml")"
-grep -q 'Name="macAddr" Value="MASKED-4eff"' "$X/config/lastgood.xml" && ok "EPON_LLID_TBL macAddr in four-digit groups is masked" || no "EPON_LLID_TBL macAddr in four-digit groups is masked" "$(grep macAddr "$X/config/lastgood.xml")"
-grep -q 'Name="macAddr" Value="MASKED-4f06"' "$X/config/lastgood.xml" && ok "the last derived LLID entry (base+7) is masked" || no "the last derived LLID entry (base+7) is masked"
-grep -q 'Name="WLAN_MAC_ADDR" Value="MASKED-5005"' "$X/config/lastgood.xml" && ok "WLAN_MAC_ADDR in colon form is masked" || no "WLAN_MAC_ADDR in colon form is masked" "$(grep WLAN "$X/config/lastgood.xml")"
+grep -q 'Name="MacAddr" Value="MASKED"' "$X/config/lastgood.xml" && ok "MacAddr (plain hex, base+1) is masked" || no "MacAddr (plain hex, base+1) is masked" "$(grep MacAddr "$X/config/lastgood.xml")"
+grep -q 'Name="macAddr" Value="MASKED"' "$X/config/lastgood.xml" && ok "EPON_LLID_TBL macAddr in four-digit groups is masked" || no "EPON_LLID_TBL macAddr in four-digit groups is masked" "$(grep macAddr "$X/config/lastgood.xml")"
+grep -q 'Name="macAddr" Value="MASKED"' "$X/config/lastgood.xml" && ok "the last derived LLID entry (base+7) is masked" || no "the last derived LLID entry (base+7) is masked"
+grep -q 'Name="WLAN_MAC_ADDR" Value="MASKED"' "$X/config/lastgood.xml" && ok "WLAN_MAC_ADDR in colon form is masked" || no "WLAN_MAC_ADDR in colon form is masked" "$(grep WLAN "$X/config/lastgood.xml")"
 grep -q 'Name="NOTMAC" Value="deadbeefcafe"' "$X/config/lastgood.xml" && ok "a MAC-shaped value in another key is untouched" || no "a MAC-shaped value in another key is untouched"
 grep -q 'Value="0000:0000:0000"' "$X/config/lastgood.xml" && grep -q 'Value="not a mac"' "$X/config/lastgood.xml" && ok "an all-zero MAC and a non-MAC value in a MAC key are untouched" || no "an all-zero MAC and a non-MAC value in a MAC key are untouched"
 grep -q 'RGWANIndex" Value="1"' "$X/config/lastgood.xml" && ok "the entry next to MacAddr is untouched" || no "the entry next to MacAddr is untouched"
 grep -q 'not a mac deadbeefcafe 0a1b2c3d4f07' "$X/log/messages" && ok "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" || no "base+8 (0a1b2c3d4f07) and a lookalike in a log line are untouched" "$(cat "$X/log/messages")"
-has "$X/SUMMARY.txt" "boot count     : boot=1 sn=MASKED-5678 pw=REDACTED  (dmesg.txt)" "the summary is scrubbed: serial masked, password redacted"
+has "$X/SUMMARY.txt" "boot count     : boot=1 sn=MASKED pw=REDACTED  (dmesg.txt)" "the summary is scrubbed: serial masked, password redacted"
 [ "$(grep -cx 'register get 0x16000 2' "$T/diag.stdin")" = 4 ] && ok "the diag batch samples the last classifier row four times" ||
 	no "the diag batch samples the last classifier row four times" "$(cat "$T/diag.stdin")"
 for a in 0x21c10 0x21c14 0x21a74 0x21a00; do
@@ -847,27 +847,27 @@ cp "$T/cfg/lastgood.xml" "$T/cfg/lastgood_hs.xml"
 } > "$T/log/messages"
 fresh_bundle
 for f in lastgood.xml lastgood_hs.xml; do
-	has "$X/config/$f" '<Value Name="macAddr" Value="MASKED-d4e5"/>' "$f: a 16-byte macAddr is masked whole"
-	has "$X/config/$f" '<Value Name="MacAddr" Value="MASKED-ccbb"/>' "$f: an odd length, spaces and upper case too"
+	has "$X/config/$f" '<Value Name="macAddr" Value="MASKED"/>' "$f: a 16-byte macAddr is masked whole"
+	has "$X/config/$f" '<Value Name="MacAddr" Value="MASKED"/>' "$f: an odd length, spaces and upper case too"
 	has "$X/config/$f" '<Value Name="macAddr" Value="0000:0000:0000:0000:0000:0000:0000:0000"/>' "$f: a long all-zero value stays"
 	has "$X/config/$f" '<Value Name="macAddr" Value="0ebb:ccdd"/>' "$f: a value shorter than a MAC stays"
 done
 grep -r -i -E '02[ :.-]?a1[ :.-]?b2|b2[ :.-]?c3|06[ :.-]?fa|ee[ :.-]?dd' "$X" > "$T/left" &&
 	no "no part of a long MAC value is in any file" "$(cat "$T/left")" || ok "no part of a long MAC value is in any file"
-has "$X/log/messages" "inner MASKED-d4e5 and MASKED-d4e6 and MASKED-ccbc" "the MACs inside a long value are masked on their own"
-has "$X/log/messages" "whole MASKED-d4e5" "the long value run together is masked whole"
-has "$X/log/messages" "upper MASKED-d4e5" "and with other separators, upper case"
-has "$X/log/messages" "spaced MASKED-d4e5" "and space-separated"
-has "$X/log/messages" "ashex MASKED-d4e5" "and as the hex of its text"
-has "$X/log/messages" "ashexsp MASKED-d4e5" "and as spaced upper case hex"
+has "$X/log/messages" "inner MASKED and MASKED and MASKED" "the MACs inside a long value are masked on their own"
+has "$X/log/messages" "whole MASKED" "the long value run together is masked whole"
+has "$X/log/messages" "upper MASKED" "and with other separators, upper case"
+has "$X/log/messages" "spaced MASKED" "and space-separated"
+has "$X/log/messages" "ashex MASKED" "and as the hex of its text"
+has "$X/log/messages" "ashexsp MASKED" "and as spaced upper case hex"
 # ELAN_MAC_ADDR longer than a MAC: no second mask from the identity keys.
 printf 'ELAN_MAC_ADDR=0a1b2c3d4eff0a1b\n' > "$T/cfg/odi.conf.long"
 cp "$T/cfg/odi.conf" "$T/odi.conf.keep"
 cp "$T/cfg/odi.conf.long" "$T/cfg/odi.conf"
 printf 'derived 0a1b2c3d4f06 long 0a1b2c3d4eff0a1b\n' > "$T/log/messages"
 fresh_bundle
-has "$X/config/odi.conf" "ELAN_MAC_ADDR=MASKED-4eff" "a long ELAN_MAC_ADDR is masked whole"
-has "$X/log/messages" "derived MASKED-4f06 long MASKED-4eff" "and the MACs counted up from its first one too"
+has "$X/config/odi.conf" "ELAN_MAC_ADDR=MASKED" "a long ELAN_MAC_ADDR is masked whole"
+has "$X/log/messages" "derived MASKED long MASKED" "and the MACs counted up from its first one too"
 mv "$T/odi.conf.keep" "$T/cfg/odi.conf"
 rm -f "$T/cfg/odi.conf.long"
 cp "$T/messages.keep" "$T/log/messages"

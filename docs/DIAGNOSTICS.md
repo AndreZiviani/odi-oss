@@ -89,13 +89,15 @@ By default (the web UI always does this):
 - **The serial number (`GPON_SN`), the board serial (`HW_SERIAL_NO` in
   `lastgood_hs.xml`), the MACs (`ELAN_MAC_ADDR`, `WLAN_MAC_ADDR`, every
   interface), the LOID, the module serial and phone numbers** are replaced by
-  `MASKED-` and their last four characters, in every file. The last four
-  still tell two sticks apart. A board serial that is still the factory
-  default (`000000000002`) is not a serial and is left as it is. In the
-  files under `module/` the bytes are blanked (`XX`) instead: the module
-  serial (A0h bytes 68-83), the module date code (bytes 84-91) and the check
-  byte that covers both (95) always, and any of the values above wherever they
-  appear in a dump, in `a0.txt`, `a2.txt` or the page files.
+  `MASKED`, in every file, with no part of the value kept. A board serial that
+  is still the factory default (`000000000002`) is not a serial and is left as
+  it is. In the files under `module/` the bytes are blanked (`XX`) instead:
+  the module serial (A0h bytes 68-83), the module date code (bytes 84-91) and
+  the check byte that covers both (95) always, and any of the values above
+  wherever they appear in a dump, in `a0.txt`, `a2.txt` or the page files.
+- **The `OUI` settings** (`OUI`, `RTK_DEVID_OUI`: a MAC vendor prefix) read
+  `MASKED` in the config copies. The value is too short to search for in the
+  other files.
 - **A MAC setting that holds more than one MAC** (the stock store writes 16
   bytes for an `EPON_LLID_TBL` `macAddr`) is masked as a whole, and so is each
   whole MAC inside it wherever else it appears.
@@ -121,7 +123,7 @@ module calibration, which likely differs from one module to the next.
 **Look the bundle over before you post it in a public issue.**
 
 `diag-bundle.sh --full` keeps the serial number, the board serial, the MACs,
-the LOID, the module serial and date code, and the SSH key fingerprints. It is only for sending the bundle privately. Passwords are still removed. The web
+the LOID, the module serial and date code, the `OUI` settings and the SSH key fingerprints. It is only for sending the bundle privately. Passwords are still removed. The web
 UI never uses `--full`.
 
 ## Reading it yourself
