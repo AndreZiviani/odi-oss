@@ -36,9 +36,11 @@ parts=$(sed -n 's/^HOST_PARTS := //p' Makefile)
 legs=$(sed -n 's/^ *part: \[\(.*\)\]$/\1/p' "$Y" | tr -d ,)
 [ -n "$parts" ] && [ "$parts" = "$legs" ] && ok "the host job runs every part of test-host" \
 	|| no "HOST_PARTS is $parts, the host job runs $legs"
-for p in $parts; do
-	grep -q "^test-host-$p:" Makefile && ok "test-host-$p exists" || no "no target test-host-$p"
-done
+# Both ways: a part with no target, and a target that no part list names, would
+# each leave tests out of test-host.
+targets=$(sed -n 's/^test-host-\([0-9][0-9]*\):.*/\1/p' Makefile | paste -s -d ' ' -)
+[ "$targets" = "$parts" ] && ok "HOST_PARTS names every test-host-N target" \
+	|| no "HOST_PARTS is $parts, the targets are $targets"
 
 gate=$(mktemp)
 trap 'rm -f "$gate"' EXIT
