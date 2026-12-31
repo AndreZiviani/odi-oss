@@ -272,8 +272,9 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
  */
 #define ODI_NIC_RUN_EARLY_TX	(1U << 28)
 /* The full start word: the value the register holds on a stick running the
- * stock firmware, read one register at a time, plus EARLY_TX. Writing only a timer value left RX and TX disabled: full
- * open, zero interrupts, no traffic at all.
+ * stock firmware, read one register at a time, plus EARLY_TX. Writing only a
+ * timer value left RX and TX disabled: full open, zero interrupts, no traffic
+ * at all.
  *
  * Its fields, believed from a related chip of the family and not measured
  * here: bit 5 RX enable and bit 4 TX enable (so a word without them stops
