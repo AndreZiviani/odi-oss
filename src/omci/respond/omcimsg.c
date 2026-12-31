@@ -801,7 +801,7 @@ static int handle_reboot(int fd, uint32_t tid, const uint8_t *f, uint16_t cls,
  *
  * Result 3, parameter error, and nothing stored, for a mask that does not name
  * exactly one attribute, one that is not a table the OLT may write, or contents
- * that are not whole rows; result 1 when the MIB has no room. */
+ * that are not one or more whole rows; result 1 when the MIB has no room. */
 static void handle_set_table(int fd, uint32_t tid, const uint8_t *f,
 			     const struct omci_class *c, uint16_t cls,
 			     uint16_t inst)
@@ -817,7 +817,7 @@ static void handle_set_table(int fd, uint32_t tid, const uint8_t *f,
 		k++;
 	if (mask == (1u << (16 - k)) && tbl_is_rows(c, k) && !set_reject_mask(c, mask))
 		w = attr_width(c, k);
-	if (clen < 2 || !w || len % w) {
+	if (!w || !len || len % w) {
 		body[0] = OMCI_ERR_BAD_PARAM;
 		send_resp(fd, tid, f, body, 1);
 		out_fmt("-> refused: mask %04x, %d bytes of rows\n", (long)mask, (long)len);

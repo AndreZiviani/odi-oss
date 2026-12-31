@@ -308,6 +308,9 @@ check "Set table: two attributes, one that is no table, none, half a row, no mas
       "000103 000103 000103 000103 000103 "
 check "and nothing of them is stored or counted" \
       "$(table171 053 0001)/$(($(sync_now 050d) - s0))" "$TC$TA2/0"
+inj 05175d0b00ab000700020400
+check "Set table with no row: parameter error, and no instance added" \
+      "$(answer 0517 | cut -c17-22)/$(($(sync_now 0518) - s0))" "000103/0"
 inj "050e5d0b015f000100120400$TA"
 check "Set table of a class omcid does not have: unknown entity" \
       "$(answer 050e | cut -c17-22)" "000104"
