@@ -3079,6 +3079,53 @@ check "and the two are said to be left out, once" \
 		/tmp/omcid-171-t637.log)" "1"
 check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-t637.log)" "0"
 
+# The #738 table: VLAN 101 on untagged frames, VLAN 101 passed, and a second
+# 0x8100 tag 101 on every other single-tagged frame, which the classifier cannot
+# do. That row is left out, the rest applied: the default discard has its frames.
+# The newest row is entry 0, so it is entry 3 of the five.
+SECOND101=f800000088000000000f000000080328
+OWN101=f800000080328000400f000000080328
+T738="f8000000f8000000000f80000002032c $SECOND101 $OWN101 $DEF2 $DEF1"
+# shellcheck disable=SC2086
+sessionx 8100 8100 $T738 > /tmp/s171-t738.txt
+AFTER171S=t738_services
+t738_services() {
+	$Q cli/build/omcli services | sed -n 's/.* dir=2 .* inner_action=\([a-z]*\) .* wan_inner=\([a-z0-9]*\) .* pon_inner=101 .* ds_pri=\([a-z0-9]*\) .*/\1 \2 \3/p' | sort > /tmp/omcid-171-t738.ds
+}
+run171s t738 none /tmp/s171-t738.txt
+AFTER171S=
+check "the #738 table: down, VLAN 101 loses the tag at priority 2 only and keeps it at any other" \
+	"$(cat /tmp/omcid-171-t738.ds)" "pop none 2
+rewrite 101 any"
+check "the #738 table: the untagged row and the VLAN 101 row applied" \
+	"$(rebuild /tmp/omcid-171-t738.log 0)" "47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 101 pri -1"
+check "and the row that adds a second tag is said to be left out, once" \
+	"$(grep -c 'ext vlan 171/0001 entry 3: 1 entry left out (a rule that leaves two tags of one kind, or a C-tag outside an S-tag), the rest applied' \
+		/tmp/omcid-171-t738.log)" "1"
+check "and nothing is said about a rule not applied" "$(grep -c 'OLT rule not applied' /tmp/omcid-171-t738.log)" "0"
+
+# Refused as before: without the row that passes VLAN 101 a router that tags 101
+# itself would lose its line; with that row for one priority only, the same for
+# the others; with a single-tag rule behind the entry left out, its frames would
+# leave on the VLAN of that rule.
+refused738() { # <name> <entry>...
+	n=$1
+	shift
+	sessionx 8100 8100 "$@" > "/tmp/s171-$n.txt"
+	run171s "$n" none "/tmp/s171-$n.txt"
+	check "$n: transparent" "$(rebuild "/tmp/omcid-171-$n.log" 0)" "$TRANSPARENT"
+	check "$n: refused on the row that adds a second tag" \
+		"$(grep -c 'entry [0-9]*: OLT rule not applied (a rule that leaves two tags of one kind' "/tmp/omcid-171-$n.log")" "1"
+	check "$n: and nothing is said to be left out" "$(grep -c 'left out' "/tmp/omcid-171-$n.log")" "0"
+}
+UNT101=f8000000f8000000000f80000002032c
+refused738 t738noown "$UNT101" "$SECOND101" "$DEF2" "$DEF1"
+refused738 t738pri "$UNT101" "$SECOND101" "$(ent 15 4096 0 3 101 0 0 1 15 4096 0 8 101 0)" "$DEF2" "$DEF1"
+refused738 t738behind "$UNT101" "$OWN101" "$(ent 15 4096 0 8 5 0 0 0 15 4096 0 8 101 0)" \
+	"$(ent 15 4096 0 8 4096 0 0 1 15 4096 0 8 200 0)" "$DEF2" "$DEF1"
+
 # A refusal other than three tags still refuses the table: the #586 table and
 # a row that passes C-VID 7 on alone, which would come back as an S-tag.
 # shellcheck disable=SC2086

@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- VLAN: an OLT table (class 171) with a row that adds a second tag to frames
+  that already have one is no longer ignored as a whole. The switch cannot do
+  that row, so it is left out and the others apply: untagged traffic now gets its
+  VLAN upstream without a manual tag. This is only done when the table also
+  passes that VLAN when the router sets it. What comes down on that VLAN loses the
+  tag only at the priority the table gives untagged frames, and keeps it at any
+  other: a router that sends untagged gets no reply at another priority, and one
+  that tags the VLAN itself gets untagged replies at that one. The manual tag and
+  *Tagged with the VLAN, the stick passes it on* are unaffected. Frames the router
+  tags with another VLAN now follow the default rule of the table, which in the
+  reported table discards them; while the table was ignored they passed. The log names the
+  row left out. Refs
+  [#738](https://github.com/AndreZiviani/odi-oss/issues/738).
+
 - OMCI: an OLT can write a whole table in one message (*Set table*, message type
   29, part of the extended message set that `OMCC_VER` `176` turns on). It was
   answered "not supported", so an OLT that sends its VLAN rules this way deleted

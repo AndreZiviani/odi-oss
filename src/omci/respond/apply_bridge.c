@@ -1753,6 +1753,40 @@ static void ev_skip(struct ev_ing *ev, const char *why, int entry, uint16_t inst
 	ev->nskip++;
 }
 
+/* A single-tag entry that adds a second 0x8100 tag, which the classifier cannot
+ * do. `vid` is the VLAN it adds, `nrules` how many rules came before it. */
+struct ev_second {
+	int entry;
+	int vid;
+	int nrules;
+};
+
+/* Whether such an entry can be left out and the rest of the table applied
+ * (#738): the table also takes a frame that has that VLAN as its only tag, at
+ * any priority, and sends it out on the same VLAN. Then a router that tags its
+ * traffic itself, which is what a refused table asks of it, keeps working. In
+ * a table without that row (#586) every tagged frame would meet the default
+ * discard, so it stays refused. So does one with a single-tag rule behind the
+ * entry: the frames of the entry would meet that rule and leave on a VLAN the
+ * OLT did not say. */
+static int ev_second_tag(const struct ev_ing *ev, const struct ev_second *s, int first)
+{
+	int own = 0;
+
+	for (int i = first; i < ev->nrules; i++) {
+		const struct evtocd_plan *u = &ev->rules[i].u;
+
+		if (!u->c.in && !u->s.in)
+			continue;
+		if (i >= s->nrules)
+			return 0;
+		if (u->c.in && !u->s.in && u->c.f_vid == s->vid && u->c.f_pri < 0 &&
+		    u->out_tags == 1 && u->c.out && u->out_vid == s->vid)
+			own = 1;
+	}
+	return own;
+}
+
 /* The entries of one class 171 instance into `ev`. Returns the rules it added.
  * `skip`: an entry that has no rule is left out and counted in ev->nskip
  * instead of refusing the table, for two reasons only. With the S-VLAN TPID
@@ -1764,8 +1798,9 @@ static void ev_skip(struct ev_ing *ev, const char *why, int entry, uint16_t inst
  * category; and the UNI, not an S-VLAN uplink, is not expected to tell a
  * router frame with two 0x8100 tags from one with a single tag
  * (docs/SWITCH.md, "Extended VLAN rules"), so those frames would meet the
- * single-tag rule of their outer tag anyway. Any other refusal still refuses
- * the table. */
+ * single-tag rule of their outer tag anyway. A third entry is left out only
+ * after the whole table is read: ev_second_tag(). Any other refusal still
+ * refuses the table. */
 static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_ing *ev,
 		   int skip)
 {
@@ -1773,6 +1808,9 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 	uint8_t dsmode = (uint8_t)row_u32(r, c171, 5);
 	int n, added = 0, shadow = 0;
 	uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
+	struct ev_second second[EXTVLAN_ENTRIES_MAX];
+	int nsecond = 0;
+	const int first = ev->nrules;
 
 	if (!in_tpid)
 		in_tpid = EVTOCD_TPID_C;
@@ -1867,6 +1905,17 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			ev_skip(ev, why, place[i], r->inst);
 			continue;
 		}
+		if (skip && why == evtocd_two_tags && !ev_s8100 &&
+		    e.f_out_pri == EVTOCD_F_PRI_IGNORE_OTHER) {
+			evtocd_action(&e, in_tpid, out_tpid, &a);
+			if (a.tags_in == 1 && a.tags_added == 1 && !a.tags_removed &&
+			    a.add[0].vid_src == EVTOCD_VID_ASSIGN) {
+				second[nsecond].entry = place[i];
+				second[nsecond].vid = a.add[0].vid;
+				second[nsecond++].nrules = ev->nrules;
+				continue;
+			}
+		}
 		if (why) {
 			ev_bad(ev, why, place[i], r->inst);
 			continue;
@@ -1888,6 +1937,12 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 		}
 		ev->nrules++;
 		added++;
+	}
+	for (int i = 0; i < nsecond; i++) {
+		if (ev_second_tag(ev, &second[i], first))
+			ev_skip(ev, evtocd_two_tags, second[i].entry, r->inst);
+		else
+			ev_bad(ev, evtocd_two_tags, second[i].entry, r->inst);
 	}
 	return added;
 }
@@ -2350,8 +2405,7 @@ static void ev_note_unplaced(const int *ingress, const int *bport, int ning)
 
 /* Say the entries a table that was not refused left out (ev_read(), skip),
  * once, and again only when what was left out changes. The reason is the
- * first one's: one build leaves out for one reason, which one depends on
- * ev_s8100. */
+ * first one's: it names the entry to look at. */
 static void ev_note_skip(int ning)
 {
 	static int said_n, said_entry = -1, said_inst = -1;

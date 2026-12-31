@@ -429,11 +429,12 @@ omcid. Two ways, tried in this order:
    for untagged frames names an EtherType, it keeps forward-all, and the
    untagged frames of the other EtherTypes pass as they come. The table is applied whole or not at all: one entry the classifier
    cannot carry out, or more than the 34 entries omcid reads in one
-   instance, leaves every frame of its port as it comes, with one exception: a double-tag
-   filter on two 0x8100 tags (no S-tag to name, `SVLAN_TPID_8100` off) is left
+   instance, leaves every frame of its port as it comes, with two exceptions, both with
+   `SVLAN_TPID_8100` off. A double-tag filter on two 0x8100 tags (no S-tag to name), and a
+   row that adds a second 0x8100 tag to tagged frames in a table that also passes the VLAN it adds, are left
    out and the rest of the table applied, omcid logging once `ext vlan
-   171/<instance> entry <n>: <count> entries left out (a double-tag rule on
-   two tags of one kind), the rest applied`. Otherwise omcid logs once
+   171/<instance> entry <n>: <count> entries left out (<reason of the first>),
+   the rest applied`. Otherwise omcid logs once
    `ext vlan 171/<instance> entry <n>: OLT rule not applied (<reason>),
    transparent on Ethernet port <id>`; that line is what to report. An OLT may
    give each service of the port a table of its own (untagged frames to one VLAN,
