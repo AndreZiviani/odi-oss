@@ -254,6 +254,32 @@ got=$($Q cli/build/omcli frames 2>&1 | grep -c '0e55290a0175000000c000b1b2')
 check "omcli frames hides those bytes" "$got" "0"
 stop
 
+# A SIGHUP adds, changes and removes an entry, in both forms. get7 is a Get of
+# ME 350 attribute 7, get373 one of the first two attributes of ME 373; each
+# waits for the reload that the new file needs.
+rm -f /var/config/odi.conf
+run /tmp/keys-h.log
+hup() {   # hup <odi.conf line>
+	_n=$(grep -c 'event=reload_done' /tmp/keys-h.log)
+	printf '%s\n' "$1" > /var/config/odi.conf
+	kill -HUP "$pid"
+	wait_count /tmp/keys-h.log 'event=reload_done' $((_n + 1)) 30
+}
+get7() { inject_wait /tmp/keys-h.log "$(pfr "$1" 49 015e 0000 0200)"; pans /tmp/keys-h.log "$1" 4; }
+get373() { inject_wait /tmp/keys-h.log "$(pfr "$1" 49 0175 0000 c000)"; pans /tmp/keys-h.log "$1" 5; }
+hup 'OMCI_FIXED_ME=350:0:7:a7'
+check "SIGHUP adds an entry: it is read" "$(get7 0e57)" "000200a7"
+check "and logged" "$(grep -c '^fixed entities: 1 ' /tmp/keys-h.log)" "1"
+hup 'OMCI_FIXED_ME=350:0:7:a8 373:0xb1b2'
+check "SIGHUP changes it: the new value" "$(get7 0e58)" "000200a8"
+check "SIGHUP adds a whole class: its bytes" "$(get373 0e59)" "00c000b1b2"
+check "and omcid has no ME 373 of its own" "$(inst 373)" ""
+hup ''
+check "SIGHUP removes both: the built-in value" "$(get7 0e5a)" "00020001"
+check "and the entity of ME 373 is back" "$(inst 373)" "0,"
+stop
+rm -f /var/config/odi.conf
+
 for v in 1 "" yes; do
 	printf 'OMCI_PRIVATE_ME=%s\n' "$v" > /var/config/odi.conf
 	run /tmp/keys-5.log
