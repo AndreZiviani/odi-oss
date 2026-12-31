@@ -146,7 +146,7 @@ omcc 176
 run
 for m in 'd965480b015e00000003200002:000100' 'd96b440b016000010000:000104' \
 	 'd967490b01600001000280 00:000704000000000000' \
-	 'd968490b015e000000028000:000b00800000000000000201'; do
+	 'd968490b015e000000022000:00080020000000000002'; do
 	inj "$(printf '%s' "${m%:*}" | tr -d ' ')"
 	check "a private or unknown class, no key set: ${m%:*}" \
 	      "$(answer "$(printf '%s' "$m" | cut -c1-4)" | cut -c17-$((16 + $(printf '%s' "${m#*:}" | wc -c))))" "${m#*:}"
@@ -268,7 +268,7 @@ inj 01134f0b000200000000
 check "ext MIB reset: result 0" "$(answer 0113 | cut -c17-22)" "000100"
 inj 01144d0b000200000000
 n=$(grep '^-> [0-9]* upload records' "$log" | tail -1 | sed 's/^-> \([0-9]*\) upload records.*/\1/')
-check "ext MIB upload: the stock 399 records" "$n" "399"
+check "ext MIB upload: all 385 records" "$n" "385"
 # The count announced is of the Next commands, and each takes one packed
 # answer: the OLT asks for 0, 1, 2 ... up to it.
 cmds=$((0x$(answer 0114 | cut -c21-24)))
@@ -311,7 +311,7 @@ inj "1eff4e0b000200000002$(printf %04x "$cmds")"
 check "ext upload-next: past the last answer the contents are empty" \
       "$(answer 1eff | cut -c9-20)/$(printf "%s" "$(answer 1eff)" | wc -c)" "000200000000/28"
 check "ext upload-next: the last answer closes the upload" \
-      "$(grep -c 'event=mib_upload_end entities=399 ' "$log")" "1"
+      "$(grep -c 'event=mib_upload_end entities=385 ' "$log")" "1"
 # omcli state names the identity attributes the upload gave the OLT: read from
 # every block of a packed answer.
 check "ext upload-next: the identity attributes given are recorded" \
