@@ -209,6 +209,23 @@ static uint16_t ext_contents_min(uint8_t mt)
 	return mt == OMCI_MT_GET_NEXT ? 3 : 0;
 }
 
+/* The most it holds, where a baseline answer has bytes the extended one has
+ * no field for:
+ *   - the attribute execution mask of a Create, which an extended answer
+ *     carries only next to a parameter error (G.988 A.2.2);
+ *   - the result code that refuses a MIB upload next or a Get all alarms
+ *     next out of range. There is no result in the extended answer, whose
+ *     contents are empty then (G.988 A.2.12 and A.2.16). */
+static uint16_t ext_contents_max(uint8_t mt, const uint8_t *contents, uint16_t clen)
+{
+	if (mt == OMCI_MT_CREATE && clen > 1 && contents[0] != OMCI_ERR_BAD_PARAM)
+		return 1;
+	if ((mt == OMCI_MT_MIB_UPLOAD_NEXT || mt == OMCI_MT_GET_ALL_ALARMS_NEXT) &&
+	    clen == 1)
+		return 0;
+	return clen > OMCI_EXT_CLEN_MAX ? OMCI_EXT_CLEN_MAX : clen;
+}
+
 /* The same contents as an extended frame: the two-byte length at 8-9, the
  * contents at 10, the trailer where the length says (G.988 A.3; on G-PON
  * the CRC-32, the same polynomial as the baseline trailer -- XG-PON puts a
@@ -218,8 +235,7 @@ static void build_ext_frame(const uint8_t *req, const uint8_t *contents,
 {
 	uint16_t i, least = ext_contents_min(OMCI_MT(req[2]));
 
-	if (clen > OMCI_EXT_CLEN_MAX)
-		clen = OMCI_EXT_CLEN_MAX;
+	clen = ext_contents_max(OMCI_MT(req[2]), contents, clen);
 	frame[0] = req[0];
 	frame[1] = req[1];
 	frame[2] = (uint8_t)(OMCI_MT(req[2]) | OMCI_AK);
@@ -1204,13 +1220,9 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 			mbcd_add(inst);
 		/* Saved before the answer: once the OLT is told the entity
 		 * exists, a respawn must find it. Saved again after the apply,
-		 * which may add what it programmed. The execution mask is part
-		 * of a baseline Create response and is not part of an extended
-		 * one (G.988 A.3; omci-lib-go create.go writes it only for
-		 * result 3, and the parameter-error answer above sends it in
-		 * both formats). */
+		 * which may add what it programmed. */
 		snapshot_save();
-		send_resp(fd, tid, f, body, req_is_ext() ? 1 : 3);
+		send_resp(fd, tid, f, body, 3);
 		ev_config_write(mt, cls, inst);
 		apply_entity(c, inst, r, mask, 1);
 		snapshot_save();

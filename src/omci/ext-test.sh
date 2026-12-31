@@ -265,8 +265,8 @@ while [ "$i" -lt "$cmds" ] && [ "$i" -lt 40 ]; do
 	i=$((i + 1))
 done
 inj "1eff4e0b000200000002$(printf %04x "$cmds")"
-check "ext upload-next: past the last answer is a one-byte refusal" \
-      "$(answer 1eff | cut -c17-22)" "000103"
+check "ext upload-next: past the last answer the contents are empty" \
+      "$(answer 1eff | cut -c9-20)/$(printf "%s" "$(answer 1eff)" | wc -c)" "000200000000/28"
 check "ext upload-next: the last answer closes the upload" \
       "$(grep -c 'event=mib_upload_end entities=399 ' "$log")" "1"
 # omcli state names the identity attributes the upload gave the OLT: read from
@@ -301,13 +301,19 @@ inj 01195a0b01000000000480000000
 check "ext Get next for a table no Get asked for: result 3 and an empty mask" \
       "$(answer 0119 | cut -c17-26)" "0003030000"
 
+# Create of ANI-G, which the ONU makes itself: ignored and answered success, with
+# no execution mask, as any extended Create that is not a parameter error.
+inj "011a440b01078001000100"
+check "ext Create of an entity the ONU creates: result 0 alone" \
+      "$(answer 011a | cut -c17-22)" "000100"
+
 # ---------------------------------------------- alarms, sync time, reboot
 inj 01204b0b00020000000100
 check "ext Get all alarms: count in a two-byte answer" \
       "$(answer 0120 | cut -c17-22)" "000200"
 inj 01214c0b0002000000020001
-check "ext Get all alarms next with no alarms: refused" \
-      "$(answer 0121 | cut -c17-22)" "000103"
+check "ext Get all alarms next with no alarms: empty contents" \
+      "$(answer 0121 | cut -c17-20)/$(printf "%s" "$(answer 0121)" | wc -c)" "0000/28"
 inj "0122580b01000000000707e20c0101301b"
 check "ext Sync time: result 0, no offset" "$(answer 0122 | cut -c17-24)" "00020000"
 inj 0123590b01000000000100
@@ -464,7 +470,7 @@ check "ext Get all alarms next 0: both records, 32 bytes each" \
       "0040/000b010180 0107800180 "
 inj 03034c0b0002000000020001
 check "ext Get all alarms next 1: past the end" \
-      "$(answer 0303 | cut -c17-22)" "000103"
+      "$(answer 0303 | cut -c17-20)/$(printf "%s" "$(answer 0303)" | wc -c)" "0000/28"
 stop
 rm -f /tmp/omcid-ddm
 cat "$log.1" "$log" > "$log.2" && mv "$log.2" "$log"
