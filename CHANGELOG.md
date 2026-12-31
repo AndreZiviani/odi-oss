@@ -5,14 +5,16 @@ listed here.
 
 ## Unreleased
 
-- OMCI: the vendor-private entities 350, 370 and 373 have the field sizes and
-  values that Huawei OLTs expect. They were copied from the stock firmware,
-  which packs them wrongly: a Get of ME 373 attribute 14 returned 25 bytes
+- OMCI: the vendor-private entities 350, 370 and 373 have new field sizes and
+  default values. They were copied from the stock firmware, which packs them
+  wrongly: a Get of ME 373 attribute 14 returned 25 bytes
   instead of 1, ME 350 attribute 7 read 0 instead of 1, and a one-byte Set of
   ME 350 or 370 was stored in a wider field together with the byte after it.
   The product text in ME 373 is gone. The MIB upload has 14 records fewer (385
-  without a phone port). Sizes and values of 350 and 373 were checked against
-  the dump of an original ONU. Refs #552
+  without a phone port). The sizes of 350 and 373 and most of their values
+  were checked against the dump of an original ONU. The layout of 370 is not
+  confirmed: that dump counts 10 attributes in 31 bytes for it, omcid has 5 in
+  12. Refs #552
 
 - OMCI: with `OMCI_PRIVATE_ME=0` the three entities are really unknown to the
   OLT, as documented, and `OMCI_FIXED_ME` can answer for them. A Get used to be

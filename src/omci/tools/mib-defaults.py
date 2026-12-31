@@ -75,10 +75,10 @@ INIT_VERIFIED = {
 FORCED = {(262, 3): '1'}
 # Vendor-private entities the ONU creates itself (gated by OMCI_PRIVATE_ME, see
 # docs/SETTINGS.md). Not from the dump: the stock firmware lays the three out
-# differently from the ONUs of the maker that defined them, whose OLTs read
-# and write them by the sizes in model/profile.json. 350 and 373 are what
-# such an ONU reports (odi-oss #552), except 373 attribute 14, which that ONU
-# is too old to have and the OLT asks for.
+# differently from the ONUs of the maker that defined them. The values of 350
+# and 373 follow the dump of such an ONU (odi-oss #552), except 373 attribute
+# 14, which is not in it and the OLT asks for, and 350 attribute 3, where the
+# dump shows the 2 the OLT wrote. No dump shows the content of 370.
 PRIVATE = {
     (350, 0): {2: '0x02', 3: '0x01', 4: '0x02', 6: '0x258', 7: '0x01',
                14: '0x01080108', 15: '0x053977053977'},

@@ -170,6 +170,9 @@ check "ME 373 attribute 14 reads 3, one byte" "$(pans /tmp/keys-p.log 0e32 5)" "
 inject_wait /tmp/keys-p.log "$(pfr 0e33 49 0175 0000 fff8)"
 check "ME 373 attributes 1 to 13 are 17 bytes" "$(pans /tmp/keys-p.log 0e33 21)" \
       "00fff80101000001010101ff808000e000c0000100"
+# The ONU counts 16 attributes in 37 bytes: the last is one byte.
+inject_wait /tmp/keys-p.log "$(pfr 0e3a 49 015e 0000 0001)"
+check "ME 350 attribute 16 is there, one byte" "$(pans /tmp/keys-p.log 0e3a 4)" "00000100"
 # What they write: one byte each, so the attribute after it must not change.
 inject_wait /tmp/keys-p.log "$(pfr 0e34 48 015e 0000 200002)"
 inject_wait /tmp/keys-p.log "$(pfr 0e35 49 015e 0000 f000)"
