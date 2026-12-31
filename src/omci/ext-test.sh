@@ -338,6 +338,37 @@ inj "0132550b00070001000bf2653e8200000064010001"
 check "ext End: CRC matches, result 0" "$(answer 0132 | cut -c17-24)" "00020000"
 check "ext End: the log says the image is discarded" \
       "$(grep -c 'crc olt f2653e82 ours f2653e82: ok; the image is discarded' "$log")" "1"
+# ------------------------------------- a download in two formats at once
+# The buffer of an extended download is 16 sections of 1965 bytes, and the
+# section number of a baseline frame goes to 255: one past the window granted
+# is refused, not written behind the buffer. The same image in baseline
+# sections of the extended download is then taken, each at its 31 bytes.
+bsec() {
+	inj "$(printf '%s%s0a00070001%s%-62.62s00000028%08d' "$1" "$2" "$3" "$4" 0 | tr ' ' 0)"
+}
+# A baseline download first: 100 bytes do not fit a section of 31, and cutting
+# them would only show as a bad CRC at the End.
+bsec 0144 53 03 00000064010001
+check "baseline Start: accepted" "$(answer 0144 | cut -c17-20)" "0003"
+inj "0145540b00070001006500$data"
+check "a long extended section of a baseline download: refused" \
+      "$(answer 0145 | cut -c17-24)" "00020100"
+# Then the extended one.
+inj "0140530b000700010008ff00000064010001"
+check "ext Start asking for 256 sections: 16 granted" \
+      "$(answer 0140 | cut -c17-24)" "0003000f"
+bsec 0141 54 ff "$data"
+check "a baseline section past the window of an extended download: refused" \
+      "$(answer 0141 | cut -c17-20)" "01ff"
+for s in 0 1 2; do
+	$Q cli/build/omcli --inject "$(printf '020%d140a000700010%d%s0000002800000000' "$s" "$s" \
+		"$(printf '%s' "$data" | cut -c$((s * 62 + 1))-$((s * 62 + 62)))")" > /dev/null 2>&1
+done
+bsec 0142 54 03 "$(printf '%s' "$data" | cut -c187-)"
+check "baseline sections of an extended download: the window closes" \
+      "$(answer 0142 | cut -c17-20)" "0003"
+inj "0143550b00070001000bf2653e8200000064010001"
+check "and its CRC matches" "$(answer 0143 | cut -c17-24)" "00020000"
 inj 0133560b00070001000100
 check "ext Activate image 0: reported only" "$(answer 0133 | cut -c17-22)" "000100"
 
