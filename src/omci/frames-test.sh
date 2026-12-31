@@ -277,7 +277,7 @@ check "oldest first" \
 
 # ------------------------------------------- extended frames, whole
 # An extended frame (device id 0b) is kept whole and masked by its own
-# layout (G.988 A.3, as OpenOMCI omci-lib-go builds it): the contents length
+# layout (G.988 A.2, as OpenOMCI omci-lib-go builds it): the contents length
 # at bytes 8-9, the contents, then the 4-byte CRC that omcli --inject adds.
 # omcid drops the format, so these frames are only recorded.
 ext_hdr_get="0010290b010000000013"

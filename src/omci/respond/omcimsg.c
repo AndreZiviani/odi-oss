@@ -52,6 +52,7 @@ static struct {
 	uint8_t used;
 	long at;                       /* CLOCK_MONOTONIC seconds when answered */
 	uint16_t req_len;              /* bytes of req a repeat must match */
+	uint16_t contents;             /* and the contents it must hold */
 	uint16_t rsp_len;              /* bytes of rsp to replay */
 	uint8_t req[OMCI_EXT_FRAME_MAX]; /* the request, normalized */
 	uint8_t rsp[OMCI_EXT_FRAME_MAX];
@@ -109,7 +110,8 @@ static int retx_replay(int fd, uint32_t tid, const uint8_t *f)
 	for (unsigned i = 0; i < RETX_SLOTS; i++) {
 		unsigned j;
 
-		if (!retx[i].used || t - retx[i].at > RETX_AGE_S)
+		if (!retx[i].used || t - retx[i].at > RETX_AGE_S ||
+		    retx[i].contents != req_contents())
 			continue;
 		for (j = 0; j < retx[i].req_len; j++)
 			if (retx[i].req[j] != f[j])
@@ -209,8 +211,25 @@ static uint16_t ext_contents_min(uint8_t mt)
 	return mt == OMCI_MT_GET_NEXT ? 3 : 0;
 }
 
+/* The most it holds, where a baseline answer has bytes the extended one has
+ * no field for:
+ *   - the attribute execution mask of a Create, which an extended answer
+ *     carries only next to a parameter error (G.988 A.2.2);
+ *   - the result code that refuses a MIB upload next or a Get all alarms
+ *     next out of range. There is no result in the extended answer, whose
+ *     contents are empty then (G.988 A.2.12 and A.2.16). */
+static uint16_t ext_contents_max(uint8_t mt, const uint8_t *contents, uint16_t clen)
+{
+	if (mt == OMCI_MT_CREATE && clen > 1 && contents[0] != OMCI_ERR_BAD_PARAM)
+		return 1;
+	if ((mt == OMCI_MT_MIB_UPLOAD_NEXT || mt == OMCI_MT_GET_ALL_ALARMS_NEXT) &&
+	    clen == 1)
+		return 0;
+	return clen > OMCI_EXT_CLEN_MAX ? OMCI_EXT_CLEN_MAX : clen;
+}
+
 /* The same contents as an extended frame: the two-byte length at 8-9, the
- * contents at 10, the trailer where the length says (G.988 A.3; on G-PON
+ * contents at 10, the trailer where the length says (G.988 A.2; on G-PON
  * the CRC-32, the same polynomial as the baseline trailer -- XG-PON puts a
  * MIC there instead, which this line never sees). */
 static void build_ext_frame(const uint8_t *req, const uint8_t *contents,
@@ -218,8 +237,7 @@ static void build_ext_frame(const uint8_t *req, const uint8_t *contents,
 {
 	uint16_t i, least = ext_contents_min(OMCI_MT(req[2]));
 
-	if (clen > OMCI_EXT_CLEN_MAX)
-		clen = OMCI_EXT_CLEN_MAX;
+	clen = ext_contents_max(OMCI_MT(req[2]), contents, clen);
 	frame[0] = req[0];
 	frame[1] = req[1];
 	frame[2] = (uint8_t)(OMCI_MT(req[2]) | OMCI_AK);
@@ -288,6 +306,7 @@ void send_resp(int fd, uint32_t tid, const uint8_t *req,
 		retx[s].used = 1;
 		retx[s].at = now_s();
 		retx[s].req_len = req_len;
+		retx[s].contents = req_contents();
 		retx[s].rsp_len = frame_len;
 		for (i = 0; i < req_len; i++)
 			retx[s].req[i] = req[i];
@@ -470,6 +489,19 @@ struct getnext_ctx getnext;
  * sync counter. */
 uint16_t alarm_snapshot;
 
+/* The bytes of the table one Get next answers, and how many it takes: by the
+ * format of the request being handled, which need not be the one of the Get
+ * that primed the table. */
+static uint16_t getnext_chunk(void)
+{
+	return req_is_ext() ? GETNEXT_CHUNK_EXT : GETNEXT_CHUNK;
+}
+
+static uint16_t getnext_chunks(void)
+{
+	return (uint16_t)((getnext.len + getnext_chunk() - 1) / getnext_chunk());
+}
+
 /* A Get of a big attribute: report the byte length and remember the value.
  *
  * The length goes back as four bytes in the attribute's place, which is the
@@ -494,19 +526,16 @@ static void handle_get_big(int fd, uint32_t tid, const uint8_t *f,
 {
 	uint8_t len[4];
 
-	getnext.chunk = req_is_ext() ? GETNEXT_CHUNK_EXT : GETNEXT_CHUNK;
 	getnext.len = tbl_serialise(c, inst, k, getnext.data, GETNEXT_MAX);
 	getnext.classId = c->classId;
 	getnext.inst = inst;
 	getnext.attr = (uint16_t)k;
-	getnext.chunks = (uint16_t)((getnext.len + getnext.chunk - 1)
-				    / getnext.chunk);
 	getnext.primed = 1;
 
 	nl_put32(len, getnext.len);
 	send_get_resp(fd, tid, f, OMCI_OK, (uint16_t)(1u << (16 - k)), len, 4, 0, 0);
 	out_fmt("-> table get, attribute %d, %d bytes in %d chunks\n",
-		(long)k, (long)getnext.len, (long)getnext.chunks);
+		(long)k, (long)getnext.len, (long)getnext_chunks());
 }
 
 /* Get-Next, from the responder at 0x413400 in bin/omci_app.
@@ -523,7 +552,7 @@ static void handle_get_next(int fd, uint32_t tid, const uint8_t *f,
 	static uint8_t body[OMCI_EXT_CLEN_MAX + 3];
 	uint16_t mask = nl_get16(f + 8);
 	uint16_t seq = nl_get16(f + 10);
-	uint16_t k = 0, off, n;
+	uint16_t k = 0, off, n, chunks;
 
 	for (unsigned i = 1; i <= 16; i++)
 		if (mask & (1u << (16 - i))) {
@@ -539,25 +568,26 @@ static void handle_get_next(int fd, uint32_t tid, const uint8_t *f,
 			(long)cls, (long)inst, (long)k);
 		return;
 	}
-	if (seq >= getnext.chunks) {
+	chunks = getnext_chunks();
+	if (seq >= chunks) {
 		body[0] = OMCI_ERR_BAD_PARAM;
 		send_resp(fd, tid, f, body, 1);
 		out_fmt("-> get-next %d is past the last chunk (%d)\n",
-			(long)seq, (long)getnext.chunks);
+			(long)seq, (long)chunks);
 		return;
 	}
-	off = (uint16_t)(seq * getnext.chunk);
+	off = (uint16_t)(seq * getnext_chunk());
 	/* The last chunk is the remainder, not a padded full one: the vendor
 	 * computes len - 29*seq only on the final sequence number. */
-	n = (uint16_t)(seq + 1 == getnext.chunks ? getnext.len - off
-						 : getnext.chunk);
+	n = (uint16_t)(seq + 1 == chunks ? getnext.len - off
+					 : getnext_chunk());
 	body[0] = OMCI_OK;
 	nl_put16(body + 1, mask);
 	for (uint16_t i = 0; i < n; i++)
 		body[3 + i] = getnext.data[off + i];
 	send_resp(fd, tid, f, body, (uint16_t)(3 + n));
 	out_fmt("-> get-next %d of %d, %d bytes\n",
-		(long)seq, (long)getnext.chunks, (long)n);
+		(long)seq, (long)chunks, (long)n);
 }
 
 unsigned long omci_frames_handled;
@@ -602,7 +632,7 @@ int rx_accept(const uint8_t *f, uint32_t len)
 	frames_note(FRAME_RX, f, len);
 	ext_forget();
 	if (len > 3 && f[3] == OMCI_DEVICE_ID_EXT && omcc_ext_msg()) {
-		/* The extended message set (G.988 A.3), only under an OMCC
+		/* The extended message set (G.988 A.2), only under an OMCC
 		 * version that offers it; any other keeps the drop below. */
 		why = ext_accept(f, len);
 		if (why < 0)
@@ -869,15 +899,17 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		return;
 	}
 	if (mt == OMCI_MT_GET_ALL_ALARMS) {
-		/* Same shape as MIB upload: a count of the Next commands to
-		 * follow, no result byte. The snapshot and the sequence number
+		/* Same shape as MIB upload: a count and no result byte. It is
+		 * the number of entities with an alarm: for a baseline OLT that
+		 * is one Next command each, and an extended answer still counts
+		 * entities (G.988 A.2.10), however many fit in one Next. The snapshot and the sequence number
 		 * reset are alarm.c's (OMCI_OnGetAllAlarms, 0x412eac). */
 		uint16_t n = alarm_get_all();
 
 		/* The table the Next commands read, and the sequence number
 		 * it reset, are kept for a respawn in the middle of them. */
 		snapshot_save();
-		nl_put16(body, req_is_ext() ? ext_alarms_count(n) : n);
+		nl_put16(body, n);
 		send_resp(fd, tid, f, body, 2);
 		out_fmt("-> %d entities with alarms\n", (long)n);
 		return;
@@ -1202,13 +1234,9 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 			mbcd_add(inst);
 		/* Saved before the answer: once the OLT is told the entity
 		 * exists, a respawn must find it. Saved again after the apply,
-		 * which may add what it programmed. The execution mask is part
-		 * of a baseline Create response and is not part of an extended
-		 * one (G.988 A.3; omci-lib-go create.go writes it only for
-		 * result 3, and the parameter-error answer above sends it in
-		 * both formats). */
+		 * which may add what it programmed. */
 		snapshot_save();
-		send_resp(fd, tid, f, body, req_is_ext() ? 1 : 3);
+		send_resp(fd, tid, f, body, 3);
 		ev_config_write(mt, cls, inst);
 		apply_entity(c, inst, r, mask, 1);
 		snapshot_save();
@@ -1228,7 +1256,7 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		/* The same for a Set of a multicast profile: the attribute with
 		 * the undefined value is refused, the others go through. The
 		 * values start after the two-byte mask, and an extended Set may
-		 * carry more of them than a baseline one (G.988 A.3). */
+		 * carry more of them than a baseline one (G.988 A.2). */
 		{
 			uint16_t avail = req_contents();
 

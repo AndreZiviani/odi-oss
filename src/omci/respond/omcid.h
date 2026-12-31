@@ -313,7 +313,7 @@ unsigned tbl_rows(const struct mib_row *r, unsigned k);
 /* The attribute bytes an extended Get answer can carry: 1966 of contents,
  * less result, mask and the two attribute masks (extmsg.c). */
 #define EXT_GET_VALUES_MAX (OMCI_EXT_CLEN_MAX - 7u)
-/* Extended: 1980 - header 10 - result 1 - mask 2 - trailer 4 (G.988 A.3;
+/* Extended: 1980 - header 10 - result 1 - mask 2 - trailer 4 (G.988 A.2;
  * omci.go's MaxAttributeGetNextExtendedLength, 1980 - 13 - 4, rounds this
  * down by one). */
 #define GETNEXT_CHUNK_EXT 1963
@@ -324,8 +324,6 @@ struct getnext_ctx {
 	uint16_t inst;
 	uint16_t attr;                       /* 1-based, as the mask counts */
 	uint16_t len;
-	uint16_t chunks;
-	uint16_t chunk;                      /* bytes per Get-Next answer */
 	uint8_t  primed;
 	uint8_t  data[GETNEXT_MAX];
 };
@@ -636,7 +634,6 @@ void send_get_resp(int fd, uint32_t tid, const uint8_t *req, uint8_t result,
 		   uint16_t unsup, uint16_t failed);
 uint16_t ext_upload_count(void);
 int ext_upload_next(int fd, uint32_t tid, const uint8_t *f, uint16_t seq);
-uint16_t ext_alarms_count(uint16_t records);
 int ext_alarms_next(int fd, uint32_t tid, const uint8_t *f, uint16_t seq);
 /* OMCI frames handle() has taken, from the line or injected: the main loop
  * times the quiet second before its rebuilds on this, not on CLI traffic. */

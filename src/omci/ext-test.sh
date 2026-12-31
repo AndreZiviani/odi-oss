@@ -139,6 +139,36 @@ check "OMCC_VER 176 stored, identity switch off: dropped, as 0x80 is reported" \
       "$(grep -c '^-> 035e' "$log")/$(grep -c 'extended message set: accepted' "$log")" "0/0"
 stop
 
+# ------------------------------------------- classes omcid does not model
+# 350 and 373 are modelled as the private entities the ONU creates, 352 is
+# not. The keys that change what an unknown class gets work in this format.
+omcc 176
+run
+for m in 'd965480b015e00000003200002:000100' 'd96b440b016000010000:000104' \
+	 'd967490b01600001000280 00:000704000000000000' \
+	 'd968490b015e000000028000:000b00800000000000000201'; do
+	inj "$(printf '%s' "${m%:*}" | tr -d ' ')"
+	check "a private or unknown class, no key set: ${m%:*}" \
+	      "$(answer "$(printf '%s' "$m" | cut -c1-4)" | cut -c17-$((16 + $(printf '%s' "${m#*:}" | wc -c))))" "${m#*:}"
+done
+stop
+printf 'OMCI_UNKNOWN_ME_OK=1\nOMCI_PRIVATE_ME=0\n' > /var/config/odi.conf
+run
+for m in 'd965480b015e00000003200002:000100' 'd96b440b016000010000:000100' \
+	 'd96c460b016000010000:000100' 'd967490b016000010002 8000:000700000000000000'; do
+	inj "$(printf '%s' "${m%:*}" | tr -d ' ')"
+	check "OMCI_UNKNOWN_ME_OK=1: ${m%:*}" \
+	      "$(answer "$(printf '%s' "$m" | cut -c1-4)" | cut -c17-$((16 + $(printf '%s' "${m#*:}" | wc -c))))" "${m#*:}"
+done
+stop
+printf 'OMCI_FIXED_ME=352:0x0011aa\n' > /var/config/odi.conf
+run
+inj d967490b0160000100028000
+check "OMCI_FIXED_ME: a Get of the class has the bytes behind the three masks" \
+      "$(answer d967 | cut -c17-40)" "000a008000000000000011aa"
+stop
+rm -f /var/config/odi.conf
+
 # -------------------------------------------------------- 0xb0, the full set
 omcc 176
 run
@@ -165,8 +195,8 @@ check "ext Get: the request is logged as extended" \
       "$(grep -c '^<- get .*\[ext\]$' "$log")" "1"
 
 # -------------------------------------------------------------- Get next
-# Class 309 (ACL) instance 1, two 24-byte rows written by ONE extended Set
-# (a baseline Set carries one row: 30 bytes of contents). Its attribute 2 is
+# Class 309 (ACL) instance 1, two 24-byte rows, one extended Set each: a
+# Set names one row of a table (G.988 A.2.5). Its attribute 2 is
 # a table: the Get reports the length, the Get-Next walks it, and the
 # extended chunk is the whole table in one answer.
 padrow() {
@@ -184,11 +214,15 @@ W2="4002${R2#????}"
 inj "0101440b013501000000"                      # Create 309/1, no values
 check "ext Create: result 0 in a one-byte answer" \
       "$(answer 0101 | cut -c17-22)" "000100"
-inj "0102480b0135010000320200$(printf '%s%s' "$W1" "$W2")"
-check "ext Set: both rows stored by one message" \
+inj "0102480b01350100001a0200$W1"
+# The second has 24 bytes past its row, which would read as a third one.
+inj "0106480b0135010000320200$W2$(padrow 4003)"
+check "ext Set: one row a message, what follows it is ignored" \
+      "$(answer 0106 | cut -c17-22)" "000100"
+check "ext Set: the first row stored" \
       "$(answer 0102 | cut -c17-22)" "000100"
 check "ext Set: the log names the mask" \
-      "$(grep -c '^-> set mask 0200' "$log")" "1"
+      "$(grep -c '^-> set mask 0200' "$log")" "2"
 inj "0103490b0135010000020200"
 check "ext Get of the table: result 0, mask 0200, no error masks, 48 bytes of table" \
       "$(answer 0103 | cut -c17-42)" "000b0002000000000000000030"
@@ -196,6 +230,15 @@ inj "01045a0b01350100000402000000"
 check "ext Get-Next: one chunk carries the whole 48-byte table" \
       "$(answer 0104 | cut -c17-22)/$(answer 0104 | cut -c23-122)" \
       "003300/0200${R2}${R1}"
+
+# A baseline Get next of the table that Get primed takes baseline chunks: 29
+# bytes and then the other 19, nothing cut off.
+for s in 0 1; do
+	inj "$(printf '0107%s0a013501000200000%d%056d00000028%08d' 5a "$s" 0 0 | sed "s/^0107/010$((7 + s))/")"
+done
+check "baseline Get next after an extended Get: the table in two chunks" \
+      "$(answer 0107 | cut -c17-22)$(answer 0107 | cut -c23-80)/$(answer 0108 | cut -c17-22)$(answer 0108 | cut -c23-60)" \
+      "000200$(printf '%s' "$R2$R1" | cut -c1-58)/000200$(printf '%s' "$R2$R1" | cut -c59-96)"
 
 # ------------------------------------------------------ the baseline frame
 # A baseline Get in the same session is still baseline: 48 bytes, no [ext].
@@ -265,8 +308,8 @@ while [ "$i" -lt "$cmds" ] && [ "$i" -lt 40 ]; do
 	i=$((i + 1))
 done
 inj "1eff4e0b000200000002$(printf %04x "$cmds")"
-check "ext upload-next: past the last answer is a one-byte refusal" \
-      "$(answer 1eff | cut -c17-22)" "000103"
+check "ext upload-next: past the last answer the contents are empty" \
+      "$(answer 1eff | cut -c9-20)/$(printf "%s" "$(answer 1eff)" | wc -c)" "000200000000/28"
 check "ext upload-next: the last answer closes the upload" \
       "$(grep -c 'event=mib_upload_end entities=399 ' "$log")" "1"
 # omcli state names the identity attributes the upload gave the OLT: read from
@@ -301,13 +344,34 @@ inj 01195a0b01000000000480000000
 check "ext Get next for a table no Get asked for: result 3 and an empty mask" \
       "$(answer 0119 | cut -c17-26)" "0003030000"
 
+# Messages a real OLT sends in this format: the attributes it has no value for
+# are not there.
+inj 890b440b0128010100020007
+check "a real OLT: Create of class 296" "$(answer 890b | cut -c5-22)" "240b01280101000100"
+inj da17440b010c0002000b02f0800103800100000000
+check "a real OLT: Create of a GEM port CTP without its last attributes" \
+      "$(answer da17 | cut -c5-22)" "240b010c0002000100"
+inj 011b490b010c00020002fa00
+check "and the six it does carry are held as they came" \
+      "$(answer 011b | cut -c17-56)" "001200fa000000000002f0800103800100000000"
+inj 8907440b0124010400020013
+check "a real OLT: Create of class 292" "$(answer 8907 | cut -c5-22)" "240b01240104000100"
+inj d965480b015e00000003200002
+check "a real OLT: Set of class 350" "$(answer d965 | cut -c5-22)" "280b015e0000000100"
+
+# Create of ANI-G, which the ONU makes itself: ignored and answered success, with
+# no execution mask, as any extended Create that is not a parameter error.
+inj "011a440b01078001000100"
+check "ext Create of an entity the ONU creates: result 0 alone" \
+      "$(answer 011a | cut -c17-22)" "000100"
+
 # ---------------------------------------------- alarms, sync time, reboot
 inj 01204b0b00020000000100
 check "ext Get all alarms: count in a two-byte answer" \
       "$(answer 0120 | cut -c17-22)" "000200"
 inj 01214c0b0002000000020001
-check "ext Get all alarms next with no alarms: refused" \
-      "$(answer 0121 | cut -c17-22)" "000103"
+check "ext Get all alarms next with no alarms: empty contents" \
+      "$(answer 0121 | cut -c17-20)/$(printf "%s" "$(answer 0121)" | wc -c)" "0000/28"
 inj "0122580b01000000000707e20c0101301b"
 check "ext Sync time: result 0, no offset" "$(answer 0122 | cut -c17-24)" "00020000"
 inj 0123590b01000000000100
@@ -338,6 +402,37 @@ inj "0132550b00070001000bf2653e8200000064010001"
 check "ext End: CRC matches, result 0" "$(answer 0132 | cut -c17-24)" "00020000"
 check "ext End: the log says the image is discarded" \
       "$(grep -c 'crc olt f2653e82 ours f2653e82: ok; the image is discarded' "$log")" "1"
+# ------------------------------------- a download in two formats at once
+# The buffer of an extended download is 16 sections of 1965 bytes, and the
+# section number of a baseline frame goes to 255: one past the window granted
+# is refused, not written behind the buffer. The same image in baseline
+# sections of the extended download is then taken, each at its 31 bytes.
+bsec() {
+	inj "$(printf '%s%s0a00070001%s%-62.62s00000028%08d' "$1" "$2" "$3" "$4" 0 | tr ' ' 0)"
+}
+# A baseline download first: 100 bytes do not fit a section of 31, and cutting
+# them would only show as a bad CRC at the End.
+bsec 0144 53 03 00000064010001
+check "baseline Start: accepted" "$(answer 0144 | cut -c17-20)" "0003"
+inj "0145540b00070001006500$data"
+check "a long extended section of a baseline download: refused" \
+      "$(answer 0145 | cut -c17-24)" "00020100"
+# Then the extended one.
+inj "0140530b000700010008ff00000064010001"
+check "ext Start asking for 256 sections: 16 granted" \
+      "$(answer 0140 | cut -c17-24)" "0003000f"
+bsec 0141 54 ff "$data"
+check "a baseline section past the window of an extended download: refused" \
+      "$(answer 0141 | cut -c17-20)" "01ff"
+for s in 0 1 2; do
+	$Q cli/build/omcli --inject "$(printf '020%d140a000700010%d%s0000002800000000' "$s" "$s" \
+		"$(printf '%s' "$data" | cut -c$((s * 62 + 1))-$((s * 62 + 62)))")" > /dev/null 2>&1
+done
+bsec 0142 54 03 "$(printf '%s' "$data" | cut -c187-)"
+check "baseline sections of an extended download: the window closes" \
+      "$(answer 0142 | cut -c17-20)" "0003"
+inj "0143550b00070001000bf2653e8200000064010001"
+check "and its CRC matches" "$(answer 0143 | cut -c17-24)" "00020000"
 inj 0133560b00070001000100
 check "ext Activate image 0: reported only" "$(answer 0133 | cut -c17-22)" "000100"
 
@@ -348,6 +443,13 @@ check "a repeated extended Set: answered twice, with the same frame" \
       "$(grep -c '^-> 0134280b' "$log")/$(grep '^-> 0134280b' "$log" | sort -u | wc -l)" "2/1"
 check "the repeat is logged as one" \
       "$(grep -c 'retransmission, answer repeated' "$log")" "1"
+
+# The same id and first bytes with more behind them is another request: the
+# instance is there by then.
+inj 0150440b01aa000300080000000000000005
+inj 0150440b01aa0003001000000000000000050000000000000006
+check "a longer Create with the same id is no repeat: instance exists" \
+      "$(answer 0150 | cut -c17-22)" "000107"
 
 # ------------------------------------------------------------- malformed
 # A good frame with its CRC broken: dropped, counted as crc.
@@ -411,7 +513,7 @@ stop
 # ------------------------------------------------------ alarms, two in one
 # The host link down and the received power low (omcid-drvtrace, as in
 # alarms-test.sh): two entities with an alarm, one packed answer. The count
-# announced is 1, the Next commands to come, not 2.
+# announced is of the entities, so 2 (G.988 A.2.10), unlike a MIB upload.
 CAPS=020000ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00000000000000010000000300000002ffffffff000000000000001000000040000000800000000800000000000000100000000f00000440
 printf 'state 5 (O5)\nonu_id 1\nsn 4f44495400000001\nalloc_ids 0\n' > /tmp/ext-gpon
 printf '0\n' > /tmp/ext-link
@@ -425,15 +527,15 @@ omcid_up "$log"
 need "$log" '^=> 0000100a000b010180' 10
 need "$log" '^=> 0000100a0107800180' 10
 inj 03014b0b00020000000100
-check "ext Get all alarms: two entities, one answer to ask for" \
-      "$(answer 0301 | cut -c17-24)/$(grep -c '^-> 2 entities with alarms' "$log")" "00020001/1"
+check "ext Get all alarms: the count is of the two entities" \
+      "$(answer 0301 | cut -c17-24)/$(grep -c '^-> 2 entities with alarms' "$log")" "00020002/1"
 inj 03024c0b0002000000020000
 check "ext Get all alarms next 0: both records, 32 bytes each" \
       "$(answer 0302 | cut -c17-20)/$(answer 0302 | cut -c21-148 | fold -w 64 | cut -c1-10 | sort | tr '\n' ' ')" \
       "0040/000b010180 0107800180 "
 inj 03034c0b0002000000020001
 check "ext Get all alarms next 1: past the end" \
-      "$(answer 0303 | cut -c17-22)" "000103"
+      "$(answer 0303 | cut -c17-20)/$(printf "%s" "$(answer 0303)" | wc -c)" "0000/28"
 stop
 rm -f /tmp/omcid-ddm
 cat "$log.1" "$log" > "$log.2" && mv "$log.2" "$log"

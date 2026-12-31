@@ -42,8 +42,9 @@
  *
  * The model also refuses a few things outright, with abort(), because each
  * is a defect in omcid that no sanitizer would report: a frame put on the
- * line that is not 48 bytes with a correct CRC, or that breaks the rules of
- * an OMCI message (line_rules_check()), a signal sent to a process group, and a receive that would block for good (AGENTS.md, every wait is
+ * line that is not 48 bytes (an extended one: not as long as it says) with a
+ * correct CRC, or that breaks the rules of an OMCI message
+ * (line_rules_check()), a signal sent to a process group, and a receive that would block for good (AGENTS.md, every wait is
  * bounded).
  */
 #include <stdint.h>
@@ -121,10 +122,6 @@ struct fk_queue {
 	long id;
 };
 
-/* The answers the last OMCI frame may still get: none, exactly one, or one
- * at most. */
-enum { REQ_NONE, REQ_ONE, REQ_MAYBE };
-
 static struct {
 	struct fk_opts opts;
 	struct fk_stats stats;
@@ -135,7 +132,8 @@ static struct {
 	unsigned next_gen;
 	int line_fd;               /* the socket registered for OMCI frames */
 	uint8_t req[8];            /* the header of the last OMCI frame omcid took */
-	int req_answers;           /* REQ_NONE, REQ_ONE or REQ_MAYBE */
+	int req_answers;           /* the answers it may still get: 1 or 0 */
+	int req_may;               /* an answer is allowed and not owed */
 	uint64_t now_ns;           /* CLOCK_MONOTONIC */
 	uint64_t alarm_ns;         /* 0: none pending */
 	void (*handler[FK_SIGS])(int);
@@ -330,7 +328,8 @@ void fk_respawn(void)
 	memset(fk.handler, 0, sizeof fk.handler);
 	fk.line_fd = -1;
 	fk.alarm_ns = 0;
-	fk.req_answers = REQ_NONE;
+	fk.req_answers = 0;
+	fk.req_may = 0;
 	fk.strikes = 0;
 	fk.settle = 0;
 	fk.stats.respawn = 0;
@@ -625,7 +624,7 @@ static void raise_sig(int sig)
  * at all is a defect. */
 static void req_done(void)
 {
-	if (fk.req_answers == REQ_ONE)
+	if (fk.req_answers)
 		die("omcid did not answer an OMCI message that asked for it");
 }
 
@@ -633,29 +632,29 @@ static void req_done(void)
  * on its queue: keep what the answer has to repeat. A frame omcid drops
  * (short, another device id, a wrong CRC) must get no answer, nor one that
  * asks for none. With no line side omcid prints its answers and sends
- * nothing, so there is nothing to hold it to. An extended frame is taken or
- * dropped by the OMCC version omcid reports, which the model does not know:
- * one answer at most. */
+ * nothing, so there is nothing to hold it to.
+ *
+ * Whether omcid takes an extended frame depends on the OMCC version it
+ * reports, which this model does not follow: a whole one may be answered
+ * and need not be. */
 static void req_note(const uint8_t *f, uint32_t n)
 {
 	req_done();
-	fk.req_answers = REQ_NONE;
-	if (n >= 14 && f[3] == 0x0b) {
-		uint32_t clen = ((uint32_t)f[8] << 8) | f[9];
+	fk.req_may = 0;
+	if (n >= 14 && f[3] == OMCI_DEVICE_ID_EXT) {
+		uint32_t clen = nl_get16(f + 8);
 
-		if (clen > 1966 || 14 + clen > n ||
+		if (clen > OMCI_EXT_CLEN_MAX || 14 + clen > n ||
 		    nl_get32(f + 10 + clen) != fk_crc32(f, 10 + clen))
 			return;
 		memcpy(fk.req, f, sizeof fk.req);
-		if (fk.line_fd >= 0 && (f[2] & OMCI_AR))
-			fk.req_answers = REQ_MAYBE;
+		fk.req_may = fk.line_fd >= 0 && (f[2] & OMCI_AR);
 		return;
 	}
 	if (n < 48 || f[3] != OMCI_DEVICE_ID || nl_get32(f + 44) != fk_crc32(f, 44))
 		return;
 	memcpy(fk.req, f, sizeof fk.req);
-	if (fk.line_fd >= 0 && (f[2] & OMCI_AR))
-		fk.req_answers = REQ_ONE;
+	fk.req_answers = fk.line_fd >= 0 && (f[2] & OMCI_AR);
 }
 
 /* One step of the script, taken when omcid waits for input and none of the
@@ -967,14 +966,15 @@ static void line_rules_check(const uint8_t *f)
 	if (f[2] & (OMCI_DB | OMCI_AR))
 		die("omcid put a frame on the line with DB or AR set");
 	if (f[2] & OMCI_AK) {
-		if (!fk.req_answers)
+		if (!fk.req_answers && !fk.req_may)
 			die("omcid answered a message that asked for no answer, or answered twice");
+		if (f[3] != fk.req[3])
+			die("omcid answered in another format than it was asked in");
 		if (memcmp(f, fk.req, 2) || mt != OMCI_MT(fk.req[2]) ||
 		    memcmp(f + 4, fk.req + 4, 4))
 			die("omcid answered with another transaction, type, class or instance than it was asked");
-		if (f[3] != fk.req[3])
-			die("omcid answered in another message format than it was asked in");
-		fk.req_answers = REQ_NONE;
+		fk.req_answers = 0;
+		fk.req_may = 0;
 		return;
 	}
 	if (f[3] != OMCI_DEVICE_ID)
@@ -998,30 +998,26 @@ static void line_frame_check(const uint8_t *f, uint32_t len)
 			fprintf(stderr, "%02x", f[i]);
 		fputc('\n', stderr);
 	}
-	/* By the device id and not by the length: an extended frame with 34
-	 * bytes of contents is 48 bytes long too. */
-	if (len == 48 && f[3] != 0x0b) {
-		if (nl_get32(f + 44) != fk_crc32(f, 44))
-			die("omcid put a frame on the line with a wrong CRC");
-		if (f[3] != 0x0a || nl_get32(f + 40) != 0x28)
-			die("omcid put a frame on the line with a wrong device id or trailer");
-	} else {
-		/* The extended format (respond/extmsg.c): 10 bytes of header,
-		 * the two-byte contents length, the contents, a 4-byte CRC. */
-		uint32_t clen;
+	if (len >= 14 && f[3] == OMCI_DEVICE_ID_EXT) {
+		uint32_t clen = nl_get16(f + 8);
 
-		if (len < 14)
-			die("omcid put a frame on the line that is neither 48 nor extended");
-		clen = ((uint32_t)f[8] << 8) | f[9];
-		if (clen > 1966 || 14 + clen != len)
-			die("omcid put an extended frame on the line with a bad length");
-		if (f[3] != 0x0b)
-			die("omcid put a frame on the line with a wrong device id");
+		if (clen > OMCI_EXT_CLEN_MAX || len != 14 + clen)
+			die("omcid put an extended frame on the line that is not as long as it says");
 		if (nl_get32(f + 10 + clen) != fk_crc32(f, 10 + clen))
 			die("omcid put an extended frame on the line with a wrong CRC");
+		line_rules_check(f);
+		mix(f, len);
+		fk.stats.frames_sent++;
+		return;
 	}
+	if (len != 48)
+		die("omcid put a frame on the line that is not 48 bytes");
+	if (nl_get32(f + 44) != fk_crc32(f, 44))
+		die("omcid put a frame on the line with a wrong CRC");
+	if (f[3] != 0x0a || nl_get32(f + 40) != 0x28)
+		die("omcid put a frame on the line with a wrong device id or trailer");
 	line_rules_check(f);
-	mix(f, len);
+	mix(f, 48);
 	fk.stats.frames_sent++;
 }
 

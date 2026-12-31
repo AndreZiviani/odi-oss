@@ -110,7 +110,7 @@ at each reset), the coverage counters, and the sanitizer runtimes.
 | target | input | what it is for |
 |---|---|---|
 | `fuzz_olt` | 48-byte records, each an OMCI frame on the line | the OLT, the only remote input. Byte 3 (device id) other than 0x0a turns a record into a pause, a SIGHUP, a respawn, a raw-CRC frame or the configuration of the stick; `fuzz_olt.c` has the list. The CRC is computed by the target |
-| `fuzz_local` | records of kind, length, bytes | what root on the stick hands omcid: the config stores and files under `/var/run` and `/proc`, both CLI protocols, frames injected on the queue. Not a trust boundary; fuzzed for robustness |
+| `fuzz_local` | records of kind, length, bytes | what root on the stick hands omcid: the config stores and files under `/var/run` and `/proc`, both CLI protocols, frames injected on the queue, extended ones too (`corpus/local/extended.txt` turns the OMCC version on that has omcid take them). Not a trust boundary; fuzzed for robustness |
 | `fuzz_ext` | records of a two-byte length and that many bytes, each a frame of any length on the line | the extended message set (device identifier 0x0b, up to 1980 bytes): the lengths a frame declares against the bytes received. The stick reports OMCC version 0xb0. The CRC is computed where the header puts it |
 
 All run the same daemon; they differ in what the input can express.

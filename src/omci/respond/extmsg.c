@@ -44,8 +44,9 @@
  *     their own: a Get response (extended inserts the two attribute masks
  *     between the mask and the values, and has no 25-byte budget),
  *     MIB upload next (extended packs several entities per answer) and Get
- *     all alarms next (same, 32 bytes a record), and the counts MIB upload
- *     and Get all alarms announce are of those answers. Get next, MIB reset, Set/Delete/Create, sync time, reboot,
+ *     all alarms next (same, 32 bytes a record). The count MIB upload
+ *     announces is of those answers; that of Get all alarms is of the
+ *     entities in both formats. Get next, MIB reset, Set/Delete/Create, sync time, reboot,
  *     test and the software-download steps have the same contents in both
  *     formats and go through send_resp() unchanged.
  *
@@ -238,12 +239,8 @@ int ext_upload_next(int fd, uint32_t tid, const uint8_t *f, uint16_t seq)
 /* Get all alarms next, extended: records of class, instance and the 28-byte
  * bitmap, as many as fit (alarms.go's GetAllAlarmsNextResponse; its
  * two-bitmap vector is the shape). The sequence number counts answers here
- * too. */
-uint16_t ext_alarms_count(uint16_t records)
-{
-	return (uint16_t)((records + EXT_ALARMS_PER - 1) / EXT_ALARMS_PER);
-}
-
+ * too, but the count the OLT was given is of the entities (G.988 A.2.10):
+ * it asks until it has them all, or until an empty answer. */
 int ext_alarms_next(int fd, uint32_t tid, const uint8_t *f, uint16_t seq)
 {
 	static uint8_t body[OMCI_EXT_CLEN_MAX];
