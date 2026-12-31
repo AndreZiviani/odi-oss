@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
+  As one CI job it had grown to its 15-minute limit and was cut off on a slow runner. Every test still runs.
+  `test/ci_needs_test.sh` fails when the CI job leaves a part out, or when `HOST_PARTS` and the targets differ.
+
 - Docs: what to collect on the stock firmware before flashing a board that is
   not listed (`docs/QUALIFICATION.md`), and a first-trial procedure for it with
   the fibre unplugged and the laser held off (`docs/FLASHING.md`, "A board that

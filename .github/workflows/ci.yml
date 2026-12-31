@@ -184,18 +184,24 @@ jobs:
           cppcheck --version
           make cppcheck
 
+  # The parts of `make test-host`, one job each: in one job they took 11 to 15
+  # minutes. HOST_PARTS in the Makefile; test/ci_needs_test.sh compares.
   host:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Host-side tests
-        run: make test-host
+      - name: "Host-side tests, part ${{ matrix.part }}"
+        run: make test-host-${{ matrix.part }}
 
   # The C unit tests of the host leg again, built with AddressSanitizer and
   # UndefinedBehaviorSanitizer (make test-host-asan). A separate job so the
