@@ -250,6 +250,11 @@ void send_resp(int fd, uint32_t tid, const uint8_t *req,
 	/* The masks answered, not the ones asked for. */
 	if ((mt == OMCI_MT_GET || mt == OMCI_MT_GET_CURRENT_DATA) && clen >= 3)
 		ev_attrs_read(0, nl_get16(req + 4), nl_get16(contents + 1));
+	else if (mt == OMCI_MT_MIB_UPLOAD_NEXT && req_is_ext())
+		/* Packed blocks, each behind the length of its values. */
+		for (uint32_t o = 0; o + 8 <= clen; o += 8u + nl_get16(contents + o))
+			ev_attrs_read(1, nl_get16(contents + o + 2),
+				      nl_get16(contents + o + 6));
 	else if (mt == OMCI_MT_MIB_UPLOAD_NEXT && clen >= 6)
 		ev_attrs_read(1, nl_get16(contents), nl_get16(contents + 4));
 	/* Counted here, where every answer passes, and only here: a

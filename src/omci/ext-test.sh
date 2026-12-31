@@ -269,6 +269,11 @@ check "ext upload-next: past the last answer is a one-byte refusal" \
       "$(answer 1eff | cut -c17-22)" "000103"
 check "ext upload-next: the last answer closes the upload" \
       "$(grep -c 'event=mib_upload_end entities=399 ' "$log")" "1"
+# omcli state names the identity attributes the upload gave the OLT: read from
+# every block of a packed answer.
+check "ext upload-next: the identity attributes given are recorded" \
+      "$($Q cli/build/omcli state 2>&1 | grep -a '^olt read' | sed 's/.* upload=//')" \
+      "serial,vendor_id,equipment_id,product_code,hw_version,sw_version,omcc_version,loid,loid_password"
 # The same upload read with baseline Nexts: the same records, in order. ONU2-G
 # holds the uptime, which moves between the two, so it is left out.
 i=0
