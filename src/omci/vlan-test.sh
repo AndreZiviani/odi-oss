@@ -2956,7 +2956,15 @@ OWN101=f800000080328000400f000000080328
 T738="f8000000f8000000000f80000002032c $SECOND101 $OWN101 $DEF2 $DEF1"
 # shellcheck disable=SC2086
 sessionx 8100 8100 $T738 > /tmp/s171-t738.txt
+AFTER171S=t738_services
+t738_services() {
+	$Q cli/build/omcli services | sed -n 's/.* dir=2 .* inner_action=\([a-z]*\) .* wan_inner=\([a-z0-9]*\) .* pon_inner=101 .* ds_pri=\([a-z0-9]*\) .*/\1 \2 \3/p' | sort > /tmp/omcid-171-t738.ds
+}
 run171s t738 none /tmp/s171-t738.txt
+AFTER171S=
+check "the #738 table: down, VLAN 101 loses the tag at priority 2 only and keeps it at any other" \
+	"$(cat /tmp/omcid-171-t738.ds)" "pop none 2
+rewrite 101 any"
 check "the #738 table: the untagged row and the VLAN 101 row applied" \
 	"$(rebuild /tmp/omcid-171-t738.log 0)" "47/0ffe gem 4094 rule forward-all vid -1 pri -1
 47/1002 gem 657 rule ext-vlan vid -1 pri -1

@@ -1370,8 +1370,15 @@ way. The third is a row that adds a second 0x8100 tag to every single-tagged
 frame (the table of #738: VLAN 101 on untagged frames, VLAN 101 passed, 101 in
 front of any other tag). It is left out only when the table also has a row that
 passes a frame tagged with the VLAN it adds, at any priority, and no single-tag
-rule behind it. So a router that tags that VLAN itself keeps working, and the
-frames of the row go to the default rule. Without that row (#586) the table is
+rule behind it. So a router that tags that VLAN itself keeps its upstream, and
+the frames of the row go to the default rule. Downstream both the untagged row
+and the passing row lead to that VLAN, and the priority decides
+([Downstream priorities of a table](#downstream-priorities-of-a-table)): at the
+priority the untagged row sets the tag is removed, at any other it stays, and
+the passing row names the VID at any priority, so no second downstream row is
+added. A router that sends untagged loses what comes back at another priority,
+and one that tags the VLAN loses what comes back at that one. **Not run on a
+line.** Without that row (#586) the table is
 refused, since its discards would take every frame a router tags. When every entry is left out or refused, nothing is applied and the line
 stays transparent.
 
