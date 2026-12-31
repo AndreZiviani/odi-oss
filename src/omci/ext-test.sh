@@ -139,6 +139,36 @@ check "OMCC_VER 176 stored, identity switch off: dropped, as 0x80 is reported" \
       "$(grep -c '^-> 035e' "$log")/$(grep -c 'extended message set: accepted' "$log")" "0/0"
 stop
 
+# ------------------------------------------- classes omcid does not model
+# 350 and 373 are modelled as the private entities the ONU creates, 352 is
+# not. The keys that change what an unknown class gets work in this format.
+omcc 176
+run
+for m in 'd965480b015e00000003200002:000100' 'd96b440b016000010000:000104' \
+	 'd967490b01600001000280 00:000704000000000000' \
+	 'd968490b015e000000028000:000b00800000000000000201'; do
+	inj "$(printf '%s' "${m%:*}" | tr -d ' ')"
+	check "a private or unknown class, no key set: ${m%:*}" \
+	      "$(answer "$(printf '%s' "$m" | cut -c1-4)" | cut -c17-$((16 + $(printf '%s' "${m#*:}" | wc -c))))" "${m#*:}"
+done
+stop
+printf 'OMCI_UNKNOWN_ME_OK=1\nOMCI_PRIVATE_ME=0\n' > /var/config/odi.conf
+run
+for m in 'd965480b015e00000003200002:000100' 'd96b440b016000010000:000100' \
+	 'd96c460b016000010000:000100' 'd967490b016000010002 8000:000700000000000000'; do
+	inj "$(printf '%s' "${m%:*}" | tr -d ' ')"
+	check "OMCI_UNKNOWN_ME_OK=1: ${m%:*}" \
+	      "$(answer "$(printf '%s' "$m" | cut -c1-4)" | cut -c17-$((16 + $(printf '%s' "${m#*:}" | wc -c))))" "${m#*:}"
+done
+stop
+printf 'OMCI_FIXED_ME=352:0x0011aa\n' > /var/config/odi.conf
+run
+inj d967490b0160000100028000
+check "OMCI_FIXED_ME: a Get of the class has the bytes behind the three masks" \
+      "$(answer d967 | cut -c17-40)" "000a008000000000000011aa"
+stop
+rm -f /var/config/odi.conf
+
 # -------------------------------------------------------- 0xb0, the full set
 omcc 176
 run
@@ -313,6 +343,21 @@ check "ext Get of an unknown class: result 4 and three empty masks" \
 inj 01195a0b01000000000480000000
 check "ext Get next for a table no Get asked for: result 3 and an empty mask" \
       "$(answer 0119 | cut -c17-26)" "0003030000"
+
+# Messages a real OLT sends in this format: the attributes it has no value for
+# are not there.
+inj 890b440b0128010100020007
+check "a real OLT: Create of class 296" "$(answer 890b | cut -c5-22)" "240b01280101000100"
+inj da17440b010c0002000b02f0800103800100000000
+check "a real OLT: Create of a GEM port CTP without its last attributes" \
+      "$(answer da17 | cut -c5-22)" "240b010c0002000100"
+inj 011b490b010c00020002fa00
+check "and the six it does carry are held as they came" \
+      "$(answer 011b | cut -c17-56)" "001200fa000000000002f0800103800100000000"
+inj 8907440b0124010400020013
+check "a real OLT: Create of class 292" "$(answer 8907 | cut -c5-22)" "240b01240104000100"
+inj d965480b015e00000003200002
+check "a real OLT: Set of class 350" "$(answer d965 | cut -c5-22)" "280b015e0000000100"
 
 # Create of ANI-G, which the ONU makes itself: ignored and answered success, with
 # no execution mask, as any extended Create that is not a parameter error.
