@@ -19,7 +19,8 @@ listed here.
   port gets all of them applied. When the first one only tagged untagged traffic,
   the others were ignored without a word in the log. A rule that tags untagged
   traffic and leaves the tag type open is accepted next to other rules too; it
-  made the stick ignore the whole table. Refs #552
+  made the stick ignore the whole table. An extra table with default rules alone
+  changes nothing. Refs #552
 
 - Network: the stick no longer drops off the network after it sends a large
   OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.

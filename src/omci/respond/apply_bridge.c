@@ -1971,10 +1971,13 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 	return got;
 }
 
-/* Whether another class 171 instance with entries is on the Ethernet UNI of the
+static int ev_has_rule(const struct mib_row *r);
+
+/* Whether another class 171 instance with a rule is on the Ethernet UNI of the
  * one olt_tag() accepted. An OLT may give each service of a port an instance of
  * its own (one tags the untagged frames, the next translates a VID, odi-oss
- * #552), and the manual add-tag rule carries out the first alone. */
+ * #552), and the manual add-tag rule carries out the first alone. One of default
+ * rules alone asks for nothing and does not count. */
 static int olt_tag_shared(void)
 {
 	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
@@ -1983,7 +1986,7 @@ static int olt_tag_shared(void)
 		const struct mib_row *r = mib_row_at(i);
 
 		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
-		    r->inst != olt_inst && r->tbl_head != MIB_TBL_NONE &&
+		    r->inst != olt_inst && ev_has_rule(r) &&
 		    row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI &&
 		    row_u32(r, c171, 7) == olt_point)
 			return 1;
