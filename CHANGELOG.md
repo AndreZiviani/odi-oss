@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- Docs: what to collect on the stock firmware before flashing a board that is
+  not listed (`docs/QUALIFICATION.md`), and a first-trial procedure for it with
+  the fibre unplugged and the laser held off (`docs/FLASHING.md`, "A board that
+  is not listed"). Corrected the sentence about where the stock firmware keeps
+  laser calibration: the lab sticks have no calibration file. The
+  procedure says that the stock firmware ignores `optics.off`, and includes every step of
+  "Before anything", the tarball copy too, and what to do when the trial
+  cannot be reached, and not to force a laser that stays off.
+  The full `nv getenv` output is for your own record, not for the issue.
+  The chip check names the line to read.
+  It says what to do when `fwu.sh` refuses the board.
+
 - `fwu.sh` refuses to flash a board that does not look like the reference
   board: other flash partitions, sizes or order, or a `MemTotal` outside 20000
   to 32768 kB. It refuses before anything is erased and says what differs.

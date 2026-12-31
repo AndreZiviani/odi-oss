@@ -262,6 +262,55 @@ Open an issue on this repository (the bug template has the fields) with:
 A maintainer then adds or updates the row, with your issue linked and the
 release you used.
 
+### Before you flash a board that is not listed
+
+If your board is not in the README, "[Supported hardware](../README.md#supported-hardware)",
+collect these on the **stock** firmware first and put them in a new issue.
+The stock firmware is the only description of your board you have before
+this image runs on it. All of these only read.
+
+Log in ([Reach the stick](guide/getting-started.md#2-reach-the-stick)) and
+type one line at a time. Do not pipe commands into the stock `diag`: it
+[can spin](kb/rtl9601-vendor-diag-spins-when-stdin-closes.md).
+
+| command | why |
+|---|---|
+| `cat /proc/cmdline` | the running slot and the flash layout |
+| `cat /proc/mtd` | the flash partitions and their sizes |
+| `cat /proc/meminfo` | how much RAM there is |
+| `nv getenv sw_commit` | the slot the stick falls back to |
+| `nv getenv sw_tryactive` | whether a trial boot is possible |
+| `nv getenv sw_active` | the slot the bootloader last started |
+| `nv getenv sw_version0` and `nv getenv sw_version1` | what is in each slot |
+| `diag 'debug get version detail'` | which chip it is |
+| `flash get HW_HWVER` | the hardware version the maker stored |
+| `ls /var/config` | **names only**: shows any laser calibration file (`rtl-3320-backup.bin`, `bosa_calibrate.bin`, `europa.data`, `rtl8290b.data`) |
+| `diag 'pon get transceiver vendor-name'` | the optics maker |
+| `diag 'pon get transceiver part-number'` | the optics model |
+
+Run these four only if the `Chip probe result` line of
+`debug get version detail` says `RTL9602C` (the line under it may say
+`RTL9601D`, the same chip). On another chip a register read can stall the
+stick. They show how the pins are set up:
+
+    diag 'register get 0x48 1'
+    diag 'register get 0x4c 1'
+    diag 'register get 0x2ac 1'
+    diag 'register get 0x23018 1'
+
+Add the stock firmware version, and photos of the board and the laser chip
+if you have it open.
+
+**Do not send** serial numbers, MAC addresses, the PLOAM password, the
+registration ID, `lastgood*.xml` or any other file from `/var/config`, or
+host keys. Cover the label in photos. Do not post the output of `nv getenv`
+with no name: it prints the whole bootloader environment, which can hold a
+MAC address. Do not use `devmem`, and do not read addresses that are not
+listed here.
+
+Then see [A board that is not listed](FLASHING.md#a-board-that-is-not-listed)
+before you flash.
+
 ## Keeping it up to date
 
 A row records the **last release it was checked on**, not one line per
