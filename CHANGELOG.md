@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Network: the stick no longer drops off the network after it sends a large
+  OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.
+  `176`), an OLT that reads the MIB in large messages made the stick send frames
+  of up to 1980 bytes. One of more than 1806 bytes stopped everything the CPU
+  sends (OMCI, web, ssh, ping) until a reboot, with no error counted. The network
+  controller now starts sending a frame before all of it is in its buffer. Only
+  v1.25.0-beta.3 has the extended message set. Refs
+  [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
+
 - OMCI: the vendor-private entities 350, 370 and 373 have new field sizes and
   default values. They were copied from the stock firmware, which packs them
   wrongly: a Get of ME 373 attribute 14 returned 25 bytes

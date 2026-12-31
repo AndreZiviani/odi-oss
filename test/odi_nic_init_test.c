@@ -83,7 +83,7 @@ static const struct write want[] = {
 	{ 32, 0x44, 0x0f },
 	{ 16, 0x3c, 0x75 },
 	{ 32, 0x1438, 0x30010001 },	/* bit 25, multi-ring RX, clear */
-	{ 32, 0x1434, 0xc059f130 },
+	{ 32, 0x1434, 0xd059f130 },	/* the stock word + early TX, or a frame over 1806 bytes jams the ring */
 };
 
 int main(void)

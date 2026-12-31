@@ -247,7 +247,7 @@ static void test_report(void)
 	odi.tx_tail = 9;
 	odi.tx_reclaim = 4;
 	odi_nic_report();
-	CHECK(strstr(report, " run=0xc059f130 "), "the report has the start word");
+	CHECK(strstr(report, " run=0xd059f130 "), "the report has the start word");
 	CHECK(strstr(report, " tx_tail=9 tx_reclaim=4 "), "and the transmit ring positions");
 }
 

@@ -259,9 +259,17 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
 
 #define ODI_NIC_RUN		0x1434	/* master go/doorbell register, 32-bit */
 #define ODI_NIC_RUN_TX_KICK	(1U << 0)	/* ring 1 doorbell -- the only ring we use */
-/* The full start word. This is the value the register holds on a stick
- * running the stock firmware, read one register at a time, and ours reads
- * back the same. Writing only a timer value left RX and TX disabled: full
+/* Start sending a frame before all of it is in the TX FIFO. Clear, as the
+ * stock firmware leaves it, a frame of more than 1806 bytes never goes out
+ * and no later one does either, with no error counted, until the MAC is
+ * reset: one such OMCI reply took the stick off the network. Measured on a
+ * stick, one frame at a time: 1806 bytes left, 1807 did not, whatever the
+ * FIFO threshold or the DMA burst size. Set, 31 frames of 1980 bytes in a row
+ * went out with no underrun, and ordinary traffic was as fast as before.
+ */
+#define ODI_NIC_RUN_EARLY_TX	(1U << 28)
+/* The full start word: the value the register holds on a stick running the
+ * stock firmware, read one register at a time, plus EARLY_TX. Writing only a timer value left RX and TX disabled: full
  * open, zero interrupts, no traffic at all.
  *
  * Its fields, believed from a related chip of the family and not measured
@@ -273,7 +281,7 @@ static inline unsigned int odi_nic_rx_cpu_idx(unsigned int next_to_inspect, unsi
  * 12:11 are the TX and RX FIFO thresholds; bits 3:0 kick TX rings 4 to 1
  * (bit 0 is the doorbell above).
  */
-#define ODI_NIC_RUN_VAL	0xC059F130U
+#define ODI_NIC_RUN_VAL	(0xC059F130U | ODI_NIC_RUN_EARLY_TX)
 
 #define ODI_NIC_RUN1		0x1438
 /* Descriptor format (bits 29:28), TX ring 1 on the high queue (bit 0) and
@@ -346,8 +354,8 @@ static inline int odi_nic_tx_progress(uint32_t *seen, uint32_t queued_now)
  * descriptor length includes and the 2-byte prefix the DMA starts a frame
  * after -- 1986, rounded to 1988. The cost is 388 bytes on each of the 64
  * RX buffers, about 25 KB of the 32 MB. odi_nic_tx_words() clamps to the
- * same figure, so a 1980-byte OMCI reply goes out whole too; its TX
- * descriptor size field is 17 bits (ODI_TXD_SIZE_MASK). */
+ * same figure, so a 1980-byte OMCI reply is not cut; it leaves the
+ * MAC only with ODI_NIC_RUN_EARLY_TX set. */
 #define ODI_NIC_RX_BUF_SIZE	1988U	/* extended OMCI frame + FCS + prefix */
 /* The DMA engine starts every frame at buffer + 2 (4N+2, seen in trial
  * n10 as a 2-byte prefix before the destination MAC) and reports the
