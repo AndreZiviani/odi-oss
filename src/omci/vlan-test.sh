@@ -1880,6 +1880,18 @@ run171 one /tmp/s171-one.txt
 run171 one2 /tmp/s171-one2.txt
 check "a second table of default rules alone: the rules of the first, unchanged" \
 	"$(rebuild /tmp/omcid-171-one2.log 0)" "$(rebuild /tmp/omcid-171-one.log 0)"
+# Two tables that tag the untagged frames with different VLANs: nothing orders
+# them, so the first one is applied and the other said.
+{
+	cat /tmp/s171-one.txt
+	frame 44 00ab 0004 "020101"; frame 48 00ab 0004 "080000"
+	settable 0004 f8000000f8000000000f000000000230
+} > /tmp/s171-clash.txt
+run171 clash /tmp/s171-clash.txt
+check "two tables with one filter and two answers: the first is applied alone" \
+	"$(rebuild /tmp/omcid-171-clash.log 0)" "$(rebuild /tmp/omcid-171-one.log 0)"
+check "and the other is said, once, and counted" \
+	"$(grep -c 'ext vlan 171/0004 entry 0: OLT rule not applied (.*), only the tag of 171/0003 is, on Ethernet port 0101' /tmp/omcid-171-clash.log)/$(refused clash)" "1/1"
 rm -f /var/config/omci-identity.on
 
 # ---- VLAN_EAPOL_UNTAGGED (odi.conf) -------------------------------------------

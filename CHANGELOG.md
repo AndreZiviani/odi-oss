@@ -20,7 +20,9 @@ listed here.
   the others were ignored without a word in the log. A rule that tags untagged
   traffic and leaves the tag type open is accepted next to other rules too; it
   made the stick ignore the whole table. An extra table with default rules alone
-  changes nothing. Refs #552
+  changes nothing. Two tables that give the same frames different VLANs are not
+  both applied: the first one tags as before, and the log names the other.
+  Refs #552
 
 - Network: the stick no longer drops off the network after it sends a large
   OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.

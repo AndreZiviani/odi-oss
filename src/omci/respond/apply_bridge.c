@@ -1972,6 +1972,7 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 }
 
 static int ev_has_rule(const struct mib_row *r);
+static int plane_same(const struct evtocd_plane *a, const struct evtocd_plane *b);
 
 /* Whether another class 171 instance with a rule is on the Ethernet UNI of the
  * one olt_tag() accepted. An OLT may give each service of a port an instance of
@@ -1992,6 +1993,33 @@ static int olt_tag_shared(void)
 			return 1;
 	}
 	return 0;
+}
+
+/* Whether two planes are filtered alike. */
+static int plane_filter_same(const struct evtocd_plane *a, const struct evtocd_plane *b)
+{
+	return a->in == b->in && (!a->in || (a->f_vid == b->f_vid && a->f_pri == b->f_pri));
+}
+
+/* Each table holds one rule a filter, so two of them can give the same frames
+ * two answers, and nothing orders those in the switch: such a pair is not a
+ * plan. The rule of the table olt_tag() did not read is the one named. */
+static void ev_clash(struct ev_ing *ev)
+{
+	for (int i = 0; i < ev->nrules; i++)
+		for (int j = 0; j < ev->nrules; j++) {
+			const struct ev_rule *a = &ev->rules[i], *b = &ev->rules[j];
+
+			if (a->inst == olt_inst || b->inst == a->inst ||
+			    !plane_filter_same(&a->u.c, &b->u.c) ||
+			    !plane_filter_same(&a->u.s, &b->u.s) ||
+			    a->u.et_n != b->u.et_n || (a->u.et_n && a->u.et[0] != b->u.et[0]) ||
+			    (plane_same(&a->u.c, &b->u.c) && plane_same(&a->u.s, &b->u.s)))
+				continue;
+			ev_bad(ev, "another table answers the same frames differently",
+			       a->entry, a->inst);
+			return;
+		}
 }
 
 /* One of those tables cannot be applied: say which, once, and that the tag of the
@@ -3748,8 +3776,11 @@ static int bdgconn_plan(void)
 			int bad = 0;
 
 			nev = ev_build(ingress, ingress_bport, ingress_iphost, ning);
-			for (int g = 0; g < ning; g++)
+			for (int g = 0; g < ning; g++) {
+				if (ev_tab[g].active)
+					ev_clash(&ev_tab[g]);
 				bad |= ev_tab[g].bad_why != 0;
+			}
 			if (nev && !bad) {
 				mvid = -1;
 				eapol_olt_names = ev_names_eapol(ning);
