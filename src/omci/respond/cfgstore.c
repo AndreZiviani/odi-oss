@@ -1279,6 +1279,12 @@ void cfg_load_unknown_me(void)
  *
  *     OMCI_FIXED_ME=200:0x0011aa,201:0x8001:1:01020304
  *
+ * The vendor-private entities (private_class()) are the exception to "no model":
+ * there the second form replaces single attributes of the entity omcid holds
+ * and leaves the rest, and the first form takes the place of the whole class.
+ * Every other class omcid models carries state (serial, levels, services), so
+ * an entry for one has no effect. fixed_me_log() names what has none.
+ *
  * In odi.conf, so the values live on the stick only. Anything malformed --
  * a bad entry, the same class twice in the first form, the same
  * class/instance/attribute twice, a class in both forms, too many entries --
@@ -1523,6 +1529,60 @@ const struct fixed_me *fixed_me_attr(uint16_t cls, uint16_t inst, unsigned attr)
 	return 0;
 }
 
+const struct fixed_me *fixed_me_override(const struct omci_class *c,
+					 uint16_t inst, unsigned k)
+{
+	const struct fixed_me *x;
+
+	if (!fixed_me.n || !k || !private_class(c->classId))
+		return 0;
+	x = fixed_me_attr(c->classId, inst, k);
+	return x && x->len == attr_width(c, k) ? x : 0;
+}
+
+/* Whether attribute k of a private class is replaced at any instance. */
+int fixed_me_overrides(uint16_t cls, unsigned k)
+{
+	if (!k || !private_class(cls))
+		return 0;
+	for (int i = 0; i < fixed_me.n; i++)
+		if (fixed_me.e[i].cls == cls && fixed_me.e[i].attr == k)
+			return 1;
+	return 0;
+}
+
+/* What the key does, for the log: the entries in use, and by name each one
+ * that has no effect and why. The bytes are never logged. Needs the list of
+ * entities the ONU creates (aut_rebuild()). */
+void fixed_me_log(void)
+{
+	int used = 0;
+
+	for (int i = 0; i < fixed_me.n; i++) {
+		const struct fixed_me *x = &fixed_me.e[i];
+		const struct omci_class *c = find_class(x->cls);
+
+		if (!c || class_left_out(x->cls)) {
+			used++;
+		} else if (!private_class(x->cls)) {
+			out_fmt("OMCI_FIXED_ME: ME %d ignored, omcid has its own\n",
+				(long)x->cls);
+		} else if (!instance_is_autonomous(x->cls, x->inst)) {
+			out_fmt("OMCI_FIXED_ME: ME %d instance %d ignored, the ONU has no such entity\n",
+				(long)x->cls, (long)x->inst);
+		} else if (!fixed_me_override(c, x->inst, x->attr)) {
+			out_fmt("OMCI_FIXED_ME: ME %d attribute %d ignored, it is %d byte(s) and the entry has %d\n",
+				(long)x->cls, (long)x->attr,
+				(long)attr_width(c, x->attr), (long)x->len);
+		} else {
+			used++;
+		}
+	}
+	if (used)
+		out_fmt("fixed entities: %d entr(ies) answered from OMCI_FIXED_ME\n",
+			(long)used);
+}
+
 /* The upload records of the per-instance entities, one entity after another
  * in the order its first attribute appears in the key. A record holds the
  * attributes of one entity in attribute order, as many as fit in the 26
@@ -1539,10 +1599,10 @@ int fixed_me_upload(int want, uint8_t *body, uint16_t *len)
 		uint16_t n = 6, mask = 0;
 		int seen = 0, open = 0;
 
-		/* A class omcid models is never overridden (the Get path does not
-		 * look at the entry either), and its own entity is in the upload
-		 * already: a second record would show the OLT the ME twice. A
-		 * class that is left out counts as not modelled, as in handle(). */
+		/* The entity of a class omcid models is in the upload already
+		 * (a private one with the attributes replaced, attr_value()):
+		 * a second record would show the OLT the ME twice. A class
+		 * that is left out counts as not modelled, as in handle(). */
 		if (!g->attr || (find_class(g->cls) && !class_left_out(g->cls)))
 			continue;
 		for (int k = 0; k < i; k++)

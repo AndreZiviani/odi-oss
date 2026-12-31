@@ -178,7 +178,7 @@ static void mask_values(uint8_t *f, uint16_t cls, uint16_t amask, unsigned off,
 {
 	const struct omci_class *c;
 
-	c = find_class(cls);
+	c = class_left_out(cls) ? 0 : find_class(cls);
 	/* An answer with values for a class omcid does not model has them from
 	 * OMCI_FIXED_ME, bytes copied from another ONU, which can be any part
 	 * of its identity; the bundle hides the key itself. What the OLT sets

@@ -68,7 +68,8 @@ int me_attr_secret(uint16_t cls, unsigned k)
 	for (unsigned i = 0; i < sizeof secret_me / sizeof secret_me[0]; i++)
 		if (secret_me[i].cls == cls)
 			return k >= secret_me[i].first && k <= secret_me[i].last;
-	return 0;
+	/* The bytes of OMCI_FIXED_ME are the owner's. */
+	return fixed_me_overrides(cls, k);
 }
 
 /* Where serial[] came from: 0 nowhere yet (all zeroes), 1 the config store,
@@ -191,7 +192,7 @@ static int slot_port_class(uint16_t cls)
 {
 	return cls == 264 || cls == OMCI_ME_VEIP || cls == OMCI_ME_TR069_MGMT_SERVER;
 }
-static int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
+int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
 
 /* The cardholder and circuit pack id of the phone ports' slot. */
 static int pots_card(uint16_t inst)
@@ -224,7 +225,7 @@ void aut_rebuild(void)
 		uint16_t cls = omci_autonomous[i].classId;
 		uint16_t inst = omci_autonomous[i].inst;
 
-		if (!private_me && private_class(cls))
+		if (private_class(cls) && class_left_out(cls))
 			continue;
 		if (cls == OMCI_ME_ONU_CAPABILITY &&
 		    !(custom_me & CUSTOM_ME_ONU_CAPABILITY))
@@ -617,7 +618,7 @@ int attr_is_big(const struct omci_class *c, unsigned k)
 int class_left_out(uint16_t cls)
 {
 	return (!pots_ports && voip_class(cls)) ||
-	       (!private_me && private_class(cls));
+	       (private_class(cls) && (!private_me || fixed_me_find(cls)));
 }
 
 /* Whether the ME type table lists a class: the classes a MIB upload can
@@ -1430,6 +1431,15 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 	struct mib_row *r = mib_find(c->classId, inst);
 	int off = attr_offset(c, k);
 
+	const struct fixed_me *fx = fixed_me_override(c, inst, k);
+
+	/* The owner fixed this attribute of a private entity: that is what
+	 * the OLT reads, whatever it wrote before or writes later. */
+	if (fx) {
+		for (uint16_t i = 0; i < n; i++)
+			out[i] = fx->data[i];
+		return n;
+	}
 	for (uint16_t i = 0; i < n; i++)
 		out[i] = 0;
 	/* A PM entity's counts are never the OLT's to write: they are the

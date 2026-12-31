@@ -213,6 +213,47 @@ check "OMCI_PRIVATE_ME=0: and the MIB upload lists that ME 350" \
       "$(upload /tmp/keys-4.log)" "$((base - 3))"
 stop
 
+# With the entities on, an entry replaces one attribute and leaves the rest.
+printf 'OMCI_FIXED_ME=350:0:7:a7 350:0:5:05 370:0x0102:2:05 256:0:1:41424344\n' > /var/config/odi.conf
+run /tmp/keys-f.log
+inject_wait /tmp/keys-f.log "$(pfr 0e51 49 015e 0000 0600)"
+check "OMCI_FIXED_ME replaces ME 350 attribute 7, attribute 6 stays" \
+      "$(pans /tmp/keys-f.log 0e51 8)" "00060000000258a7"
+inject_wait /tmp/keys-f.log "$(pfr 0e52 48 015e 0000 020001)"
+check "a Set of the replaced attribute succeeds" "$(pans /tmp/keys-f.log 0e52)" "00"
+inject_wait /tmp/keys-f.log "$(pfr 0e53 49 015e 0000 0200)"
+check "and the OLT still reads the fixed value" "$(pans /tmp/keys-f.log 0e53 4)" "000200a7"
+check "the MIB upload has no record more or less" "$(upload /tmp/keys-f.log)" "$base"
+# The upload lists 350 (two records), 370, 373 and one more at the end.
+inject_wait /tmp/keys-f.log "$(pfr 0e54 4e 0002 0000 "$(printf '%04x' $((base - 5)))")"
+check "the upload record of ME 350 has the fixed value" \
+      "$(sed -n 's/^-> 0e542e0a00020000\(.\{36\}\).*/\1/p' /tmp/keys-f.log | head -1)" \
+      "015e0000fff800020102000000000258a700"
+check "an entry of the wrong size is ignored, and named" \
+      "$(grep -c '^OMCI_FIXED_ME: ME 350 attribute 5 ignored, it is 2 byte(s) and the entry has 1$' /tmp/keys-f.log)" "1"
+check "so is one for an instance the ONU does not have" \
+      "$(grep -c '^OMCI_FIXED_ME: ME 370 instance 258 ignored' /tmp/keys-f.log)" "1"
+check "and one for a class of the standard" \
+      "$(grep -c '^OMCI_FIXED_ME: ME 256 ignored, omcid has its own$' /tmp/keys-f.log)" "1"
+check "one entry is in use" "$(sed -n 's/^fixed entities: \([0-9]*\) .*/\1/p' /tmp/keys-f.log)" "1"
+got=$($Q cli/build/omcli frames 2>&1 | grep -c '0e53290a015e0000000200a7')
+check "omcli frames hides the fixed value" "$got" "0"
+got=$($Q cli/build/omcli frames --full 2>&1 | grep -c '0e53290a015e0000000200a7')
+check "omcli frames --full shows it" "$got" "1"
+stop
+
+# The CLASS:HEX form takes the place of the whole class.
+printf 'OMCI_FIXED_ME=373:0xb1b2\n' > /var/config/odi.conf
+run /tmp/keys-g.log
+check "OMCI_FIXED_ME=373:HEX: omcid has no ME 373 of its own" "$(inst 373)" ""
+check "the other two stay" "$(inst 350)$(inst 370)" "0,257,"
+inject_wait /tmp/keys-g.log "$(pfr 0e55 49 0175 0000 c000)"
+check "a Get of ME 373 answers the bytes given" "$(pans /tmp/keys-g.log 0e55 5)" "00c000b1b2"
+check "and it is not in the MIB upload" "$(upload /tmp/keys-g.log)" "$((base - 1))"
+got=$($Q cli/build/omcli frames 2>&1 | grep -c '0e55290a0175000000c000b1b2')
+check "omcli frames hides those bytes" "$got" "0"
+stop
+
 for v in 1 "" yes; do
 	printf 'OMCI_PRIVATE_ME=%s\n' "$v" > /var/config/odi.conf
 	run /tmp/keys-5.log

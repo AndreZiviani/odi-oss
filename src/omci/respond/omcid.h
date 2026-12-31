@@ -937,8 +937,8 @@ struct onu_report {
 extern struct onu_identity ident;
 extern struct onu_vlan_cfg vlanCfg;
 extern struct onu_report report;
-/* OMCI_FIXED_ME (odi.conf): classes omcid has no model for, answered with
- * fixed bytes. attr 0 is the any-instance form (CLASS:HEX); otherwise the
+/* OMCI_FIXED_ME (odi.conf): classes omcid has no model for, and attributes of
+ * the vendor-private entities, answered with fixed bytes. attr 0 is the any-instance form (CLASS:HEX); otherwise the
  * entry is attribute attr of the entity at inst. n 0 is off. */
 #define FIXED_ME_MAX     25
 #define FIXED_ME_ENTRIES 16
@@ -961,6 +961,12 @@ int fixed_me_per_inst(uint16_t cls);
 int fixed_me_has_inst(uint16_t cls, uint16_t inst);
 const struct fixed_me *fixed_me_attr(uint16_t cls, uint16_t inst, unsigned attr);
 int fixed_me_upload(int want, uint8_t *body, uint16_t *len);
+/* The entry that replaces attribute k of a vendor-private entity omcid holds,
+ * or 0: only one of the exact size of the attribute does. */
+const struct fixed_me *fixed_me_override(const struct omci_class *c,
+					 uint16_t inst, unsigned k);
+int fixed_me_overrides(uint16_t cls, unsigned k);
+void fixed_me_log(void);
 
 /* The MIB upload, built as the stock omci_app builds it (mibstore.c). A MIB
  * upload takes a snapshot -- every entity the ONU holds, each split over as
@@ -1110,8 +1116,12 @@ void cfg_load_pots_ports(void);
 int voip_class(uint16_t cls);
 /* Whether the configuration leaves the class out, so that omcid answers as if
  * its model did not have it: the VoIP classes while OMCI_POTS_PORTS is 0, the
- * vendor-private ones while OMCI_PRIVATE_ME is 0 (mibstore.c). */
+ * vendor-private ones while OMCI_PRIVATE_ME is 0 or OMCI_FIXED_ME gives the
+ * whole class (mibstore.c). */
 int class_left_out(uint16_t cls);
+/* The vendor-private classes OMCI_PRIVATE_ME is about (mibstore.c): the only
+ * ones of the model OMCI_FIXED_ME may change. */
+int private_class(uint16_t cls);
 unsigned cfg_snap_diff(const struct cfg_snap *old, const struct cfg_snap *cur);
 /* The store key names of a diff mask, comma separated, into out. */
 void cfg_diff_names(unsigned mask, char *out, int max);

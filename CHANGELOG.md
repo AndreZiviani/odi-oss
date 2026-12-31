@@ -22,6 +22,14 @@ listed here.
   `CLASS:INSTANCE:ATTR:HEX` form is also listed in the MIB upload, as is one of
   a VoIP class while `OMCI_POTS_PORTS` is 0.
 
+- OMCI: `OMCI_FIXED_ME` also works on ME 350, 370 and 373 while omcid creates them.
+  `CLASS:INSTANCE:ATTR:HEX` replaces one attribute and leaves the rest of the
+  entity, e.g. `350:0:7:05`; a Set of that attribute is answered with success and
+  the OLT keeps reading the fixed value. `CLASS:HEX` takes the place of the whole
+  class. Such an entry used to have no effect, and nothing said so. The log now
+  names every entry that is ignored and why: a class omcid has its own entity for,
+  an instance the ONU does not have, or a value of the wrong size. Refs #552
+
 - Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
   As one CI job it had grown to its 15-minute limit and was cut off on a slow runner. Every test still runs.
   `test/ci_needs_test.sh` fails when the CI job leaves a part out, or when `HOST_PARTS` and the targets differ.

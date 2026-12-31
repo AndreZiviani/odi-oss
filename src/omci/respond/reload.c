@@ -728,6 +728,8 @@ static void do_reload(void)
 		return;
 	}
 	aut_rebuild();
+	if (mask & (CFGD_FIXED_ME | CFGD_PRIVATE_ME))
+		fixed_me_log();
 	if ((mask & CFGD_IDENTITY) || retry) {
 		do_reregister(&old);
 		if (rl.phase == RL_IDLE)
