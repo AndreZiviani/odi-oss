@@ -555,6 +555,40 @@ cutrun 262144
 [ "$(tail -n 1 "$C/ramlog_prev.txt")" = "panic line" ] && ok "a page A that is not full keeps its last line" ||
 	no "a page A that is not full keeps its last line" "$(cat "$C/ramlog_prev.txt")"
 
+# ------------------------------------------- the board facts
+# /proc/mtd and /proc/cpuinfo, the pin words through diag, and the names of
+# the calibration files, never their contents. The diag stub echoes what it
+# is asked, so the file shows the reads that were made.
+printf '#!/bin/sh\ncat\n' > "$T/bin/diag"
+printf 'dev:    size   erasesize  name\nmtd0: 00040000 00001000 "boot"\nboard %s\n' "$SN" > "$T/proc/mtd"
+printf 'system type\t\t: a board\nserial\t\t: %s\n' "$SN" > "$T/proc/cpuinfo"
+printf 'CALIB-CONTENT-1\n' > "$T/cfg/rtl-3320-backup.bin"
+printf 'CALIB-CONTENT-2\n' > "$T/cfg/europa.data"
+run_bundle "$T/board.tar.gz"
+rm -rf "$T/board"
+mkdir "$T/board"
+tar -xzf "$T/board.tar.gz" -C "$T/board" 2>/dev/null
+D=$T/board/odi-diag
+"$real_grep" -qx 'mtd0: 00040000 00001000 "boot"' "$D/mtd.txt" 2>/dev/null && ok "mtd.txt holds /proc/mtd" ||
+	no "mtd.txt holds /proc/mtd" "$(cat "$T/run.out")"
+"$real_grep" -q 'a board' "$D/cpuinfo.txt" 2>/dev/null && ok "cpuinfo.txt holds /proc/cpuinfo" || no "cpuinfo.txt holds /proc/cpuinfo"
+[ "$(cat "$D/board-regs.txt" 2>/dev/null)" = "$(printf 'register get 0x48 1\nregister get 0x2ac 1\nregister get 0x23018 1')" ] &&
+	ok "board-regs.txt: the three pin words are asked for, and only those" ||
+	no "board-regs.txt: the three pin words are asked for, and only those" "$(cat "$D/board-regs.txt" 2>&1)"
+[ "$(cat "$D/board-files.txt" 2>/dev/null)" = "$(printf '%s\n' 'rtl-3320-backup.bin present' 'bosa_calibrate.bin absent' 'europa.data present' 'rtl8290b.data absent')" ] &&
+	ok "board-files.txt says which calibration files are there" ||
+	no "board-files.txt says which calibration files are there" "$(cat "$D/board-files.txt" 2>&1)"
+"$real_grep" -r -q 'CALIB-CONTENT' "$D" && no "no calibration file content is in the bundle" ||
+	ok "no calibration file content is in the bundle"
+"$real_grep" -q 'board MASKED-5678' "$D/mtd.txt" 2>/dev/null && "$real_grep" -q 'MASKED-5678' "$D/cpuinfo.txt" 2>/dev/null &&
+	ok "the board facts go through the scrub" || no "the board facts go through the scrub"
+listed=0
+for f in mtd cpuinfo board-regs board-files; do
+	"$real_grep" -q "^0 .* $f\.txt\$" "$D/MANIFEST.txt" 2>/dev/null && listed=$((listed + 1))
+done
+[ "$listed" = 4 ] && ok "MANIFEST.txt lists the four board files with status 0" ||
+	no "MANIFEST.txt lists the four board files with status 0" "$(cat "$D/MANIFEST.txt" 2>&1)"
+
 echo
 echo "diag_scrub_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

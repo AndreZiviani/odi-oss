@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- The diagnostics bundle records the board, for a report from a stick that is
+  not the reference board: the flash partitions, the CPU, three pin setup
+  registers (read only) and which stock laser calibration files are in the config store
+  (names only, never their contents).
+
 - OMCI: a T-CONT, upstream queue, GEM flow or VLAN rule whose driver command fails for a
   moment (the answer lost, a table write that times out) is sent again, up to
   three times, 5 seconds apart. Before, it stayed missing, and the service with
