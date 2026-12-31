@@ -430,6 +430,7 @@ static const char *mib_before_op(uint8_t mt)
 	case OMCI_MT_CREATE:            return "create";
 	case OMCI_MT_DELETE:            return "delete";
 	case OMCI_MT_SET:               return "set";
+	case OMCI_MT_SET_TABLE:         return "set_table";
 	case OMCI_MT_GET:               return "get";
 	case OMCI_MT_GET_NEXT:          return "get_next";
 	case OMCI_MT_GET_CURRENT_DATA:  return "get_cur";
@@ -895,7 +896,8 @@ int ev_msg_known(uint8_t mt)
 	       mt == OMCI_MT_MIB_UPLOAD || mt == OMCI_MT_MIB_UPLOAD_NEXT ||
 	       mt == OMCI_MT_MIB_RESET || mt == OMCI_MT_TEST ||
 	       (mt >= OMCI_MT_START_SW_DOWNLOAD && mt <= OMCI_MT_REBOOT) ||
-	       mt == OMCI_MT_GET_NEXT || mt == OMCI_MT_GET_CURRENT_DATA;
+	       mt == OMCI_MT_GET_NEXT || mt == OMCI_MT_GET_CURRENT_DATA ||
+	       (mt == OMCI_MT_SET_TABLE && req_is_ext());
 }
 
 static const char *unk_op(uint8_t mt)
@@ -904,6 +906,7 @@ static const char *unk_op(uint8_t mt)
 	case OMCI_MT_CREATE:   return "create";
 	case OMCI_MT_DELETE:   return "delete";
 	case OMCI_MT_SET:      return "set";
+	case OMCI_MT_SET_TABLE: return "set_table";
 	case OMCI_MT_GET:      return "get";
 	case OMCI_MT_GET_NEXT: return "get_next";
 	case OMCI_MT_GET_CURRENT_DATA: return "get_current_data";
