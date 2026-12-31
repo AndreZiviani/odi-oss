@@ -263,6 +263,76 @@ inj "0112490b009d010000027800"
 check "ext Get: the four parts come back in one answer, 100 value bytes" \
       "$(answer 0112 | cut -c17-20)/$(answer 0112 | cut -c35-38)" "006b/0000"
 
+# --------------------------------------------------------------- Set table
+# Message type 29, which only the extended set has: the mask of one table and
+# as many rows as the message holds. A row does what it does in a Set of one
+# row: add, replace the row with the same filter, or delete it (all ones).
+# The contents of an instance of class 171, by a Get and one Get next (which
+# holds the first 1963 bytes).
+table171() {   # table171 <tci of the Get, 3 digits> <instance>
+	inj "${1}0490b00ab${2}00020400"
+	inj "${1}15a0b00ab${2}000404000000"
+	answer "${1}1" | sed 's/^.\{26\}//; s/.\{8\}$//'
+}
+sync_now() {   # sync_now <tci>: MIB data sync, as the OLT reads it
+	inj "${1}490b0002000000028000"
+	echo $((0x$(answer "$1" | cut -c35-36)))
+}
+TA=f8000000f8000000000f000000000320
+TB=f800000080fa8000400f000000080fa4
+TC=f8000000812c0000400f0000000812c4
+TA2=f8000000f8000000000f000000000640
+TBDEL=f800000080fa8000ffffffffffffffff
+inj 0501440b00ab00010003020101
+s0=$(sync_now 0502)
+inj "05035d0b00ab000100320400$TA$TB$TC"
+check "Set table: three rows in one message, result 0 in a one-byte answer" \
+      "$(answer 0503 | cut -c5-22)/$(grep -c '^-> set mask 0400, 3 row(s)$' "$log")" \
+      "3d0b00ab0001000100/1"
+check "Set table: one change of the MIB, not one a row" "$(($(sync_now 0504) - s0))" "1"
+check "Set table: the three rows are in the table" "$(table171 051 0001)" "$TC$TB$TA"
+inj "05035d0b00ab000100320400$TA$TB$TC"
+check "Set table: a repeat is answered from the cache and changes nothing" \
+      "$(grep -c 'retransmission, answer repeated' "$log")/$(($(sync_now 0505) - s0))" "1/1"
+inj "05065d0b00ab000100220400$TBDEL$TA2"
+check "Set table: a delete row and a replacement in one message" \
+      "$(answer 0506 | cut -c17-22)/$(table171 052 0001)" "000100/$TC$TA2"
+s0=$(sync_now 0507)
+inj "05085d0b00ab000100130c0000$TA"
+inj "05095d0b00ab000100030800""00"
+inj "050a5d0b00ab000100220000$TA$TB"
+inj "050b5d0b00ab000100110400${TA%??}"
+inj 050c5d0b00ab00010000
+check "Set table: two attributes, one that is no table, none, half a row, no mask: parameter error" \
+      "$(for t in 0508 0509 050a 050b 050c; do answer $t | cut -c17-22; done | tr '\n' ' ')" \
+      "000103 000103 000103 000103 000103 "
+check "and nothing of them is stored or counted" \
+      "$(table171 053 0001)/$(($(sync_now 050d) - s0))" "$TC$TA2/0"
+inj "050e5d0b015f000100120400$TA"
+check "Set table of a class omcid does not have: unknown entity" \
+      "$(answer 050e | cut -c17-22)" "000104"
+# The store holds 255 rows in all. Two messages of 100 fit; a third does not,
+# and none of its rows is kept, nor the instance it would have added.
+rows() { i=0; while [ "$i" -lt 100 ]; do printf 'f8000000%04x0000400f000000080fa4' $((0x8000 + $1 * 100 + i)); i=$((i + 1)); done; }
+inj "050f5d0b00ab000206420400$(rows 0)"
+inj "05105d0b00ab000206420400$(rows 1)"
+s0=$(sync_now 0511)
+before=$(table171 054 0002)
+inj "05125d0b00ab000206420400$(rows 2)"
+inj "05135d0b00ab000306420400$(rows 2)"
+check "Set table past the room of the MIB: processing error, twice" \
+      "$(answer 050f | cut -c17-22)$(answer 0510 | cut -c17-22)/$(answer 0512 | cut -c17-22)$(answer 0513 | cut -c17-22)" \
+      "000100000100/000101000101"
+check "and the table is as it was, all 200 rows, and nothing counted" \
+      "$([ "$(table171 055 0002)" = "$before" ] && echo same) $((0x$(answer 0550 | cut -c35-42))) $(($(sync_now 0514) - s0))" "same 3200 0"
+inj 0515440b00ab00030003020101
+check "and the instance of the refused one is free for a Create" "$(answer 0515 | cut -c17-22)" "000100"
+# The class of a password: what the message carried is masked in the export.
+inj "05165d0b009d010000044000ffee"
+check "Set table: a class with secrets is masked in omcli frames" \
+      "$($Q cli/build/omcli frames 2>&1 | grep -c -- '05165d0b009d010000044000ffee')/$($Q cli/build/omcli frames --full 2>&1 | grep -c -- '05165d0b009d010000044000ffee')" "0/1"
+check "Set table is not an unknown message type" "$(grep -c '^event=unknown_msg type=29' "$log")" "0"
+
 # ------------------------------------------------------- MIB reset/upload
 inj 01134f0b000200000000
 check "ext MIB reset: result 0" "$(answer 0113 | cut -c17-22)" "000100"
@@ -441,8 +511,8 @@ inj "0134480b010000000003020080"
 inj "0134480b010000000003020080"
 check "a repeated extended Set: answered twice, with the same frame" \
       "$(grep -c '^-> 0134280b' "$log")/$(grep '^-> 0134280b' "$log" | sort -u | wc -l)" "2/1"
-check "the repeat is logged as one" \
-      "$(grep -c 'retransmission, answer repeated' "$log")" "1"
+check "the repeat is logged as one (and the one of Set table, above)" \
+      "$(grep -c 'retransmission, answer repeated' "$log")" "2"
 
 # The same id and first bytes with more behind them is another request: the
 # instance is there by then.

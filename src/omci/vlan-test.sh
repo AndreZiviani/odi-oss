@@ -166,6 +166,7 @@ run171() {
 		settled "$log"
 	done
 	$Q cli/build/omcli services | sed -n 's/^summary .* refused=//p' > "/tmp/omcid-171-$name.refused"
+	[ "$name" != two ] || $Q cli/build/omcli services | sed -n 's/.* dir=\([12]\) .* inner_action=\([a-z]*\) .* wan_inner=\([a-z0-9]*\) .* pon_inner=\([0-9]*\) .* ds_pri=\([a-z0-9?]*\) .*/\1 \2 \3 \4 \5/p' | sort > /tmp/omcid-171-two.serv
 	omcid_stop "$pid"
 }
 
@@ -1772,6 +1773,97 @@ check "and it is the descriptors a 309 profile with the same strip and VLAN make
 run171 tci-isp2-ext-svc /tmp/s-tci.txt
 check "a service package row naming 65531: the same rules" \
 	"$(rebuild /tmp/omcid-171-tci-isp2-ext-svc.log 0)" "$(rebuild /tmp/omcid-171-tci-isp2-ext.log 0)"
+# ---- Set table ----------------------------------------------------------------
+# An OLT that uses the extended set writes the class 171 table with message type
+# 29 (odi-oss #552): the rules are those of the same rows sent by Set, whether
+# they come in a message each or together.
+# settable <instance> <row>...: one extended Set table with every row.
+settable() {
+	_i=$1; shift
+	tid=$((tid + 1))
+	printf '%04x5d0b00ab%s%04x0400' "$tid" "$_i" $((2 + 16 * $#))
+	printf '%s' "$@"; echo
+}
+# The same OMCC version and session both ways, with nothing on instance 1 yet.
+store 0 0
+omcc_b0
+session none > /tmp/s171-st0.txt
+{ frame 44 00ab 0001 "020101"; frame 48 00ab 0001 "3800810081000000"; } >> /tmp/s171-st0.txt
+{ cat /tmp/s171-st0.txt; for e in "$ADD100" "$TRANS410" "$DEF2"; do set171 0001 "$e"; done; } > /tmp/s171-st1.txt
+{ cat /tmp/s171-st0.txt; for e in "$ADD100" "$TRANS410" "$DEF2"; do settable 0001 "$e"; done; } > /tmp/s171-st2.txt
+{ cat /tmp/s171-st0.txt; settable 0001 "$ADD100" "$TRANS410" "$DEF2"; } > /tmp/s171-st3.txt
+for n in 1 2 3; do run171 st$n /tmp/s171-st$n.txt; done
+got=$(rebuild /tmp/omcid-171-st1.log 0 | grep -c 'rule ext-vlan')
+check "the table by Set: applied" "$([ "$got" -gt 0 ] && echo yes)" "yes"
+check "the same rows by Set table, one a message: the same rules" \
+	"$(rebuild /tmp/omcid-171-st2.log 0)" "$(rebuild /tmp/omcid-171-st1.log 0)"
+check "all in one Set table: the same rules" \
+	"$(rebuild /tmp/omcid-171-st3.log 0)" "$(rebuild /tmp/omcid-171-st1.log 0)"
+check "and the same descriptors" \
+	"$(dryblock /tmp/omcid-171-st2.log | cksum) $(dryblock /tmp/omcid-171-st3.log | cksum)" \
+	"$(dryblock /tmp/omcid-171-st1.log | cksum) $(dryblock /tmp/omcid-171-st1.log | cksum)"
+# On a live line: a later Set table changes the rules.
+{ settable 0001 "$ADD200"; } > /tmp/s171-st4.txt
+run171 st4 /tmp/s171-st3.txt /tmp/s171-st4.txt
+check "a later Set table on a live line: the rules follow" \
+	"$([ "$(rebuild /tmp/omcid-171-st4.log 0)" != "" ] && [ "$(dryblock /tmp/omcid-171-st4.log | cksum)" != "$(dryblock /tmp/omcid-171-st3.log | cksum)" ] && echo changed)" "changed"
+# Two services on one Ethernet port, a table instance each, as that OLT sends
+# them: VLAN 35 of the router is 1500 on the fibre, and what it sends untagged is
+# VLAN 60. Each service has its GEM port, and class 84 lists its VID there.
+{
+	session none
+	frame 44 002f 0001 "0010020101010014"           # the Ethernet UNI
+	frame 44 010c 0003 "03e8800003800700000008"     # GEM port 1000
+	frame 44 0082 1003 "ffffffffffffffffffffffffffffffffffff"
+	frame 44 002f 1003 "001003031003001400c80001"
+	frame 44 010a 1003 "00030510030000000200"
+	frame 48 0082 1003 "7f801003100310031003100310031003""1003"
+	frame 44 0054 1002 "05dc$(printf '%044d' 0)1001"
+	frame 44 0054 1003 "003c$(printf '%044d' 0)1001"
+} > /tmp/s171-two0.txt
+{
+	cat /tmp/s171-two0.txt
+	frame 44 00ab 0003 "020101"; frame 48 00ab 0003 "080000"
+	settable 0003 f8000000f8000000000f0000000001e0
+	frame 44 00ab 0004 "020101"; frame 48 00ab 0004 "080000"
+	settable 0004 f800000080118000400f000000082ee0
+} > /tmp/s171-two.txt
+TWO84="47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule vid-filter vid 1500 pri -1
+47/1003 gem 1000 rule vid-filter vid 60 pri -1"
+run171 two0 /tmp/s171-two0.txt
+run171 two /tmp/s171-two.txt
+check "before the tables: each GEM port passes the VID of its class 84 list" \
+	"$(rebuild /tmp/omcid-171-two0.log 0)" "$TWO84"
+check "two tables on one port: both are applied" \
+	"$(rebuild /tmp/omcid-171-two.log 0 | uniq)" "47/0ffe gem 4094 rule forward-all vid -1 pri -1
+47/1002 gem 657 rule ext-vlan vid 35 pri -1
+47/1002 gem 657 rule vid-filter vid 1500 pri -1
+47/1003 gem 1000 rule ext-vlan vid -1 pri -1
+47/1003 gem 1000 rule vid-filter vid 60 pri -1"
+# Up: 35 leaves as 1500, untagged as 60. Down: 1500 comes back as 35 and 60
+# untagged, at the priority of the row and at any other.
+check "and both ways" "$(cat /tmp/omcid-171-two.serv)" "1 push none 60 ?
+1 rewrite 35 1500 ?
+2 pop none 60 0
+2 pop none 60 any
+2 rewrite 35 1500 any"
+check "with nothing left out" "$(grep -c 'not applied' /tmp/omcid-171-two.log)/$(refused two)" "0/0"
+# A second table that cannot be applied (an added VID of 4097 copies a tag the
+# filter does not match): the tag of the first one stays, and the other is said.
+{
+	cat /tmp/s171-two0.txt
+	frame 44 00ab 0003 "020101"; frame 48 00ab 0003 "080000"
+	settable 0003 f8000000f8000000000f0000000001e0
+	frame 44 00ab 0004 "020101"; frame 48 00ab 0004 "080000"
+	settable 0004 f8000000801900000080cd0000082ee0
+	frame 44 0054 0099 "$(printf '%048d' 0)0000"    # one more rebuild
+} > /tmp/s171-two2.txt
+run171 two2 /tmp/s171-two2.txt
+check "the second cannot be applied: the tag of the first is still added" \
+	"$(rebuild /tmp/omcid-171-two2.log 0 | grep -c 'gem 1000 rule manual-add vid 60 pri 0')" "1"
+check "and the other is said, once, and counted" \
+	"$(grep -c 'ext vlan 171/0004 entry 0: OLT rule not applied (.*), only the tag of 171/0003 is, on Ethernet port 0101' /tmp/omcid-171-two2.log)/$(refused two2)" "1/1"
 rm -f /var/config/omci-identity.on
 
 # ---- VLAN_EAPOL_UNTAGGED (odi.conf) -------------------------------------------
@@ -3011,8 +3103,9 @@ check "stag8100 1, the #520 table: transparent" "$(rebuild /tmp/omcid-171-x520.l
 check "refused on the single-tag default rule (entry 1), the three-tag one left out before it" \
 	"$(grep -c 'ext vlan 171/0001 entry 1: OLT rule not applied (a default rule adds or removes tags), transparent' \
 		/tmp/omcid-171-x520.log)" "1"
-check "stag8100 0: refused as before, on the first default rule the one-shape check reads" \
-	"$(grep -c 'ext vlan: OLT rule not applied (a default rule adds or removes tags), transparent' \
+check "stag8100 0: transparent as well" "$(rebuild /tmp/omcid-171-x5200.log 0)" "$TRANSPARENT"
+check "and said once, with the entry" \
+	"$(grep -c 'ext vlan 171/0001 entry [12]: OLT rule not applied (.*), transparent' \
 		/tmp/omcid-171-x5200.log)" "1"
 
 # omcli vlan names the setting only when the driver says it is on.

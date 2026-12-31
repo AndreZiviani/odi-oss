@@ -656,6 +656,7 @@ static int ev_copy(const struct mib_row *r, uint8_t *tbl, uint8_t *place)
 static const char *olt_logged;
 static int olt_logged_vid = -1, olt_logged_pri = -1;
 static uint16_t olt_point;       /* the Ethernet port of the table olt_tag() read */
+static uint16_t olt_inst;        /* and the instance it is in */
 
 /* Say once, and again only when it changes, why the OLT's class 171 was not
  * applied. NULL forgets what was said, so a reason that comes back after the
@@ -693,6 +694,7 @@ static int olt_tag(int *pri, const char **why_out)
 		    row_u32(r, c171, 1) != EXTVLAN_ASSOC_ETH_UNI)
 			continue;
 		olt_point = (uint16_t)row_u32(r, c171, 7);
+		olt_inst = r->inst;
 		n = ev_copy(r, tbl, place);
 		if (n < 0) {
 			why = EV_TOO_LONG;
@@ -1967,6 +1969,48 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 		ev->nskip = 0;
 	}
 	return got;
+}
+
+/* Whether another class 171 instance with entries is on the Ethernet UNI of the
+ * one olt_tag() accepted. An OLT may give each service of a port an instance of
+ * its own (one tags the untagged frames, the next translates a VID, odi-oss
+ * #552), and the manual add-tag rule carries out the first alone. */
+static int olt_tag_shared(void)
+{
+	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+
+	for (int i = 0; c171 && i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+
+		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
+		    r->inst != olt_inst && r->tbl_head != MIB_TBL_NONE &&
+		    row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI &&
+		    row_u32(r, c171, 7) == olt_point)
+			return 1;
+	}
+	return 0;
+}
+
+/* One of those tables cannot be applied: say which, once, and that the tag of the
+ * first is all that is. Returns how many tables are not (one, or none when
+ * nothing was refused). */
+static const char *olt_shared_said;
+
+static int olt_shared_note(int ning)
+{
+	for (int g = 0; g < ning; g++) {
+		const struct ev_ing *ev = &ev_tab[g];
+
+		if (!ev->bad_why)
+			continue;
+		if (ev->bad_why != olt_shared_said)
+			out_fmt("   ext vlan 171/%04x entry %d: OLT rule not applied (%s), only the tag of 171/%04x is, on Ethernet port %04x\n",
+				(long)ev->bad_inst, (long)ev->bad_entry, ev->bad_why,
+				(long)olt_inst, (long)olt_point);
+		olt_shared_said = ev->bad_why;
+		return 1;
+	}
+	return 0;
 }
 
 /* A VEIP fronts the Ethernet UNIs (veip_uni_port_mask()), so its rules and
@@ -3633,6 +3677,7 @@ static int bdgconn_plan(void)
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	const struct omci_class *c130 = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
 	int ingress[8], ingress_bridge[8], ingress_bport[8], ingress_iphost[8];
+	int shared_refused = 0;  /* olt_shared_note() */
 	int ning = 0, added = 0, mvid, mc_mvid, nev = 0, olt_read = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
@@ -3693,8 +3738,32 @@ static int bdgconn_plan(void)
 		 * the rest of the table, where its added tag is the S-tag that
 		 * the PON reads, not the C-tag of the manual rule. */
 		mvid = ev_s8100 ? -1 : olt_tag(&tag_pri, &why);
+		/* Several tables on that port: all of them, entry by entry. When
+		 * one of them cannot be applied the tag of the first is still
+		 * better than none. */
+		if (mvid >= 0 && olt_tag_shared()) {
+			int bad = 0;
+
+			nev = ev_build(ingress, ingress_bport, ingress_iphost, ning);
+			for (int g = 0; g < ning; g++)
+				bad |= ev_tab[g].bad_why != 0;
+			if (nev && !bad) {
+				mvid = -1;
+				eapol_olt_names = ev_names_eapol(ning);
+				ev_note_skip(ning);
+				(void)ev_note(ingress, ning, 0);
+				olt_note(0);
+			} else {
+				shared_refused = olt_shared_note(ning);
+				for (int g = 0; g < 8; g++)
+					ev_reset(&ev_tab[g]);
+				nev = 0;
+			}
+		}
+		if (!shared_refused)
+			olt_shared_said = 0;
 		tag_from_olt = mvid >= 0;
-		if (mvid < 0) {
+		if (mvid < 0 && !nev) {
 			/* The one shape was not there; the whole table, entry by
 			 * entry, may still be. */
 			nev = ev_build(ingress, ingress_bport, ingress_iphost, ning);
@@ -3724,6 +3793,7 @@ static int bdgconn_plan(void)
 		if (ingress_iphost[g])
 			lane_ev_build(&ev_tab[g], (uint16_t)ingress[g], (uint16_t)ingress_bport[g]);
 	ev_count_refused(ning);
+	ev_refused += shared_refused;
 	if (olt_read)
 		ev_note_unplaced(ingress, ingress_bport, ning);
 	ev_any_pri(ingress_iphost, ning);

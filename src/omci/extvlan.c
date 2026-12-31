@@ -533,6 +533,13 @@ const char *evtocd_plan_stag(const struct evtocd_entry *e, uint16_t input_tpid,
 		case EVTOCD_T_TPID_COPY_OUTER: {
 			const struct evtag *s = copy_src(in, n, code == EVTOCD_T_TPID_COPY_INNER);
 
+			/* An untagged frame has no tag to copy from. OLTs that
+			 * leave the field at 0 there want an ordinary C-tag
+			 * (odi-oss #552), as evtocd_olt_tag() reads it. */
+			if (!n) {
+				tpid = EVTOCD_TPID_C;
+				break;
+			}
 			if (!s)
 				return "an added TPID copied from a tag the frame has not got";
 			/* With the S-VLAN TPID at 0x8100 the S-tag is a 0x8100

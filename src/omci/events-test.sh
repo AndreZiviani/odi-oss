@@ -181,7 +181,8 @@ check "a software download start, accepted by default (swdl-test.sh has the rest
       "event=sw_image op=download_start inst=1 size=0 window=1 result=ok"
 
 # What omcid does not model, once per boot. The same unknown create again,
-# a Get of it, and a message type omcid does not handle (29, Set table),
+# a Get of it, and a message type omcid does not handle (29, Set table,
+# which the baseline set does not have),
 # twice: one event line each for the new ones, a count for all.
 $Q cli/build/omcli --inject "$(frame 0e03 44 015f 0001)" > /dev/null 2>&1
 $Q cli/build/omcli --inject "$(frame 0e04 49 015f 0001)" > /dev/null 2>&1

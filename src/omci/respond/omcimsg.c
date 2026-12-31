@@ -72,6 +72,7 @@ static long now_s(void)
 static int retx_kind(uint8_t mt)
 {
 	return mt == OMCI_MT_CREATE || mt == OMCI_MT_SET || mt == OMCI_MT_DELETE ||
+	       mt == OMCI_MT_SET_TABLE ||
 	       mt == OMCI_MT_START_SW_DOWNLOAD || mt == OMCI_MT_END_SW_DOWNLOAD ||
 	       mt == OMCI_MT_ACTIVATE_SW || mt == OMCI_MT_COMMIT_SW;
 }
@@ -663,6 +664,7 @@ static int addresses_entity(uint8_t mt)
 {
 	return mt == OMCI_MT_CREATE || mt == OMCI_MT_DELETE ||
 	       mt == OMCI_MT_SET || mt == OMCI_MT_GET ||
+	       mt == OMCI_MT_SET_TABLE ||
 	       mt == OMCI_MT_GET_NEXT || mt == OMCI_MT_TEST ||
 	       mt == OMCI_MT_GET_CURRENT_DATA;
 }
@@ -681,7 +683,7 @@ static int addresses_entity(uint8_t mt)
 static int targets_held_instance(uint8_t mt)
 {
 	return mt == OMCI_MT_GET || mt == OMCI_MT_GET_CURRENT_DATA ||
-	       mt == OMCI_MT_SET || mt == OMCI_MT_DELETE;
+	       mt == OMCI_MT_SET || mt == OMCI_MT_SET_TABLE || mt == OMCI_MT_DELETE;
 }
 
 /* OMCI_UNKNOWN_ME_OK: success for a Create, Set, Delete or Get of a class
@@ -698,11 +700,14 @@ static int fake_unknown(int fd, uint32_t tid, const uint8_t *f, uint8_t mt)
 
 	if (!unknown_me_ok ||
 	    (mt != OMCI_MT_CREATE && mt != OMCI_MT_SET && mt != OMCI_MT_DELETE &&
+	     !(mt == OMCI_MT_SET_TABLE && req_is_ext()) &&
 	     mt != OMCI_MT_GET && mt != OMCI_MT_GET_CURRENT_DATA))
 		return 0;
 	/* Create: result and attribute execution mask. Get: result and the
-	 * answered mask, none. Set and Delete: the result alone. */
-	send_resp(fd, tid, f, body, (mt == OMCI_MT_SET || mt == OMCI_MT_DELETE) ? 1 : 3);
+	 * answered mask, none. Set, Set table and Delete:
+	 * the result alone. */
+	send_resp(fd, tid, f, body, (mt == OMCI_MT_SET || mt == OMCI_MT_SET_TABLE ||
+				     mt == OMCI_MT_DELETE) ? 1 : 3);
 	if (mt != OMCI_MT_GET && mt != OMCI_MT_GET_CURRENT_DATA)
 		mib_data_sync_advance();
 	out("-> ok (unknown entity, answered by OMCI_UNKNOWN_ME_OK)\n");
@@ -788,6 +793,55 @@ static int handle_reboot(int fd, uint32_t tid, const uint8_t *f, uint16_t cls,
 	return 1;
 }
 
+/* Set table (G.988, message type 29): the rows of one table attribute, as many
+ * as the message holds, where a Set carries one. It exists in the extended set
+ * only: a two-byte mask with one bit, then the rows, and an answer of the result
+ * alone (omci-lib-go settable.go, and a frame of a real OLT in vlan-test.sh).
+ * A row does what it does in a Set, and the message is one change of the MIB.
+ *
+ * Result 3, parameter error, and nothing stored, for a mask that does not name
+ * exactly one attribute, one that is not a table the OLT may write, or contents
+ * that are not whole rows; result 1 when the MIB has no room. */
+static void handle_set_table(int fd, uint32_t tid, const uint8_t *f,
+			     const struct omci_class *c, uint16_t cls,
+			     uint16_t inst)
+{
+	const uint16_t mask = nl_get16(f + 8), clen = req_contents();
+	const unsigned len = clen > 2 ? clen - 2u : 0;
+	const int fresh = !mib_find(cls, inst);
+	struct mib_row *r = 0;
+	unsigned k = 1, w = 0, rows;
+	uint8_t body[1] = { OMCI_OK };
+
+	while (k < 16 && !(mask & (1u << (16 - k))))
+		k++;
+	if (mask == (1u << (16 - k)) && tbl_is_rows(c, k) && !set_reject_mask(c, mask))
+		w = attr_width(c, k);
+	if (clen < 2 || !w || len % w) {
+		body[0] = OMCI_ERR_BAD_PARAM;
+		send_resp(fd, tid, f, body, 1);
+		out_fmt("-> refused: mask %04x, %d bytes of rows\n", (long)mask, (long)len);
+		return;
+	}
+	rows = len / w;
+	r = mib_add(cls, inst);
+	if (!r || mib_write_rows(r, c, k, f + 10, rows) < 0) {
+		if (r && fresh)
+			mib_del(cls, inst);
+		body[0] = OMCI_ERR_CMD;
+		send_resp(fd, tid, f, body, 1);
+		out_fmt("-> no room in the MIB for %d row(s)\n", (long)rows);
+		return;
+	}
+	mib_data_sync_advance();
+	snapshot_save();               /* before the answer, as for a Set */
+	send_resp(fd, tid, f, body, 1);
+	ev_config_write(OMCI_MT_SET, cls, inst);
+	apply_entity(c, inst, r, mask, 0);
+	snapshot_save();
+	out_fmt("-> set mask %04x, %d row(s)\n", (long)mask, (long)rows);
+}
+
 void handle(int fd, uint32_t tid, const uint8_t *f)
 {
 	uint8_t mt = OMCI_MT(f[2]);
@@ -825,6 +879,7 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		mt == OMCI_MT_CREATE ? "create" :
 		mt == OMCI_MT_DELETE ? "delete" :
 		mt == OMCI_MT_SET ? "set" :
+		mt == OMCI_MT_SET_TABLE ? "set-table" :
 		mt == OMCI_MT_GET_NEXT ? "get-next" :
 		mt == OMCI_MT_GET_CURRENT_DATA ? "get-current-data" :
 		mt == OMCI_MT_GET_ALL_ALARMS ? "get-all-alarms" :
@@ -1332,6 +1387,10 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		 * of the instance answer "instance exists". */
 		if (r && !done && fresh)
 			mib_del(cls, inst);
+		return;
+	}
+	if (mt == OMCI_MT_SET_TABLE && c && req_is_ext()) {
+		handle_set_table(fd, tid, f, c, cls, inst);
 		return;
 	}
 	if (mt == OMCI_MT_DELETE) {
