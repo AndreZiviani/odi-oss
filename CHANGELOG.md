@@ -52,7 +52,7 @@ listed here.
   of up to 1980 bytes. One of more than 1806 bytes stopped everything the CPU
   sends (OMCI, web, ssh, ping) until a reboot, with no error counted. The network
   controller now starts sending a frame before all of it is in its buffer. Only
-  v1.25.0-beta.3 has the extended message set. Refs
+  v1.25.0-beta.3 had this. Refs
   [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
 
 - OMCI: the vendor-private entities 350, 370 and 373 have new field sizes and
@@ -181,10 +181,11 @@ listed here.
   (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
   tried.
 
-- Releases: confd v1.29.0, metricsd v1.14.0. The Status page starts with the
+- Releases: confd v1.30.0, metricsd v1.14.0. The Status page starts with the
   answer and with what to set on the router, and *Watch live* reads the light
   once a second while you clean a connector. Config > VLAN asks one question,
-  with the outer VLAN among the answers, a new ISP login is tried before it is
+  with the outer VLAN among the answers and *Automatic* as the first, a new ISP
+  login is tried before it is
   stored, and OMCI > Services draws what the stick does with each service.
   metricsd is the same program; its alert rules have one more, for an ONU that
   keeps losing the line. The asset hashes in src/release-sha256.txt are the
