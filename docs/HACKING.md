@@ -209,8 +209,8 @@ command on stdin. The command is any shell line, so
   lint` checks it as POSIX `sh` and that every command it runs exists on
   the image (a new busybox applet needs its line in
   `packages/busybox/applets.txt`). The scripts with a host test have it as
-  `test/<name>_test.sh`, each a line of `test-host` in the Makefile and
-  runnable alone (`bash test/apply_test.sh`); `make test-rcs` covers what
+  `test/<name>_test.sh`, each a line of one of the parts of `test-host` in
+  the Makefile and runnable alone (`bash test/apply_test.sh`); `make test-rcs` covers what
   `rcS` runs. Then `make image` packs the new tarball, in under a minute once
   the other pieces are built. The root filesystem on the stick is
   read-only, so a changed script reaches a stick only in a new image:
@@ -616,8 +616,8 @@ every window aborts the test rather than corrupting a slot, and the mock
 aborts on a recursive lock or on releasing a lock not held. Kernel-only
 code sits behind `#ifdef __KERNEL__`. A new driver file gets a
 `test/<name>_test.c` and a `test/<name>_test.sh` wrapper (copy one, it is
-five lines), and the wrapper goes into the `test-host` list in the
-Makefile.
+five lines), and the wrapper goes into one of the `test-host-N`
+lists in the Makefile.
 
 Tests replay what real sticks did: captured register sequences
 (`test/fixtures/`), the replay tables built from `tools/regtrace/tables/`
@@ -715,7 +715,7 @@ pid across every apply, a child of init, no second `event=start`.
 
 #### Running the suites, and writing one
 
-`make test` builds omcli and omcid, then runs its legs (`lint`, `test-host`,
+`make test` builds omcli and omcid, then runs its legs (`lint`, the parts of `test-host`,
 `test-diag`, `test-omci-respond`, `test-igmp` and one per OMCI suite) side by side with `tools/test-legs.sh`,
 `TEST_JOBS` of them at once (default: the CPUs; `TEST_JOBS=1` is one by one).
 It is `xargs -P` and not `make -j` because the make 3.81 macOS ships hangs at

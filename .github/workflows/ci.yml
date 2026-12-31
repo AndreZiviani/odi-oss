@@ -184,7 +184,7 @@ jobs:
           cppcheck --version
           make cppcheck
 
-  # The parts of `make test-host`, one job each: in one job they took 13 to 15
+  # The parts of `make test-host`, one job each: in one job they took 11 to 15
   # minutes. HOST_PARTS in the Makefile; test/ci_needs_test.sh compares.
   host:
     needs: changes
