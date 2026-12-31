@@ -265,7 +265,7 @@ there has the same checks with more detail.
 
    | under Config > VLAN | the choice, as the Setup wizard names it |
    |---|---|
-   | What the OLT set up | Let the OLT decide |
+   | Automatic, the stick follows the OLT | Let the OLT decide |
    | Untagged, the stick adds the VLAN | The stick tags it |
    | Tagged with the VLAN, the stick passes it on | My router tags the VLAN |
 

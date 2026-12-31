@@ -59,7 +59,7 @@ settings guide).
 
 | in the wizard | under Config > VLAN, "What does your router send?" | what happens |
 |---|---|---|
-| **Let the OLT decide** | **What the OLT set up** | The stick follows the VLAN rules the OLT sends it |
+| **Let the OLT decide** | **Automatic, the stick follows the OLT** | The stick follows the VLAN rules the OLT sends it |
 | **The stick tags it** | **Untagged, the stick adds the VLAN** | The stick adds the VLAN ID you type |
 | **My router tags the VLAN** | **Tagged with the VLAN, the stick passes it on** | The stick adds and removes nothing |
 

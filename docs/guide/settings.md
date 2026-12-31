@@ -203,7 +203,7 @@ you pick one answer:
 
 | under Config > VLAN | in the Setup wizard | what your router does |
 |---|---|---|
-| **What the OLT set up** | **Let the OLT decide** | depends on the rules the OLT sends; if they add no tag, the router must |
+| **Automatic, the stick follows the OLT** | **Let the OLT decide** | depends on the rules the OLT sends; if they add no tag, the router must |
 | **Untagged, the stick adds the VLAN**, with Service VLAN ID and VLAN priority | **The stick tags it** | sends plain, untagged traffic |
 | **Tagged with the VLAN, the stick passes it on** | **My router tags the VLAN** | adds the tag itself, one VLAN interface per service |
 

@@ -1358,7 +1358,7 @@ A table is applied whole: one entry in the refused rows leaves every frame of
 the port the table is for as it comes, and the log names the entry, the reason
 and the port once. A refused table decides for its own port only, not for the
 tables of the other ports ([below](#a-table-each-for-the-uni-and-the-veip)).
-There are two exceptions, left out one by one with the rest of the table applied, the log
+There are three exceptions, left out one by one with the rest of the table applied, the log
 saying once how many and the first entry (`N entries left out (<reason>), the
 rest applied`): the entries that leave three tags with `SVLAN_TPID_8100=1`
 ([S-VLAN TPID 0x8100](#s-vlan-tpid-0x8100)), and, without it, a double-tag
@@ -1366,7 +1366,13 @@ filter on two tags of one kind (both 0x8100, as in the table of #637),
 which names no S-tag. The UNI does not tell a router frame with two
 0x8100 tags from one with a single tag (the argument under "S-VLAN TPID
 0x8100"), so those frames meet the single-tag rule of their outer tag either
-way. When every entry is left out or refused, nothing is applied and the line
+way. The third is a row that adds a second 0x8100 tag to every single-tagged
+frame (the table of #738: VLAN 101 on untagged frames, VLAN 101 passed, 101 in
+front of any other tag). It is left out only when the table also has a row that
+passes a frame tagged with the VLAN it adds, at any priority, and no single-tag
+rule behind it. So a router that tags that VLAN itself keeps working, and the
+frames of the row go to the default rule. Without that row (#586) the table is
+refused, since its discards would take every frame a router tags. When every entry is left out or refused, nothing is applied and the line
 stays transparent.
 
 The discards and the EtherType rows have their own descriptors (rule_gen

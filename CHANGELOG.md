@@ -5,6 +5,14 @@ listed here.
 
 ## Unreleased
 
+- VLAN: an OLT table (class 171) with a row that adds a second tag to frames
+  that already have one is no longer ignored as a whole. The switch cannot do
+  that row, so it is left out and the others apply: untagged traffic now gets its
+  VLAN by itself, without a manual tag. This is only done when the table also
+  passes that VLAN when the router sets it, so a router that does keeps working.
+  The log names the row left out. Refs
+  [#738](https://github.com/AndreZiviani/odi-oss/issues/738).
+
 - Network: the stick no longer drops off the network after it sends a large
   OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.
   `176`), an OLT that reads the MIB in large messages made the stick send frames
