@@ -161,8 +161,9 @@ test-host-asan:
 	echo "test-host-asan: ok"
 
 # In three parts of about the same length, for the legs of `make test` and the
-# host job of ci.yml, where one job no longer fitted its 15 minutes. No two
-# parts write the same path. The slow scripts: slot_state, apply (1),
+# host job of ci.yml, where one job no longer fitted its 15 minutes. In the
+# tree, only out/firmware/odi/ is written by more than one part (replayblob.py
+# build-tables, which renames a whole file into place). The slow scripts: slot_state, apply (1),
 # host_serdes, identity_trial (2), diag_summary, diag_scrub, vlan_probe (3).
 test-host: $(HOST_PARTS:%=test-host-%)
 
