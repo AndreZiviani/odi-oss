@@ -1105,8 +1105,7 @@ uint16_t mib_write(struct mib_row *r, const struct omci_class *c,
 		r->prev[j] = r->data[j];
 
 	for (unsigned k = 1; k <= 16; k++) {
-		uint16_t w, adv;
-		const uint8_t *copy;
+		uint16_t w;
 		int off;
 
 		if (!(mask & (1u << (16 - k))))
@@ -1118,36 +1117,14 @@ uint16_t mib_write(struct mib_row *r, const struct omci_class *c,
 			used = (uint16_t)(used + w);
 			continue;
 		}
-		adv = w;
-		copy = src + used;
 		/* A table attribute also accumulates. The flat copy below is
 		 * still made, as the vendor's generic store keeps it beside
 		 * the plugin's list; a Get answers the list. A row the pool
-		 * has no node for changes neither.
-		 *
-		 * An extended Set may carry several rows of the table in one
-		 * message (G.988 A.3: the contents hold them, and a table
-		 * attribute fills the message, so it is the last one in the
-		 * mask); the rows are applied in order. Baseline Sets keep
-		 * the one-row behaviour they have always had -- the 30 bytes
-		 * of values hold one row of any of these tables anyway. */
-		if (tbl_kind(c, k)) {
-			uint16_t rows = 1, r2, last = 0;
-
-			for (r2 = 1; r2 <= 16; r2++)
-				if (mask & (1u << (16 - r2)))
-					last = r2;
-			if (req_is_ext() && k == last && srclen - used >= w)
-				rows = (uint16_t)((srclen - used) / w);
-			for (r2 = 0; r2 < rows; r2++)
-				if (tbl_set(r, c, k, copy + r2 * w) < 0) {
-					lost |= (uint16_t)(1u << (16 - k));
-					break;
-				}
-			/* The flat copy is the last row applied, as a baseline
-			 * Set leaves the one it carried. */
-			adv = (uint16_t)(rows * w);
-			copy = copy + (rows - 1) * w;
+		 * has no node for changes neither. */
+		if (tbl_kind(c, k) && tbl_set(r, c, k, src + used) < 0) {
+			lost |= (uint16_t)(1u << (16 - k));
+			used = (uint16_t)(used + w);
+			continue;
 		}
 		off = attr_offset(c, k);
 		if (off < 0 || off + w > row_cap(r)) {
@@ -1158,10 +1135,10 @@ uint16_t mib_write(struct mib_row *r, const struct omci_class *c,
 				lost |= (uint16_t)(1u << (16 - k));
 		} else {
 			for (uint16_t i = 0; i < w; i++)
-				row_put(r, (unsigned)off + i, copy[i]);
+				row_put(r, (unsigned)off + i, src[used + i]);
 			r->written |= (uint16_t)(1u << (16 - k));
 		}
-		used = (uint16_t)(used + adv);
+		used = (uint16_t)(used + w);
 	}
 	return lost;
 }

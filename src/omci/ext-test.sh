@@ -165,8 +165,8 @@ check "ext Get: the request is logged as extended" \
       "$(grep -c '^<- get .*\[ext\]$' "$log")" "1"
 
 # -------------------------------------------------------------- Get next
-# Class 309 (ACL) instance 1, two 24-byte rows written by ONE extended Set
-# (a baseline Set carries one row: 30 bytes of contents). Its attribute 2 is
+# Class 309 (ACL) instance 1, two 24-byte rows, one extended Set each: a
+# Set names one row of a table (G.988 A.2.5). Its attribute 2 is
 # a table: the Get reports the length, the Get-Next walks it, and the
 # extended chunk is the whole table in one answer.
 padrow() {
@@ -184,11 +184,15 @@ W2="4002${R2#????}"
 inj "0101440b013501000000"                      # Create 309/1, no values
 check "ext Create: result 0 in a one-byte answer" \
       "$(answer 0101 | cut -c17-22)" "000100"
-inj "0102480b0135010000320200$(printf '%s%s' "$W1" "$W2")"
-check "ext Set: both rows stored by one message" \
+inj "0102480b01350100001a0200$W1"
+# The second has 24 bytes past its row, which would read as a third one.
+inj "0106480b0135010000320200$W2$(padrow 4003)"
+check "ext Set: one row a message, what follows it is ignored" \
+      "$(answer 0106 | cut -c17-22)" "000100"
+check "ext Set: the first row stored" \
       "$(answer 0102 | cut -c17-22)" "000100"
 check "ext Set: the log names the mask" \
-      "$(grep -c '^-> set mask 0200' "$log")" "1"
+      "$(grep -c '^-> set mask 0200' "$log")" "2"
 inj "0103490b0135010000020200"
 check "ext Get of the table: result 0, mask 0200, no error masks, 48 bytes of table" \
       "$(answer 0103 | cut -c17-42)" "000b0002000000000000000030"
