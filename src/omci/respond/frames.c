@@ -286,6 +286,11 @@ static void frames_mask_ext(uint8_t *f, uint32_t len)
 			fill_end(f, 10, end, end);
 		else if (mt == OMCI_MT_SET || mt == OMCI_MT_AVC)
 			mask_values(f, cls, nl_get16(f + 10), 12, end);
+		/* As many rows of one table as the message holds: all of
+		 * them or none. */
+		else if (mt == OMCI_MT_SET_TABLE &&
+			 (me_is_secret(cls) || class_has_hidden(cls)))
+			fill_end(f, 12, end, end);
 	} else {
 		switch (mt) {
 		case OMCI_MT_GET:

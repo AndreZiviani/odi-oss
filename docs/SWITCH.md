@@ -1219,7 +1219,7 @@ read has measured.
 
 | shape | now | why |
 |---|---|---|
-| untagged in, add one C-tag, VID and priority assigned, TPID 0x8100 | done, as before (the manual-VLAN rule; a table of only this and plain defaults keeps the old path byte for byte) | |
+| untagged in, add one C-tag, VID and priority assigned, TPID 0x8100 (or copied from the tag the frame has not got, which some OLTs write) | done, as before (the manual-VLAN rule; a table of only this and plain defaults keeps the old path byte for byte) | |
 | untagged in, add one S-tag (Output TPID 0x88a8), VID and priority assigned | done | S-tag action 1 |
 | untagged in, add an S-tag outside a C-tag | done, one row for both planes: measured by another implementation (an entry writing C-VID 410 priority 5 and S-VID 2002 priority 3: 100 of 100 untagged frames left with S 2002/3 outside C 410/5) | the host test pins the action words |
 | single C-tag in, VID named (priority named or not), replace the VID (or priority) with an assigned one, priority kept or assigned | done | C-tag action 1 |

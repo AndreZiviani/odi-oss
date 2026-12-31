@@ -419,6 +419,8 @@ void us_qos_rebuild(void);
 void *qos_prog_state(uint32_t *len);
 int qos_prog_state_ok(const void *state);
 uint16_t mib_write(struct mib_row *r, const struct omci_class *c, uint16_t mask, uint16_t skip, const uint8_t *src, uint16_t srclen);
+int mib_write_rows(struct mib_row *r, const struct omci_class *c, unsigned k,
+		   const uint8_t *src, unsigned rows);
 /* Whether attribute k differs from what the row held before this Set. */
 int mib_changed(const struct mib_row *r, const struct omci_class *c, unsigned k);
 uint16_t attr_value(const struct omci_class *c, uint16_t inst, unsigned k, uint8_t *out);
