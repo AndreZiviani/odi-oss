@@ -36,11 +36,11 @@ assert sum(len(c.get('privateAttrs', [])) for c in profile['classes']) == 12
 # The reference revision supplies hashes, not a second copy of model tables.
 c = (generated / 'omci_mib.c').read_bytes().split(b'*/', 1)[1]
 h = re.sub(rb'/\*.*?\*/', b'', (generated / 'omci_mib.h').read_bytes(), flags=re.S)
-assert hashlib.sha256(c).hexdigest() == '489112259ac4018b66760e9829c73f80d121874050e032c50ec3624ce8c08d40'
+assert hashlib.sha256(c).hexdigest() == '309ec30288d4192c630394784e0e692eec40ab6bba2499a20d394f94186ffc50'
 assert hashlib.sha256(h).hexdigest() == '09f7bcd635864686004b4b596e33073a6aed45273f1a3e5b2230967e47e2d5b6'
 # Raw bytes also pin key order and formatting, not only values.
 j = (generated / 'omci_mib.json').read_bytes()
-assert hashlib.sha256(j).hexdigest() == 'f4dc9b2d2e524766187df77857fbf6e7259e3b01c40f4e920d09459844cc5b5b'
+assert hashlib.sha256(j).hexdigest() == '01452b185bdc45839b94923e58f19847f91da6b2f2f9542b209f819c0a3050b6'
 print('ok    model tables, ABI and JSON contract match the pinned reference')
 
 with tempfile.TemporaryDirectory() as tmp:

@@ -73,9 +73,21 @@ INIT_VERIFIED = {
 # writes it (the OLT's own T-CONT Sets carry the Alloc-ID only). The value
 # is a constant of the ONU, not what a provisioned stick's OLT wrote.
 FORCED = {(262, 3): '1'}
-# Vendor-private entities the ONU creates itself, taken whole: omcid gates
-# and answers them by key (see docs/SETTINGS.md).
-INIT_CLASSES = {350, 370, 373}
+# Vendor-private entities the ONU creates itself (gated by OMCI_PRIVATE_ME, see
+# docs/SETTINGS.md). Not from the dump: the stock firmware lays the three out
+# differently from the ONUs of the maker that defined them. The values of 350
+# and 373 follow the dump of such an ONU (odi-oss #552), except 373 attribute
+# 14, which is not in it and the OLT asks for, and 350 attribute 3, where the
+# dump shows the 2 the OLT wrote. No dump shows the content of 370.
+PRIVATE = {
+    (350, 0): {2: '0x02', 3: '0x01', 4: '0x02', 6: '0x258', 7: '0x01',
+               14: '0x01080108', 15: '0x053977053977'},
+    (370, 0x0101): {2: '0x01'},
+    (373, 0): {1: '0x01', 2: '0x01', 5: '0x01', 6: '0x01', 7: '0x01',
+               8: '0x01', 9: '0xff80', 10: '0x8000', 11: '0xe000',
+               12: '0xc000', 13: '0x01', 14: '0x03'},
+}
+PRIVATE_CLASSES = {cls for cls, _ in PRIVATE}
 MAX_W = 32
 
 def autonomous():
@@ -141,7 +153,7 @@ def main():
         e = byname.get(tname.lower())
         if not e: skipped_tables.append(tname); continue
         cls = e['table']['classId']
-        if cls in SKIP_CLASSES: continue
+        if cls in SKIP_CLASSES or cls in PRIVATE_CLASSES: continue
         attrs = e['attrs']
         for inst, vals in insts:
             if (cls, inst) not in auto: continue
@@ -150,7 +162,7 @@ def main():
                 if k == 0 or (cls, k) in SKIP_ATTRS: continue
                 if (cls, k) in FORCED:
                     v = FORCED[(cls, k)]
-                elif ((a['oltAcc'] or 0) & 6) and (cls, k) not in INIT_VERIFIED and cls not in INIT_CLASSES:
+                elif ((a['oltAcc'] or 0) & 6) and (cls, k) not in INIT_VERIFIED:
                     continue
                 else:
                     v = vals.get(a['name'].lower())
@@ -158,6 +170,11 @@ def main():
                 b = encode(v, a['type'], a['len'])
                 if b is None or not any(b): continue
                 out.append((cls, inst, k, a['len'], b, a['name']))
+    byid = {e['table']['classId']: e for e in model}
+    for (cls, inst), vals in PRIVATE.items():
+        for k, v in vals.items():
+            a = byid[cls]['attrs'][k]
+            out.append((cls, inst, k, a['len'], encode(v, a['type'], a['len']), a['name']))
     out.sort()
     outdir = GEN
     for i, arg in enumerate(sys.argv):

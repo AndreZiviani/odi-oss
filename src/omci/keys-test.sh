@@ -100,11 +100,12 @@ check "no key: the circuit pack is at 0x0106" "$(inst 6)" "257,262,384,"
 check "no key: and the cardholder" "$(inst 5)" "257,262,384,"
 check "no key: ME 373 is created" "$(inst 373)" "0,"
 base=$(upload /tmp/keys-1.log)
-# 399 records, as the stock firmware's own upload of this configuration
-# (a decoded ISP2 session of the stock image: 205 entities, 399 records).
+# 385 records. The stock firmware's own upload of this configuration (a
+# decoded ISP2 session of the stock image: 205 entities) has 399: it packs the
+# private entity 373 into fifteen records where one holds it.
 # Without bit 64 of OMCI_CUSTOM_ME there is no CTC ONU capability entity
 # (class 65529), as on the stock firmware.
-check "no key: the MIB upload announces 399 records, as the stock ONU" "$base" "399"
+check "no key: the MIB upload announces 385 records" "$base" "385"
 # ONU2-G (class 257) is records 51 and 52; the second carries what the
 # first has no room for -- queue, scheduler and GEM port counts, uptime,
 # connectivity and QoS flexibility -- under its own mask, as the stock
@@ -153,17 +154,131 @@ for bad in 128 1 255 0 abc 300; do
 done
 
 # ---------------------------------------------------------- the private MEs
+# pfr <tid> <type> <class> <inst> <contents>: a frame; pans <log> <tid>
+# [bytes]: the contents of its answer, from the result byte on
+pfr() { printf '%s%s0a%s%s%s%0*d00000028%08d' "$1" "$2" "$3" "$4" "$5" $((64 - ${#5})) 0 0; }
+pans() { sed -n "s/^-> $2....\(.\{8\}\)\(.\{$((${3:-1} * 2))\}\).*/\2/p" "$1" | head -1; }
+
+store "" ""
+rm -f /var/config/odi.conf
+run /tmp/keys-p.log
+# What the OLTs of the maker that defined them read: odi-oss issue 552.
+inject_wait /tmp/keys-p.log "$(pfr 0e31 49 015e 0000 0200)"
+check "ME 350 attribute 7 reads 1, one byte" "$(pans /tmp/keys-p.log 0e31 5)" "0002000100"
+inject_wait /tmp/keys-p.log "$(pfr 0e32 49 0175 0000 0004)"
+check "ME 373 attribute 14 reads 3, one byte" "$(pans /tmp/keys-p.log 0e32 5)" "0000040300"
+inject_wait /tmp/keys-p.log "$(pfr 0e33 49 0175 0000 fff8)"
+check "ME 373 attributes 1 to 13 are 17 bytes" "$(pans /tmp/keys-p.log 0e33 21)" \
+      "00fff80101000001010101ff808000e000c0000100"
+# The ONU counts 16 attributes in 37 bytes: the last is one byte.
+inject_wait /tmp/keys-p.log "$(pfr 0e3a 49 015e 0000 0001)"
+check "ME 350 attribute 16 is there, one byte" "$(pans /tmp/keys-p.log 0e3a 4)" "00000100"
+# What they write: one byte each, so the attribute after it must not change.
+inject_wait /tmp/keys-p.log "$(pfr 0e34 48 015e 0000 200002)"
+inject_wait /tmp/keys-p.log "$(pfr 0e35 49 015e 0000 f000)"
+check "a Set of ME 350 attribute 3 is one byte" "$(pans /tmp/keys-p.log 0e35 7)" "00f00000020202"
+inject_wait /tmp/keys-p.log "$(pfr 0e36 48 015e 0000 018007ea0c180f240600)"
+inject_wait /tmp/keys-p.log "$(pfr 0e37 49 015e 0000 0180)"
+check "a Set of ME 350 attributes 8 and 9 keeps date and time" \
+      "$(pans /tmp/keys-p.log 0e37 11)" "00018007ea0c180f240600"
+inject_wait /tmp/keys-p.log "$(pfr 0e38 48 0172 0101 400003)"
+inject_wait /tmp/keys-p.log "$(pfr 0e39 49 0172 0101 c000)"
+check "a Set of ME 370 attribute 2 is one byte" "$(pans /tmp/keys-p.log 0e39 5)" "00c0000003"
+stop
+
 store "" ""
 printf 'OMCI_PRIVATE_ME=0\n' > /var/config/odi.conf
 run /tmp/keys-4.log
 check "OMCI_PRIVATE_ME=0: no ME 373" "$(inst 373)" ""
 check "OMCI_PRIVATE_ME=0: no ME 350" "$(inst 350)" ""
 check "OMCI_PRIVATE_ME=0: no ME 370" "$(inst 370)" ""
-# 350 takes two records, 370 one, 373 fifteen (its fifteen 25-byte parts).
-check "OMCI_PRIVATE_ME=0: the MIB upload announces their 18 records fewer" \
-      "$(upload /tmp/keys-4.log)" "$((base - 18))"
+# 350 takes two records, 370 and 373 one each.
+check "OMCI_PRIVATE_ME=0: the MIB upload announces their 4 records fewer" \
+      "$(upload /tmp/keys-4.log)" "$((base - 4))"
+inject_wait /tmp/keys-4.log "$(pfr 0e41 49 015e 0000 0200)"
+check "OMCI_PRIVATE_ME=0: a Get of ME 350 is refused as an unknown entity" \
+      "$(pans /tmp/keys-4.log 0e41)" "04"
+check "OMCI_PRIVATE_ME=0: and not counted as a refusal of a modelled entity" \
+      "$(grep -c '^event=rejected class=350 ' /tmp/keys-4.log)" "0"
 check "OMCI_PRIVATE_ME=0: the VEIP is untouched" "$(inst 329)" "1537,"
 stop
+
+printf 'OMCI_PRIVATE_ME=0\nOMCI_FIXED_ME=350:0:7:05\n' > /var/config/odi.conf
+run /tmp/keys-4.log
+inject_wait /tmp/keys-4.log "$(pfr 0e42 49 015e 0000 0200)"
+check "OMCI_PRIVATE_ME=0: OMCI_FIXED_ME can answer ME 350" \
+      "$(pans /tmp/keys-4.log 0e42 4)" "00020005"
+# The CLASS:INSTANCE form also lists the entity in the MIB upload.
+check "OMCI_PRIVATE_ME=0: and the MIB upload lists that ME 350" \
+      "$(upload /tmp/keys-4.log)" "$((base - 3))"
+stop
+
+# With the entities on, an entry replaces one attribute and leaves the rest.
+printf 'OMCI_FIXED_ME=350:0:7:a7 350:0:5:05 370:0x0102:2:05 256:0:1:41424344\n' > /var/config/odi.conf
+run /tmp/keys-f.log
+inject_wait /tmp/keys-f.log "$(pfr 0e51 49 015e 0000 0600)"
+check "OMCI_FIXED_ME replaces ME 350 attribute 7, attribute 6 stays" \
+      "$(pans /tmp/keys-f.log 0e51 8)" "00060000000258a7"
+inject_wait /tmp/keys-f.log "$(pfr 0e52 48 015e 0000 020001)"
+check "a Set of the replaced attribute succeeds" "$(pans /tmp/keys-f.log 0e52)" "00"
+inject_wait /tmp/keys-f.log "$(pfr 0e53 49 015e 0000 0200)"
+check "and the OLT still reads the fixed value" "$(pans /tmp/keys-f.log 0e53 4)" "000200a7"
+check "the MIB upload has no record more or less" "$(upload /tmp/keys-f.log)" "$base"
+# The upload lists 350 (two records), 370, 373 and one more at the end.
+inject_wait /tmp/keys-f.log "$(pfr 0e54 4e 0002 0000 "$(printf '%04x' $((base - 5)))")"
+check "the upload record of ME 350 has the fixed value" \
+      "$(sed -n 's/^-> 0e542e0a00020000\(.\{36\}\).*/\1/p' /tmp/keys-f.log | head -1)" \
+      "015e0000fff800020102000000000258a700"
+check "an entry of the wrong size is ignored, and named" \
+      "$(grep -c '^OMCI_FIXED_ME: ME 350 attribute 5 ignored, it is 2 byte(s) and the entry has 1$' /tmp/keys-f.log)" "1"
+check "so is one for an instance the ONU does not have" \
+      "$(grep -c '^OMCI_FIXED_ME: ME 370 instance 258 ignored' /tmp/keys-f.log)" "1"
+check "and one for a class of the standard" \
+      "$(grep -c '^OMCI_FIXED_ME: ME 256 ignored, omcid has its own$' /tmp/keys-f.log)" "1"
+check "one entry is in use" "$(sed -n 's/^fixed entities: \([0-9]*\) .*/\1/p' /tmp/keys-f.log)" "1"
+got=$($Q cli/build/omcli frames 2>&1 | grep -c '0e53290a015e0000000200a7')
+check "omcli frames hides the fixed value" "$got" "0"
+got=$($Q cli/build/omcli frames --full 2>&1 | grep -c '0e53290a015e0000000200a7')
+check "omcli frames --full shows it" "$got" "1"
+stop
+
+# The CLASS:HEX form takes the place of the whole class.
+printf 'OMCI_FIXED_ME=373:0xb1b2\n' > /var/config/odi.conf
+run /tmp/keys-g.log
+check "OMCI_FIXED_ME=373:HEX: omcid has no ME 373 of its own" "$(inst 373)" ""
+check "the other two stay" "$(inst 350)$(inst 370)" "0,257,"
+inject_wait /tmp/keys-g.log "$(pfr 0e55 49 0175 0000 c000)"
+check "a Get of ME 373 answers the bytes given" "$(pans /tmp/keys-g.log 0e55 5)" "00c000b1b2"
+check "and it is not in the MIB upload" "$(upload /tmp/keys-g.log)" "$((base - 1))"
+got=$($Q cli/build/omcli frames 2>&1 | grep -c '0e55290a0175000000c000b1b2')
+check "omcli frames hides those bytes" "$got" "0"
+stop
+
+# A SIGHUP adds, changes and removes an entry, in both forms. get7 is a Get of
+# ME 350 attribute 7, get373 one of the first two attributes of ME 373; each
+# waits for the reload that the new file needs.
+rm -f /var/config/odi.conf
+run /tmp/keys-h.log
+hup() {   # hup <odi.conf line>
+	_n=$(grep -c 'event=reload_done' /tmp/keys-h.log)
+	printf '%s\n' "$1" > /var/config/odi.conf
+	kill -HUP "$pid"
+	wait_count /tmp/keys-h.log 'event=reload_done' $((_n + 1)) 30
+}
+get7() { inject_wait /tmp/keys-h.log "$(pfr "$1" 49 015e 0000 0200)"; pans /tmp/keys-h.log "$1" 4; }
+get373() { inject_wait /tmp/keys-h.log "$(pfr "$1" 49 0175 0000 c000)"; pans /tmp/keys-h.log "$1" 5; }
+hup 'OMCI_FIXED_ME=350:0:7:a7'
+check "SIGHUP adds an entry: it is read" "$(get7 0e57)" "000200a7"
+check "and logged" "$(grep -c '^fixed entities: 1 ' /tmp/keys-h.log)" "1"
+hup 'OMCI_FIXED_ME=350:0:7:a8 373:0xb1b2'
+check "SIGHUP changes it: the new value" "$(get7 0e58)" "000200a8"
+check "SIGHUP adds a whole class: its bytes" "$(get373 0e59)" "00c000b1b2"
+check "and omcid has no ME 373 of its own" "$(inst 373)" ""
+hup ''
+check "SIGHUP removes both: the built-in value" "$(get7 0e5a)" "00020001"
+check "and the entity of ME 373 is back" "$(inst 373)" "0,"
+stop
+rm -f /var/config/odi.conf
 
 for v in 1 "" yes; do
 	printf 'OMCI_PRIVATE_ME=%s\n' "$v" > /var/config/odi.conf

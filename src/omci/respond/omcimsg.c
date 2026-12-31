@@ -280,12 +280,13 @@ void send_resp(int fd, uint32_t tid, const uint8_t *req,
 	 * class omcid has no model for, or a message type it does not
 	 * handle, has its own line already (event=unknown_me, unknown_msg);
 	 * this is what omcid models and still refused. A VoIP class without
-	 * a phone port counts as unknown, as handle() treats it. A Get
+	 * a phone port counts as unknown, as handle() treats it, and so does a
+	 * private one left out by OMCI_PRIVATE_ME. A Get
 	 * answered in two parts because it did not fit is not refused. */
 	if (answer_is_result(mt, clen) && contents[0] != OMCI_OK &&
 	    !get_split_only(mt, contents, clen) &&
 	    ev_msg_known(mt) && find_class(nl_get16(req + 4)) &&
-	    (pots_ports || !voip_class(nl_get16(req + 4))))
+	    !class_left_out(nl_get16(req + 4)))
 		ev_rejected(nl_get16(req + 4), mt, contents[0],
 			    rejected_attrs(mt, contents, clen));
 
@@ -797,8 +798,10 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 	/* The VoIP classes are in the model, but an ONU that tells the OLT of
 	 * no phone port has no business holding them: with OMCI_POTS_PORTS at
 	 * 0 every message about one is answered, logged and counted as for a
-	 * class the model never had, exactly as before they were modelled. */
-	if (c && !pots_ports && voip_class(cls))
+	 * class the model never had, exactly as before they were modelled.
+	 * Likewise the private entities the owner has left out, so that
+	 * OMCI_FIXED_ME can answer for them with other bytes. */
+	if (c && class_left_out(cls))
 		c = 0;
 	omci_frames_handled++;
 	if (mt == OMCI_MT_MIB_UPLOAD_NEXT)

@@ -160,8 +160,8 @@ check "key off: the log names the class as unknown" \
       "$(grep -c 'class 139 *(unknown) ' "$log")" "1"
 check "key off: and records it as an unknown entity" \
       "$(grep -c '^event=unknown_me class=139 op=create ' "$log")" "1"
-check "key off: the MIB upload announces 399 records, as the stock ONU" \
-      "$(upload "$log")" "399"
+check "key off: the MIB upload announces 385 records" \
+      "$(upload "$log")" "385"
 # The ME type table lists the classes the OLT can use: no VoIP class while
 # the key is off, and not empty (an empty list reads as "supports nothing").
 check "key off: the ME type table (287) lists the model without the VoIP classes" \
@@ -184,9 +184,9 @@ check "key on: the startup log says so" \
 send "$log" 0010 4f 0002 0000 ""                         # MIB reset
 # One port: the cardholder (2 records) and circuit pack (4) of the POTS
 # slot, the POTS UNI (1), its UNI-G (1) and line status (4), and the VoIP
-# config data (2), after the stock 399.
+# config data (2), after the 385 of an ONU without one.
 check "key on: the upload carries the 14 records of one phone port" \
-      "$(upload "$log")" "413"
+      "$(upload "$log")" "399"
 ga() { $Q cli/build/omcli mib getattr "$@" 2>&1; }
 check "key on: the ME type table (287) adds the VoIP classes, in model order" \
       "$(table "$log" b12 011f 0000 8000)" "$(me_types 1)"

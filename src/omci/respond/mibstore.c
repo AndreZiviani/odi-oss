@@ -68,7 +68,8 @@ int me_attr_secret(uint16_t cls, unsigned k)
 	for (unsigned i = 0; i < sizeof secret_me / sizeof secret_me[0]; i++)
 		if (secret_me[i].cls == cls)
 			return k >= secret_me[i].first && k <= secret_me[i].last;
-	return 0;
+	/* The bytes of OMCI_FIXED_ME are the owner's. */
+	return fixed_me_overrides(cls, k);
 }
 
 /* Where serial[] came from: 0 nowhere yet (all zeroes), 1 the config store,
@@ -191,7 +192,7 @@ static int slot_port_class(uint16_t cls)
 {
 	return cls == 264 || cls == OMCI_ME_VEIP || cls == OMCI_ME_TR069_MGMT_SERVER;
 }
-static int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
+int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
 
 /* The cardholder and circuit pack id of the phone ports' slot. */
 static int pots_card(uint16_t inst)
@@ -224,7 +225,7 @@ void aut_rebuild(void)
 		uint16_t cls = omci_autonomous[i].classId;
 		uint16_t inst = omci_autonomous[i].inst;
 
-		if (!private_me && private_class(cls))
+		if (private_class(cls) && class_left_out(cls))
 			continue;
 		if (cls == OMCI_ME_ONU_CAPABILITY &&
 		    !(custom_me & CUSTOM_ME_ONU_CAPABILITY))
@@ -390,7 +391,7 @@ static uint8_t wide_pool[MIB_WIDE_ROWS][MIB_WIDE_MAX - MIB_ROW_MAX];
 /* Whether the model packs more than MIB_ROW_MAX bytes of attributes for the
  * class, computed from the model rather than listed: a class a later model
  * adds, or a wider one, is covered without anyone remembering this. Today it
- * is the large strings (157, 373, 307), the authentication method (148), the
+ * is the large strings (157, 307), the authentication method (148), the
  * IP host (134), the extended multicast profile (65531), 65534 and the
  * 64-bit threshold data (426). */
 static unsigned class_bytes(const struct omci_class *c)
@@ -614,6 +615,12 @@ int attr_is_big(const struct omci_class *c, unsigned k)
 	return c->attrs[k].type == OMCI_OCTETS || attr_width(c, k) >= 26;
 }
 
+int class_left_out(uint16_t cls)
+{
+	return (!pots_ports && voip_class(cls)) ||
+	       (private_class(cls) && (!private_me || fixed_me_find(cls)));
+}
+
 /* Whether the ME type table lists a class: the classes a MIB upload can
  * report an entity of, so with the same gates as the upload. The VoIP classes
  * count only while OMCI_POTS_PORTS is on (as handle() treats them), the
@@ -623,9 +630,7 @@ int attr_is_big(const struct omci_class *c, unsigned k)
  * the table is the list of classes the ONU supports, not of those it uploads. */
 static int me_type_listed(const struct omci_class *c)
 {
-	if (!pots_ports && voip_class(c->classId))
-		return 0;
-	if (!private_me && private_class(c->classId))
+	if (class_left_out(c->classId))
 		return 0;
 	if (c->classId == OMCI_ME_ONU_CAPABILITY &&
 	    !(custom_me & CUSTOM_ME_ONU_CAPABILITY))
@@ -1439,6 +1444,15 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 	struct mib_row *r = mib_find(c->classId, inst);
 	int off = attr_offset(c, k);
 
+	const struct fixed_me *fx = fixed_me_override(c, inst, k);
+
+	/* The owner fixed this attribute of a private entity: that is what
+	 * the OLT reads, whatever it wrote before or writes later. */
+	if (fx) {
+		for (uint16_t i = 0; i < n; i++)
+			out[i] = fx->data[i];
+		return n;
+	}
 	for (uint16_t i = 0; i < n; i++)
 		out[i] = 0;
 	/* A PM entity's counts are never the OLT's to write: they are the
@@ -1733,7 +1747,8 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
  *
  * The stock firmware's own upload on ISP2 (a decoded session of the stock
  * image) is exactly this: 205 entities in 399 records, ONU2-G in two, ONU-G
- * in four, each priority queue in two. omcid used to send one record per
+ * in four, each priority queue in two (ours has 14 fewer: the stock one packs
+ * the private class 373 into fifteen, model/profile.json into one). omcid used to send one record per
  * entity and drop whatever did not fit in it -- the ONU2-G queue, scheduler
  * and GEM port counts among them. */
 struct upl_rec { uint16_t cls, inst, mask; };

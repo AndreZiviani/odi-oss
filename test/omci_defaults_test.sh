@@ -76,7 +76,15 @@ Policy: 0
 DUMP
 mkdir -p "$tmp/out"
 python3 -I "$TOOL" "$tmp/dump.txt" --c "$tmp/out" 2> "$tmp/err" || { cat "$tmp/err"; exit 1; }
-rows=$(grep -E '^[[:space:]]*\{ [0-9]+, 0x' "$tmp/out/omci_defaults.c" | sed 's/[[:space:]]*\/\*.*//; s/^[[:space:]]*//')
+table() { grep -E '^[[:space:]]*\{ [0-9]+, 0x' "$1" | sed 's/[[:space:]]*\/\*.*//; s/^[[:space:]]*//'; }
+# The private entities do not come from the dump (PRIVATE in the tool): they
+# are there whatever it holds, and the checked-in table has the same rows.
+private='^\{ (350|370|373), '
+rows=$(table "$tmp/out/omci_defaults.c" | grep -vE "$private")
+if [ "$(table "$tmp/out/omci_defaults.c" | grep -E "$private")" != "$(table "$GEN/omci_defaults.c" | grep -E "$private")" ]; then
+	echo "FAIL: the checked-in rows of 350, 370 and 373 are not what the generator writes" >&2
+	exit 1
+fi
 want='{ 262, 0x8000, 3, 1, { 0x01 } },
 { 263, 0x8001, 3, 2, { 0x00, 0x30 } },
 { 263, 0x8001, 7, 1, { 0x09 } },'

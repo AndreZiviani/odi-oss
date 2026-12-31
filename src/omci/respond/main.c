@@ -373,6 +373,7 @@ int main(int argc, char **argv)
 		: "answered unknown entity");
 	cfg_load_veip_slot();
 	cfg_load_private_me();
+	cfg_load_fixed_me();
 	cfg_load_veip_on();
 	cfg_load_custom_me();
 	cfg_load_custom_mcast();
@@ -393,10 +394,7 @@ int main(int argc, char **argv)
 	if (pots_ports)
 		out_fmt("phone: %d POTS port(s) in slot %d, the VoIP entities accepted (OMCI_POTS_PORTS)\n",
 			(long)pots_ports, (long)pots_slot);
-	cfg_load_fixed_me();
-	if (fixed_me.n)
-		out_fmt("fixed entities: %d entr(ies) answered from OMCI_FIXED_ME\n",
-			(long)fixed_me.n);
+	fixed_me_log();
 	reload_init();
 
 	/* Resume without re-registration (docs/BOOT.md): a respawned omcid

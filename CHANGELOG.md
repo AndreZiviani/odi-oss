@@ -5,6 +5,31 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the vendor-private entities 350, 370 and 373 have new field sizes and
+  default values. They were copied from the stock firmware, which packs them
+  wrongly: a Get of ME 373 attribute 14 returned 25 bytes
+  instead of 1, ME 350 attribute 7 read 0 instead of 1, and a one-byte Set of
+  ME 350 or 370 was stored in a wider field together with the byte after it.
+  The product text in ME 373 is gone. The MIB upload has 14 records fewer (385
+  without a phone port). The sizes of 350 and 373 and most of their values
+  were checked against the dump of an original ONU. The layout of 370 is not
+  confirmed: that dump counts 10 attributes in 31 bytes for it, omcid has 5 in
+  12. Refs #552
+
+- OMCI: with `OMCI_PRIVATE_ME=0` the three entities are really unknown to the
+  OLT, as documented, and `OMCI_FIXED_ME` can answer for them. A Get used to be
+  answered with success and zeros. An entity given in the
+  `CLASS:INSTANCE:ATTR:HEX` form is also listed in the MIB upload, as is one of
+  a VoIP class while `OMCI_POTS_PORTS` is 0.
+
+- OMCI: `OMCI_FIXED_ME` also works on ME 350, 370 and 373 while omcid creates them.
+  `CLASS:INSTANCE:ATTR:HEX` replaces one attribute and leaves the rest of the
+  entity, e.g. `350:0:7:05`; a Set of that attribute is answered with success and
+  the OLT keeps reading the fixed value. `CLASS:HEX` takes the place of the whole
+  class. Such an entry used to have no effect, and nothing said so. The log now
+  names every entry that is ignored and why: a class omcid has its own entity for,
+  an instance the ONU does not have, or a value of the wrong size. Refs #552
+
 - Tests: a third fuzz target, `fuzz_ext`, for the extended message set:
   sessions of frames of any length, aimed at the lengths and the CRC offset an
   extended frame declares. `fuzz_olt` and `fuzz_local` can report OMCC version
