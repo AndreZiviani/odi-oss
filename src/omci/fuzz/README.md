@@ -62,17 +62,20 @@ from it, which is the only way a snapshot with real contents gets read
 here. `fuzz_local` can patch the snapshot in between.
 
 The model stops a run with `abort()` for defects no sanitizer sees: a frame
-put on the line that is not 48 bytes (an extended one: not as long as it
-says) with a correct CRC, a message that
-breaks the rules below, a signal to a process group, a receive or send that
-would block for good. `stick.c` adds two after the run: a file descriptor left open, and any signal other than
+put on the line that is not 48 bytes, or an extended frame of the length it
+declares, with a correct CRC, a message that breaks the rules below, a signal
+to a process group, a receive or send that would block for good. `stick.c`
+adds two after the run: a file descriptor left open, and any signal other than
 the SIGTERM to pid 1 of an OLT Reboot the configuration allowed.
 
 The rules of an OMCI message (`line_rules_check()`, `req_note()`):
 
 - a message that asks for an answer gets exactly one, before omcid takes the
   next; one that asks for none, or that omcid drops, gets none;
-- the answer repeats the transaction, message type, class and instance;
+  An extended message gets one at most: whether omcid takes it is up to the
+  OMCC version it reports, which the model does not know;
+- the answer repeats the transaction, message type, class and instance, and
+  comes in the format of the request; what omcid sends on its own is baseline;
 - an alarm or attribute value change has transaction 0, and a Test result
   the transaction of its Test;
 - DB is 0 and AR is not set in anything omcid sends.
@@ -108,8 +111,9 @@ at each reset), the coverage counters, and the sanitizer runtimes.
 |---|---|---|
 | `fuzz_olt` | 48-byte records, each an OMCI frame on the line | the OLT, the only remote input. Byte 3 (device id) other than 0x0a turns a record into a pause, a SIGHUP, a respawn, a raw-CRC frame or the configuration of the stick; `fuzz_olt.c` has the list. The CRC is computed by the target |
 | `fuzz_local` | records of kind, length, bytes | what root on the stick hands omcid: the config stores and files under `/var/run` and `/proc`, both CLI protocols, frames injected on the queue, extended ones too (`corpus/local/extended.txt` turns the OMCC version on that has omcid take them). Not a trust boundary; fuzzed for robustness |
+| `fuzz_ext` | records of a two-byte length and that many bytes, each a frame of any length on the line | the extended message set (device identifier 0x0b, up to 1980 bytes): the lengths a frame declares against the bytes received. The stick reports OMCC version 0xb0. The CRC is computed where the header puts it |
 
-Both run the same daemon; they differ in what the input can express.
+All run the same daemon; they differ in what the input can express.
 `fuzz_olt` mutates whole records (a custom mutator), because a byte
 inserted in a session shifts every later frame out of place.
 
