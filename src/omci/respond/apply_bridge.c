@@ -1946,12 +1946,18 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 			}
 		}
 	}
-	/* Two tables of one port, or two spellings of the filter: nothing
-	 * orders a discard of the untagged frames and a rule that takes them. */
+	/* Two spellings of the filter in one table: nothing orders a discard of
+	 * the untagged frames and a rule that takes them. Between two tables
+	 * the rule counts: an OLT may discard them on a port that has no service
+	 * yet, then give them to one in a table of its own (odi-oss #552). */
 	for (int i = 0; ev->ctl.drop_untagged && i < ev->nrules; i++) {
 		const struct evtocd_plan *u = &ev->rules[i].u;
 
 		if (!u->s.in && !u->c.in && !u->et_n) {
+			if (ev->rules[i].inst != ev->ctl.drop_inst) {
+				ev->ctl.drop_untagged = 0;
+				break;
+			}
 			ev_bad(ev, "a discard and a rule with the same filter",
 			       ev->rules[i].entry, ev->rules[i].inst);
 			break;

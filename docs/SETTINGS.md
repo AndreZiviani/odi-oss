@@ -441,7 +441,8 @@ omcid. Two ways, tried in this order:
    or two answer the same frames differently, and the first table omcid holds
    for the port is the simple shape of 1., that one alone is still applied and
    the line ends `only the tag of 171/<instance> is, on Ethernet port <id>`;
-   with another first table the refusal is the one below. An OLT may
+   with another first table the refusal is the one below. A table that discards
+   untagged frames gives way to another one of the port that tags them. An OLT may
    send one table for the Ethernet port and one for the virtual port (VEIP),
    which are the same socket on this stick. A row that discards untagged
    frames is carried out: the router must then tag them, and omcid logs once

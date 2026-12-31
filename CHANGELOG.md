@@ -22,6 +22,7 @@ listed here.
   made the stick ignore the whole table. An extra table with default rules alone
   changes nothing. Two tables that give the same frames different VLANs are not
   both applied: the first one tags as before, and the log names the other.
+  A table that discards untagged traffic gives way to one that tags it.
   Refs #552
 
 - Network: the stick no longer drops off the network after it sends a large

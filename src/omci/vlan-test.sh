@@ -1849,6 +1849,18 @@ check "and both ways" "$(cat /tmp/omcid-171-two.serv)" "1 push none 60 ?
 2 pop none 60 any
 2 rewrite 35 1500 any"
 check "with nothing left out" "$(grep -c 'not applied' /tmp/omcid-171-two.log)/$(refused two)" "0/0"
+# That OLT also makes a first instance that discards the untagged frames of the
+# port, before it has a service. Left there, before or after the others, it does
+# not change what they do.
+UNDROP="frame 44 00ab 0001 020101; frame 48 00ab 0001 38008100810000; settable 0001 f8000000f8000000c00f0000000f0000"
+{ cat /tmp/s171-two0.txt; eval "$UNDROP"; sed "1,$(wc -l < /tmp/s171-two0.txt)d" /tmp/s171-two.txt; } > /tmp/s171-two3.txt
+{ cat /tmp/s171-two.txt; eval "$UNDROP"; } > /tmp/s171-two4.txt
+run171 two3 /tmp/s171-two3.txt
+run171 two4 /tmp/s171-two4.txt
+for n in two3 two4; do
+	check "$n, with a table that discards untagged frames: the same rules, nothing refused" \
+		"$(rebuild /tmp/omcid-171-$n.log 0) $(refused $n)" "$(rebuild /tmp/omcid-171-two.log 0) 0"
+done
 # A second table that cannot be applied (an added VID of 4097 copies a tag the
 # filter does not match): the tag of the first one stays, and the other is said.
 {
