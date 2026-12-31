@@ -324,8 +324,6 @@ struct getnext_ctx {
 	uint16_t inst;
 	uint16_t attr;                       /* 1-based, as the mask counts */
 	uint16_t len;
-	uint16_t chunks;
-	uint16_t chunk;                      /* bytes per Get-Next answer */
 	uint8_t  primed;
 	uint8_t  data[GETNEXT_MAX];
 };

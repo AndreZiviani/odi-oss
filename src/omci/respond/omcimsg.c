@@ -486,6 +486,19 @@ struct getnext_ctx getnext;
  * sync counter. */
 uint16_t alarm_snapshot;
 
+/* The bytes of the table one Get next answers, and how many it takes: by the
+ * format of the request being handled, which need not be the one of the Get
+ * that primed the table. */
+static uint16_t getnext_chunk(void)
+{
+	return req_is_ext() ? GETNEXT_CHUNK_EXT : GETNEXT_CHUNK;
+}
+
+static uint16_t getnext_chunks(void)
+{
+	return (uint16_t)((getnext.len + getnext_chunk() - 1) / getnext_chunk());
+}
+
 /* A Get of a big attribute: report the byte length and remember the value.
  *
  * The length goes back as four bytes in the attribute's place, which is the
@@ -510,19 +523,16 @@ static void handle_get_big(int fd, uint32_t tid, const uint8_t *f,
 {
 	uint8_t len[4];
 
-	getnext.chunk = req_is_ext() ? GETNEXT_CHUNK_EXT : GETNEXT_CHUNK;
 	getnext.len = tbl_serialise(c, inst, k, getnext.data, GETNEXT_MAX);
 	getnext.classId = c->classId;
 	getnext.inst = inst;
 	getnext.attr = (uint16_t)k;
-	getnext.chunks = (uint16_t)((getnext.len + getnext.chunk - 1)
-				    / getnext.chunk);
 	getnext.primed = 1;
 
 	nl_put32(len, getnext.len);
 	send_get_resp(fd, tid, f, OMCI_OK, (uint16_t)(1u << (16 - k)), len, 4, 0, 0);
 	out_fmt("-> table get, attribute %d, %d bytes in %d chunks\n",
-		(long)k, (long)getnext.len, (long)getnext.chunks);
+		(long)k, (long)getnext.len, (long)getnext_chunks());
 }
 
 /* Get-Next, from the responder at 0x413400 in bin/omci_app.
@@ -539,7 +549,7 @@ static void handle_get_next(int fd, uint32_t tid, const uint8_t *f,
 	static uint8_t body[OMCI_EXT_CLEN_MAX + 3];
 	uint16_t mask = nl_get16(f + 8);
 	uint16_t seq = nl_get16(f + 10);
-	uint16_t k = 0, off, n;
+	uint16_t k = 0, off, n, chunks;
 
 	for (unsigned i = 1; i <= 16; i++)
 		if (mask & (1u << (16 - i))) {
@@ -555,25 +565,26 @@ static void handle_get_next(int fd, uint32_t tid, const uint8_t *f,
 			(long)cls, (long)inst, (long)k);
 		return;
 	}
-	if (seq >= getnext.chunks) {
+	chunks = getnext_chunks();
+	if (seq >= chunks) {
 		body[0] = OMCI_ERR_BAD_PARAM;
 		send_resp(fd, tid, f, body, 1);
 		out_fmt("-> get-next %d is past the last chunk (%d)\n",
-			(long)seq, (long)getnext.chunks);
+			(long)seq, (long)chunks);
 		return;
 	}
-	off = (uint16_t)(seq * getnext.chunk);
+	off = (uint16_t)(seq * getnext_chunk());
 	/* The last chunk is the remainder, not a padded full one: the vendor
 	 * computes len - 29*seq only on the final sequence number. */
-	n = (uint16_t)(seq + 1 == getnext.chunks ? getnext.len - off
-						 : getnext.chunk);
+	n = (uint16_t)(seq + 1 == chunks ? getnext.len - off
+					 : getnext_chunk());
 	body[0] = OMCI_OK;
 	nl_put16(body + 1, mask);
 	for (uint16_t i = 0; i < n; i++)
 		body[3 + i] = getnext.data[off + i];
 	send_resp(fd, tid, f, body, (uint16_t)(3 + n));
 	out_fmt("-> get-next %d of %d, %d bytes\n",
-		(long)seq, (long)getnext.chunks, (long)n);
+		(long)seq, (long)chunks, (long)n);
 }
 
 unsigned long omci_frames_handled;

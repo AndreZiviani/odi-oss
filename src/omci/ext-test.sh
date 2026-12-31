@@ -201,6 +201,15 @@ check "ext Get-Next: one chunk carries the whole 48-byte table" \
       "$(answer 0104 | cut -c17-22)/$(answer 0104 | cut -c23-122)" \
       "003300/0200${R2}${R1}"
 
+# A baseline Get next of the table that Get primed takes baseline chunks: 29
+# bytes and then the other 19, nothing cut off.
+for s in 0 1; do
+	inj "$(printf '0107%s0a013501000200000%d%056d00000028%08d' 5a "$s" 0 0 | sed "s/^0107/010$((7 + s))/")"
+done
+check "baseline Get next after an extended Get: the table in two chunks" \
+      "$(answer 0107 | cut -c17-22)$(answer 0107 | cut -c23-80)/$(answer 0108 | cut -c17-22)$(answer 0108 | cut -c23-60)" \
+      "000200$(printf '%s' "$R2$R1" | cut -c1-58)/000200$(printf '%s' "$R2$R1" | cut -c59-96)"
+
 # ------------------------------------------------------ the baseline frame
 # A baseline Get in the same session is still baseline: 48 bytes, no [ext].
 inj "$(printf '0105490a01010000fffc%060d00000028%08d' 0 0)"
