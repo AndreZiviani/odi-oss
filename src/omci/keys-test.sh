@@ -203,6 +203,9 @@ run /tmp/keys-4.log
 inject_wait /tmp/keys-4.log "$(pfr 0e42 49 015e 0000 0200)"
 check "OMCI_PRIVATE_ME=0: OMCI_FIXED_ME can answer ME 350" \
       "$(pans /tmp/keys-4.log 0e42 4)" "00020005"
+# The CLASS:INSTANCE form also lists the entity in the MIB upload.
+check "OMCI_PRIVATE_ME=0: and the MIB upload lists that ME 350" \
+      "$(upload /tmp/keys-4.log)" "$((base - 3))"
 stop
 
 for v in 1 "" yes; do

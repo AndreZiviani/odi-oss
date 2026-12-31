@@ -16,7 +16,9 @@ listed here.
 
 - OMCI: with `OMCI_PRIVATE_ME=0` the three entities are really unknown to the
   OLT, as documented, and `OMCI_FIXED_ME` can answer for them. A Get used to be
-  answered with success and zeros.
+  answered with success and zeros. An entity given in the
+  `CLASS:INSTANCE:ATTR:HEX` form is also listed in the MIB upload, as is one of
+  a VoIP class while `OMCI_POTS_PORTS` is 0.
 
 - Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
   As one CI job it had grown to its 15-minute limit and was cut off on a slow runner. Every test still runs.

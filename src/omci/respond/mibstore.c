@@ -191,7 +191,7 @@ static int slot_port_class(uint16_t cls)
 {
 	return cls == 264 || cls == OMCI_ME_VEIP || cls == OMCI_ME_TR069_MGMT_SERVER;
 }
-int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
+static int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
 
 /* The cardholder and circuit pack id of the phone ports' slot. */
 static int pots_card(uint16_t inst)
@@ -614,6 +614,12 @@ int attr_is_big(const struct omci_class *c, unsigned k)
 	return c->attrs[k].type == OMCI_OCTETS || attr_width(c, k) >= 26;
 }
 
+int class_left_out(uint16_t cls)
+{
+	return (!pots_ports && voip_class(cls)) ||
+	       (!private_me && private_class(cls));
+}
+
 /* Whether the ME type table lists a class: the classes a MIB upload can
  * report an entity of, so with the same gates as the upload. The VoIP classes
  * count only while OMCI_POTS_PORTS is on (as handle() treats them), the
@@ -623,9 +629,7 @@ int attr_is_big(const struct omci_class *c, unsigned k)
  * the table is the list of classes the ONU supports, not of those it uploads. */
 static int me_type_listed(const struct omci_class *c)
 {
-	if (!pots_ports && voip_class(c->classId))
-		return 0;
-	if (!private_me && private_class(c->classId))
+	if (class_left_out(c->classId))
 		return 0;
 	if (c->classId == OMCI_ME_ONU_CAPABILITY &&
 	    !(custom_me & CUSTOM_ME_ONU_CAPABILITY))
