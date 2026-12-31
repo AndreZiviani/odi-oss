@@ -1219,7 +1219,7 @@ read has measured.
 
 | shape | now | why |
 |---|---|---|
-| untagged in, add one C-tag, VID and priority assigned, TPID 0x8100 | done, as before (the manual-VLAN rule; a table of only this and plain defaults keeps the old path byte for byte) | |
+| untagged in, add one C-tag, VID and priority assigned, TPID 0x8100 (or copied from the tag the frame has not got, which some OLTs write) | done, as before (the manual-VLAN rule; a table of only this and plain defaults keeps the old path byte for byte) | |
 | untagged in, add one S-tag (Output TPID 0x88a8), VID and priority assigned | done | S-tag action 1 |
 | untagged in, add an S-tag outside a C-tag | done, one row for both planes: measured by another implementation (an entry writing C-VID 410 priority 5 and S-VID 2002 priority 3: 100 of 100 untagged frames left with S 2002/3 outside C 410/5) | the host test pins the action words |
 | single C-tag in, VID named (priority named or not), replace the VID (or priority) with an assigned one, priority kept or assigned | done | C-tag action 1 |
@@ -1234,6 +1234,7 @@ read has measured.
 | pop and push of the same tag (a replace with the priority assigned, 0 included) | done, one row that rewrites the tag with the assigned priority (C-VID 410 priority 5 to 2002 priority 0: 100 of 100 left as 2002 priority 0); the row writes priority 0 as an assignment | measured by another implementation |
 | filter on the S-VID and the C-VID of one frame | refused: the classifier compares one tag per row | needs a second compare nobody has measured |
 | double C-tag (both 0x8100) | left out, the rest of the table applied: a frame with two C-tags cannot be told from one with one, so the row names no S-tag (a table of such rows only comes to nothing, transparent). With `SVLAN_TPID_8100=1` the outer one is the S-tag and the row is planned as S over C ([S-VLAN TPID 0x8100](#s-vlan-tpid-0x8100)) | |
+| one 0x8100 tag added to a single-tagged frame (two tags of one kind out) | refused; left out, the rest of the table applied, when the table also passes the VLAN it adds and no single-tag rule is behind it | nothing adds a second 0x8100 tag without `SVLAN_TPID_8100=1` |
 | a tag added to a double-tagged frame, or two to a single-tagged one (three tags out) | refused; with `SVLAN_TPID_8100=1` left out, the rest of the table applied | the classifier acts on two tag positions |
 | filter or treatment TPID 0x9100, 0x9200 | refused | the second S-VLAN TPID register (0x0230c8) reads disabled; nothing says it can be used |
 | filter on the DEI bit, or an added tag with DEI 1 | refused | no DEI field in the classifier is known |
@@ -1358,7 +1359,7 @@ A table is applied whole: one entry in the refused rows leaves every frame of
 the port the table is for as it comes, and the log names the entry, the reason
 and the port once. A refused table decides for its own port only, not for the
 tables of the other ports ([below](#a-table-each-for-the-uni-and-the-veip)).
-There are two exceptions, left out one by one with the rest of the table applied, the log
+There are three exceptions, left out one by one with the rest of the table applied, the log
 saying once how many and the first entry (`N entries left out (<reason>), the
 rest applied`): the entries that leave three tags with `SVLAN_TPID_8100=1`
 ([S-VLAN TPID 0x8100](#s-vlan-tpid-0x8100)), and, without it, a double-tag
@@ -1366,7 +1367,20 @@ filter on two tags of one kind (both 0x8100, as in the table of #637),
 which names no S-tag. The UNI does not tell a router frame with two
 0x8100 tags from one with a single tag (the argument under "S-VLAN TPID
 0x8100"), so those frames meet the single-tag rule of their outer tag either
-way. When every entry is left out or refused, nothing is applied and the line
+way. The third is a row that adds a second 0x8100 tag to single-tagged frames,
+whether it names a VID or a priority or takes them all (the table of #738: VLAN 101 on untagged frames, VLAN 101 passed, 101 in
+front of any other tag). It is left out only when the table also has a row that
+passes a frame tagged with the VLAN it adds, at any priority, and no single-tag
+rule behind it. So a router that tags that VLAN itself keeps its upstream, and
+the frames of the row go to the default rule. Downstream both the untagged row
+and the passing row lead to that VLAN, and the priority decides
+([Downstream priorities of a table](#downstream-priorities-of-a-table)): at the
+priority the untagged row sets the tag is removed, at any other it stays, and
+the passing row names the VID at any priority, so no second downstream row is
+added. A router that sends untagged loses what comes back at another priority,
+and one that tags the VLAN loses what comes back at that one. **Not run on a
+line.** Without that row (#586) the table is
+refused, since its discards would take every frame a router tags. When every entry is left out or refused, nothing is applied and the line
 stays transparent.
 
 The discards and the EtherType rows have their own descriptors (rule_gen

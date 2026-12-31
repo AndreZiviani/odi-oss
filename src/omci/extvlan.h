@@ -297,6 +297,10 @@ const char *evtocd_plan_stag(const struct evtocd_entry *e, uint16_t input_tpid,
 			     uint16_t output_tpid, int stag8100, struct evtocd_plan *p);
 extern const char evtocd_three_tags[];
 extern const char evtocd_one_kind[];
+/* A rule whose result is two tags the classifier cannot tell apart. Compared by
+ * its pointer too: ev_read() leaves out a single-tag row that ends here when the
+ * table has another row for the VLAN it adds. */
+extern const char evtocd_two_tags[];
 
 /* What an entry that discards the frames it matches comes to: the classifier
  * has no drop action, the ACL has one, and it compares the C-tag's VID and

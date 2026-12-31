@@ -677,6 +677,16 @@ int main(void)
 		ok(evtocd_plan_ds(&u, 0, &d, &dwhy) == 1 && d.c.in && !d.c.out &&
 		   d.c.op == EVTOCD_OP_POP && d.c.f_vid == 100 && d.c.f_pri == 2,
 		   "downstream takes it off VID 100 pri 2");
+		/* The TPID copied from a tag: an untagged frame has none, so it
+		 * is 0x8100, whatever the Output TPID; a tagged one has no outer
+		 * tag to copy from and stays refused. */
+		for (unsigned code = EVTOCD_T_TPID_COPY_INNER; code <= EVTOCD_T_TPID_COPY_OUTER; code++) {
+			build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  2, 100, code);
+			evtocd_decode(e, &t);
+			why = evtocd_plan(&t, 0x8100, 0x88a8, &u);
+			ok(!why && u.c.out && u.c.op == EVTOCD_OP_PUSH && u.c.vid == 100 && !u.s.out,
+			   "untagged -> add a tag whose TPID is copied: a C-tag");
+		}
 		build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  2, 300, EVTOCD_T_TPID_OUTPUT_DEI_0);
 		evtocd_decode(e, &t);
 		why = evtocd_plan(&t, 0x8100, 0x88a8, &u);

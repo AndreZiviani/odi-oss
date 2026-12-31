@@ -1148,6 +1148,30 @@ uint16_t mib_write(struct mib_row *r, const struct omci_class *c,
 	return lost;
 }
 
+/* The rows of one Set table message into table attribute k, in the order they
+ * came, each by the rule a Set of one row follows. All of them or none: the
+ * answer has one result for the whole message, so when the pool has no node for
+ * one of them the table is put back as it was. Returns -1 then. */
+int mib_write_rows(struct mib_row *r, const struct omci_class *c, unsigned k,
+		   const uint8_t *src, unsigned rows)
+{
+	static struct mib_tblent was[MIB_TBL_NODES];
+	const uint16_t bit = (uint16_t)(1u << (16 - k)), w = attr_width(c, k);
+	const struct mib_row old = *r;
+
+	for (unsigned n = 0; n < MIB_TBL_NODES; n++)
+		was[n] = tblpool[n];
+	for (unsigned i = 0; i < rows; i++) {
+		if (!mib_write(r, c, bit, 0, src + i * w, w))
+			continue;
+		for (unsigned n = 0; n < MIB_TBL_NODES; n++)
+			tblpool[n] = was[n];
+		*r = old;
+		return -1;
+	}
+	return 0;
+}
+
 int mib_changed(const struct mib_row *r, const struct omci_class *c, unsigned k)
 {
 	uint16_t w = attr_width(c, k);

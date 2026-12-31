@@ -34,7 +34,7 @@
  *     normalizes it into a baseline-shaped view: TCI, message type, class
  *     and instance in bytes 0-7, contents from byte 8 on, zero beyond the
  *     contents. Every handler keeps reading the offsets it always did.
- *   - The handlers that size a buffer from the contents (Create, Set, the
+ *   - The handlers that size a buffer from the contents (Create, Set, Set table, the
  *     multicast value check, a software download section)
  *     ask req_contents() instead of the baseline 32.
  *   - send_resp() composes the answer in the format the request arrived in:

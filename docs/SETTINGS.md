@@ -198,7 +198,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `LOID_OLD`, `LOID_PASSWD_OLD` | LOID (in force), LOID password (in force) | the value actually answered when it differs from the one above | omcid, on SIGHUP | INTERRUPTS INTERNET |
 | `OMCI_SW_VER1`, `OMCI_SW_VER2` | Software version, image 0 / image 1 | the version reported for each software image (ME 7 attribute 1, 14 characters) | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `GPON_ONU_MODEL` | ONU model | the equipment id in ONU2-G (attribute 1, 20 characters) | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
-| `OMCC_VER` | OMCC version | ONU2-G attribute 2, decimal. Without `omci-identity.on` omcid reports `0x80` (128), the baseline message set only. The version reported also decides whether omcid takes the extended message set (device identifier `0x0b`, up to 1980 bytes, G.988 Annex A), since it is all the OLT learns the format from: under `0x96` (150) and `0xb0` to `0xbf` (176 to 191), the versions that offer it, an extended frame is accepted and answered in the format it came in; under any other version it is dropped and counted (`event=rx_reject reason=devid`, `omcli state`). Alarms, attribute value changes and the Test result stay baseline. **Experimental: the extended set has not been tested against a real OLT yet.** A stick that already reports such a value gets the extended set when it is upgraded to an image that has it; a `0x80` to `0x86` or `0xa0` to `0xa3` value keeps the baseline set only | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
+| `OMCC_VER` | OMCC version | ONU2-G attribute 2, decimal. Without `omci-identity.on` omcid reports `0x80` (128), the baseline message set only. The version reported also decides whether omcid takes the extended message set (device identifier `0x0b`, up to 1980 bytes, G.988 Annex A), since it is all the OLT learns the format from: under `0x96` (150) and `0xb0` to `0xbf` (176 to 191), the versions that offer it, an extended frame is accepted and answered in the format it came in; under any other version it is dropped and counted (`event=rx_reject reason=devid`, `omcli state`). Set table, which only the extended set has, is answered too. Alarms, attribute value changes and the Test result stay baseline. **Experimental: an OLT can provision the line differently when it is on.** A stick that already reports such a value gets the extended set when it is upgraded to an image that has it; a `0x80` to `0x86` or `0xa0` to `0xa3` value keeps the baseline set only | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `OMCI_VENDOR_PRODUCT_CODE` | Vendor product code | ONU2-G attribute 3, decimal | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `ONU_HW_VERSION` | ONU hardware version | the Version in ONU-G (attribute 2, at most 14 printable ASCII characters), the hardware version some OLTs whitelist. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below) | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
 | `ONU_VENDOR_ID` | ONU vendor id | the Vendor id in ONU-G (attribute 1) and in the Circuit pack, exactly 4 printable ASCII characters. Unset, it is the first four characters of the serial number. The stock firmware answers its `PON_VENDOR_ID` key there when the store holds it, and an OLT can drop an ONU whose vendor id is not the one it expects. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below) | omcid, on SIGHUP, with `omci-identity.on` | INTERRUPTS INTERNET |
@@ -429,13 +429,21 @@ omcid. Two ways, tried in this order:
    for untagged frames names an EtherType, it keeps forward-all, and the
    untagged frames of the other EtherTypes pass as they come. The table is applied whole or not at all: one entry the classifier
    cannot carry out, or more than the 34 entries omcid reads in one
-   instance, leaves every frame of its port as it comes, with one exception: a double-tag
-   filter on two 0x8100 tags (no S-tag to name, `SVLAN_TPID_8100` off) is left
+   instance, leaves every frame of its port as it comes, with two exceptions, both with
+   `SVLAN_TPID_8100` off. A double-tag filter on two 0x8100 tags (no S-tag to name), and a
+   row that adds a second 0x8100 tag to tagged frames in a table that also passes the VLAN it adds, are left
    out and the rest of the table applied, omcid logging once `ext vlan
-   171/<instance> entry <n>: <count> entries left out (a double-tag rule on
-   two tags of one kind), the rest applied`. Otherwise omcid logs once
+   171/<instance> entry <n>: <count> entries left out (<reason of the first>),
+   the rest applied`. Otherwise omcid logs once
    `ext vlan 171/<instance> entry <n>: OLT rule not applied (<reason>),
    transparent on Ethernet port <id>`; that line is what to report. An OLT may
+   give each service of the port a table of its own (untagged frames to one VLAN,
+   a VID of the router to another): all of them are applied. If one cannot be,
+   or two answer the same frames differently, and the first table omcid holds
+   for the port is the simple shape of 1., that one alone is still applied and
+   the line ends `only the tag of 171/<instance> is, on Ethernet port <id>`;
+   with another first table the refusal is the one below. A table that discards
+   untagged frames gives way to another one of the port that tags them. An OLT may
    send one table for the Ethernet port and one for the virtual port (VEIP),
    which are the same socket on this stick. A row that discards untagged
    frames is carried out: the router must then tag them, and omcid logs once

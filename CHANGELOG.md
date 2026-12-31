@@ -12,6 +12,40 @@ listed here.
   settings, a MAC vendor prefix, now read `MASKED` in the config copies too.
   `--full` keeps everything, as before. Refs #552
 
+- VLAN: an OLT table (class 171) with a row that adds a second tag to frames
+  that already have one is no longer ignored as a whole. The switch cannot do
+  that row, so it is left out and the others apply: untagged traffic now gets its
+  VLAN upstream without a manual tag. This is only done when the table also
+  passes that VLAN when the router sets it. What comes down on that VLAN loses the
+  tag only at the priority the table gives untagged frames, and keeps it at any
+  other: a router that sends untagged gets no reply at another priority, and one
+  that tags the VLAN itself gets untagged replies at that one. The manual tag and
+  *Tagged with the VLAN, the stick passes it on* are unaffected. Frames the router
+  tags with another VLAN now follow the default rule of the table, which in the
+  reported table discards them; while the table was ignored they passed. The log names the
+  row left out. Refs
+  [#738](https://github.com/AndreZiviani/odi-oss/issues/738).
+
+- OMCI: an OLT can write a whole table in one message (*Set table*, message type
+  29, part of the extended message set that `OMCC_VER` `176` turns on). It was
+  answered "not supported", so an OLT that sends its VLAN rules this way deleted
+  them again and the stick passed the VLANs unchanged. Now they are stored and
+  applied as when they come one by one. Such a line may then expect another
+  VLAN from the router than before: OMCI > Services in the web UI says which.
+  To keep the VLANs unchanged, choose *Tagged with the VLAN, the stick passes it
+  on* in Config > VLAN.
+  Refs [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
+
+- VLAN: an OLT that sends one VLAN table (class 171) per service for the same
+  port gets all of them applied. When the first one only tagged untagged traffic,
+  the others were ignored without a word in the log. A rule that tags untagged
+  traffic and leaves the tag type open is accepted next to other rules too; it
+  made the stick ignore the whole table. An extra table with default rules alone
+  changes nothing. Two tables that give the same frames different VLANs are not
+  both applied: the first one tags as before, and the log names the other.
+  A table that discards untagged traffic gives way to one that tags it.
+  Refs #552
+
 - Network: the stick no longer drops off the network after it sends a large
   OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.
   `176`), an OLT that reads the MIB in large messages made the stick send frames

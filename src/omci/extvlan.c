@@ -427,6 +427,8 @@ static const struct evtag *copy_src(const struct evtag *tags, int n, int inner)
 
 const char evtocd_three_tags[] = "a rule that leaves three tags on the frame";
 const char evtocd_one_kind[] = "a double-tag rule on two tags of one kind";
+const char evtocd_two_tags[] =
+	"a rule that leaves two tags of one kind, or a C-tag outside an S-tag";
 
 const char *evtocd_plan(const struct evtocd_entry *e, uint16_t input_tpid,
 			uint16_t output_tpid, struct evtocd_plan *p)
@@ -533,6 +535,13 @@ const char *evtocd_plan_stag(const struct evtocd_entry *e, uint16_t input_tpid,
 		case EVTOCD_T_TPID_COPY_OUTER: {
 			const struct evtag *s = copy_src(in, n, code == EVTOCD_T_TPID_COPY_INNER);
 
+			/* An untagged frame has no tag to copy from. OLTs that
+			 * leave the field at 0 there want an ordinary C-tag
+			 * (odi-oss #552), as evtocd_olt_tag() reads it. */
+			if (!n) {
+				tpid = EVTOCD_TPID_C;
+				break;
+			}
 			if (!s)
 				return "an added TPID copied from a tag the frame has not got";
 			/* With the S-VLAN TPID at 0x8100 the S-tag is a 0x8100
@@ -632,7 +641,7 @@ const char *evtocd_plan_stag(const struct evtocd_entry *e, uint16_t input_tpid,
 			return "a rule that leaves the frame one 0x8100 tag of its own, which with the S-VLAN TPID at 0x8100 is dropped on the way back";
 	}
 	if (nres == 2 && !(res[0].kind == KIND_S && res[1].kind == KIND_C))
-		return "a rule that leaves two tags of one kind, or a C-tag outside an S-tag";
+		return evtocd_two_tags;
 
 	/* ---- the planes */
 	for (int i = 0; i < n; i++)

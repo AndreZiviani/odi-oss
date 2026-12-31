@@ -656,6 +656,7 @@ static int ev_copy(const struct mib_row *r, uint8_t *tbl, uint8_t *place)
 static const char *olt_logged;
 static int olt_logged_vid = -1, olt_logged_pri = -1;
 static uint16_t olt_point;       /* the Ethernet port of the table olt_tag() read */
+static uint16_t olt_inst;        /* and the instance it is in */
 
 /* Say once, and again only when it changes, why the OLT's class 171 was not
  * applied. NULL forgets what was said, so a reason that comes back after the
@@ -693,6 +694,7 @@ static int olt_tag(int *pri, const char **why_out)
 		    row_u32(r, c171, 1) != EXTVLAN_ASSOC_ETH_UNI)
 			continue;
 		olt_point = (uint16_t)row_u32(r, c171, 7);
+		olt_inst = r->inst;
 		n = ev_copy(r, tbl, place);
 		if (n < 0) {
 			why = EV_TOO_LONG;
@@ -1751,6 +1753,40 @@ static void ev_skip(struct ev_ing *ev, const char *why, int entry, uint16_t inst
 	ev->nskip++;
 }
 
+/* A single-tag entry that adds a second 0x8100 tag, which the classifier cannot
+ * do. `vid` is the VLAN it adds, `nrules` how many rules came before it. */
+struct ev_second {
+	int entry;
+	int vid;
+	int nrules;
+};
+
+/* Whether such an entry can be left out and the rest of the table applied
+ * (#738): the table also takes a frame that has that VLAN as its only tag, at
+ * any priority, and sends it out on the same VLAN. Then a router that tags its
+ * traffic itself, which is what a refused table asks of it, keeps working. In
+ * a table without that row (#586) every tagged frame would meet the default
+ * discard, so it stays refused. So does one with a single-tag rule behind the
+ * entry: the frames of the entry would meet that rule and leave on a VLAN the
+ * OLT did not say. */
+static int ev_second_tag(const struct ev_ing *ev, const struct ev_second *s, int first)
+{
+	int own = 0;
+
+	for (int i = first; i < ev->nrules; i++) {
+		const struct evtocd_plan *u = &ev->rules[i].u;
+
+		if (!u->c.in && !u->s.in)
+			continue;
+		if (i >= s->nrules)
+			return 0;
+		if (u->c.in && !u->s.in && u->c.f_vid == s->vid && u->c.f_pri < 0 &&
+		    u->out_tags == 1 && u->c.out && u->out_vid == s->vid)
+			own = 1;
+	}
+	return own;
+}
+
 /* The entries of one class 171 instance into `ev`. Returns the rules it added.
  * `skip`: an entry that has no rule is left out and counted in ev->nskip
  * instead of refusing the table, for two reasons only. With the S-VLAN TPID
@@ -1762,8 +1798,9 @@ static void ev_skip(struct ev_ing *ev, const char *why, int entry, uint16_t inst
  * category; and the UNI, not an S-VLAN uplink, is not expected to tell a
  * router frame with two 0x8100 tags from one with a single tag
  * (docs/SWITCH.md, "Extended VLAN rules"), so those frames would meet the
- * single-tag rule of their outer tag anyway. Any other refusal still refuses
- * the table. */
+ * single-tag rule of their outer tag anyway. A third entry is left out only
+ * after the whole table is read: ev_second_tag(). Any other refusal still
+ * refuses the table. */
 static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_ing *ev,
 		   int skip)
 {
@@ -1771,6 +1808,9 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 	uint8_t dsmode = (uint8_t)row_u32(r, c171, 5);
 	int n, added = 0, shadow = 0;
 	uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
+	struct ev_second second[EXTVLAN_ENTRIES_MAX];
+	int nsecond = 0;
+	const int first = ev->nrules;
 
 	if (!in_tpid)
 		in_tpid = EVTOCD_TPID_C;
@@ -1865,6 +1905,17 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 			ev_skip(ev, why, place[i], r->inst);
 			continue;
 		}
+		if (skip && why == evtocd_two_tags && !ev_s8100 &&
+		    e.f_out_pri == EVTOCD_F_PRI_IGNORE_OTHER) {
+			evtocd_action(&e, in_tpid, out_tpid, &a);
+			if (a.tags_in == 1 && a.tags_added == 1 && !a.tags_removed &&
+			    a.add[0].vid_src == EVTOCD_VID_ASSIGN) {
+				second[nsecond].entry = place[i];
+				second[nsecond].vid = a.add[0].vid;
+				second[nsecond++].nrules = ev->nrules;
+				continue;
+			}
+		}
 		if (why) {
 			ev_bad(ev, why, place[i], r->inst);
 			continue;
@@ -1886,6 +1937,12 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 		}
 		ev->nrules++;
 		added++;
+	}
+	for (int i = 0; i < nsecond; i++) {
+		if (ev_second_tag(ev, &second[i], first))
+			ev_skip(ev, evtocd_two_tags, second[i].entry, r->inst);
+		else
+			ev_bad(ev, evtocd_two_tags, second[i].entry, r->inst);
 	}
 	return added;
 }
@@ -1944,12 +2001,18 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 			}
 		}
 	}
-	/* Two tables of one port, or two spellings of the filter: nothing
-	 * orders a discard of the untagged frames and a rule that takes them. */
+	/* Two spellings of the filter in one table: nothing orders a discard of
+	 * the untagged frames and a rule that takes them. Between two tables
+	 * the rule counts: an OLT may discard them on a port that has no service
+	 * yet, then give them to one in a table of its own (odi-oss #552). */
 	for (int i = 0; ev->ctl.drop_untagged && i < ev->nrules; i++) {
 		const struct evtocd_plan *u = &ev->rules[i].u;
 
 		if (!u->s.in && !u->c.in && !u->et_n) {
+			if (ev->rules[i].inst != ev->ctl.drop_inst) {
+				ev->ctl.drop_untagged = 0;
+				break;
+			}
 			ev_bad(ev, "a discard and a rule with the same filter",
 			       ev->rules[i].entry, ev->rules[i].inst);
 			break;
@@ -1967,6 +2030,79 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 		ev->nskip = 0;
 	}
 	return got;
+}
+
+static int ev_has_rule(const struct mib_row *r);
+static int plane_same(const struct evtocd_plane *a, const struct evtocd_plane *b);
+
+/* Whether another class 171 instance with a rule is on the Ethernet UNI of the
+ * one olt_tag() accepted. An OLT may give each service of a port an instance of
+ * its own (one tags the untagged frames, the next translates a VID, odi-oss
+ * #552), and the manual add-tag rule carries out the first alone. One of default
+ * rules alone asks for nothing and does not count. */
+static int olt_tag_shared(void)
+{
+	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+
+	for (int i = 0; c171 && i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+
+		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
+		    r->inst != olt_inst && ev_has_rule(r) &&
+		    row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI &&
+		    row_u32(r, c171, 7) == olt_point)
+			return 1;
+	}
+	return 0;
+}
+
+/* Whether two planes are filtered alike. */
+static int plane_filter_same(const struct evtocd_plane *a, const struct evtocd_plane *b)
+{
+	return a->in == b->in && (!a->in || (a->f_vid == b->f_vid && a->f_pri == b->f_pri));
+}
+
+/* Each table holds one rule a filter, so two of them can give the same frames
+ * two answers, and nothing orders those in the switch: such a pair is not a
+ * plan. The rule of the table olt_tag() did not read is the one named. */
+static void ev_clash(struct ev_ing *ev)
+{
+	for (int i = 0; i < ev->nrules; i++)
+		for (int j = 0; j < ev->nrules; j++) {
+			const struct ev_rule *a = &ev->rules[i], *b = &ev->rules[j];
+
+			if (a->inst == olt_inst || b->inst == a->inst ||
+			    !plane_filter_same(&a->u.c, &b->u.c) ||
+			    !plane_filter_same(&a->u.s, &b->u.s) ||
+			    a->u.et_n != b->u.et_n || (a->u.et_n && a->u.et[0] != b->u.et[0]) ||
+			    (plane_same(&a->u.c, &b->u.c) && plane_same(&a->u.s, &b->u.s)))
+				continue;
+			ev_bad(ev, "another table answers the same frames differently",
+			       a->entry, a->inst);
+			return;
+		}
+}
+
+/* One of those tables cannot be applied: say which, once, and that the tag of the
+ * first is all that is. Returns how many tables are not (one, or none when
+ * nothing was refused). */
+static const char *olt_shared_said;
+
+static int olt_shared_note(int ning)
+{
+	for (int g = 0; g < ning; g++) {
+		const struct ev_ing *ev = &ev_tab[g];
+
+		if (!ev->bad_why)
+			continue;
+		if (ev->bad_why != olt_shared_said)
+			out_fmt("   ext vlan 171/%04x entry %d: OLT rule not applied (%s), only the tag of 171/%04x is, on Ethernet port %04x\n",
+				(long)ev->bad_inst, (long)ev->bad_entry, ev->bad_why,
+				(long)olt_inst, (long)olt_point);
+		olt_shared_said = ev->bad_why;
+		return 1;
+	}
+	return 0;
 }
 
 /* A VEIP fronts the Ethernet UNIs (veip_uni_port_mask()), so its rules and
@@ -2269,8 +2405,7 @@ static void ev_note_unplaced(const int *ingress, const int *bport, int ning)
 
 /* Say the entries a table that was not refused left out (ev_read(), skip),
  * once, and again only when what was left out changes. The reason is the
- * first one's: one build leaves out for one reason, which one depends on
- * ev_s8100. */
+ * first one's: it names the entry to look at. */
 static void ev_note_skip(int ning)
 {
 	static int said_n, said_entry = -1, said_inst = -1;
@@ -3633,6 +3768,7 @@ static int bdgconn_plan(void)
 	const struct omci_class *c84 = find_class(OMCI_ME_VLAN_TAGGING_FILTER_DATA);
 	const struct omci_class *c130 = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
 	int ingress[8], ingress_bridge[8], ingress_bport[8], ingress_iphost[8];
+	int shared_refused = 0;  /* olt_shared_note() */
 	int ning = 0, added = 0, mvid, mc_mvid, nev = 0, olt_read = 0;
 
 	for (unsigned i = 0; i < sizeof uc_vids; i++)
@@ -3693,8 +3829,35 @@ static int bdgconn_plan(void)
 		 * the rest of the table, where its added tag is the S-tag that
 		 * the PON reads, not the C-tag of the manual rule. */
 		mvid = ev_s8100 ? -1 : olt_tag(&tag_pri, &why);
+		/* Several tables on that port: all of them, entry by entry. When
+		 * one of them cannot be applied the tag of the first is still
+		 * better than none. */
+		if (mvid >= 0 && olt_tag_shared()) {
+			int bad = 0;
+
+			nev = ev_build(ingress, ingress_bport, ingress_iphost, ning);
+			for (int g = 0; g < ning; g++) {
+				if (ev_tab[g].active)
+					ev_clash(&ev_tab[g]);
+				bad |= ev_tab[g].bad_why != 0;
+			}
+			if (nev && !bad) {
+				mvid = -1;
+				eapol_olt_names = ev_names_eapol(ning);
+				ev_note_skip(ning);
+				(void)ev_note(ingress, ning, 0);
+				olt_note(0);
+			} else {
+				shared_refused = olt_shared_note(ning);
+				for (int g = 0; g < 8; g++)
+					ev_reset(&ev_tab[g]);
+				nev = 0;
+			}
+		}
+		if (!shared_refused)
+			olt_shared_said = 0;
 		tag_from_olt = mvid >= 0;
-		if (mvid < 0) {
+		if (mvid < 0 && !nev) {
 			/* The one shape was not there; the whole table, entry by
 			 * entry, may still be. */
 			nev = ev_build(ingress, ingress_bport, ingress_iphost, ning);
@@ -3724,6 +3887,7 @@ static int bdgconn_plan(void)
 		if (ingress_iphost[g])
 			lane_ev_build(&ev_tab[g], (uint16_t)ingress[g], (uint16_t)ingress_bport[g]);
 	ev_count_refused(ning);
+	ev_refused += shared_refused;
 	if (olt_read)
 		ev_note_unplaced(ingress, ingress_bport, ning);
 	ev_any_pri(ingress_iphost, ning);
