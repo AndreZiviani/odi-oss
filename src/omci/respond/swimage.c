@@ -46,10 +46,19 @@
 #include "omcid.h"
 
 #define SW_SECTION      31               /* baseline: 32 bytes minus the number */
+/* Extended: 1980 - header 10 - section number 1 - trailer 4 (G.988 A.2.25;
+ * omci-lib-go's MaxDownloadSectionExtendedLength, 1980 - 11 - 4). */
+#define SW_SECTION_EXT  1965
 #define SW_WIN_MAX      256              /* the window size is one byte, minus one */
 /* The largest window granted, minus one: 64 sections, what the receive ring of
  * the driver holds and what the stock stack grants. */
 #define SW_WIN_GRANT    0x3f
+/* Extended windows are granted at most this many sections: the window is
+ * held whole until it closes (the CRC is taken in order there), and 16 x
+ * 1965 bytes is what the stick can hold for a download it discards anyway.
+ * An OLT that asks for more is granted fewer, which the Start answer's
+ * window field tells it (G.988 allows the ONU to grant less). */
+#define SW_WIN_EXT_MAX  16
 #define SW_KEY          "OLT_SW_DOWNLOAD"
 
 /* ------------------------------------------------------------ the flags */
@@ -150,11 +159,16 @@ static struct {
 	int accept;                      /* the mode the last Start read */
 	uint16_t inst;
 	uint8_t window;                  /* sections per window, minus one */
+	uint16_t sec_len;                /* 31, or 1965 for an extended download */
 	uint32_t size, bytes, crc;       /* announced; counted and CRC so far */
 	unsigned long sections;          /* accepted, windows that closed */
 	unsigned long seen;              /* every section frame, for reject */
 	uint8_t got[SW_WIN_MAX / 8];     /* this window: which numbers came */
-	uint8_t win[SW_WIN_MAX * SW_SECTION];
+	uint16_t slen[SW_WIN_MAX];       /* each section's own byte count */
+	/* The sections of the window, whole until it closes, sec_len bytes
+	 * apart: a baseline window is 256 x 31, an extended one at most
+	 * 16 x 1965. */
+	uint8_t win[SW_WIN_EXT_MAX * SW_SECTION_EXT];
 	int last_ar_ok;                  /* the last window close was accepted */
 	uint16_t last_ar_tci;
 	int end_ok;                      /* the last End succeeded, for a repeat */
@@ -239,6 +253,12 @@ static void on_start(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	dl.open = 1;
 	dl.inst = inst;
 	dl.window = f[8] < SW_WIN_GRANT ? f[8] : SW_WIN_GRANT;
+	/* An extended section is up to 1965 bytes (constants above); the
+	 * window is granted so that a whole one fits the buffer, and the
+	 * answer carries what was granted, not what was asked. */
+	dl.sec_len = req_is_ext() ? SW_SECTION_EXT : SW_SECTION;
+	if (req_is_ext() && dl.window >= SW_WIN_EXT_MAX)
+		dl.window = SW_WIN_EXT_MAX - 1;
 	dl.size = be32(f + 9);
 	dl.bytes = 0;
 	dl.crc = 0;
@@ -269,7 +289,13 @@ static void on_section(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 	int ar = (f[2] & OMCI_AR) != 0;
 	uint8_t n = f[8];
 	uint16_t tci = nl_get16(f);
+	/* The section number is one byte in both formats; the data after it
+	 * is 31 bytes in a baseline frame and as much as the contents field
+	 * holds in an extended one (no padding: G.988 A.2.25). */
+	uint16_t slen = SW_SECTION;
 
+	if (req_is_ext())
+		slen = req_contents() ? (uint16_t)(req_contents() - 1) : 0;
 	dl.seen++;
 	if (!dl.open || !dl.accept || inst != dl.inst) {
 		int acc;
@@ -286,8 +312,28 @@ static void on_section(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 			answer(fd, tid, f, OMCI_ERR_CMD, 0, 0);
 		return;
 	}
-	for (unsigned i = 0; i < SW_SECTION; i++)
-		dl.win[(unsigned)n * SW_SECTION + i] = f[9 + i];
+	/* The buffer is laid out by the format of the Start, and a section of
+	 * the other format has to fit it (G.988 I.3.2 only recommends that an
+	 * OLT keeps to one). In an extended download that is a number within
+	 * the window granted; the byte range of a section number goes far past
+	 * the buffer there, and covers a baseline one exactly. In a baseline
+	 * download it is a section of 31 bytes at most: a longer one is not
+	 * taken, so the window that closes on it is refused, instead of
+	 * answered success for bytes that were cut off. */
+	if ((dl.sec_len == SW_SECTION_EXT && n > dl.window) || slen > dl.sec_len) {
+		out_fmt("-> section %d of %d bytes does not fit the download "
+			"started: %d sections of %d bytes a window\n", (long)n,
+			(long)slen, (long)dl.window + 1, (long)dl.sec_len);
+		if (ar) {
+			win_clear();
+			dl.last_ar_ok = 0;
+			answer(fd, tid, f, 1, 1, n);
+		}
+		return;
+	}
+	for (unsigned i = 0; i < slen; i++)
+		dl.win[(unsigned)n * dl.sec_len + i] = f[9 + i];
+	dl.slen[n] = slen;
 	dl.got[n >> 3] |= (uint8_t)(0x80u >> (n & 7));
 	if (!ar)
 		return;
@@ -308,16 +354,15 @@ static void on_section(int fd, uint32_t tid, const uint8_t *f, uint16_t inst)
 			answer(fd, tid, f, 1, 1, n);
 			return;
 		}
-	{
-		uint32_t len = ((uint32_t)n + 1) * SW_SECTION;
+	/* The sections in order, each at its own length, up to the image size:
+	 * the last baseline one carries padding past it, and an extended one
+	 * is never padded and may be short anywhere (G.988 I.3.2.2). */
+	for (unsigned s = 0; s <= n; s++) {
+		uint32_t left = dl.bytes >= dl.size ? 0 : dl.size - dl.bytes;
+		uint32_t take = dl.slen[s] < left ? dl.slen[s] : left;
 
-		/* The last window carries padding past the image size. */
-		if (dl.bytes >= dl.size)
-			len = 0;
-		else if (len > dl.size - dl.bytes)
-			len = dl.size - dl.bytes;
-		dl.crc = crc_update(dl.crc, dl.win, len);
-		dl.bytes += len;
+		dl.crc = crc_update(dl.crc, dl.win + s * dl.sec_len, take);
+		dl.bytes += take;
 	}
 	dl.sections += (unsigned long)n + 1;
 	dl.last_ar_ok = 1;

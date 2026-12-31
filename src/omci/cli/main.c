@@ -850,7 +850,7 @@ static long inject_queue(void)
  * by default the baseline trailer (00 00 00 28) is written into bytes 40-43
  * and the CRC of bytes 0-43 into bytes 44-47 here. Every other byte, device
  * identifier included, goes as given. A frame whose device identifier is
- * 0x0b is an extended one (G.988 A.3): it is given as the 10-byte header and
+ * 0x0b is an extended one (G.988 A.2): it is given as the 10-byte header and
  * the contents, and the CRC of those bytes is appended at the length the
  * header declares. `--inject-raw` sends the bytes exactly as given, of any
  * length, which is how a frame omcid must drop (bad trailer, bad CRC,

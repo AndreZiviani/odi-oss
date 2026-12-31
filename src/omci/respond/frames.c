@@ -41,7 +41,7 @@
  * A frame that is not a baseline frame and not an extended one either
  * (any other device id, or shorter than the format's header) has
  * everything after its header masked: there is no layout to read it by.
- * An extended frame is masked by its own layout (G.988 A.3, as OpenOMCI
+ * An extended frame is masked by its own layout (G.988 A.2, as OpenOMCI
  * omci-lib-go writes the answers): the two-byte length, the masks and
  * result codes stay, attribute values are masked as in a baseline frame,
  * and a MIB upload next answer's entity blocks are walked one by one.
@@ -253,7 +253,7 @@ void frames_mask(uint8_t *f, uint32_t len)
 		nl_put32(f + 44, 0);
 }
 
-/* The extended layouts (G.988 A.3, as OpenOMCI omci-lib-go writes them):
+/* The extended layouts (G.988 A.2, as OpenOMCI omci-lib-go writes them):
  * contents are bytes 10 to 10 + length - 1, and the trailer follows the
  * declared length. */
 static void frames_mask_ext(uint8_t *f, uint32_t len)

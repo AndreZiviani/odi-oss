@@ -798,6 +798,19 @@ static uint8_t omcc_version(void)
 	return v[0];
 }
 
+/* Whether that version offers the extended message set beside the baseline one
+ * (G.988 9.1.2: 0x96, and 0xb0 and up; 0x80 to 0x86 and 0xa0 and up are
+ * baseline only). The OLT learns the format from this attribute and nothing
+ * else, so it is also what decides whether omcid takes extended frames: the
+ * two cannot disagree. It follows OMCC_VER and omci-identity.on, whose change
+ * re-registers the ONU already. */
+int omcc_ext_msg(void)
+{
+	uint8_t v = omcc_version();
+
+	return v == 0x96 || (v & 0xf0) == 0xb0;
+}
+
 /* Add `e` as a new head row of attribute k, after removing the row with the
  * same `key` (none to remove when `key` is 0). Returns -1, with the table as
  * it was, when the pool has no free node: a row with the same key frees the

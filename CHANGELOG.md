@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- OMCI: the extended message set of G.988 Annex A (device identifier `0x0b`,
+  frames up to 1980 bytes), decided by `OMCC_VER` alone. While the OMCC version
+  reported is one that offers it (`0x96`, or `0xb0` and up, with
+  `omci-identity.on`), omcid accepts extended frames and answers each request in
+  the format it came in: a Get carries every attribute asked for in one answer,
+  a MIB upload next and a Get all alarms next as many entities as fit, a software
+  download section up to 1965 bytes. Under any other version, the default `0x80`
+  included, an extended frame is dropped and counted as before. Alarms, attribute
+  value changes and the Test result stay baseline. **If your stick already
+  reports a `0xb_` version, it gets the extended set with this upgrade**; until
+  now omcid advertised it and dropped the frames. Experimental: not tested
+  against a real OLT yet. Tests: the `ext` suite of `make test-omci`.
+  Refs [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
+
 - Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
   As one CI job it had grown to its 15-minute limit and was cut off on a slow runner. Every test still runs.
   `test/ci_needs_test.sh` fails when the CI job leaves a part out, or when `HOST_PARTS` and the targets differ.
