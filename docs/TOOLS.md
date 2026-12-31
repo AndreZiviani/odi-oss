@@ -1747,7 +1747,9 @@ Travels inside the image tarball, not in the rootfs:
     tar xf <version>.tar fwu.sh md5.txt
     ./fwu.sh <slot> <version>.tar
 
-Refuses the running slot, checks both members' md5 and sizes before erasing
+Refuses a board whose flash partitions or RAM size are not those of the
+reference board (`FWU_FORCE_BOARD=1` overrides it; `FWU_FORCE=1` does not),
+refuses the running slot, checks both members' md5 and sizes before erasing
 anything, streams them out of the tarball, and never touches the config
 partition. It needs only `tar`, `sed`, `cksum`, `md5sum` and `cmp` (no `cut`,
 which some stock images lack, so the first flash can run on stock firmware)

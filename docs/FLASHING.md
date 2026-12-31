@@ -337,6 +337,7 @@ seen, and a slot armed with
 
 `fwu.sh` is ours, and it:
 
+- refuses a board that does not look like the reference board (below);
 - refuses to write the slot it is currently running from, cross-checked
   against `/proc/cmdline` and `sw_active`, and refuses outright rather than
   guessing if it cannot tell;
@@ -359,6 +360,22 @@ seen, and a slot armed with
   stick still boots at all;
 - never touches the config partition, so host keys, the web UI credential
   and feature flags on the stick you are flashing survive.
+
+**The board check.** The image has one flash map and one 32 MB RAM layout
+built in, so before anything is erased `fwu.sh` checks both. `/proc/mtd` must
+hold `boot`, `env`, `env2`, `config`, `k0`, `r0`, `k1` and `r1`, with the
+sizes of the reference stick and in that order, and `MemTotal` in
+`/proc/meminfo` must be from 20000 to 32768 kB. If `MemTotal` cannot be read,
+it says so and goes on. A match does not prove the board is supported
+(`docs/QUALIFICATION.md`): the pins are not checked. A refusal names what it
+expected and what it found. `FWU_FORCE_BOARD=1 ./fwu.sh ...` goes on anyway.
+Use it only if you know why your board differs and can recover it (UART or a
+flash programmer). `FWU_FORCE=1` does not skip this check, and
+`FWU_FORCE_BOARD=1` skips no other one.
+
+The web UI Firmware page and the stock web page have no way to set it. A
+write started from the web UI is refused with nothing erased, and the log on
+the page says why. To override, flash from a shell, as above.
 
 Clean up afterward:
 

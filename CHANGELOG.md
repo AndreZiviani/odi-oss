@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- `fwu.sh` refuses to flash a board that does not look like the reference
+  board: other flash partitions, sizes or order, or a `MemTotal` outside 20000
+  to 32768 kB. It refuses before anything is erased and says what differs.
+  `FWU_FORCE_BOARD=1` goes on anyway; `FWU_FORCE=1` does not. It is set in a
+  shell: the web pages cannot set it (`docs/FLASHING.md`,
+  `docs/COMPARISON.md`).
+
 - OMCI: an OLT that creates the 64-bit Ethernet statistics (class 425) with
   their thresholds (426), or the performance monitoring of the MAC bridge (51),
   IP host (135), GAL Ethernet (276) or 802.1X (292), is no longer answered

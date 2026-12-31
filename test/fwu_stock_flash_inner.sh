@@ -61,13 +61,8 @@ else
 fi
 
 cp "/tars/$TARNAME" "$R/t/"
-cat > "$R/t/mtd" <<'EOF'
-dev:    size   erasesize  name
-mtd4: 0014c000 00001000 "k0"
-mtd5: 00274000 00001000 "r0"
-mtd6: 0014c000 00001000 "k1"
-mtd7: 00274000 00001000 "r1"
-EOF
+cp /t/fixtures/fwu-proc-mtd.txt "$R/t/mtd"
+cp /t/fixtures/fwu-meminfo.txt "$R/t/meminfo"
 echo "console=ttyS0,115200 root=31:5 rw" > "$R/t/cmdline"
 
 # Loop-backed partitions, pre-erased to 0xff. A regular file would be
@@ -116,9 +111,36 @@ for m in fwu.sh fwu_ver md5.txt rootfs uImage; do
 done
 [ -f "$R/t/uImage" ] && [ -f "$R/t/rootfs" ] && ok "all five members extracted"
 
+# The board check under the stock shell: another board is refused with the
+# partitions untouched, and the override goes on to the next guard (slot 0 is
+# the running one, so nothing is written).
+echo "MemTotal:          61000 kB" > "$R/t/meminfo.big"
+sed '/"config"/d' "$R/t/mtd" > "$R/t/mtd.other"
+board() {   # board <env> <slot>
+	chroot "$R" /bin/ash -c \
+		"cd /t && PROC_CMDLINE=/t/cmdline $1 ./fwu.sh $2 $TARNAME" 2>&1
+}
+for e in "PROC_MTD=/t/mtd.other PROC_MEMINFO=/t/meminfo" "PROC_MTD=/t/mtd PROC_MEMINFO=/t/meminfo.big"; do
+	out=$(board "$e" 1)
+	rc=$?
+	if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q 'REFUSING. Nothing has been touched' &&
+	   ! printf '%s\n' "$out" | grep -q 'erasing\|not found'; then
+		ok "another board is refused under the stock shell ($e)"
+	else
+		bad "another board, rc $rc ($e): $out"
+	fi
+done
+out=$(board "PROC_MTD=/t/mtd.other PROC_MEMINFO=/t/meminfo.big FWU_FORCE_BOARD=1" 0)
+if printf '%s\n' "$out" | grep -q 'FWU_FORCE_BOARD=1 -- going on' &&
+   printf '%s\n' "$out" | grep -q 'RUNNING FROM'; then
+	ok "FWU_FORCE_BOARD=1 goes on to the running slot refusal"
+else
+	bad "FWU_FORCE_BOARD=1 under the stock shell: $out"
+fi
+
 # 2. The whole script, erase and write included.
 out=$(chroot "$R" /bin/ash -c \
-	"cd /t && PROC_MTD=/t/mtd PROC_CMDLINE=/t/cmdline ./fwu.sh 1 $TARNAME" 2>&1)
+	"cd /t && PROC_MTD=/t/mtd PROC_MEMINFO=/t/meminfo PROC_CMDLINE=/t/cmdline ./fwu.sh 1 $TARNAME" 2>&1)
 rc=$?
 printf '%s\n' "$out" | sed 's/^/      /'
 if [ "$rc" -eq 0 ]; then

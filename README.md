@@ -434,7 +434,8 @@ odi-oss image. Each step names the section with the detail; read
        cd /tmp && tar xf IMG fwu.sh md5.txt     # stock shell
        ./fwu.sh NEW IMG
 
-   `fwu.sh` refuses the running slot and the slot `sw_commit` names,
+   `fwu.sh` refuses a board whose flash map or RAM size differs from the
+   reference one, the running slot and the slot `sw_commit` names,
    verifies both members before it erases anything, and never touches the
    config partition ([`docs/FLASHING.md`](docs/FLASHING.md), "Before
    anything" and "Flashing"). One user installed from the stock web page

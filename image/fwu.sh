@@ -54,6 +54,7 @@ set -u
 # stick these are always the real files. See test/fwu_guard_test.sh.
 PROC_MTD=${PROC_MTD:-/proc/mtd}
 PROC_CMDLINE=${PROC_CMDLINE:-/proc/cmdline}
+PROC_MEMINFO=${PROC_MEMINFO:-/proc/meminfo}
 DEV_DIR=${DEV_DIR:-/dev}
 
 slot=${1:-}
@@ -106,6 +107,50 @@ done
 if [ -n "$missing" ]; then
 	echo "fwu: this image lacks:$missing. Nothing has been touched." >&2
 	exit 1
+fi
+
+# The board. This image has one flash map and one 32 MB RAM layout built in
+# and drives the pins of one board, so both are compared with that board
+# before anything is erased. The partitions named here are taken in /proc/mtd
+# order, which is their order in flash; other partitions and the mtd numbers
+# are not looked at. /proc/cmdline is not read for this: it has been seen with
+# flipped characters. MemTotal on 32 MB is 26548 to 27528 kB (stock firmware
+# and this image). The lower limit of 20000 leaves room for a larger kernel
+# reservation and is above anything 16 MB can report; more than 32768 kB is
+# more than 32 MB. A MemTotal that cannot be read is only warned about: the
+# flash map has been compared by then, and a refusal would block the update.
+board_want=" boot:00040000 env:00002000 env2:00002000 config:0003c000 k0:0014c000 r0:00274000 k1:0014c000 r1:00274000"
+board_got=
+while read -r _ size _ name; do
+	name=${name#\"}
+	name=${name%\"}
+	case "$board_want" in
+	*" $name:"*) board_got="$board_got $name:$size" ;;
+	esac
+done < "$PROC_MTD"
+mem=$(sed -n 's/^MemTotal: *\([0-9][0-9]*\) kB$/\1/p' "$PROC_MEMINFO" 2>/dev/null | sed -n '1p')
+board_differs=0
+if [ "$board_got" != "$board_want" ]; then
+	echo "fwu: the flash partitions (name:size) are not those of the reference board." >&2
+	echo "     expected, in this order:$board_want" >&2
+	echo "     found:${board_got:- none}" >&2
+	board_differs=1
+fi
+if [ -z "$mem" ]; then
+	echo "fwu: cannot read MemTotal in $PROC_MEMINFO -- RAM size NOT checked." >&2
+elif [ "$mem" -lt 20000 ] || [ "$mem" -gt 32768 ]; then
+	echo "fwu: the RAM is not that of the reference board (32 MB)." >&2
+	echo "     expected MemTotal from 20000 to 32768 kB, found $mem kB" >&2
+	board_differs=1
+fi
+if [ "$board_differs" = 1 ]; then
+	if [ "${FWU_FORCE_BOARD:-0}" != 1 ]; then
+		echo "fwu: REFUSING. Nothing has been touched. This image is built for one" >&2
+		echo "     board: see docs/QUALIFICATION.md in the odi-oss repository." >&2
+		echo "     FWU_FORCE_BOARD=1 goes on anyway." >&2
+		exit 1
+	fi
+	echo "fwu: FWU_FORCE_BOARD=1 -- going on with a board that differs" >&2
 fi
 
 # An nv read, bounded where the image has timeout: ours does, the stock

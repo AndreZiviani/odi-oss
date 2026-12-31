@@ -61,13 +61,8 @@ exit 0
 STUB
 chmod +x "$B/nv" "$B/flash_eraseall"
 
-cat > "$T/mtd" <<'EOF2'
-dev:    size   erasesize  name
-mtd4: 0014c000 00001000 "k0"
-mtd5: 00274000 00001000 "r0"
-mtd6: 0014c000 00001000 "k1"
-mtd7: 00274000 00001000 "r1"
-EOF2
+cp "$ROOT/test/fixtures/fwu-proc-mtd.txt" "$T/mtd"
+cp "$ROOT/test/fixtures/fwu-meminfo.txt" "$T/meminfo"
 echo "console=ttyS0,115200 root=31:5" > "$T/cmdline"
 
 printf 'KERNEL-IMAGE-BYTES' > "$T/img/uImage"
@@ -76,13 +71,22 @@ printf 'ROOTFS-IMAGE-BYTES-LONGER' > "$T/img/rootfs"
   for m in uImage rootfs; do "$B/md5sum" < "$m" | sed "s/ .*/  $m/"; done > md5.txt )
 
 run() {
-	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
+	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_MEMINFO="$T/meminfo" PROC_CMDLINE="$T/cmdline" \
 	    DEV_DIR="$T/dev" "$SH" "$FWU" 1 "$T/good.tar" 2>&1 )
 }
 t() {   # t <name> <want> <got>
 	if [ "$2" = "$3" ]; then echo "ok    $1"; pass=$((pass + 1))
 	else echo "FAIL  $1"; echo "        want [$2]"; echo "        got  [$3]"; fail=$((fail + 1)); fi
 }
+
+# A board that differs is refused with no erase and no write.
+echo "MemTotal:          61000 kB" > "$T/meminfo"
+: > "$T/log"
+out=$(run); rc=$?
+t "another board exits 1" "1" "$rc"
+t "and nothing was erased or written" "0 no no" \
+  "$(grep -c ERASE "$T/log") $([ -e "$T/dev/mtd6" ] && echo yes || echo no) $([ -e "$T/dev/mtd7" ] && echo yes || echo no)"
+cp "$ROOT/test/fixtures/fwu-meminfo.txt" "$T/meminfo"
 
 # 1. A whole run: the order of the steps, then the bytes.
 : > "$T/log"
@@ -107,7 +111,7 @@ t "the rootfs partition holds the rootfs" "ROOTFS-IMAGE-BYTES-LONGER" "$(cat "$T
 mkdir "$T/conf"
 hinttext() {   # hinttext <LAN_SDS_MODE> <odi-build file>: all the output
 	printf '<Value Name="LAN_SDS_MODE" Value="%s"/>\n' "$1" > "$T/conf/lastgood_hs.xml"
-	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
+	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_MEMINFO="$T/meminfo" PROC_CMDLINE="$T/cmdline" \
 	    DEV_DIR="$T/dev" ODI_BUILD="$2" STOCK_CONF="$T/conf" "$SH" "$FWU" 1 "$T/good.tar" 2>&1 )
 }
 hint() {   # hint <LAN_SDS_MODE> <odi-build file>: the line offered, if any
@@ -124,7 +128,7 @@ t "mode 4 says a 2500BASE-X port needs the other value" "1" \
 t "mode 6 does not" "0" "$(hinttext 6 "$T/none" | grep -c 'for a port in that mode')"
 rm -f "$T/conf/lastgood_hs.xml"
 t "no stock store: nothing is said, and the flash ends well" "0 0" \
-	"$( ( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" \
+	"$( ( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_MEMINFO="$T/meminfo" PROC_CMDLINE="$T/cmdline" \
 	    DEV_DIR="$T/dev" ODI_BUILD="$T/none" STOCK_CONF="$T/conf" "$SH" "$FWU" 1 "$T/good.tar" > "$T/hint.out" 2>&1; echo $? ) ) $(grep -c hint: "$T/hint.out")"
 for m in 0 1 2 3 5 8 44 77 ""; do
 	t "stock mode $m says nothing" "" "$(hint "$m" "$T/none")"
@@ -179,7 +183,7 @@ WRAP
 chmod +x "$B/tar"
 runcut() {   # runcut <member> <call> <bytes>
 	rm -f "$T/dev/mtd6" "$T/dev/mtd7" "$T/tarcalls"; : > "$T/log"
-	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_CMDLINE="$T/cmdline" DEV_DIR="$T/dev" \
+	( cd "$T/img" && env -i PATH="$B" PROC_MTD="$T/mtd" PROC_MEMINFO="$T/meminfo" PROC_CMDLINE="$T/cmdline" DEV_DIR="$T/dev" \
 	    TAR_CUT_MEMBER="$1" TAR_CUT_CALL="$2" TAR_CUT_BYTES="$3" "$SH" "$FWU" 1 "$T/good.tar" 2>&1 )
 }
 ncalls=$(runcut rootfs 99 "" > /dev/null; cat "$T/tarcalls")
