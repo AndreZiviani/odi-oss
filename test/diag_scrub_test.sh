@@ -167,6 +167,9 @@ extract() {
 	# meminfo.txt and the uptime in SUMMARY.txt are read from the machine the
 	# test runs on (a Linux runner has them, macOS does not), and change
 	# between two runs: the numbers are set to a fixed text, the lines stay.
+	# So is mounts.txt: a container that starts or stops there meanwhile
+	# changes it. It holds no value to scrub; that it was made is kept.
+	[ ! -s "$2/odi-diag/mounts.txt" ] || echo mounts > "$2/odi-diag/mounts.txt"
 	if [ -f "$2/odi-diag/meminfo.txt" ]; then
 		sed -e 's/:  *[0-9][0-9]*/: N/' "$2/odi-diag/meminfo.txt" > "$2/odi-diag/meminfo.n" && mv "$2/odi-diag/meminfo.n" "$2/odi-diag/meminfo.txt"
 	fi
