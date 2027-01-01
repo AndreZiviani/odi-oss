@@ -299,9 +299,8 @@ to recover.
    `sw_commit`.
 5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
    from the stock web page
-   ([From the stock web page](#from-the-stock-web-page): not run on a stick,
-   and it does not show what `fwu.sh`
-   printed). If
+   ([From the stock web page](#from-the-stock-web-page): it does not show what
+   `fwu.sh` printed). If
    `fwu.sh` says that the flash partitions or the RAM are not those of the
    reference board, nothing has been written: post its message and wait. Do
    not set `FWU_FORCE_BOARD=1` unless you are told to and can recover the

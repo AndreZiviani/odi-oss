@@ -275,8 +275,9 @@ Read [FLASHING.md](../FLASHING.md) once before you start.
 
 **About the upgrade page of the stock firmware.** It takes the same file, but
 keep to the command line for now. With v1.25.0 and earlier it makes the
-new image permanent at once, with no trial. From v1.26.0 it is meant to start
-a trial, **but this has not run on a stick yet**. If you use it anyway: open
+new image permanent at once, with no trial. From v1.26.0 it starts a trial.
+**This ran on one stick only**, with the stock firmware `V1.0-220923`. If you
+use it: open
 the web page of odi-oss within five minutes, check that the bar says **Trial
 boot**, and press **Commit to this image** once the line works. If you close
 the browser without that, the next reboot goes back to the stock firmware. If
