@@ -435,12 +435,14 @@ esac
 # copy of the environment is a refusal, with no override. The stock nv reads
 # one copy only, so each copy is also read from its partition. An entry ends
 # in a NUL, which the sed of the stock busybox takes as a line end. The CRC
-# is not checked: the stock image has no tool for it. A copy that gives no
-# value, or more than one, refuses too.
+# is not checked: the stock image has no tool for it. Only the first
+# sw_commit of a copy counts: the list in use comes first, and what a shorter
+# rewrite left behind its end can name an old value. A copy that gives no
+# value refuses too.
 env_commit() {
 	_ec=$(mtd_of "$1")
 	[ -n "$_ec" ] || return 0
-	sed -n 's/^sw_commit=\(.*\)$/\1/p' "$DEV_DIR/$_ec" 2>/dev/null
+	sed -n 's/^sw_commit=\(.*\)$/\1/p' "$DEV_DIR/$_ec" 2>/dev/null | sed -n '1p'
 }
 if [ "$web" = 1 ]; then
 	why=

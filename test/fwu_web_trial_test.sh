@@ -170,8 +170,16 @@ reset; printf 'addmisc=x\n' > "$T/dev/$ENV2_MTD"
 refused "a fallback copy with no sw_commit" "env2 partition does not say"
 reset; rm "$T/dev/$ENV2_MTD"
 refused "a fallback copy that cannot be read" "env2 partition does not say"
-reset; printf 'sw_commit=0\nsw_commit=0\n' > "$T/dev/$ENV2_MTD"
-refused "a copy with two sw_commit entries" "env2 partition does not say"
+reset; printf 'sw_commit=1\nsw_commit=0\n' > "$T/dev/$ENV2_MTD"
+refused "a copy whose first sw_commit names the other slot" "env2 partition does not say"
+# What is left behind the end of a list is not read after its first entry.
+reset; printf 'addmisc=x\nsw_commit=0\n\nsw_commit=1\n' > "$T/dev/$ENV2_MTD"
+out=$(run "$WEB"); rc=$?
+t "web page: a stale sw_commit behind the live one is ignored" "1 sw_tryactive 1," "$rc $(setenvs)"
+# No sw_commit in the list the nv reads, one left behind it: nv prints none.
+reset; rm "$T/env.sw_commit"
+printf 'addmisc=x\n\nsw_commit=0\n' > "$T/dev/$ENV_MTD"
+refused "only a stale sw_commit in the copy nv reads" "nv getenv does not say sw_commit=0"
 reset; rm "$T/env.sw_commit"
 refused "a sw_commit nv does not print" "nv getenv does not say sw_commit=0"
 reset; rm "$T/env.sw_commit"

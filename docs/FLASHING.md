@@ -453,8 +453,8 @@ that the three stock versions above give an upload. It then:
 
 - refuses, before anything is erased, unless `nv getenv`, the `env` partition
   and the `env2` partition all say that `sw_commit` is the running slot (the
-  stock `nv` shows one copy, so the partitions are read as well; their CRC is
-  not checked);
+  stock `nv` shows one copy, so the partitions are read as well; the first
+  `sw_commit` of each counts, and their CRC is not checked);
 - writes and reads back the other slot as usual;
 - arms one trial of it (`nv setenv sw_tryactive`), cancelling it if the value
   does not read back;

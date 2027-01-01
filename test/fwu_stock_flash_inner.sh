@@ -210,15 +210,23 @@ STUB
 	chroot "$R" /bin/ash -c "mkdir -p /var/tmp && cp /t/$TARNAME /tmp/imgAbC123" ||
 		bad "could not put the upload at /tmp/imgAbC123"
 	envs() {   # envs <sw_commit of env> <sw_commit of env2>
-		python3 -I - "$R/dev" "$1" "$2" <<'PY'
+		python3 -I - "$R/dev" "$1" "$2" "${3:-}" <<'PY'
 import struct, sys, zlib
-dev = sys.argv[1]
+dev, head = sys.argv[1], sys.argv[4]
 for name, flags, commit in (("mtd1", 0, sys.argv[2]), ("mtd2", 1, sys.argv[3])):
     body = b"".join(p + b"\0" for p in (
         b"addmisc=x", b"bootcmd=if itest.s ${sw_tryactive} == 2;then run a;fi",
-        b"sw_active=0", b"sw_commit=" + commit.encode(), b"sw_tryactive=2")) + b"\0"
+        b"sw_active=0") + tuple(b"sw_commit=" + v.encode() for v in commit[:1])
+        + (b"sw_tryactive=2",)) + b"\0"
+    # Leftovers behind the end of the list: every value after the first.
+    body += b"".join(b"sw_commit=" + v.encode() + b"\0" for v in commit[1:])
     body = body.ljust(8192 - 5, b"\0")
-    open(dev + "/" + name, "wb").write(struct.pack(">I", zlib.crc32(body)) + bytes([flags]) + body)
+    crc = struct.pack(">I", zlib.crc32(body))
+    if head:
+        # CRC and flags bytes that the sed takes as line ends. The CRC is not
+        # checked by fwu.sh.
+        crc, flags = b"\0\n\0\n", 10
+    open(dev + "/" + name, "wb").write(crc + bytes([flags]) + body)
 PY
 		rm -f "$R/t/setenv.log"; : > "$R/t/setenv.log"
 		echo 0 > "$R/t/env.sw_commit"; echo 0 > "$R/t/env.sw_active"; echo 2 > "$R/t/env.sw_tryactive"
@@ -249,6 +257,25 @@ PY
 		ok "a fallback copy naming the other slot is refused before the erase"
 	else
 		bad "stock web page path, bad fallback: rc $rc: $out"
+	fi
+	# Each argument is the sw_commit values of one copy: the first is in the
+	# list, the rest are left behind its end.
+	envs 01 01 nul
+	out=$(web)
+	rc=$?
+	if [ "$rc" = 1 ] && [ "$(cat "$R/t/setenv.log")" = "sw_tryactive 1" ]; then
+		ok "stale values behind the list and NUL or newline CRC bytes are passed over"
+	else
+		bad "stock web page path, stale values: rc $rc: $out"
+	fi
+	envs 0 10 nul
+	out=$(web)
+	rc=$?
+	if [ "$rc" = 1 ] && [ ! -s "$R/t/setenv.log" ] &&
+	   printf '%s\n' "$out" | grep -q 'env2 partition does not say sw_commit=0'; then
+		ok "a stale value does not stand in for the one in the list"
+	else
+		bad "stock web page path, stale running value: rc $rc: $out"
 	fi
 else
 	bad "no /etc/scripts/fwu_starter.sh in the stock rootfs"
