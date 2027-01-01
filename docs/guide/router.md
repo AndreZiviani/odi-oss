@@ -122,7 +122,8 @@ The examples use `sfp-sfpplus1`: use the name of your SFP port, often `sfp1`.
 - If the port belongs to a bridge, put the address on the bridge and use its
   name in both commands.
 - The PPPoE client stays as it is.
-- The default RouterOS firewall may drop what the stick itself sends to the
+- The [default RouterOS firewall](https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/)
+  may drop what the stick itself sends to the
   router (NTP, log). If you use those, add an input rule that accepts them
   from `192.168.1.1`, above the drop rules.
 
