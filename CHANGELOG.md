@@ -11,8 +11,9 @@ listed here.
   keeps its values. For a line where the two need different values, such as a
   stock firmware that fails with the OMCI version this one reports. Turning it
   on changes no value. Turning it off removes the copy and the shared values
-  apply again. Set it with `flash set ODI_OWN_LINE 1`; the web UI has no
-  switch for it yet (`docs/SETTINGS.md`, "Own line settings"). An `odi.conf`
+  apply again. Set it with `flash set ODI_OWN_LINE 1`, or with the switch on
+  Config, VLAN of the web UI release that has it (`docs/SETTINGS.md`, "Own
+  line settings"). An `odi.conf`
   with CR LF line ends is read the same way by `flash` and omcid, and the
   switch and the copies are written at the top of the file, inside the part
   omcid reads. A `flash set` with a bad value or an unknown stock key still
