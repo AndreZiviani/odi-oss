@@ -524,6 +524,13 @@ inj 0150440b01aa0003001000000000000000050000000000000006
 check "a longer Create with the same id is no repeat: instance exists" \
       "$(answer 0150 | cut -c17-22)" "000107"
 
+# A request longer than any baseline one: Set of every attribute of class 148,
+# 103 bytes of contents, with whatever follows the checksum ignored.
+inj 0151440b009400010000
+long="0152480b009400010067f80001$(printf '61%.0s' 1 2 3 4 5)$(printf '%0190d' 0)"
+inj "$long"
+check "a Set of 103 bytes is taken whole" "$(answer 0152 | cut -c1-22)" "0152280b00940001000100"
+
 # ------------------------------------------------------------- malformed
 # A good frame with its CRC broken: dropped, counted as crc.
 inj_drop_raw() {
