@@ -595,8 +595,8 @@ static inline unsigned int odi_nic_rx_len(const struct odi_rx_desc *d)
 
 /* Bytes of the frame itself. An Ethernet frame comes with its FCS, which is
  * not handed on. An OMCI frame has none: its last four bytes are the checksum
- * of the OMCI message, and the receiver needs them. A message of up to 52
- * bytes comes padded to 56, so cutting four bytes only shows on a longer,
+ * of the OMCI message, and the receiver needs them. A baseline message, 48
+ * bytes, comes padded to 56, so cutting four bytes only shows on a longer,
  * extended one. d->opts1 must hold at least ETH_FCS_LEN bytes.
  */
 static inline unsigned int odi_nic_rx_frame_len(const struct odi_rx_desc *d)
