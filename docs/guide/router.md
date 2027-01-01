@@ -11,7 +11,8 @@ sticks.
 > simulated networks inside one computer, without a stick and without a
 > Proxmox host. The OPNsense, pfSense, MikroTik, OpenWrt and UniFi steps
 > were **not run on those products**. Their menu names and commands come from
-> the pages linked in each section, and your version may differ. If a step is
+> the documentation or source code named in each section, and your version may
+> differ. If a step is
 > wrong on your router, please
 > [open an issue](https://github.com/AndreZiviani/odi-oss/issues).
 
@@ -127,9 +128,10 @@ The examples use `sfp-sfpplus1`: use the name of your SFP port, often `sfp1`.
 
 ## OpenWrt
 
-*Not run on OpenWrt.* The official page is
-[Accessing the modem through the router](https://openwrt.org/docs/guide-user/network/wan/access.modem.through.nat).
-It has extra steps for some PPPoE setups.
+*Not run on OpenWrt.* The menu names and the default `wan` zone were checked in
+the OpenWrt and LuCI source code, for release 21.02 or later. The wiki page
+[Accessing the modem through the router](https://openwrt.org/docs/guide-user/network/wan/access.modem.through.nat)
+covers the same task; we could not open it while writing this.
 
 In LuCI (the web page):
 
