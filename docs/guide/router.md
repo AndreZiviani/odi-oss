@@ -46,6 +46,10 @@ The examples use these values. Put your own in their place:
 | Router, on the stick's port | `192.168.1.2/24` |
 | Home network | `192.168.10.0/24` |
 
+**Do this when a short outage is acceptable.** Applying a network change on a
+router can drop the internet connection or your session for a moment. Change
+only what the recipe lists, and leave your PPPoE or DHCP connection as it is.
+
 **Before you start:** your home network must not use the same addresses as
 the stick. If it is also `192.168.1.x`, change one of the two first:
 ["When your home network uses the same addresses"](getting-started.md#when-your-home-network-uses-the-same-addresses).
