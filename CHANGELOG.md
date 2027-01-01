@@ -14,6 +14,7 @@ listed here.
   the extended message set has such messages, so this could only happen with an
   `OMCC_VER` that offers it (150, or 176 to 191): the OLT got no answer, and on
   one line it then took the stick off the line and started again, in a loop.
+  The model of the fuzz targets follows the same rule.
   Refs #760
 
 - Docs: why the stick has no speed limit setting, with the measurements
