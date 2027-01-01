@@ -9,7 +9,8 @@
 #
 #     crash-log.sh save       safe-mode.sh, in the background, on a boot
 #                             whose previous one ended in a watchdog reset
-#                             (reason=wdt_*), a panic or an oops
+#                             (reason=wdt_*, but not wdt_client:trial),
+#                             a panic or an oops
 #     crash-log.sh lines FILE the ramlog text of FILE without the lines the
 #                             two ends of its pages cut in the middle
 #

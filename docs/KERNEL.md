@@ -921,7 +921,8 @@ say which one it was.
 
 ### The saved crash log
 
-When the previous boot ended in `wdt_*`, `panic` or `oops`,
+When the previous boot ended in `wdt_*`, `panic` or `oops` (the expiry of a
+trial excepted, below),
 `safe-mode.sh` starts `crash-log.sh save` in the background. It writes the
 previous boot log, gzipped, to `/etc/config/crash-log.gz`:
 
@@ -941,8 +942,9 @@ previous boot log, gzipped, to `/etc/config/crash-log.gz`:
   config backup of the web UI nor `tools/config-backup.sh` takes it. The
   diagnostics bundle holds it as `crash_log.txt`, masked like the other logs.
 
-A trial that ran out its time also ends in a watchdog reset
-(`wdt_client:trial`), so it is saved too.
+A trial that ran out of time also ends in a watchdog reset
+(`wdt_client:trial`). It is not saved: that is the revert working, not a
+crash. Its log is in `ramlog_prev.txt` for one boot, like any other.
 
 ### The page A boot metadata block
 

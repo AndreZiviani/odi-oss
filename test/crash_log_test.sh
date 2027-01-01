@@ -83,7 +83,7 @@ clean() { rm -f "$T/config"/*; }
 text() { gzip -dc "$FILE" 2>/dev/null; }
 listing() { (cd "$T/config" && ls -A | sort | tr '\n' ' '); }
 
-for r in reboot halt poweroff power unknown; do
+for r in reboot halt poweroff power unknown wdt_client:trial; do
 	clean; boot "$r"
 	[ ! -e "$FILE" ] && [ ! -e "$MARK" ] && ok "reason=$r: nothing saved" || no "reason=$r: nothing saved" "$(listing)"
 done

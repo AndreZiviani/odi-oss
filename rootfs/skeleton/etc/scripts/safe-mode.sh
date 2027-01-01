@@ -49,7 +49,8 @@
 # not 2: one legitimate reset, or two close together, must not trip it; the
 # loops it is for repeat every 2-3 minutes, so it fires in about ten.
 #
-# The log of a crash. A previous boot that ended in wdt_*, panic or oops
+# The log of a crash. A previous boot that ended in wdt_* (but not
+# wdt_client:trial, the expiry of a trial), panic or oops
 # also has its log saved to the config partition, once for a series of such
 # boots (crash-log.sh, in the background). A series ends where the watchdog
 # counter would: a reboot, halt or poweroff, or WDT_OK_S of uptime. The
@@ -234,7 +235,10 @@ count() {
 	reason=$(prev_reason)
 	wdt=$(wdt_update "$reason")
 	# In the background: the boot does not wait for it.
+	# A trial that ran out of time is the revert working, not a crash, and its
+	# log would take the place of the log of a real one.
 	case $reason in
+	wdt_client:trial) ;;
 	wdt_*|panic|oops) setsid sh "$CRASH_LOG" save < /dev/null >> "$LOG" 2>&1 & ;;
 	esac
 	an=$(key HOST_AUTONEG)
