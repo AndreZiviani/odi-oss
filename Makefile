@@ -170,6 +170,7 @@ test-host: $(HOST_PARTS:%=test-host-%)
 test-host-1:
 	sh src/omci/testlib-test.sh
 	bash test/root_pw_test.sh
+	bash test/tlb_flush_test.sh
 	bash test/image_modes_test.sh
 	bash test/bundle_sources_check_test.sh
 	bash test/sbom_test.sh
