@@ -9,7 +9,7 @@ listed here.
   log (`odi_switch: host port link down`, `... up`), in every host mode, Fiber
   1G included, which logged nothing before. A flapping link is counted: six
   lines, then at most one every ten minutes. The lost and found lines of the
-  2.5G and SGMII modes are limited to six in ten minutes.
+  2.5G and SGMII modes are limited to six in each window of ten minutes.
 
 - The log of a crash now survives a second reboot and a power cycle. When the
   previous boot ended in a watchdog reset (not the expiry of a trial), a panic

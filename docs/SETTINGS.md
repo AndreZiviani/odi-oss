@@ -1386,8 +1386,8 @@ syncs again: `event=serdes_lost` when the sync goes (bit 17 of 0x214
 clear twice, a second apart, and at the re-latch's own read),
 `event=serdes_back` when it returns (set twice, a second apart);
 `host-serdes.sh status` gives `keeper=<pid>`, or `keeper=none` once it
-has ended. It logs at most six of the two lines in ten minutes; the first
-line after that says how many it left out. The kernel logs the loss and the
+has ended. It logs at most six of the two lines in each window of ten
+minutes; the first line of a later window says how many it left out. The kernel logs the loss and the
 return of the link too, in every mode (`docs/TOOLS.md`, "host port link").
 A lane in sync is not touched and the mode does
 not change, so a host port left at 1G has no link until the next boot
