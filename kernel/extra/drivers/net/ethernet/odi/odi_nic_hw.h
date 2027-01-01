@@ -354,16 +354,17 @@ static inline int odi_nic_tx_progress(uint32_t *seen, uint32_t queued_now)
 #define ODI_TX_RING_DEPTH	32U
 /* The buffer must take the largest frame the switch can hand up. 1600 was
  * enough for every frame this line has ever carried, but not for an
- * extended OMCI frame: 1980 bytes (G.988 A.2) plus the 4-byte FCS the
- * descriptor length includes and the 2-byte prefix the DMA starts a frame
- * after -- 1986, rounded to 1988. The cost is 388 bytes on each of the 64
- * RX buffers, about 25 KB of the 32 MB. odi_nic_tx_words() clamps to the
- * same figure, so a 1980-byte OMCI reply is not cut; it leaves the
- * MAC only with ODI_NIC_RUN_EARLY_TX set. */
-#define ODI_NIC_RX_BUF_SIZE	1988U	/* extended OMCI frame + FCS + prefix */
+ * extended OMCI frame: 1980 bytes (G.988 A.2) and the 2-byte prefix the DMA
+ * starts a frame after, with 4 bytes to spare for the FCS an Ethernet frame
+ * counts in its length (an OMCI frame has none) -- 1986, rounded to 1988.
+ * The cost is 388 bytes on each of the 64 RX buffers, about 25 KB of the
+ * 32 MB. odi_nic_tx_words() clamps to the same figure, so a 1980-byte OMCI
+ * reply is not cut; it leaves the MAC only with ODI_NIC_RUN_EARLY_TX set. */
+#define ODI_NIC_RX_BUF_SIZE	1988U	/* extended OMCI frame, FCS room, prefix */
 /* The DMA engine starts every frame at buffer + 2 (4N+2, seen in trial
- * n10 as a 2-byte prefix before the destination MAC) and reports the
- * length with the 4-byte FCS included (64 for a minimum frame). The
+ * n10 as a 2-byte prefix before the destination MAC) and reports the length
+ * of an Ethernet frame with the 4-byte FCS included (64 for a minimum frame);
+ * odi_nic_rx_frame_len() has the OMCI case. The
  * buffer is allocated and mapped 2 bytes longer than the size handed off.
  */
 #define ODI_NIC_RX_OFFSET	2U
@@ -590,6 +591,19 @@ static inline unsigned int odi_nic_rx_vlan(const struct odi_rx_desc *d, int *val
 static inline unsigned int odi_nic_rx_len(const struct odi_rx_desc *d)
 {
 	return d->opts1 & ODI_RXD_SIZE_MASK;
+}
+
+/* Bytes of the frame itself. An Ethernet frame comes with its FCS, which is
+ * not handed on. An OMCI frame has none: its last four bytes are the checksum
+ * of the OMCI message, and the receiver needs them. A baseline message, 48
+ * bytes, comes padded to 56, so cutting four bytes only shows on a longer,
+ * extended one. d->opts1 must hold at least ETH_FCS_LEN bytes.
+ */
+static inline unsigned int odi_nic_rx_frame_len(const struct odi_rx_desc *d)
+{
+	unsigned int len = odi_nic_rx_len(d);
+
+	return odi_nic_rx_reason(d) == ODI_NIC_RX_REASON_OMCI ? len : len - 4U;
 }
 
 /* ---- Ring index arithmetic --------------------------------------------

@@ -84,7 +84,7 @@ void ext_forget(void)
  * (the caller counts and logs it, and does not answer). The frame may carry
  * bytes beyond the declared length: a received frame comes with trailing
  * padding this daemon has always ignored (a capture of this line shows a
- * 48-byte frame delivered as 52 bytes), and the trailer sits where the
+ * 48-byte frame delivered with padding), and the trailer sits where the
  * header declares it, not where the buffer ends. */
 int ext_accept(const uint8_t *f, uint32_t len)
 {

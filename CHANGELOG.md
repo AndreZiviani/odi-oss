@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- OMCI: a message from the OLT longer than 52 bytes is no longer dropped. The
+  network driver removed its last four bytes, the checksum of the message, as if
+  they were an Ethernet FCS. Only the extended message set has such messages, so
+  this could only happen with an `OMCC_VER` that offers it (150, or 176 to 191):
+  the OLT got no answer, and on one line it then took the stick off the line and
+  started again, in a loop. Refs #760
+
 - Docs: why the stick has no speed limit setting, with the measurements
   (`docs/SWITCH.md`), and the advice to limit the download in the router when
   the delay is high under load (`docs/guide/troubleshooting.md`). Refs #552

@@ -8,7 +8,8 @@
  *
  * Covers: a good frame reaches the stack; a frame with a DMA error is
  * dropped and counted, never reaches a hook or the stack, and its buffer
- * goes back to the hardware as it was. The 16-bit hardware counters are
+ * goes back to the hardware as it was. An Ethernet frame is handed on without
+ * its FCS, an OMCI frame whole. The 16-bit hardware counters are
  * summed across a wrap, show on eth0 alone in their own netdev statistic,
  * and are not read with the hardware down. The poll sums them once a jiffy,
  * and the first open does not count what the registers already hold.
@@ -96,7 +97,8 @@ static char info[256];	/* the last pr_info() line */
 #define dma_mapping_error(d, a) 0
 #define dma_unmap_single(d, a, n, dir) ((void)0)
 #define skb_reserve(s, n) ((void)(s))
-#define skb_put(s, n) ((void)(s))
+static unsigned int put_len;	/* bytes of the last frame handed on */
+#define skb_put(s, n) ((void)(s), put_len = (n))
 #define eth_type_trans(s, d) 0
 #define odi_dma_wmb() ((void)0)
 #define odi_rx_cpu_idx_update() ((void)0)
@@ -305,6 +307,20 @@ int main(void)
 	odi_nic_debug = 0;
 	CHECK(strstr(info, "bytes 12-23 10111213 14151617 18191a1b\n") != NULL,
 	      "the debug line starts after the two addresses");
+
+	/* An extended OMCI message from the PON: 10 header, 103 contents, 4
+	 * checksum. There is no FCS to take off. */
+	{
+		unsigned long bytes = eth0.stats.rx_bytes;
+
+		i = arrive(0);
+		desc[i].opts1 = 0x3600c000U | 117U;
+		desc[i].opts3 = 0x203edc00U;
+		put_len = 0;
+		CHECK(odi_rx(DEPTH) == 1, "an OMCI frame is taken");
+		CHECK(put_len == 117, "a long OMCI frame is handed on with its checksum");
+		CHECK(eth0.stats.rx_bytes - bytes == 117, "and counted whole");
+	}
 
 	for (i = 0; i < DEPTH; i++)
 		free(skbs[i]);
