@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 /* Whether the router tags its frames, for the class 171 tables that leave it
- * open (docs/SWITCH.md, "Downstream priorities of a table").
+ * open (docs/SWITCH.md, "When the table does not say who tags").
  *
  * Such a table takes untagged frames and adds a VLAN, and takes frames that
  * have that VLAN already and leaves them as they are. Coming down, a frame of
@@ -197,7 +197,8 @@ void follow_tick(void)
 
 	for (int i = 0; i < FOLLOW_MAX; i++)
 		any |= follow.v[i].vid;
-	if (!any) {
+	/* A dry run writes nothing to the switch, these rules included. */
+	if (!any || (!apply_hw && !follow_count_path)) {
 		counters_out();
 		retry_s = -1;
 		return;

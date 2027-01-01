@@ -4,8 +4,8 @@
 
 # A class 171 table that takes untagged frames (adding VLAN 101) and frames
 # tagged 101 (left as they are), odi-oss #738: coming down, the tag comes off
-# or stays as the router does (respond/follow.c, docs/SWITCH.md, "Downstream
-# priorities of a table"). The counts of the switch come from a file (omcid
+# or stays as the router does (respond/follow.c, docs/SWITCH.md, "When the
+# table does not say who tags"). The counts of the switch come from a file (omcid
 # -e), lines "<vlan> <count>" with 0 for frames with no tag; the link and the
 # clock too (-l, -t).
 #
@@ -80,7 +80,7 @@ up() {
 	log=$D/$1.log
 	shift
 	: > "$log"
-	$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g "$D/gpon" "$@" > "$log" 2>&1 &
+	$Q respond/build/omcid-drvtrace ${APPLY--a} -d -c "$CAPS" -g "$D/gpon" "$@" > "$log" 2>&1 &
 	pid=$!
 	omcid_up "$log"
 }
@@ -227,6 +227,17 @@ check "and it is said that nothing counts" "$(follow)" "follow vid=101 router=un
 for t in 1060 1120 1180; do clock "$t"; sleep 1.2; done
 check "once, however often it is tried" "$(grep -c 'does not count tagged frames' "$log")" "1"
 omcid_stop "$pid"
+
+# A dry run leaves the counters of the switch alone too: it does not ask for them.
+rm -f /var/run/omcid-mib.snap
+APPLY=
+up dry -t "$D/clock"
+send "$D/s738"
+sleep 2.4
+check "a dry run follows nothing in the switch" \
+	"$(follow) $(grep -c 'does not count tagged frames' "$log")" "follow vid=101 router=untagged counting=0 0"
+omcid_stop "$pid"
+unset APPLY
 
 # The counters fail later on, with a router that tags: the tag stays on.
 rm -f /var/run/omcid-mib.snap
