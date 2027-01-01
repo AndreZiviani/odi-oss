@@ -64,6 +64,9 @@ static void print(const struct odi_sw_mc_count *c)
 		}
 		out_char('/');
 		out_udec(prefix_len(c->mac_mask, 6));
+	} else if (c->match == ODI_SW_MCC_MATCH_CTAG) {
+		out(" match=ctag vid=");
+		out_udec(c->dst);
 	} else {
 		uint8_t m[4];
 
