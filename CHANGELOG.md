@@ -12,6 +12,9 @@ listed here.
   every refusal of an ordinary write, and the new `nv imgcheck` checks both
   before anything is erased. Nothing is armed or committed. Refs #743
 
+- Docs: what the web UI backup and restore do from v1.26.0, which carry the
+  other files of the config partition too. Refs #743
+
 - Install from the upload page of the stock web UI: it now starts one trial
   boot instead of committing the new image. Run on a stick through the page of
   `V1.0-220923`; the shell install stays the documented way. `fwu.sh` tells

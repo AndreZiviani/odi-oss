@@ -1899,9 +1899,9 @@ The state of the running boot is `/var/run/mgmt-addr` (`docs/TOOLS.md`,
 | Stock keys (Config > Stock keys) | the stock keys this image does not act on, read-only | -- |
 | Sign-in for this page (System > Access) | `/etc/config/confd.auth` | LIVE (sign in again) |
 | SSH keys (System > Access) | `/etc/config/dropbear.d/authorized_keys`, read at every login; a confd newer than v1.19.0 adds no key (403) while no password is saved in `confd.auth` or a safe-mode boot opens `admin`/`admin`, so the credential above comes first | LIVE |
-| Download encrypted backup, Download without encryption (System > Backup & reset) | both stores, every key, identity included; `tools/config-backup.sh` takes the same file from a host (below). A confd newer than v1.19.0 refuses it (403) while no password is saved in `confd.auth` or a safe-mode boot opens `admin`/`admin` | -- |
+| Download encrypted backup, Download without encryption (System > Backup & reset) | both stores, every key, identity included, and from v1.26.0 the other files of the config partition: the web UI password hash, the SSH host key and sign-in keys, the first captured identity (`identity.orig`) and the laser calibration where the stick has it; `tools/config-backup.sh` takes the same file from a host (below). A confd newer than v1.19.0 refuses it (403) while no password is saved in `confd.auth` or a safe-mode boot opens `admin`/`admin` | -- |
 | Download diagnostics (System > Logs & tools) | logs, the previous boot ramlog, slot state, the GPON/OMCI state and the config, every password redacted and the serial number, MACs, LOID and SSH key fingerprints masked, as a tar.gz (`/etc/scripts/diag-bundle.sh`, `docs/TOOLS.md`) | -- |
-| Restore (System > Backup & reset) | writes the differences, every key, through the same checks as Save | per key; restored keys are not applied |
+| Restore (System > Backup & reset) | writes the differences, every key, through the same checks as Save. From v1.26.0 it also writes the files of the backup that you tick (calibration after a question of its own), but not the web password, the start-up switches or the stock OMCI files | per key; restored keys are not applied |
 | Reset the service config (System > Backup & reset) | `flash default cs`: merges `/etc/config_default.xml` into CS (below) | LOID keys and `OMCI_CUSTOM_ME` bits 64 and 256: INTERRUPTS INTERNET; the rest are stock-only |
 | Ping (System > Logs & tools) | IPv4 literals, three packets | LIVE |
 | Kernel log (System > Logs & tools) | the ring buffer, read without consuming it | -- |
@@ -1963,7 +1963,8 @@ v1.19.0 answers 403 to `/api/backup` while no password is saved in
 | `ODI_PORT` | confd port | 80 |
 
 Copies are named `odi-config-<UTC time>.xml`, mode 600 in a directory made
-mode 700: they hold every identity key and password in clear. A run whose
+mode 700: they hold every identity key and password in clear and, from
+v1.26.0, the SSH private key of the stick and the other files above. A run whose
 settings match the newest copy writes nothing (the leading comment, which
 names the confd build, is not compared, so a UI upgrade alone is not a
 change); the oldest copies past `ODI_KEEP` are removed. The credential goes
@@ -2031,9 +2032,10 @@ the four LOID keys, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, and the stock-only `MAC_K
 by an image older than `ONU_VENDOR_ID` has no line for it and is still read:
 the key shows as absent there, and `restore` keeps its current value. The file is
 mode 600 and holds the passwords in clear, like the stores next to it; the
-diagnostics bundle does not collect it, and the web UI backup does not carry
-it (a backup restored onto another stick must not bring this stick's
-snapshot along). It is a separate file because the stock firmware drops a
+diagnostics bundle does not collect it. From v1.26.0 the web UI backup
+carries it; a restore ticks it only when it is missing and the backup is of
+the same stick (a backup restored onto another stick must not bring the
+snapshot of the first one along). It is a separate file because the stock firmware drops a
 key it does not know from `lastgood*.xml` at its first save, and `odi.conf`
 holds live settings.
 

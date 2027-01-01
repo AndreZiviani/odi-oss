@@ -116,11 +116,14 @@ What the stick then has:
 
 What is lost for good: the identity, the host keys and ssh authorized keys,
 the web UI password and every setting of `odi.conf` (each falls back to its
-default when the file is missing). On some boards the stock firmware loads
+default when the file is missing). A web UI backup taken before (from
+v1.26.0, System > Backup & reset) brings back the settings, and the files you
+tick of it: the SSH host key, the sign-in keys, the identity snapshot and the
+calibration. It does not write the web password; set a new one. On some boards the stock firmware loads
 laser calibration from a file on this partition (`rtl-3320-backup.bin`, for
 one kind of laser driver), which this image does not read. The lab sticks
 have no such file. Run `ls /var/config` on the stock firmware to see if yours
-does, and keep a backup if so.
+does, and keep a backup if so: from v1.26.0 the web UI backup carries it.
 
 The recreation is logged once in the kernel log (`config-reseed:
 event=config_reseeded`) and recorded in `/etc/config/config-reseeded` until
