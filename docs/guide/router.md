@@ -146,9 +146,13 @@ uci set network.stick.ipaddr='192.168.1.2'
 uci set network.stick.netmask='255.255.255.0'
 uci add_list firewall.@zone[1].network='stick'
 uci commit
-service network restart
+service network reload
 service firewall restart
 ```
+
+`reload` applies what changed. Do not use `service network restart` here: it
+takes every interface down first, the internet connection and your own session
+included.
 
 The `wan` zone usually refuses connections **to the router**. If the stick
 should use the router for NTP, allow that in a traffic rule.
