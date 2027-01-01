@@ -187,6 +187,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `LAN_ROUTES` | Static routes | Optional routes so the stick answers clients on other subnets without NAT, e.g. `default via 192.168.1.253` when a router holds the stick subnet at `192.168.1.253`. Up to 8 entries separated by commas, each `DEST via GW` (single spaces around `via`, extra spaces tolerated): `DEST` is `default` or an IPv4 `a.b.c.d/len` (len 0 to 32, host bits zero; `0.0.0.0/0` is `default`), `GW` an IPv4 host address inside the primary management subnet, with `LAN_ENABLE_IP2` on the second one, or the network of `MGMT_VLAN_ADDR` while the management VLAN is configured (`MGMT_VLAN` 2 to 4094 and a valid `MGMT_VLAN_ADDR`, whether or not the VLAN is up at that moment; not the stick own address). A destination that is the network the stick is on (the primary subnet, the second while it is on, or the management VLAN network while it is configured, same address and length) is refused too: it would replace the kernel link route. Anything malformed, more than 8 entries, a destination twice, such a destination or a gateway outside those subnets (a gateway on the VLAN network with the VLAN not configured, `MGMT_VLAN` removed included) turns the whole key off, with one `network: LAN_ROUTES off: ...` line saying why. Empty or absent is no routes, the default, and the default route is allowed. Odi-only key, kept in `/etc/config/odi.conf`; IPv4 only. Applied by `network.sh` after the addresses, at boot and on `apply.sh network`, on the device that carries the primary address (`br0`, or `eth0` after the bridge fallback), and the entries whose gateway is on the management VLAN on the VLAN device `mgmt`, once it is up (after the VLAN step of the same run, so also at boot and by `apply.sh mgmt-vlan`), never on another: on each of the two devices the routes of `proto static` are flushed and the listed ones installed with `ip route replace ... proto static`, so a re-apply drops what the key no longer lists and touches nothing else. While the VLAN is off (refused, for example because the OLT uses its VID for a service, or the kernel has no rule for it) the entries that need it are skipped with one `network: LAN_ROUTES via the management VLAN not applied, it is off: ...` line and the others are installed as usual; the key is turned off only for the reasons above, so a VLAN refused at run time never costs the routes of `br0`. A VLAN that the switch driver suspends (the OLT starts using its VID) keeps its device and its routes. Not applied in a safe-mode boot. A change is a trial, with the addresses ("Management address trial" below). The routes change what the stick answers, not what reaches it: nothing is reachable from the fibre whatever they say (docs/SWITCH.md, "PON port isolation") | `network.sh` | LIVE (a trial) |
 | `MGMT_VLAN` | Management VLAN | Opt-in: the VID (2 to 4094) of a VLAN of the host link on which the router reaches the stick tagged, beside the untagged management of `br0`, which stays as it is. The switch takes the frames of that VID entering from the host to the CPU and nowhere else, so none of them goes up the fibre, and drops the ones entering from the PON (that second rule is not measured: docs/SWITCH.md, "The management VLAN"); a Linux VLAN device `mgmt` on the host port device carries `MGMT_VLAN_ADDR`. The web UI, ssh and the exporter answer on it, as on every address of the stick. Pick a VID the ISP does not use on the line: the stick takes every frame of it from the host. A VID the OLT provisions for a service is refused (the web UI and `network.sh` say "VLAN N is used by the OLT for a service"), except the saved VID the switch already keeps out for that reason, and while the OLT starts using the VID of a running management VLAN the switch driver takes the rules out and keeps the key (`omcli vlan` and `network.sh vlan-status` say it, omcid logs `event=mgmt_vlan action=suspended`); the VLAN comes back by itself when the OLT stops using it (docs/SWITCH.md, "A VLAN the OLT uses"). Empty, absent or `0` is off, the default; anything malformed turns it off, with one `network: MGMT_VLAN off: ...` line saying why. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below). Applied by `network.sh` at boot, before omcid starts (the switch rules first, then the device; off: the device first), and live by `apply.sh mgmt-vlan` (also by `apply.sh network`); not a trial: the untagged way in is never touched. Not applied in a safe-mode boot. Needs the kernel parameter `odi_switch.mgmt_vlan` (this image); the router needs the VLAN on its port to the stick, with an address in the same network | `network.sh` | LIVE |
 | `MGMT_VLAN_ADDR` | Address on the management VLAN | The stick address on `MGMT_VLAN`, `a.b.c.d/len` (len 8 to 30, a host address of its network), for example `192.168.40.2/30` with the router on `192.168.40.1/30`. Refused (and the VLAN off) when the network overlaps the management subnet of `br0` or, with `LAN_ENABLE_IP2` on, the second one. No gateway of its own: the stick answers on the VLAN network only, or through `LAN_ROUTES` entries whose gateway is on this network, which are installed on `mgmt` (see `LAN_ROUTES`; the other entries apply to `br0`). Odi-only key, kept in `/etc/config/odi.conf`; read only while `MGMT_VLAN` is set | `network.sh` | LIVE |
+| `ODI_OWN_LINE` | -- (no web UI control yet) | `1`: this image keeps its own copy of `OMCC_VER` and the four manual VLAN keys, and the stock store is left as it is ("Own line settings" below). Empty, absent or anything else is off, the default. Odi-only key, kept in `/etc/config/odi.conf` | `flash` and omcid, whenever one of the five keys is read | nothing to apply when turned on; after turning it off, `apply.sh omci` |
 | `VLAN_CFG_TYPE` | VLAN config mode | 1 lets the manual tag through; anything else is no manual tag, and the OLT's class 171 rule drives the tagging when it has the supported shape ("VLAN handling" below) | omcid, on SIGHUP | LIVE |
 | `VLAN_MANU_MODE` | Manual VLAN mode | 1 ("stick tags"): tags with the VID and priority below; 0 ("router tags", transparent, with `VLAN_CFG_TYPE` 1; with another type the OLT's class 171 rule applies): no tag added or removed, every tag passes as the OLT provisioned it ("VLAN handling" below); anything else is 0 | omcid, on SIGHUP | LIVE |
 | `VLAN_MANU_TAG_VID` | Service VLAN ID | the C-VLAN the ONU adds upstream and strips downstream on the services the OLT provisions | omcid, on SIGHUP | LIVE |
@@ -237,7 +238,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `SVLAN_TPID_8100` | S-VLAN TPID 0x8100 (experimental) | `1` is for a line whose OLT stacks two tags that **both** use TPID 0x8100 (an outer S-VLAN of the network operator, an inner C-VLAN of the ISP, no 0x88a8), with the router sending only the inner tag. It sets the switch S-VLAN TPID to 0x8100 and takes the host port (the UNI) out of S-VLAN uplink mode, so the switch reads the router's tag as a C-tag and can put an S-tag with TPID 0x8100 in front of it (and take it off downstream), and omcid plans the OLT's extended VLAN rules (class 171) for it. The driver writes the two registers after the `switch_init` replay (which sets every port an uplink again), so a later `switch_init` keeps them, reads both back, and puts them back as they were if they do not read back as written. `/proc/odi_omci` then carries a line `stag8100 1` only when the setting is on and verified (`stag8100 0` otherwise, and no line on a driver without it). omcid reads that line at every rebuild of the bridge rules (the OLT's provisioning, a rebuild a resumed omcid had pending, `apply.sh omci`; a resumed omcid keeps the rules it took over until then) and plans with it only on `1`: of two 0x8100 tags a rule names, the outer one is the S-tag; a tag a rule adds that ends up outermost is pushed as the S-tag, in front of the router's tag or alone on an untagged frame (the downstream rule then takes an S-tag off); a rule that would leave three tags on the frame is left out, said once in the omcid log, and the rest of the table applied (the switch acts on two tag positions); a rule that names a 0x88a8 tag, or that leaves the frame only a tag of its own (a pass-through of the router's tag, which would come back as the single-tagged downstream frames the limits below describe), refuses the table, as any rule omcid cannot carry out does. With the setting on, an OLT table of only an untagged add is planned the same way, as an S-tag, not as the manual add-tag rule. A default row of the table (G.988 9.3.13) that passes its frames builds no rule, with the setting as without it, so it is not refused as the explicit pass-through above is: it names no frame, and the tagged frames no other row names get the pass rule of the class 84 plan (forward-all, or `tagged` when an entry that names no EtherType handles the untagged frames), which does not suit such a line (below); a default row that discards is applied as before. `omcli vlan` prints an `svlan tpid` line while the driver reports it on. Replaying the `svlan` verb of `/proc/odi_init` by hand writes `SVLAN_UPLINK_PORTS` as 0 again and puts the line back to `stag8100 0` until the next `switch_init` (reboot) applies the setting again; writing the kernel parameter again in between does not bring it back, because the PON port is then no longer an uplink and the driver leaves the registers alone and says so in the log. omcid plans by the line at its next rebuild. `0`, empty, absent or any other value (the default) leaves both registers exactly as the boot sets them, nothing is written, and omcid plans as it always did. **Limits:** use it only on such a line. On a line with a single 0x8100 tag every downstream frame was dropped at the PON port with the TPID at 0x8100 (measured on a single-tagged line), whatever the uplink bit. The planning is checked in the host test suite against the rows the reporter of odi-oss #586 described; it has not been run on such a line yet. IGMP snooping does not run with it: `svc-igmpd.sh` does not start igmpd while this key is 1, or while the driver still reports the setting on (`stag8100 1`, until the reboot after the key is cleared), whatever `IGMP_SNOOPING` says (igmpd takes the outer tag to be 0x88a8). The rules that do not come from class 171 are built as C-tag rules, as without it, so they do not suit such a line: the stick tags (`VLAN_MANU_MODE` 1, unless `VLAN_MANU_OUTER_VID` gives them an outer tag), the pass-through rules of the class 84 VLAN filters, the class 78 tag and the multicast tag of class 309 attribute 16; the host lane of the phone ports (`OMCI_POTS_PORTS`) refuses an added S-tag. A safe-mode boot leaves it off. Odi-only key, kept in `/etc/config/odi.conf`. Read at boot only (igmpd reads it when it starts). See [SWITCH.md](SWITCH.md#s-vlan-tpid-0x8100) | `svlan-tpid.sh`: `network.sh` at boot; the kernel does the switch side (`odi_switch.stag8100`); omcid at every rebuild of the rules, through `/proc/odi_omci`; `svc-igmpd.sh` | REBOOT |
 | `ODI_DEVICE_NAME` | Device name | A name for this stick that the web UI shows in its header and in the browser tab title instead of the fixed `ODI DFP-34X-2C2`, for someone with a 2C3, a 2IY3 or several sticks. Up to 32 printable ASCII characters; a quote, `<` or `&` is refused (as for every odi value). Empty, absent or only spaces: the fixed text, exactly as before. The sign-in page shows it too, from confd v1.23.0 on: confd serves the name, and only the name, to anyone on the LAN before sign-in (`GET /api/device-name`; an older confd leaves the fixed text there). Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below); not the stock `DEVICE_NAME` key, which is in `lastgood.xml` and which the stock firmware keeps for itself. Needs the odi-ui release that has the field (System, Access); the image alone shows nothing | confd (odi-ui), when the page (the sign-in page too) loads and after a save; nothing else on the stick reads it | LIVE (the page, no apply) |
 
-Odi-only keys. `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
+Odi-only keys. `ODI_OWN_LINE`, `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
 `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`,
 `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `ODI_LASER_UNVERIFIED`,
 `HOST_AUTONEG`, `HOST_SERDES`, `IGMP_SNOOPING`, `IGMP_PON_DROP`, `MLD_SNOOPING`, `GPON_DYING_GASP`, `GPON_KEEP_DISABLE`, `GPON_MCAST_DROP`, `SFP_HOST_DDM`, `HOST_PAUSE`, `SVLAN_TPID_8100`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`, `ODI_DEVICE_NAME` and `DNS_SERVERS` are the only
@@ -250,13 +251,68 @@ through `flash get`) use it, and omcid reads the odi keys it uses (`ONU_HW_VERSI
 `IGMP_SNOOPING`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID` and the odi-only `OMCI_*` keys) from it directly (the first `KEY=value` line for the key wins, as with `flash get`), for exactly the names in `ODI_KEYS` at the top of
 `rootfs/skeleton/etc/scripts/flash`; every other key still goes to
 `lastgood*.xml`, so the stock image reads its own keys and ignores this file.
-An empty value removes the key. `flash all cs` appends the odi keys that hold a
+The one exception is the copy `ODI_OWN_LINE=1` keeps of five stock keys
+("Own line settings" below).
+An empty value removes an odi-only key. `flash all cs` appends the odi keys that hold a
 value as `<Value/>` lines so confd sees them. A line that is not `KEY=value` for
 a listed key is ignored and kept. A factory reset (`flash default cs`) does not
 clear this file. They must never be written into `lastgood*.xml`: measured on a
 ISP1 stick (2026-09-28), the OEM image boots with an unknown key added to that
 file and ignores it on load, but its first save rewrites the file from its
 in-memory table and silently drops the key.
+
+### Own line settings (`ODI_OWN_LINE`)
+
+Both firmware slots read one settings store. A line can need one value with
+this image and another with the stock firmware, for example when the stock
+firmware fails with the OMCI version this image reports (odi-oss #552).
+`ODI_OWN_LINE=1` gives this image its own copy of these keys:
+
+    OMCC_VER  VLAN_CFG_TYPE  VLAN_MANU_MODE  VLAN_MANU_TAG_VID  VLAN_MANU_TAG_PRI
+
+While it is on:
+
+- `flash set` of one of the five writes `/etc/config/odi.conf`, under the same
+  name, and not `lastgood.xml` or `lastgood_hs.xml`. Several of them in one
+  call are written with one rename. One of them and another stock key in one
+  call is refused.
+- `flash get`, `flash all cs` and omcid use the value of `odi.conf`. A copy
+  that is empty is an empty value; a key with no line in `odi.conf` is read
+  from the store. `flash all cs` and `hs` print each of the five once.
+- The stock firmware does not read `odi.conf`, so it keeps the values of the
+  store.
+
+Turning it on copies the values the store has at that moment, so nothing
+changes on the line and there is nothing to apply:
+
+    /etc/scripts/flash set ODI_OWN_LINE 1
+    /etc/scripts/flash set OMCC_VER 176
+    /etc/scripts/apply.sh omci
+
+Turning it off removes the copy, in the same write as the switch. The values
+of the store apply again, including any the stock firmware or an older image
+changed in the meantime:
+
+    /etc/scripts/flash set ODI_OWN_LINE 0
+    /etc/scripts/apply.sh omci
+
+The copy is not kept for later: turning the switch on again copies the store
+again. To keep an own value, read it (`flash get`) before turning the switch
+off.
+
+- `OMCC_VER` reaches the OLT only with `omci-identity.on`, as without this
+  switch ("The OLT identity keys" below). That file is not part of the copy.
+- The other keys stay shared: the serial number, the passwords and LOIDs, the
+  addresses, and the other OMCI keys. `RTK_DEVINFO_SPECVER` is shared too; it
+  means the same to both firmwares. `VLAN_MANU_OUTER_VID` and
+  `VLAN_EAPOL_UNTAGGED` are odi-only already.
+- An image without this switch reads the store and leaves the lines of
+  `odi.conf` alone. Back on an image with it, the copy is in force again.
+- `flash default cs` resets none of the five. A store file that is recreated
+  at boot (`lastgood.xml` missing) does not remove the copy. Erasing the
+  config partition removes `odi.conf` and the switch with it.
+- A backup (`/api/backup`) holds the values in use, not the shared ones, and
+  restoring it writes them wherever the switch of that stick sends them.
 
 **The risk of `OMCI_UNKNOWN_ME_OK`.** The OLT is told a class was created or
 set when nothing was: omcid keeps no row for it and programs nothing from it.

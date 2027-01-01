@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- New, off by default: `ODI_OWN_LINE=1` gives this image its own copy of
+  `OMCC_VER`, `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID` and
+  `VLAN_MANU_TAG_PRI`, in `odi.conf`, so the stock firmware of the other slot
+  keeps its values. For a line where the two need different values, such as a
+  stock firmware that fails with the OMCI version this one reports. Turning it
+  on changes no value. Turning it off removes the copy and the shared values
+  apply again. Set it with `flash set ODI_OWN_LINE 1`; the web UI has no
+  switch for it yet (`docs/SETTINGS.md`, "Own line settings"). Refs #552
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`

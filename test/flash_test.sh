@@ -478,6 +478,112 @@ t "killed between the two renames: each file is whole" "PW=new SN=sn" "$(mf get 
 rm -f "$T/mbin/mv"
 t "and the same set again completes it" "$(printf 'PW=new\nSN=new')" "$(mf set PW new SN new)"
 
+# ODI_OWN_LINE=1: a copy of the line keys in odi.conf, the store left alone.
+mkdir -p "$T/o"
+cat > "$T/o/cs0" <<'XML'
+<Config Name="ROOT">
+	<Dir Name="MIB_TABLE">
+		<Value Name="LAN_IP_ADDR" Value="192.168.1.1"/>
+		<Value Name="VLAN_CFG_TYPE" Value="1"/>
+		<Value Name="VLAN_MANU_MODE" Value="1"/>
+		<Value Name="VLAN_MANU_TAG_VID" Value="11"/>
+		<Value Name="VLAN_MANU_TAG_PRI" Value="0"/>
+	</Dir>
+</Config>
+XML
+cat > "$T/o/hs0" <<'XML'
+<Config Name="ROOT">
+	<Dir Name="HW_MIB_TABLE">
+		<Value Name="OMCC_VER" Value="128"/>
+	</Dir>
+</Config>
+XML
+ofresh() {
+	cp "$T/o/cs0" "$T/o/cs.xml"; cp "$T/o/hs0" "$T/o/hs.xml"
+	rm -f "$T/o/odi.conf" "$T/o/mv.log"
+	[ $# -eq 0 ] || printf '%s\n' "$@" > "$T/o/odi.conf"
+}
+of() { PATH="$T/obin:$PATH" CS="$T/o/cs.xml" HS="$T/o/hs.xml" ODI_CONF="$T/o/odi.conf" MVLOG="$T/o/mv.log" sh $F "$@"; }
+# same_store: both XML files are byte for byte what they were.
+same_store() { cmp -s "$T/o/cs.xml" "$T/o/cs0" && cmp -s "$T/o/hs.xml" "$T/o/hs0" && echo same; }
+mkdir -p "$T/obin"
+printf '#!/bin/sh\necho "${2##*/}" >> "$MVLOG"; exec /bin/mv "$@"\n' > "$T/obin/mv"
+chmod +x "$T/obin/mv"
+# values: what get answers for each line key, on one line.
+values() { for k in OMCC_VER VLAN_CFG_TYPE VLAN_MANU_MODE VLAN_MANU_TAG_VID VLAN_MANU_TAG_PRI; do of get $k; done | tr '\n' ' '; }
+STOCKV="OMCC_VER=128 VLAN_CFG_TYPE=1 VLAN_MANU_MODE=1 VLAN_MANU_TAG_VID=11 VLAN_MANU_TAG_PRI=0 "
+
+ofresh NTP_SERVER=a
+t "own line off: get reads the store"   "$STOCKV" "$(values)"
+t "own line: on echoes the switch"      "ODI_OWN_LINE=1" "$(of set ODI_OWN_LINE 1)"
+t "own line on: the values are the same" "$STOCKV" "$(values)"
+t "own line on: the copies and the switch, one rename" \
+  "NTP_SERVER=a ODI_OWN_LINE=1 OMCC_VER=128 VLAN_CFG_TYPE=1 VLAN_MANU_MODE=1 VLAN_MANU_TAG_VID=11 VLAN_MANU_TAG_PRI=0  / odi.conf " \
+  "$(tr '\n' ' ' < "$T/o/odi.conf") / $(tr '\n' ' ' < "$T/o/mv.log")"
+t "own line on: a line key is set"      "OMCC_VER=176" "$(of set OMCC_VER 176)"
+t "own line on: and read back"          "OMCC_VER=176" "$(of get OMCC_VER)"
+rm -f "$T/o/mv.log"
+t "own line on: several line keys in one call" "VLAN_MANU_TAG_VID=20 VLAN_MANU_TAG_PRI=3 " \
+  "$(of set VLAN_MANU_TAG_VID 20 VLAN_MANU_TAG_PRI 3 | tr '\n' ' ')"
+t "own line on: one rename for them"    "odi.conf " "$(tr '\n' ' ' < "$T/o/mv.log")"
+t "own line on: an empty value is kept as a value" "VLAN_MANU_TAG_PRI= VLAN_MANU_TAG_PRI=" \
+  "$(of set VLAN_MANU_TAG_PRI '') $(of get VLAN_MANU_TAG_PRI)"
+t "own line on: the XML files are untouched" "same" "$(same_store)"
+t "own line on: setting the switch again keeps the copies" "OMCC_VER=176" \
+  "$(of set ODI_OWN_LINE 1 >/dev/null; of get OMCC_VER)"
+t "own line on: all cs has each line key once, with the own value" \
+  "OMCC_VER=176 VLAN_CFG_TYPE=1 VLAN_MANU_MODE=1 VLAN_MANU_TAG_VID=20 VLAN_MANU_TAG_PRI= " \
+  "$(for k in OMCC_VER VLAN_CFG_TYPE VLAN_MANU_MODE VLAN_MANU_TAG_VID VLAN_MANU_TAG_PRI; do { of all cs; of all hs; } | sed -n "s/.*Name=\"\($k\)\" Value=\"\([^\"]*\)\".*/\1=\2/p"; done | tr '\n' ' ')"
+t "own line on: all cs keeps the other keys and the closing tag" "192.168.1.1 </Config>" \
+  "$(of all cs | sed -n 's/.*"LAN_IP_ADDR" Value="\([^"]*\)".*/\1/p') $(of all cs | tail -n 1)"
+t "own line on: the switch is a row of all cs" "1" "$(of all cs | grep -c 'Name="ODI_OWN_LINE" Value="1"')"
+t "own line on: a stock key outside the list goes to the XML" "192.168.1.2" \
+  "$(of set LAN_IP_ADDR 192.168.1.2 >/dev/null; sed -n 's/.*"LAN_IP_ADDR" Value="\([^"]*\)".*/\1/p' "$T/o/cs.xml")"
+cp "$T/o/odi.conf" "$T/o/odi.was"
+t "own line on: line keys and stock keys in one call are refused" "1 same" \
+  "$(of set OMCC_VER 1 LAN_IP_ADDR 192.168.1.9 >/dev/null 2>&1; echo $?) $(cmp -s "$T/o/odi.conf" "$T/o/odi.was" && echo same)"
+t "own line on: a line key given twice is refused" "1 same" \
+  "$(of set OMCC_VER 1 OMCC_VER 2 >/dev/null 2>&1; echo $?) $(cmp -s "$T/o/odi.conf" "$T/o/odi.was" && echo same)"
+t "own line on: a bad value is refused as ever" "1 same" \
+  "$(of set OMCC_VER 'a"b' >/dev/null 2>&1; echo $?) $(cmp -s "$T/o/odi.conf" "$T/o/odi.was" && echo same)"
+
+# Off: the values of the XML apply again, and the copies are gone.
+rm -f "$T/o/mv.log"
+t "own line off: echoes the switch"    "ODI_OWN_LINE=0" "$(of set ODI_OWN_LINE 0)"
+t "own line off: the store values apply" "$STOCKV" "$(values)"
+t "own line off: one rename, no copy left" "NTP_SERVER=a ODI_OWN_LINE=0  / odi.conf " \
+  "$(tr '\n' ' ' < "$T/o/odi.conf") / $(tr '\n' ' ' < "$T/o/mv.log")"
+t "own line off: a line key goes to the XML again" "1" \
+  "$(of set OMCC_VER 160 >/dev/null; grep -c 'Name="OMCC_VER" Value="160"' "$T/o/hs.xml")"
+t "own line on again: copies the values of now" "OMCC_VER=160" \
+  "$(of set ODI_OWN_LINE 1 >/dev/null; of get OMCC_VER)"
+t "own line cleared: the key and the copies go" "NTP_SERVER=a " \
+  "$(of set ODI_OWN_LINE '' >/dev/null; tr '\n' ' ' < "$T/o/odi.conf")"
+ofresh NTP_SERVER=a OMCC_VER=5
+t "own line off: a stray line of a line key is not read" "OMCC_VER=128" "$(of get OMCC_VER)"
+t "own line off: nor printed"           "0" "$({ of all cs; of all hs; } | grep -c 'Value="5"')"
+t "own line on: the stray line is replaced by the copy" "OMCC_VER=128" \
+  "$(of set ODI_OWN_LINE 1 >/dev/null; of get OMCC_VER)"
+ofresh ODI_OWN_LINE=1
+t "own line on with no copy: the store value" "OMCC_VER=128" "$(of get OMCC_VER)"
+
+# A store that is recreated (config-reseed.sh) does not drop the copies.
+ofresh ODI_OWN_LINE=1 OMCC_VER=176
+cp rootfs/skeleton/etc/config-template/lastgood.xml "$T/o/cs.xml"
+t "own line on: a recreated store leaves the own values in force" "OMCC_VER=176" "$(of get OMCC_VER)"
+ofresh
+rm -f "$T/o/cs.xml"
+t "own line on without a CS store is refused, nothing written" "1 no" \
+  "$(of set ODI_OWN_LINE 1 >/dev/null 2>&1; echo $?) $([ -f "$T/o/odi.conf" ] && echo yes || echo no)"
+
+# An odi.conf that cannot be read: which value applies is not known.
+ofresh
+mkdir "$T/o/odi.conf"
+t "own line unknown: get of a line key fails, no value" "1 " "$(of get OMCC_VER 2>/dev/null; echo "$? ")"
+t "own line unknown: set of a line key is refused" "1 same" \
+  "$(of set OMCC_VER 7 >/dev/null 2>&1; echo $?) $(same_store)"
+rmdir "$T/o/odi.conf"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
