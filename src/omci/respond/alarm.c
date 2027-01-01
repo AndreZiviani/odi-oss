@@ -190,7 +190,11 @@ static uint8_t ntxbuf[2048];
 static uint8_t nframe[OMCI_FRAME_LEN];
 
 /* Get All Alarms: the entities that had an alarm when the OLT asked. */
-static struct { uint16_t cls, inst; uint8_t bits[ALM_BYTES]; } snap[ALM_MAX];
+static struct {
+	uint16_t cls, inst;
+	uint8_t bits[ALM_BYTES];
+	uint8_t stale;               /* a notification has since gone out */
+} snap[ALM_MAX];
 static unsigned snap_n;
 
 unsigned long notify_sent;
@@ -891,6 +895,9 @@ void alarm_tick(void)
 		for (unsigned b = 0; b < ALM_BYTES; b++)
 			a->known[b] = a->bits[b];
 		alm_dirty = 1;
+		for (unsigned k = 0; k < snap_n; k++)
+			if (snap[k].cls == a->cls && snap[k].inst == a->inst)
+				snap[k].stale = 1;
 		notify_send(16, a->cls, a->inst, body);
 		log_told(a);
 	}
@@ -960,6 +967,7 @@ void alarm_state_put(const struct alarm_state *s)
 		snap[i].inst = s->snap[i].inst;
 		for (unsigned b = 0; b < ALM_BYTES; b++)
 			snap[i].bits[b] = s->snap[i].bits[b];
+		snap[i].stale = 0;
 	}
 	alarm_snapshot = (uint16_t)snap_n;
 	alm_dirty = 0;
@@ -998,6 +1006,7 @@ uint16_t alarm_get_all(int hide_arc)
 		snap[snap_n].inst = alm[i].inst;
 		for (unsigned b = 0; b < ALM_BYTES; b++)
 			snap[snap_n].bits[b] = alm[i].bits[b];
+		snap[snap_n].stale = 0;
 		snap_n++;
 	}
 	alarm_seq = 1;
@@ -1017,8 +1026,9 @@ int alarm_get_next(uint16_t seq, uint8_t *body)
 	nl_put16(body + 2, snap[seq].inst);
 	for (unsigned b = 0; b < ALM_BYTES; b++)
 		body[4 + b] = snap[seq].bits[b];
+	/* A notification sent since the copy was made is newer than it. */
 	a = alm_find(snap[seq].cls, snap[seq].inst);
-	if (a)
+	if (a && !snap[seq].stale)
 		alarm_told_by_upload(a, snap[seq].bits);
 	return 0;
 }

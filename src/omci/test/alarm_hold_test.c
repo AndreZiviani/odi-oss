@@ -268,6 +268,26 @@ static void arc_checks(void)
 	ticks(1);
 	check("ARC off: the clear is sent", sent == 2 && last_bits == 0);
 
+	/* A read of the copy does not undo a notification sent after it. */
+	arc_fresh();
+	put(GPON, SF_ON);
+	at(1000, 2);
+	alarm_get_all(0);
+	put(GPON, SF_OFF);
+	ticks(2);
+	{
+		uint8_t body[32];
+
+		alarm_get_next(0, body);
+	}
+	ANIG_ARC_ON(255);
+	put(GPON, SF_ON);
+	ticks(2);
+	ANIG_ARC_OFF();
+	ticks(2);
+	check("ARC: an older copy read late does not swallow an alarm",
+	      sent == 3 && last_bits == 0x20);
+
 	/* The timer runs on trouble-free time. */
 	arc_fresh();
 	put(GPON, SF_ON);
