@@ -165,11 +165,11 @@ should use the router for NTP, allow that in a traffic rule.
 
 ## UniFi
 
-*Not run on a UniFi gateway.* As far as we could find, UniFi Network has
-**no setting that adds an address on the port under PPPoE**: the "additional
-IP addresses" of a connection go on the connection, not on the port. Owners
-report that they add it over SSH, for example in
-[this community thread](https://community.ui.com/questions/Access-GPON-via-gateway-UDM-Pro-when-WAN-is-using-PPPoE/fb2a6fd7-4913-49ff-9660-603442efe07a).
+*Not run on a UniFi gateway.* UniFi is the recipe we know least about, and we
+found no official page for it. The steps are those of the community page
+[Accessing the ONT](https://pon.wiki/guides/accessing-the-ont/), which does
+this over SSH, because UniFi ties its own settings to the PPPoE or VLAN
+interface and not to the physical port.
 
 1. Enable SSH on the gateway and log in.
 2. Find the name of the WAN port with `ip addr` (the physical port of the
@@ -178,14 +178,12 @@ report that they add it over SSH, for example in
 
    ```sh
    ip addr add 192.168.1.2/24 dev eth9
-   iptables -t nat -A POSTROUTING -o eth9 -d 192.168.1.0/24 -j MASQUERADE
+   iptables -t nat -A POSTROUTING -o eth9 -d 192.168.1.1 -j SNAT --to 192.168.1.2
    ```
 
-Both are **temporary**: a reboot, and possibly a settings change in UniFi,
-removes them. Keeping them takes a boot script that Ubiquiti does not
-support. The NAT part also exists in the UI (a masquerade rule, see
-[UniFi's NAT article](https://help.ui.com/hc/en-us/articles/16437942532759-DNAT-SNAT-and-Masquerading-in-UniFi)),
-but it does not replace the address.
+Both are **temporary**. That page says they are lost at the next power cycle
+or settings change in the web page, and must be entered again. Running them at
+each boot takes a community boot script, which a UniFi update may break.
 
 ## Linux or Proxmox host
 
