@@ -21,6 +21,9 @@ listed here.
   tag, or with none, in eight slots beside those of the multicast groups. They
   only count. `diag mc-count show <slot>` reads one (16 to 23). Refs #738
 
+- Tests: the OMCI suites no longer wait for a second rebuild that never comes
+  when the machine is busy; they ask omcid whether one is due.
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`
