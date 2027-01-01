@@ -280,8 +280,9 @@ From v1.25.0 it is meant to start
 a trial, **but this has not run on a stick yet**. If you use it anyway: open
 the web page of odi-oss within five minutes, check that the bar says **Trial
 boot**, and press **Commit to this image** once the line works. If you close
-the browser without that, the next reboot goes back to the stock firmware. The
-limits are in
+the browser without that, the next reboot goes back to the stock firmware. If
+the page does not open, wait five minutes and power-cycle the stick. The limits
+are in
 ["From the stock web page"](../FLASHING.md#from-the-stock-web-page).
 
 If the trial does not come up, wait a few minutes and then power-cycle the

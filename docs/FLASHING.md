@@ -463,12 +463,19 @@ that the `V1.0-220923` stock firmware gives an upload. It then:
 After the reboot:
 
 1. Open the web UI of the new image **within five minutes** (the same address
-   as before). Sign in with `admin` / `admin` and set a password.
+   as before). On a stick that never ran this image, sign in with `admin` /
+   `admin` and set a password; a password saved by an earlier install of this
+   image is still the one to use.
 2. The bar at the top must say **Trial boot**. Check the line, then press
    **Commit to this image**.
 3. **Do not just close the browser.** Once something has reached the trial,
    the trial guard no longer ends it, and it stays up until the next reboot or
    power cycle, which goes back to the stock firmware.
+
+**If the web page does not open, wait five minutes, then power-cycle the
+stick.** It starts the stock firmware again. Waiting alone may not be enough: a
+router or computer that only answers the stick (ARP, a ping) counts for the
+guard as having reached it, and the trial then stays up without a usable page.
 
 If nothing reaches it in 300 s, it goes back by itself ("The trial guard",
 below). If there is **no** bar, the image was committed: the stock firmware is
