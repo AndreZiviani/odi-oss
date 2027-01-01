@@ -591,8 +591,8 @@ chip:
   management off, so a refusal fails open. The rate unit of the driver
   (8 kbit/s) is the register's, so the kbit/s are divided by 8 and a rate
   that is not a multiple is rounded down.
-- What the two rate registers of port 0 do was measured, see [Why there is no
-  speed limit setting](#why-there-is-no-speed-limit-setting).
+- The ingress meter and the egress shaper of port 0 were measured, see [Why
+  there is no speed limit setting](#why-there-is-no-speed-limit-setting).
 - A MIB reset (cmd 0) puts back, on the ports whose limits were set, the boot
   state; the stock stack puts the learning limit back to a global default on
   a bridge port delete, which omcid does not recover, so the reset is where
