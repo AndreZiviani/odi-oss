@@ -235,5 +235,10 @@ for m in rootfs uImage; do
 	same "  slot 0 and the environment untouched" "OLD mtd4OLD mtd5|" "$(cat "$T/dev/mtd4" "$T/dev/mtd5")|$(cat "$T/setenv")"
 done
 
+# The image must carry the flasher the starter runs. The qemu rootfs is put
+# together by its own script, so the line of the image build is read here.
+same "the image build installs the flasher" 1 \
+	"$(grep -c '^install -m 755 "$ROOT/image/fwu.sh" "$STAGE/etc/scripts/fwu.sh"$' "$ROOT/image/build.sh")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

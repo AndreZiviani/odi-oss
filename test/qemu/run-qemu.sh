@@ -133,9 +133,6 @@ say "fstab mounts: /var and /var/tmp are tmpfs with the configured size"
 MOUNTS=$(sshx cat /proc/mounts)
 echo "$MOUNTS" | grep -qE '^tmpfs /var tmpfs .*size=6144k' || fail "/var is not tmpfs size=6m -- $(echo "$MOUNTS" | grep ' /var ')"
 echo "$MOUNTS" | grep -qE '^tmpfs /var/tmp tmpfs .*size=8192k' || fail "/var/tmp is not tmpfs size=8m -- $(echo "$MOUNTS" | grep ' /var/tmp ')"
-# The flasher that fwu_starter.sh --slot-image runs, and what the web UI
-# offers the restore of a partition by.
-sshx 'test -x /etc/scripts/fwu.sh' || fail "the image has no /etc/scripts/fwu.sh"
 # The config partition needs a real MTD device (mtd:config, /etc/fstab)
 # this harness does not have (no MTD in qemu, docs/HACKING.md) -- so it is
 # normally absent here. If one ever does show up at /var/config, it must
