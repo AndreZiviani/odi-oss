@@ -212,7 +212,7 @@ If the host's firewall drops forwarded traffic, allow it toward `enp1s0`.
 Those other computers must use this host to reach `192.168.1.x`: it is
 automatic when the host is their router, and needs a static route otherwise.
 
-To keep it, on Proxmox or Debian put this in `/etc/network/interfaces` and
+To keep it, on Proxmox or Debian (with no line for the card yet) put this in `/etc/network/interfaces` and
 apply it with `ifreload -a`
 ([Proxmox network configuration](https://pve.proxmox.com/pve-docs/chapter-sysadmin.html#sysadmin_network_configuration)):
 
@@ -225,8 +225,19 @@ iface enp1s0 inet static
     post-down iptables -t nat -D POSTROUTING -o enp1s0 -d 192.168.1.0/24 -j MASQUERADE
 ```
 
-If the host already has an `iface enp1s0` line, add to it and do not write a
-second one.
+If the file already has an `iface enp1s0` line, do not write a second one and
+do not change its `dhcp`, `manual` or `static` word: that could take your
+connection down. Keep it, and add these lines under it:
+
+```
+    post-up   ip addr add 192.168.1.2/24 dev enp1s0
+    post-up   sysctl -w net.ipv4.ip_forward=1
+    post-up   iptables -t nat -A POSTROUTING -o enp1s0 -d 192.168.1.0/24 -j MASQUERADE
+    post-down iptables -t nat -D POSTROUTING -o enp1s0 -d 192.168.1.0/24 -j MASQUERADE
+```
+
+`ifreload -a` applies the whole file, so read it over first, above all on a
+host that you reach only over the network.
 
 ## Check that it works
 
