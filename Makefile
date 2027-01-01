@@ -10,7 +10,7 @@ HOST_PARTS := 1 2 3
 
 .PHONY: help kernel-tree toolchain toolchain-audit kernel packages busybox \
 	src releases image image-all clean distclean lint test test-host $(HOST_PARTS:%=test-host-%) test-host-asan test-omci \
-	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets cppcheck \
+	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets check-applet-options print-device-scripts cppcheck \
 	fuzz-omci fuzz-omci-replay
 
 help:
@@ -439,6 +439,15 @@ cppcheck:
 	cppcheck -q -j$(TEST_JOBS) --std=c11 --enable=warning --max-configs=1 \
 		--inline-suppr --error-exitcode=1 $$(git ls-files '*.c')
 	@echo "cppcheck: clean"
+
+# The options those scripts pass, tried on the busybox we built: needs
+# out/busybox and docker, so it runs where test-rcs does, not in lint.
+# STOCK_ROOTFS=<extracted stock root> also tries what image/fwu.sh passes.
+check-applet-options:
+	bash test/applet_options_test.sh
+
+print-device-scripts:
+	@echo $(DEVICE_SCRIPTS)
 
 check-applets:
 	python3 -I tools/check-applets.py rootfs/skeleton/etc/inittab $(DEVICE_SCRIPTS) image/fwu.sh

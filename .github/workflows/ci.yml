@@ -371,6 +371,10 @@ jobs:
       - name: rcS action trace against its goldens
         run: make test-rcs
 
+      # Needs that busybox too: every option the on-device scripts pass.
+      - name: Options the scripts pass, on the built busybox
+        run: make check-applet-options
+
   # The one check the main ruleset requires. It passes when every job above
   # passed, or was skipped for a reason this file gives: changelog runs on
   # pull requests only, and the build and test jobs are left out of a

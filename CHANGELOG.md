@@ -5,6 +5,11 @@ listed here.
 
 ## Unreleased
 
+- Test: every option the on-device scripts and the installer pass to busybox
+  is now tried on the busybox we build (`make check-applet-options`), so an
+  option built without fails CI instead of on the stick. What the installer
+  passes on the stock firmware is held to a list (`image/stock-options.txt`).
+
 - Test: every attribute of every class of the OMCI model is now written and
   read back through omcid, in baseline and extended frames: a Create, Sets of
   zero, all ones and a pattern, table rows, and refused Sets of read-only and

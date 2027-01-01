@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Andre Ziviani
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# False alarms of `make check-applet-options` (tools/check-applets.py
+# --options): one per line, `applet option  # why it is fine`. A line
+# without a reason, or one that silences nothing, fails the check.
