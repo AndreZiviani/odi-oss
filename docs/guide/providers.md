@@ -189,8 +189,8 @@ who did not name a provider. The outer VLAN there was 1001 and the inner one
 
 - The stick can add the outer VLAN, or both. See
   [two tags, and the OLT adds neither](vlans.md#two-tags-and-the-olt-adds-neither).
-  Both choices worked at full speed on v1.25.0-beta.1 and beta.2, 2026-12-28
-  and 2026-12-29.
+  Adding both worked at full speed on v1.25.0-beta.1 and beta.2, 2026-12-28
+  and 2026-12-29. Adding only the outer one worked on 2026-12-29.
 - Keep the OMCC version at 128 there. Setting 160 or 176 broke the connection
   on that line (v1.18.1).
 - v1.18.1 capped upload at about 10 Mbit/s. v1.20.0-beta.1 fixed it.
