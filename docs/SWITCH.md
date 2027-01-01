@@ -648,10 +648,10 @@ with `HOST_PAUSE` off, one TCP transfer at a time and one run per limit:
   ping was about 20 ms idle, 56 ms at 200 and 181 ms at 50. Port 0 held about
   550 buffer pages at most, with a limit and without one, so where the added
   delay builds up is not known.
-- **Upload.** The meter drops what is above the rate
-  (`etherStatsDropEvents` of port 0) and queues nothing, and a single TCP
-  upload falls far below the limit. The server was about 150 ms away, which
-  makes each loss cost more; a nearer one was not tried.
+- **Upload.** The meter drops frames (`etherStatsDropEvents` of port 0, no
+  PAUSE frame sent), and a single TCP upload got much less than a limit of
+  100 or 50. Each run was one upload of 20 MB to a distant server; the round
+  trip time was not measured, and a nearer server was not tried.
 
 A router can queue the excess and share the line fairly, so the limit belongs
 there. A rate the OLT sets is still applied (cmd 67).
