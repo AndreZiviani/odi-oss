@@ -562,8 +562,9 @@ auto_order() {
 # cand_apply CAND: under the lock. The port side first and the whole
 # sequence after it, so that the lane is parked and latched again with the
 # negotiation word already in place, between the two Fiber 1G candidates
-# too. The auto-negotiation before the force: the PAUSE policy the force
-# applies reads it. Returns 1 as switch_to does, with unverified set.
+# too. The order of the two parameters does not matter for PAUSE: the
+# kernel applies that policy again on a write of either one. Returns 1 as
+# switch_to does, with unverified set.
 cand_apply() {
 	unverified=
 	_m=$(cand_mode "$1")
