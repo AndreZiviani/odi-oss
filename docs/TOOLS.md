@@ -2016,7 +2016,7 @@ klogd), at notice:
 | event | when |
 |---|---|
 | `applied` | a boot applied 2500basex, hisgmii or sgmii and started the boot watch |
-| `auto_search`, `auto_link`, `auto_quiet`, `auto_lost` | with `auto`: the search started (at boot, or again on a quiet link); a link with frames was found; a link with no frames was kept; the link stayed down and the search started again. The single tries are not logged |
+| `auto_search`, `auto_link`, `auto_quiet`, `auto_lost` | with `auto`: the search started (at boot, or again on a quiet link); a link with frames was found; a link with no frames was kept; the link stayed down and the search started again. `host-serdes.sh` logs no event for the single tries; the kernel still logs its own line for each parameter it is given, on every try |
 | `serdes_link` | the boot watch saw the SerDes sync; no fallback |
 | `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex`, `hisgmii` or `sgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
 | `watch_switch` | no link for 30 s; the watch switches mode |

@@ -1419,9 +1419,14 @@ a host that hunts between speeds does not stay in step, and three times as
 long after 10 minutes with nothing found. The times of one try are the
 dwell only: the register writes of a switch come on top and were not timed
 on a stick. The 4 s and 12 s allow for another open implementation's
-measurements on this chip (a host followed a change between 2500BASE-X and
-negotiated 1000BASE-X within 1.9 to 3.1 s; 1000BASE-X with no negotiation
-took 8.1 to 8.7 s to sync); they are not measured here.
+measurements on this chip (a host moved from 2500BASE-X to negotiated
+1000BASE-X had the link again within 1.9 to 3.1 s; 1000BASE-X with no
+negotiation took 8.1 to 8.7 s to sync); they are not measured here.
+
+While nothing links, the search writes the port every few seconds, and the
+kernel logs a line or more for each try (`odi_switch: host port ...` in
+`dmesg`): on a stick left without a host for hours those lines push the
+boot messages out of the kernel log.
 
 A link alone is weak (a lane can be in sync with no frames, and a
 negotiating stick facing a host that does not negotiate has a link and no
