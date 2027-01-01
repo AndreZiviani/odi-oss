@@ -7,6 +7,13 @@
 #
 #     fwu_starter.sh <slot> <image.tar>              write in the background
 #     fwu_starter.sh --foreground <slot> <image.tar> write, and wait for it
+#     fwu_starter.sh [--foreground] --slot-image <slot> <slot.tar>
+#
+# With --slot-image the tarball is one firmware partition cut out of a
+# whole-flash file by the web UI: uImage and rootfs and nothing else. The
+# flasher is then the fwu.sh of this image (/etc/scripts/fwu.sh), md5.txt is
+# made here, and fwu.sh is told to check the content of both before it erases.
+# Every refusal below is the same, and so is the write.
 #
 # The path and the two arguments are what confd execve()s for its Firmware
 # tab (odi-ui confd.h FWU_STARTER), which is why this is a script of its own
@@ -50,12 +57,17 @@ PROC_MTD=${PROC_MTD:-/proc/mtd}
 PROC_CMDLINE=${PROC_CMDLINE:-/proc/cmdline}
 NV=${NV:-/bin/nv}
 SLOT_STATE=${SLOT_STATE:-/etc/scripts/slot-state.sh}
+FWU_SCRIPT=${FWU_SCRIPT:-/etc/scripts/fwu.sh}
 
 fg=0
-if [ "${1:-}" = --foreground ]; then
-	fg=1
-	shift
-fi
+slot_image=0
+while :; do
+	case ${1:-} in
+	--foreground) fg=1; shift ;;
+	--slot-image) slot_image=1; shift ;;
+	*) break ;;
+	esac
+done
 slot=${1:-}
 tarball=${2:-}
 
@@ -64,7 +76,7 @@ die() { echo "fwu_starter: $*" >&2; exit 1; }
 
 case "$slot" in
 0|1) ;;
-*) die "usage: $0 [--foreground] <0|1> <image.tar>" ;;
+*) die "usage: $0 [--foreground] [--slot-image] <0|1> <image.tar>" ;;
 esac
 [ -f "$tarball" ] || die "no such image: $tarball"
 case "$tarball" in
@@ -164,13 +176,26 @@ fi
 
 rm -rf "$FWU_DIR"
 mkdir -p "$FWU_DIR" || die "cannot create $FWU_DIR"
-( cd "$FWU_DIR" && tar -xf "$tarball" fwu.sh md5.txt ) 2>/dev/null ||
-	die "$tarball has no fwu.sh and md5.txt; is it an image tarball?"
-want=$(sed -n 's/^\([0-9a-f]*\) [ *]\{0,1\}fwu\.sh$/\1/p' "$FWU_DIR/md5.txt" | sed -n '1p')
-got=$(md5sum "$FWU_DIR/fwu.sh" | cut -d' ' -f1)
-[ -n "$want" ] || die "md5.txt has no line for fwu.sh"
-[ "$want" = "$got" ] || die "fwu.sh md5 mismatch (md5.txt $want, file $got)"
-say "slot $slot (running $running), $(basename "$tarball"), fwu.sh ok ($got)"
+if [ "$slot_image" = 1 ]; then
+	[ -f "$FWU_SCRIPT" ] || die "no $FWU_SCRIPT on this image"
+	cp "$FWU_SCRIPT" "$FWU_DIR/fwu.sh" || die "cannot copy $FWU_SCRIPT to $FWU_DIR"
+	# In the order fwu.sh reads them. A member that is missing or cut is
+	# found by fwu.sh itself, which reads each again before it erases.
+	for m in uImage rootfs; do
+		sum=$(tar -xf "$tarball" "$m" -O 2>/dev/null | md5sum)
+		echo "${sum%% *}  $m" >> "$FWU_DIR/md5.txt" || die "cannot write $FWU_DIR/md5.txt"
+	done
+	export FWU_CHECK_CONTENT=1
+	say "slot $slot (running $running), one partition of a whole-flash file, written by $FWU_SCRIPT"
+else
+	( cd "$FWU_DIR" && tar -xf "$tarball" fwu.sh md5.txt ) 2>/dev/null ||
+		die "$tarball has no fwu.sh and md5.txt; is it an image tarball?"
+	want=$(sed -n 's/^\([0-9a-f]*\) [ *]\{0,1\}fwu\.sh$/\1/p' "$FWU_DIR/md5.txt" | sed -n '1p')
+	got=$(md5sum "$FWU_DIR/fwu.sh" | cut -d' ' -f1)
+	[ -n "$want" ] || die "md5.txt has no line for fwu.sh"
+	[ "$want" = "$got" ] || die "fwu.sh md5 mismatch (md5.txt $want, file $got)"
+	say "slot $slot (running $running), $(basename "$tarball"), fwu.sh ok ($got)"
+fi
 
 if [ "$fg" = 1 ]; then
 	# Claimed here too, for the upload guard, which reads only the state

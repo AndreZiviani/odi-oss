@@ -5,6 +5,13 @@ listed here.
 
 ## Unreleased
 
+- One firmware partition of a whole-flash file can be put back from the web UI
+  (System > Firmware), the stock firmware included. **Not run on a stick yet.**
+  The image now carries `/etc/scripts/fwu.sh`; `fwu_starter.sh --slot-image`
+  runs it on a tar of `uImage` and `rootfs` for the partition not running, with
+  every refusal of an ordinary write, and the new `nv imgcheck` checks both
+  before anything is erased. Nothing is armed or committed. Refs #743
+
 - Install from the upload page of the stock web UI: it now starts one trial
   boot instead of committing the new image. **Not run on a stick yet**; the
   shell install stays the documented way. `fwu.sh` tells that page by the

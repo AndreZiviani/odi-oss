@@ -546,6 +546,25 @@ check() {
 check uImage || exit 1
 check rootfs || exit 1
 
+# A pair cut out of a whole-flash file (fwu_starter.sh --slot-image) has no
+# release checksums behind it: md5.txt was made from the same bytes. So the
+# content is checked too, by the nv of this image, before anything is erased:
+# the uImage header and data CRC, and the squashfs superblock and length.
+content() {
+	# shellcheck disable=SC2086 # empty, or timeout and its number
+	if tar -xf "$tarball" "$1" -O | $content_bound nv imgcheck "$slot" "$2"; then
+		return 0
+	fi
+	echo "fwu: $1 is not a whole image. REFUSING. Nothing has been touched." >&2
+	return 1
+}
+if [ "${FWU_CHECK_CONTENT:-0}" = 1 ]; then
+	content_bound=
+	[ -z "$nv_bound" ] || content_bound="timeout 60"
+	content uImage kernel || exit 1
+	content rootfs rootfs || exit 1
+fi
+
 # From here a failure leaves a partition unbootable, so say which.
 #
 # THE ORDER IS THE SAFETY. U-Boot's bootm checks the uImage magic, header CRC

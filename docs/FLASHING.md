@@ -501,6 +501,37 @@ What this way does not do:
   refused, run the install from the shell.
 - It takes no backup. Back up the flash first ("Backing up the whole flash").
 
+## Putting one partition back from a whole-flash file
+
+From v1.26.0, the web UI (System > Firmware, *Put a partition back from a
+whole-flash file*) writes one firmware partition of a file made by *Download
+whole flash* back to the stick: the way to get the stock firmware, or an older
+image, again. **Not run on a stick yet**; host and qemu tested
+(`test/fwu_slot_image_test.sh`, `test/fwu_slot_stock_test.sh`, the latter with
+the stock `V1.0-220923` and `V1.1.4-250620` kernel and root filesystem).
+
+You choose which partition of the file to take; it always goes to the
+partition the stick is **not** running, whose content is lost. Only that kernel
+and root filesystem are sent: the bootloader, both environment copies and the
+config partition of the file are never written. The page cuts the pair out and
+sends it as a tar of `uImage` and `rootfs`; `fwu_starter.sh --slot-image` then
+runs the `fwu.sh` of the running image, so it is an ordinary write: the running
+partition, the committed one (in either environment copy) and one with a trial
+pending are refused, the board is checked, the root filesystem is written first
+and the kernel last, and both are read back. Such a file has no release
+checksums, so `nv imgcheck` also checks the uImage header and data CRC and the
+squashfs superblock and length before anything is erased. The files inside the
+root filesystem have no checksum of their own: a file damaged there is not
+detected, and the trial is what shows it.
+
+Nothing is armed or committed. Use **Try** afterwards. A trial of the **stock**
+firmware does not come back at the next reboot: a stock firmware that boots
+well writes `sw_commit` for its own partition. To start odi-oss again, from
+the stock shell, `nv setenv sw_tryactive <the odi-oss partition>` and reboot,
+while that partition has not been written since. If the partition you are
+about to replace holds the only stock firmware on the stick, writing it leaves
+the whole-flash file or a release tarball as the way back to stock.
+
 ## Trial-booting it
 
     nv setenv sw_tryactive <slot>
