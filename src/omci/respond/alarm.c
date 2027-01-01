@@ -54,9 +54,15 @@
  * Every alarm is a level, evaluated each second against what the entity's
  * bitmap holds, so the bitmap the OLT reads with Get All Alarms is exactly
  * what it was told. A change is notified unless the stock stack would
- * suppress it: the ONU-G or the entity's circuit pack is locked, the entity's
- * ARC is on, or (PPTP) the port itself is locked. The bitmap changes either
- * way.
+ * suppress it: the ONU-G or the circuit pack of the entity is locked, or (PPTP)
+ * the port itself is locked. Such a change is not told later either. The
+ * bitmap changes either way.
+ *
+ * Alarm reporting control (G.988 A.1.4.3) only delays a notification. ARC on
+ * an entity covers it and what depends on it (arc_covers()): nothing of them
+ * is sent while it is on, and once it is off each bitmap that differs from
+ * what the OLT last had, in a notification or in a Get All Alarms upload, is
+ * sent. The OLT turns ARC off, or it ends by itself (arc_tick()).
  *
  * A value that sits on its threshold must not flap. An optical power counts
  * as back in range only 0.5 dB inside its threshold, and the alarms made
@@ -142,6 +148,7 @@
 #define UNI_ADMIN         5
 #define UNI_ARC           12
 #define CP_ADMIN          6
+#define CLS_CARDHOLDER    5
 #define ONUG_ADMIN        7
 #define ADMIN_LOCKED      1
 
@@ -151,6 +158,8 @@ struct alm {
 	uint8_t pending;             /* changed, not yet notified */
 	uint16_t run[HELD_BITS];     /* bit_hold(): evaluations against the bit */
 	uint8_t told;                /* bitmap byte 0 as the OLT was last told */
+	uint8_t held;                /* a change is withheld under ARC */
+	uint8_t known[ALM_BYTES];    /* the bitmap the OLT last had */
 };
 
 struct avc {
@@ -162,8 +171,8 @@ struct avc {
 struct arc {
 	uint16_t cls, inst;
 	uint8_t attr;                /* the ARC attribute; the interval follows */
-	uint8_t armed;
-	long deadline_s;             /* 0: never (interval 255) */
+	uint8_t clear;               /* free of trouble since `since_s` */
+	long since_s;
 };
 
 static struct alm alm[ALM_MAX];
@@ -185,14 +194,6 @@ static struct { uint16_t cls, inst; uint8_t bits[ALM_BYTES]; } snap[ALM_MAX];
 static unsigned snap_n;
 
 unsigned long notify_sent;
-
-static long now_s(void)
-{
-	long s = 0, ns = 0;
-
-	sys_clock_gettime(CLOCK_MONOTONIC, &s, &ns);
-	return s;
-}
 
 /* One autonomous message: transaction id 0, no AR, the baseline device id.
  * Printed to the log as "=> <frame>" too, the way a reply without a line
@@ -255,19 +256,73 @@ static int alm_is_pm(uint16_t cls)
 	       cls == 425;
 }
 
-static int alarm_suppressed(const struct alm *a)
+static int alarm_locked(const struct alm *a)
 {
 	/* A profile's instance is the OLT's number, not a slot: only the
 	 * ONU-G's lock silences it. */
 	if (suppressed_by_lock(a->cls == CLS_MCAST_OPER_PROFILE || alm_is_pm(a->cls) ?
 			       0 : (uint8_t)(a->inst >> 8)))
 		return 1;
-	if (a->cls == OMCI_ME_ANI_G)
-		return attr_u8(a->cls, a->inst, ANIG_ARC) == 1;
+	return a->cls == OMCI_ME_PPTP_ETH_UNI &&
+	       attr_u8(a->cls, a->inst, UNI_ADMIN) == ADMIN_LOCKED;
+}
+
+/* Whether the ARC of entity (cls, inst) covers the bitmap `a`: its own, for a
+ * PPTP Ethernet UNI the alerts of the PM entities that count it, and for a
+ * cardholder (0x01ss) everything of slot ss, the ANI-G of that slot included.
+ * A multicast profile is no part of a port or a card. */
+static int arc_covers(uint16_t cls, uint16_t inst, const struct alm *a)
+{
+	int uni = -1;
+
+	if (a->cls == cls && a->inst == inst)
+		return 1;
 	if (a->cls == OMCI_ME_PPTP_ETH_UNI)
-		return attr_u8(a->cls, a->inst, UNI_ARC) == 1 ||
-		       attr_u8(a->cls, a->inst, UNI_ADMIN) == ADMIN_LOCKED;
+		uni = a->inst;
+	else if (alm_is_pm(a->cls))
+		uni = pm_alarm_uni(a->cls, a->inst);
+	if (cls == OMCI_ME_PPTP_ETH_UNI)
+		return uni == inst;
+	if (cls != CLS_CARDHOLDER)
+		return 0;
+	if (a->cls == OMCI_ME_ANI_G)
+		uni = a->inst;
+	return uni >= 0 && inst == (uint16_t)(0x0100 | (uni >> 8));
+}
+
+static int alarm_under_arc(const struct alm *a)
+{
+	for (unsigned i = 0; i < arc_n; i++)
+		if (arc_covers(arc[i].cls, arc[i].inst, a) &&
+		    attr_u8(arc[i].cls, arc[i].inst, arc[i].attr) == 1)
+			return 1;
 	return 0;
+}
+
+static int alarm_standing(const struct alm *a)
+{
+	for (unsigned b = 0; b < ALM_BYTES; b++)
+		if (a->bits[b])
+			return 1;
+	return 0;
+}
+
+static int alarm_unknown_to_olt(const struct alm *a)
+{
+	for (unsigned b = 0; b < ALM_BYTES; b++)
+		if (a->bits[b] != a->known[b])
+			return 1;
+	return 0;
+}
+
+/* A bitmap that starts clear, with nothing owed to the OLT. */
+static void alm_reset(struct alm *a)
+{
+	for (unsigned b = 0; b < ALM_BYTES; b++)
+		a->bits[b] = a->known[b] = 0;
+	a->pending = 0;
+	a->told = 0;
+	a->held = 0;
 }
 
 static int bit_get(const struct alm *a, unsigned n)
@@ -482,9 +537,7 @@ static void mcast_alm_follow(void)
 	}
 	if (alm[i].inst != inst) {
 		alm[i].inst = inst;
-		for (unsigned b = 0; b < ALM_BYTES; b++)
-			alm[i].bits[b] = 0;
-		alm[i].pending = 0;
+		alm_reset(&alm[i]);
 	}
 	bit_put(&alm[i], ALM_MCAST_LOST, lost);
 }
@@ -496,14 +549,31 @@ static void mcast_alm_follow(void)
 static const struct { uint16_t cls; uint8_t attr; } arc_attrs[] = {
 	{ OMCI_ME_ANI_G, ANIG_ARC },
 	{ OMCI_ME_PPTP_ETH_UNI, UNI_ARC },
-	{ 5, 8 },                                    /* cardholder */
+	{ CLS_CARDHOLDER, 8 },
 };
 
-/* ARC on starts a one-shot timer of the interval times 60 s (the stock
- * omci_arc_timer_processor); at its end ARC goes back off and an AVC says
- * so. 255 is "inhibited indefinitely" in G.988 and never ends here; the
- * stock stack counts 255 minutes. An ARC this process finds already on (a
- * respawn) gets a full interval from now. */
+static int arc_trouble(uint16_t cls, uint16_t inst)
+{
+	for (unsigned i = 0; i < alm_n; i++)
+		if (alarm_standing(&alm[i]) && arc_covers(cls, inst, &alm[i]))
+			return 1;
+	return 0;
+}
+
+static void arc_restart(void)
+{
+	for (unsigned i = 0; i < arc_n; i++)
+		arc[i].clear = 0;
+}
+
+/* ARC ends by itself once the entity and what it covers have had no alarm for
+ * the interval, in minutes (G.988 A.1.4.3): an alarm that stands or comes
+ * back starts the time again, 0 ends it at the first evaluation without one,
+ * 255 never ends it. ARC goes off and an AVC says so; the alarm loop after
+ * this one then sends what was withheld. The time counts only what this
+ * process saw in O5: it starts again out of O5, on a respawn and on a MIB
+ * reset. The stock stack runs a single timer from the moment ARC is set,
+ * alarms or not, and counts 255 as minutes. */
 static void arc_tick(long t)
 {
 	for (unsigned i = 0; i < arc_n; i++) {
@@ -515,22 +585,21 @@ static void arc_tick(long t)
 		uint8_t body[32];
 		int off;
 
-		if (!on) {
-			x->armed = 0;
+		if (!on || iv == 255 || arc_trouble(x->cls, x->inst)) {
+			x->clear = 0;
 			continue;
 		}
-		if (!x->armed) {
-			x->armed = 1;
-			x->deadline_s = iv == 255 ? 0 : t + (long)iv * 60;
-			continue;
+		if (!x->clear) {
+			x->clear = 1;
+			x->since_s = t;
 		}
-		if (!x->deadline_s || t < x->deadline_s || !c || !r ||
+		if (t - x->since_s < (long)iv * 60 || !c || !r ||
 		    (off = attr_offset(c, x->attr)) < 0 || off >= MIB_ROW_MAX)
 			continue;
 		if (sent_this_s >= NOTIFY_PER_S)
 			return;
 		r->data[off] = 0;
-		x->armed = 0;
+		x->clear = 0;
 		for (unsigned b = 0; b < sizeof body; b++)
 			body[b] = 0;
 		nl_put16(body, (uint16_t)(1u << (16 - x->attr)));
@@ -637,17 +706,14 @@ void alarm_init(void)
 
 			a->cls = cls;
 			a->inst = inst;
-			for (unsigned b = 0; b < ALM_BYTES; b++)
-				a->bits[b] = 0;
-			a->pending = 0;
-			a->told = 0;
+			alm_reset(a);
 		}
 		for (unsigned k = 0; k < sizeof arc_attrs / sizeof arc_attrs[0]; k++)
 			if (arc_attrs[k].cls == cls && arc_n < ARC_MAX) {
 				arc[arc_n].cls = cls;
 				arc[arc_n].inst = inst;
 				arc[arc_n].attr = arc_attrs[k].attr;
-				arc[arc_n].armed = 0;
+				arc[arc_n].clear = 0;
 				arc_n++;
 			}
 		for (unsigned k = 1; c && k < c->nattr && k <= 16; k++)
@@ -667,7 +733,7 @@ void alarm_init(void)
  * a PM entity is a number the OLT chose, so only the ONU-G lock silences it. A
  * bitmap exists from the first alarm up and stays (all clear) until the
  * entity goes; with no room (ALM_MAX) an alert is not raised. */
-static struct alm *pm_alm_find(uint16_t cls, uint16_t inst)
+static struct alm *alm_find(uint16_t cls, uint16_t inst)
 {
 	for (unsigned i = 0; i < alm_n; i++)
 		if (alm[i].cls == cls && alm[i].inst == inst)
@@ -677,7 +743,7 @@ static struct alm *pm_alm_find(uint16_t cls, uint16_t inst)
 
 void alarm_pm_set(uint16_t cls, uint16_t inst, unsigned num, int on)
 {
-	struct alm *a = pm_alm_find(cls, inst);
+	struct alm *a = alm_find(cls, inst);
 
 	if (num >= ALM_BYTES * 8)
 		return;
@@ -687,16 +753,14 @@ void alarm_pm_set(uint16_t cls, uint16_t inst, unsigned num, int on)
 		a = &alm[alm_n++];
 		a->cls = cls;
 		a->inst = inst;
-		for (unsigned b = 0; b < ALM_BYTES; b++)
-			a->bits[b] = 0;
-		a->pending = 0;
+		alm_reset(a);
 	}
 	bit_put(a, num, on);
 }
 
 void alarm_pm_clear(uint16_t cls, uint16_t inst)
 {
-	struct alm *a = pm_alm_find(cls, inst);
+	struct alm *a = alm_find(cls, inst);
 
 	if (!a)
 		return;
@@ -706,7 +770,7 @@ void alarm_pm_clear(uint16_t cls, uint16_t inst)
 
 void alarm_pm_forget(uint16_t cls, uint16_t inst)
 {
-	struct alm *a = pm_alm_find(cls, inst);
+	struct alm *a = alm_find(cls, inst);
 
 	if (!a)
 		return;
@@ -730,15 +794,10 @@ void alarm_mib_reset(void)
 			alm[i] = alm[--alm_n];
 		else
 			i++;
-	for (unsigned i = 0; i < alm_n; i++) {
-		for (unsigned b = 0; b < ALM_BYTES; b++)
-			alm[i].bits[b] = 0;
-		alm[i].pending = 0;
-		alm[i].told = 0;
-	}
+	for (unsigned i = 0; i < alm_n; i++)
+		alm_reset(&alm[i]);
 	holds_restart();
-	for (unsigned i = 0; i < arc_n; i++)
-		arc[i].armed = 0;
+	arc_restart();
 	snap_n = 0;
 	alarm_snapshot = 0;
 	alarm_seq = 1;
@@ -764,12 +823,13 @@ void alarm_tick(void)
 	char proc[2048];
 	long fd, n = 0;
 	int st = onu_state_now();
-	long t = now_s();
+	long t = pm_now();
 
 	sent_this_s = 0;
 	if (st != 5) {
 		was_o5 = 0;
 		holds_restart();
+		arc_restart();
 		return;
 	}
 	if (!was_o5) {
@@ -783,33 +843,54 @@ void alarm_tick(void)
 		if (n < 0)
 			n = 0;
 	}
-	/* AVCs first: the stock stack sends the operational state of a port
-	 * before the LAN-LOS it goes with (the handler's MIB_Set runs the AVC
-	 * callback before the notification goes out). */
+	mcast_alm_follow();
+	/* Every bitmap first: ARC is judged against this second. */
+	for (unsigned i = 0; i < alm_n; i++) {
+		if (alm[i].cls == OMCI_ME_ANI_G)
+			eval_anig(&alm[i], proc, (int)n);
+		else if (alm[i].cls == OMCI_ME_PPTP_ETH_UNI)
+			eval_uni(&alm[i]);
+	}
+	/* AVCs before alarms: the end of an ARC before what it withheld, and,
+	 * as the stock stack does, the operational state of a port before the
+	 * LAN-LOS it goes with (MIB_Set of the handler runs the AVC callback
+	 * before the notification goes out). */
 	arc_tick(t);
 	avc_tick();
-	mcast_alm_follow();
 	for (unsigned i = 0; i < alm_n; i++) {
 		struct alm *a = &alm[i];
+		int arced = alarm_under_arc(a);
 		uint8_t body[32];
 
-		if (a->cls == OMCI_ME_ANI_G)
-			eval_anig(a, proc, (int)n);
-		else if (a->cls == OMCI_ME_PPTP_ETH_UNI)
-			eval_uni(a);
-		if (!a->pending)
-			continue;
-		if (alarm_suppressed(a)) {
+		if (arced && a->pending && !a->held) {
+			a->held = 1;
+			alm_dirty = 1;
+		}
+		if (alarm_locked(a) || arced) {
 			a->pending = 0;
+			/* Locked with no ARC to wait for: dropped for good. */
+			if (!arced)
+				a->held = 0;
 			continue;
 		}
-		if (sent_this_s >= NOTIFY_PER_S)
+		if (a->held) {
+			a->pending = (uint8_t)alarm_unknown_to_olt(a);
+			if (!a->pending) {
+				a->held = 0;
+				alm_dirty = 1;
+			}
+		}
+		if (!a->pending || sent_this_s >= NOTIFY_PER_S)
 			continue;
 		for (unsigned b = 0; b < sizeof body; b++)
 			body[b] = b < ALM_BYTES ? a->bits[b] : 0;
 		body[31] = alarm_seq;
 		alarm_seq = (uint8_t)(alarm_seq == 255 ? 1 : alarm_seq + 1);
 		a->pending = 0;
+		a->held = 0;
+		for (unsigned b = 0; b < ALM_BYTES; b++)
+			a->known[b] = a->bits[b];
+		alm_dirty = 1;
 		notify_send(16, a->cls, a->inst, body);
 		log_told(a);
 	}
@@ -834,8 +915,11 @@ void alarm_state_get(struct alarm_state *s)
 	for (unsigned i = 0; i < alm_n; i++) {
 		s->alm[i].cls = alm[i].cls;
 		s->alm[i].inst = alm[i].inst;
-		for (unsigned b = 0; b < ALM_BYTES; b++)
+		for (unsigned b = 0; b < ALM_BYTES; b++) {
 			s->alm[i].bits[b] = alm[i].bits[b];
+			s->known[i][b] = alm[i].known[b];
+		}
+		s->held[i] = alm[i].held;
 	}
 	for (unsigned i = 0; i < snap_n; i++) {
 		s->snap[i].cls = snap[i].cls;
@@ -861,8 +945,11 @@ void alarm_state_put(const struct alarm_state *s)
 			alm[i].cls = s->alm[k].cls;
 			alm[i].inst = s->alm[k].inst;
 		}
-		for (unsigned b = 0; b < ALM_BYTES; b++)
+		for (unsigned b = 0; b < ALM_BYTES; b++) {
 			alm[i].bits[b] = s->alm[k].bits[b];
+			alm[i].known[b] = s->known[k][b];
+		}
+		alm[i].held = s->held[k];
 		alm[i].pending = 0;
 		alm[i].told = alm[i].bits[0];
 	}
@@ -878,20 +965,35 @@ void alarm_state_put(const struct alarm_state *s)
 	alm_dirty = 0;
 }
 
+/* The OLT now has `bits` of the entity (all clear for NULL). */
+static void alarm_told_by_upload(struct alm *a, const uint8_t *bits)
+{
+	for (unsigned b = 0; b < ALM_BYTES; b++) {
+		uint8_t v = bits ? bits[b] : 0;
+
+		if (a->held && a->known[b] != v)
+			alm_dirty = 1;
+		a->known[b] = v;
+	}
+}
+
 /* Get All Alarms: the sequence number back to 1, and a snapshot of every
- * entity with an alarm, whatever its ARC (the stock stack ignores the
- * retrieval mode too). Returns the count. A new Get All Alarms replaces the
- * snapshot; the stock stack refuses one for 60 s instead. */
-uint16_t alarm_get_all(void)
+ * entity with an alarm. The alarm retrieval mode (G.988 A.1.4.2): `hide_arc`
+ * leaves out what is under ARC, otherwise ARC is not looked at. The stock
+ * stack ignores the mode and always answers all; we follow the standard.
+ * Returns the count. A new Get All Alarms replaces the snapshot; the stock
+ * stack refuses one for 60 s instead. */
+uint16_t alarm_get_all(int hide_arc)
 {
 	snap_n = 0;
 	for (unsigned i = 0; i < alm_n; i++) {
-		int any = 0;
-
-		for (unsigned b = 0; b < ALM_BYTES; b++)
-			any |= alm[i].bits[b];
-		if (!any)
+		if (hide_arc && alarm_under_arc(&alm[i]))
 			continue;
+		/* Not listed is clear, as far as the OLT can tell. */
+		if (!alarm_standing(&alm[i])) {
+			alarm_told_by_upload(&alm[i], 0);
+			continue;
+		}
 		snap[snap_n].cls = alm[i].cls;
 		snap[snap_n].inst = alm[i].inst;
 		for (unsigned b = 0; b < ALM_BYTES; b++)
@@ -907,11 +1009,16 @@ uint16_t alarm_get_all(void)
  * bytes); -1 past the end of the snapshot. */
 int alarm_get_next(uint16_t seq, uint8_t *body)
 {
+	struct alm *a;
+
 	if (seq >= snap_n)
 		return -1;
 	nl_put16(body, snap[seq].cls);
 	nl_put16(body + 2, snap[seq].inst);
 	for (unsigned b = 0; b < ALM_BYTES; b++)
 		body[4 + b] = snap[seq].bits[b];
+	a = alm_find(snap[seq].cls, snap[seq].inst);
+	if (a)
+		alarm_told_by_upload(a, snap[seq].bits);
 	return 0;
 }
