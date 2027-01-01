@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+## v1.25.0 (2027-01-01)
+
+- Releases: confd v1.30.0, metricsd v1.14.0. The Status page starts with the
+  answer and with what to set on the router, and *Watch live* reads the light
+  once a second while you clean a connector. Config > VLAN asks one question,
+  with the outer VLAN among the answers and *Automatic* as the first, a new ISP
+  login is tried before it is
+  stored, and OMCI > Services draws what the stick does with each service.
+  metricsd is the same program; its alert rules have one more, for an ONU that
+  keeps losing the line. The asset hashes in src/release-sha256.txt are the
+  release SHA256SUMS; source.tar.gz is the GitHub tag archive.
+
 - VLAN: when the OLT table (class 171) takes both untagged traffic and traffic the
   router tags with the VLAN, the stick now follows the router. Replies come
   without the tag until the router sends a tagged frame, and with it from then on,
@@ -62,15 +74,6 @@ listed here.
   A table that discards untagged traffic gives way to one that tags it.
   Refs #552
 
-- Network: the stick no longer drops off the network after it sends a large
-  OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.
-  `176`), an OLT that reads the MIB in large messages made the stick send frames
-  of up to 1980 bytes. One of more than 1806 bytes stopped everything the CPU
-  sends (OMCI, web, ssh, ping) until a reboot, with no error counted. The network
-  controller now starts sending a frame before all of it is in its buffer. Only
-  v1.25.0-beta.3 had this. Refs
-  [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
-
 - OMCI: the vendor-private entities 350, 370 and 373 have new field sizes and
   default values. They were copied from the stock firmware, which packs them
   wrongly: a Get of ME 373 attribute 14 returned 25 bytes
@@ -112,8 +115,10 @@ listed here.
   included, an extended frame is dropped and counted as before. Alarms, attribute
   value changes and the Test result stay baseline. **If your stick already
   reports a `0xb_` version, it gets the extended set with this upgrade**; until
-  now omcid advertised it and dropped the frames. Experimental: not tested
-  against a real OLT yet. Tests: the `ext` suite of `make test-omci`.
+  now omcid advertised it and dropped the frames. One user runs it with
+  `OMCC_VER` `176` on a real line. v1.25.0-beta.3 stopped answering on the network
+  after a large OMCI message; later versions do not.
+  Tests: the `ext` suite of `make test-omci`.
   Refs [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
 
 - Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
@@ -191,21 +196,6 @@ listed here.
   not applied, on the GEM side for one, and `omcli services` counts it as
   refused. It says the same of a class 78 tag there when it finds none on the
   Ethernet port or the VEIP.
-
-- Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
-  sends the inner one) has now been run on a real line too, like adding both
-  (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
-  tried.
-
-- Releases: confd v1.30.0, metricsd v1.14.0. The Status page starts with the
-  answer and with what to set on the router, and *Watch live* reads the light
-  once a second while you clean a connector. Config > VLAN asks one question,
-  with the outer VLAN among the answers and *Automatic* as the first, a new ISP
-  login is tried before it is
-  stored, and OMCI > Services draws what the stick does with each service.
-  metricsd is the same program; its alert rules have one more, for an ONU that
-  keeps losing the line. The asset hashes in src/release-sha256.txt are the
-  release SHA256SUMS; source.tar.gz is the GitHub tag archive.
 
 - Docs: the guides and `docs/SETTINGS.md` follow the current web UI: the new
   Status page and *Watch live*, the VLAN question under Config > VLAN and the
@@ -508,8 +498,8 @@ listed here.
   the rules are then the ones without it, except when the switch refuses the
   rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
   no rule changes. One user runs a line with two tags with the stick adding
-  both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
-  tried with traffic. Set it in the web UI under Config > VLAN or with
+  both (`VLAN_MANU_MODE` 1), at full speed, and has also run it adding only the
+  outer one. Set it in the web UI under Config > VLAN or with
   `flash set`.
   Refs #520. (`docs/SETTINGS.md`)
 
