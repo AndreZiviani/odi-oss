@@ -1635,6 +1635,8 @@ struct ev_rule {
 	uint8_t entry;           /* index in the table, for the log */
 	uint8_t any_pri;         /* undone at every priority: ev_any_pri() */
 	uint8_t manual;          /* not from a table: outer_plan() */
+	uint16_t follow;         /* the VLAN whose tag follows the router:
+				  * ev_follow(), 0 none */
 	uint16_t inst;
 };
 
@@ -1923,6 +1925,7 @@ static int ev_read(const struct omci_class *c171, struct mib_row *r, struct ev_i
 		er->dsmode = dsmode;
 		er->any_pri = 0;
 		er->manual = 0;
+		er->follow = 0;
 		er->entry = place[i];
 		er->inst = r->inst;
 		/* DsMode 5 to 8 say what else the OLT wants discarded; the
@@ -2579,6 +2582,7 @@ struct ev_out {
 	struct omci_vlan_oper ds_any;   /* ds without the priority (ev_any_pri()) */
 	int has_ds, has_any;     /* ds_any goes with ds, never alone */
 	int pt;                  /* matches priority-tagged frames (C-VID 0) */
+	int follow;              /* ds is the one rule of this followed VLAN */
 	int untag_add;           /* takes the untagged frames of every EtherType
 				  * no entry names and adds a tag: the rule the
 				  * EAPOL rules follow (eapol_at_ev()) */
@@ -2716,7 +2720,7 @@ static void ev_any_pri(const int *iphost, int ning)
 			int vid = er->dsmode == EVTOCD_DSMODE_INVERSE ?
 				  ev_ds_match(er, &pri, &tags, &keeps) : -1;
 
-			if (vid < 1 || vid > 4094 || pri < 0 || (keeps && !ev->ctl.skip_tagged) ||
+			if (er->follow || vid < 1 || vid > 4094 || pri < 0 || (keeps && !ev->ctl.skip_tagged) ||
 			    c84_tci_names(vid) || (!ev->ctl.skip_tagged && c84_pbit_names(vid)))
 				continue;
 			er->any_pri = 1;
@@ -2743,6 +2747,108 @@ static void ev_any_pri(const int *iphost, int ning)
 	}
 }
 
+/* What an entry does with VLAN `vid`, for ev_follow(): adds it to untagged
+ * frames, adds it to priority-tagged ones, or takes frames that have it and
+ * leaves their tag alone. */
+enum ev_role { EV_ROLE_NONE = 0, EV_ROLE_ADD, EV_ROLE_ADD_PT, EV_ROLE_KEEP };
+
+static enum ev_role ev_role(const struct ev_rule *er, int vid)
+{
+	const struct evtocd_plan *u = &er->u;
+	const struct evtocd_plane *c = &u->c;
+
+	if (er->dsmode != EVTOCD_DSMODE_INVERSE || u->s.in || u->out_tags != 1 || !c->out ||
+	    u->out_vid != vid)
+		return EV_ROLE_NONE;
+	if (!c->in)
+		return EV_ROLE_ADD;
+	if (c->f_vid == 0)
+		return EV_ROLE_ADD_PT;
+	if (c->f_vid == vid && (c->op == EVTOCD_OP_PASS ||
+				(c->op == EVTOCD_OP_REWRITE && c->pri < 0 && !c->pri_dscp)))
+		return EV_ROLE_KEEP;
+	return EV_ROLE_NONE;
+}
+
+/* Whether no rule but those with a role for `vid` takes frames of it on
+ * their way down. An IP host table counts with any role: its lane is another
+ * port, on the same GEM ports. */
+static int ev_follow_alone(const int *iphost, int ning, int vid)
+{
+	for (int h = 0; h < ning; h++)
+		for (int j = 0; ev_tab[h].active && j < ev_tab[h].nrules; j++) {
+			const struct ev_rule *o = &ev_tab[h].rules[j];
+			int pri, tags, keeps, ovid = ev_ds_match(o, &pri, &tags, &keeps);
+
+			if (tags < 0 || (!iphost[h] && ev_role(o, vid)))
+				continue;
+			if (ovid == vid || (ovid < 0 && pri >= 0))
+				return 0;
+		}
+	return 1;
+}
+
+/* The VLANs for which the table says nothing about the router: one entry adds
+ * the VLAN to untagged frames, another takes frames that have it already, at
+ * any priority, and both are to be undone coming down (DsMode 0). Undone as
+ * the first says, a frame of the VLAN loses its tag; as the second says, it
+ * keeps it. By the priority alone (ev_any_pri()) a router of either kind loses
+ * what comes at the other priorities (odi-oss #738). So one rule takes the
+ * VLAN at every priority and does what the router does (follow.c), and the
+ * entries have no rule of their own coming down.
+ *
+ * As in ev_any_pri(), not where a class 84 filter goes by the priority, and not
+ * beside another rule for the VLAN, which one of them would hide. The two
+ * entries have to be in one table; what the other tables of the port say of
+ * the VLAN goes with them. */
+static void ev_follow(const int *iphost, int ning)
+{
+	const int by_pri = c84_pri_filter();
+
+	follow_plan_begin();
+	for (int g = 0; g < ning && !by_pri; g++) {
+		const struct ev_ing *ev = &ev_tab[g];
+
+		for (int i = 0; ev->active && !iphost[g] && i < ev->nrules; i++) {
+			const struct ev_rule *er = &ev->rules[i];
+			int vid = er->u.out_vid, keep = 0;
+
+			if (er->follow || vid < 1 || vid > 4094 || ev_role(er, vid) != EV_ROLE_ADD)
+				continue;
+			for (int j = 0; j < ev->nrules; j++)
+				keep |= ev->rules[j].u.c.f_pri < 0 &&
+					ev_role(&ev->rules[j], vid) == EV_ROLE_KEEP;
+			if (!keep || c84_tci_names(vid) ||
+			    (!ev->ctl.skip_tagged && c84_pbit_names(vid)) ||
+			    !ev_follow_alone(iphost, ning, vid) || !follow_plan_vid(vid))
+				continue;
+			for (int h = 0; h < ning; h++)
+				for (int j = 0; ev_tab[h].active && !iphost[h] && j < ev_tab[h].nrules; j++)
+					if (ev_role(&ev_tab[h].rules[j], vid))
+						ev_tab[h].rules[j].follow = (uint16_t)vid;
+		}
+	}
+	follow_plan_end();
+}
+
+/* The downstream rule of a followed VLAN. The match is the same for both
+ * kinds of router, so a change of the answer rewrites one row in place. */
+static int ev_follow_ds(int vid, struct evtocd_plan *d)
+{
+	const int keep = follow_tagged(vid);
+	const char *why;
+	struct evtocd_plan u = {
+		.s = { .f_vid = -1, .f_pri = -1, .vid = -1, .pri = -1 },
+		.c = { .in = (uint8_t)keep, .out = 1,
+		       .op = keep ? EVTOCD_OP_REWRITE : EVTOCD_OP_PUSH,
+		       .f_vid = (int16_t)(keep ? vid : -1), .f_pri = -1,
+		       .vid = (int16_t)vid, .pri = (int8_t)(keep ? -1 : 0) },
+		.out_tags = 1, .out_vid = (int16_t)vid, .out_pri = -1,
+	};
+
+	return evtocd_plan_ds(&u, EVTOCD_DSMODE_VID, d, &why);
+}
+
 /* `rest`: the rule is for untagged frames and the table has rules that name
  * an EtherType, which must come first. An entry that names one is a rule for
  * each EtherType (PPPoE is two); the downstream rule undoes the tag by its
@@ -2764,7 +2870,15 @@ static int ev_add_out(int n, const struct ev_rule *er, const struct evtocd_plan 
 			evtocd_oper_ethertype(&o->us, u->et[k]);
 		else if (rest)
 			evtocd_oper_rest(&o->us);
-		o->has_ds = k == 0 && evtocd_plan_ds(u, er->dsmode, &d, &dwhy);
+		o->follow = er->follow;
+		if (er->follow) {
+			o->has_ds = 1;
+			for (int j = 0; j < n; j++)      /* one on each GEM port */
+				o->has_ds &= ev_outs[j].follow != er->follow;
+			o->has_ds = o->has_ds && ev_follow_ds(er->follow, &d);
+		} else {
+			o->has_ds = k == 0 && evtocd_plan_ds(u, er->dsmode, &d, &dwhy);
+		}
 		if (o->has_ds)
 			evtocd_plan_oper(&d, &o->ds);
 		o->has_any = o->has_ds && er->any_pri &&
@@ -2800,6 +2914,7 @@ static int ev_add_drop(int n, const struct ev_drop *dr, int pri)
 	o->has_ds = o->has_any = 0;
 	o->pt = 0;
 	o->untag_add = 0;
+	o->follow = 0;
 	o->vid = dr->d.vid;
 	o->pri = pri;
 	o->inst = dr->inst;
@@ -3890,6 +4005,7 @@ static int bdgconn_plan(void)
 	ev_refused += shared_refused;
 	if (olt_read)
 		ev_note_unplaced(ingress, ingress_bport, ning);
+	ev_follow(ingress_iphost, ning);
 	ev_any_pri(ingress_iphost, ning);
 	{
 		int lane_ev = 0;

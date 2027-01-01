@@ -74,6 +74,7 @@ long sys_kill(long pid, int sig);
 long sys_getdents64(int fd, void *buf, unsigned n);
 long sys_rename(const char *from, const char *to);
 long sys_unlink(const char *path);
+long sys_ioctl(int fd, unsigned long req, void *arg);
 #define LOCK_EX 2
 #define LOCK_NB 4
 long sys_flock(int fd, int op);

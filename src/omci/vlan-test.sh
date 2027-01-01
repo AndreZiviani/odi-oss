@@ -559,7 +559,8 @@ portrules() {
 saidof() { sed -n 's/^ *\(ext vlan.*not applied.*\)/\1/p' "$1"; }
 
 # The table of the Ethernet port of #478: untagged frames and VLAN 100 to 100,
-# VLAN 103 to 103, no default rule.
+# VLAN 103 to 103, no default rule. It takes VLAN 100 from a router of either
+# kind, so that one has one rule coming down (follow-test.sh).
 TO103=f800000080338000400f800000090339
 TO100=f800000080320000400f800000090321
 T478="$TO103 $TO100 $ADD100"
@@ -568,7 +569,6 @@ R478="1 ext-vlan vid 100 pri -1
 1 ext-vlan vid 103 pri -1
 2 ext-vlan vid 103 pri -1
 1 ext-vlan vid -1 pri -1
-2 ext-vlan vid -1 pri -1
 3 tagged vid -1 pri -1"
 twoports "$T478" "" > /tmp/s171-2p0.txt
 run171 2p0 /tmp/s171-2p0.txt
@@ -1177,9 +1177,8 @@ dscheck "two VIDs on one VID of the OLT, told apart by priority: each at its own
 "196/0 to 7
 196/any to 7
 196/5 to 8" "$V7" "$V8P5" "$DEF1" "$DEF2"
-dscheck "a rule that keeps the priority takes the VID at any already: no other" 00 \
-"196/any to 196
-196/0 off" "$IDK196" "$UT196" "$DEF1" "$DEF2"
+dscheck "the VID passed as it is and added to untagged frames: one rule, as the router does" 00 \
+"196/any off" "$IDK196" "$UT196" "$DEF1" "$DEF2"
 dscheck "the VID kept, tagged frames discarded: back at any priority, tagged" 00 \
 "196/0 to 196
 196/any to 196
@@ -3094,9 +3093,9 @@ t738_services() {
 }
 run171s t738 none /tmp/s171-t738.txt
 AFTER171S=
-check "the #738 table: down, VLAN 101 loses the tag at priority 2 only and keeps it at any other" \
-	"$(cat /tmp/omcid-171-t738.ds)" "pop none 2
-rewrite 101 any"
+# follow-test.sh has what becomes of it when the router tags.
+check "the #738 table: down, VLAN 101 loses the tag at every priority, in one rule" \
+	"$(cat /tmp/omcid-171-t738.ds)" "pop none any"
 check "the #738 table: the untagged row and the VLAN 101 row applied" \
 	"$(rebuild /tmp/omcid-171-t738.log 0)" "47/0ffe gem 4094 rule forward-all vid -1 pri -1
 47/1002 gem 657 rule ext-vlan vid -1 pri -1
