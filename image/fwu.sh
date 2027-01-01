@@ -701,7 +701,7 @@ fi
 # Armed last, after both partitions read back. The exit status is 1 whatever
 # happens here: 0 would make the stock firmware commit the slot. The write is
 # not bounded, as the one above. On a value that does not read back, the
-# trial is cancelled, so the reboot goes to the running slot.
+# trial is cancelled, and the cancel is read back too.
 if [ "$web" = 1 ]; then
 	nv setenv sw_tryactive "$slot"
 	try_out=$(nv_read getenv sw_tryactive 2>/dev/null) || try_out=
@@ -713,9 +713,16 @@ if [ "$web" = 1 ]; then
 		echo "     slot $running."
 	else
 		nv setenv sw_tryactive 2
+		try_out=$(nv_read getenv sw_tryactive 2>/dev/null) || try_out=
 		echo "fwu: slot $slot written, but the trial boot could NOT be armed:" >&2
-		echo "     sw_tryactive did not read back as $slot. Cancelled; the reboot" >&2
-		echo "     returns to slot $running and the new image is not started." >&2
+		echo "     sw_tryactive did not read back as $slot." >&2
+		if [ "$(printf '%s\n' "$try_out" | sed -n "s/^sw_tryactive=//p")" = 2 ]; then
+			echo "     Cancelled: the reboot returns to slot $running and the new" >&2
+			echo "     image is not started." >&2
+		else
+			echo "     The cancel did not read back either: the next boot may try" >&2
+			echo "     slot $slot once. After that the stick returns to slot $running." >&2
+		fi
 	fi
 	exit 1
 fi

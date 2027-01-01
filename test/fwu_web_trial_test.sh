@@ -53,7 +53,8 @@ fi
 
 # The nv: the stock one (no fallback verb) unless NV_OWN=1. It keeps its
 # values in $T/env.<key> and logs every setenv. NV_SET=ignore is a setenv that
-# changes nothing, NV_SET=wrong one that stores another value.
+# changes nothing, NV_SET=wrong one that stores another value, NV_SET=stuck one
+# that stores another value for the cancel too.
 cat > "$B/nv" <<STUB
 #!/bin/sh
 if [ \$# = 0 ]; then
@@ -70,6 +71,7 @@ setenv)
 	echo "\$2 \$3" >> "$T/setenv.log"
 	case \${NV_SET:-ok} in
 	ok) echo "\$3" > "$T/env.\$2" ;;
+	stuck) echo 0 > "$T/env.\$2" ;;
 	wrong) if [ "\$3" = 2 ]; then echo 2 > "$T/env.\$2"; else echo 0 > "$T/env.\$2"; fi ;;
 	esac
 	exit 0 ;;
@@ -154,7 +156,13 @@ for how in ignore wrong; do
 	t "web page, setenv $how: exit 1" "1" "$rc"
 	t "web page, setenv $how: the trial is cancelled" "sw_tryactive 1,sw_tryactive 2," "$(setenvs)"
 	t "web page, setenv $how: it says so" "1 0" "$(has "$out" 'could NOT be armed') $(has "$out" 'NOT AN ERROR')"
+	t "web page, setenv $how: the cancel read back" "1 0" \
+	  "$(has "$out" 'Cancelled:') $(has "$out" 'cancel did not read back')"
 done
+reset
+out=$(run "$WEB" NV_SET=stuck); rc=$?
+t "web page, cancel does not read back: exit 1, not said to be cancelled" "1 0 1" \
+  "$rc $(has "$out" 'Cancelled') $(has "$out" 'cancel did not read back')"
 
 # Refusals before the erase: the revert target must be sure.
 refused() {   # refused <name> <why> [env...]

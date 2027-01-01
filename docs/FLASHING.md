@@ -457,7 +457,7 @@ that the three stock versions above give an upload. It then:
   `sw_commit` of each counts, and their CRC is not checked);
 - writes and reads back the other slot as usual;
 - arms one trial of it (`nv setenv sw_tryactive`), cancelling it if the value
-  does not read back;
+  does not read back (the log says if the cancel did not read back either);
 - **exits 1 on purpose**, so that the stock firmware leaves `sw_commit` alone
   and reboots. What the stock page says about this has not been seen. It may
   report nothing or a failure. Its log line reads `NOT AN ERROR`.
