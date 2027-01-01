@@ -309,7 +309,7 @@ int main(void)
 	      "the debug line starts after the two addresses");
 
 	/* An extended OMCI message from the PON: 10 header, 103 contents, 4
-	 * checksum. There is no FCS to take off. */
+	 * checksum. Handed on whole. */
 	{
 		unsigned long bytes = eth0.stats.rx_bytes;
 

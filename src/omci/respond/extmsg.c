@@ -85,7 +85,23 @@ void ext_forget(void)
  * bytes beyond the declared length: a received frame comes with trailing
  * padding this daemon has always ignored (a capture of this line shows a
  * 48-byte frame delivered with padding), and the trailer sits where the
- * header declares it, not where the buffer ends. */
+ * header declares it, not where the buffer ends.
+ *
+ * The last four bytes of a received frame are not from the OLT. A 48-byte
+ * message comes as 56: the message, four zeros and four bytes that are neither.
+ * A message of more than 52 bytes reaches into those four, so its trailer is
+ * lost: a 117-byte one came as 117 bytes with a trailer that never matched, 90
+ * times out of 90, while the OMCI byte counter of the chip had it at 117 with
+ * the trailer and its OMCI CRC error counter stayed at 0. Such a message is
+ * taken on the check of the chip. */
+#define RX_FRAME_MIN       56u
+#define RX_FRAME_TAIL      4u
+
+static int trailer_overwritten(uint32_t end, uint32_t len)
+{
+	return len >= RX_FRAME_MIN && end > len - RX_FRAME_TAIL;
+}
+
 int ext_accept(const uint8_t *f, uint32_t len)
 {
 	uint16_t clen;
@@ -97,7 +113,8 @@ int ext_accept(const uint8_t *f, uint32_t len)
 	clen = nl_get16(f + 8);
 	if (clen > OMCI_EXT_CLEN_MAX || (uint32_t)clen + 14 > len)
 		return RX_REJ_LENGTH;
-	if (nl_get32(f + 10 + clen) != omci_crc(f, 10 + clen))
+	if (nl_get32(f + 10 + clen) != omci_crc(f, 10 + clen) &&
+	    !trailer_overwritten(14u + clen, len))
 		return RX_REJ_CRC;
 	for (i = 0; i < 8; i++)
 		xreq[i] = f[i];
