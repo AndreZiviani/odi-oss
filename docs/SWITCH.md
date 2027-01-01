@@ -591,6 +591,8 @@ chip:
   management off, so a refusal fails open. The rate unit of the driver
   (8 kbit/s) is the register's, so the kbit/s are divided by 8 and a rate
   that is not a multiple is rounded down.
+- What the two rate registers of port 0 do was measured, see [Why there is no
+  speed limit setting](#why-there-is-no-speed-limit-setting).
 - A MIB reset (cmd 0) puts back, on the ports whose limits were set, the boot
   state; the stock stack puts the learning limit back to a global default on
   a bridge port delete, which omcid does not recover, so the reset is where
@@ -626,6 +628,32 @@ chip:
   share profile 0 at 16368, so a per-UNI limit would move the CPU's), 54 and
   55 (MAC filters, ACL rules; omcid does not send them), 56 (S-VLAN TPID, not
   sent) and 71 (UNI QoS, not sent).
+
+### Why there is no speed limit setting
+
+A rate limit set by the owner of the stick, on the registers of cmd 67, was
+built, measured and left out. Measured on the ISP2 test stick, 2027-01-01,
+with `HOST_PAUSE` off, one TCP transfer at a time and one run per limit:
+
+| direction | limit, Mbit/s | result, Mbit/s |
+|---|---|---|
+| download (egress shaper) | none | 737 and 804 left port 0 (two runs) |
+| | 500 / 200 / 50 | 490 / 182 / 51 left port 0 |
+| upload (ingress meter) | none | 44 |
+| | 100 / 50 / 10 | 12 / 7 / 7 |
+
+- **Download.** The shaper holds the rate. The excess is dropped at the PON
+  port (`dot1dTpPortInDiscards` of port 2), so the drop only moves. Port 0
+  holds about 550 buffer pages with a limit or without one, and a lower rate
+  takes longer to empty them: the worst ping was about 20 ms idle, 56 ms at
+  200 and 181 ms at 50.
+- **Upload.** The meter drops what is above the rate
+  (`etherStatsDropEvents` of port 0) and queues nothing, and a single TCP
+  upload falls far below the limit. The server was about 150 ms away, which
+  makes each loss cost more; a nearer one was not tried.
+
+A router can queue the excess and share the line fairly, so the limit belongs
+there. A rate the OLT sets is still applied (cmd 67).
 
 ### Storm control
 

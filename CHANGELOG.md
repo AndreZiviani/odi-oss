@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: why the stick has no speed limit setting, with the measurements
+  (`docs/SWITCH.md`), and the advice to limit the download in the router when
+  the delay is high under load (`docs/guide/troubleshooting.md`). Refs #552
+
 ## v1.25.0 (2027-01-01)
 
 - Releases: confd v1.30.0, metricsd v1.14.0. The Status page starts with the
