@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: a new guide page, [provider notes from users](docs/guide/providers.md),
+  with the settings users reported working, by provider, with the date, the
+  firmware version and the thread.
+
 - Bug report form: new optional fields for what the stick is plugged into, how
   the router sends traffic, whether the provider's own unit works on the line,
   and what changed before the fault. The diagnostics bundle cannot show these.

@@ -245,6 +245,9 @@ The reference for all three modes is
 ["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)
 in SETTINGS.md.
 
+Other users may have the same provider as you: see the
+[provider notes](providers.md).
+
 ## Reaching the stick on a VLAN of its own
 
 This is a different thing from the service VLAN above. Normally you reach

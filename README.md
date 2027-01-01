@@ -242,6 +242,7 @@ The documentation has two layers.
   guides are the [glossary](docs/guide/glossary.md),
   [getting started](docs/guide/getting-started.md),
   [settings](docs/guide/settings.md), [VLANs](docs/guide/vlans.md),
+  [provider notes](docs/guide/providers.md),
   [troubleshooting](docs/guide/troubleshooting.md) and
   [updating](docs/guide/updating.md).
 - **Reference** pages are complete and detailed: every setting, every
@@ -684,6 +685,8 @@ the timings and their conditions, and the remote-build option.
 - [`docs/guide/vlans.md`](docs/guide/vlans.md): what a VLAN tag is, the
   three ways the stick can handle it, and how to find the one a line
   needs.
+- [`docs/guide/providers.md`](docs/guide/providers.md): settings that users
+  reported working, by provider.
 - [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md): what
   to check when something does not work, by what you see.
 - [`docs/guide/updating.md`](docs/guide/updating.md): updating to a new
