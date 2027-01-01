@@ -165,7 +165,9 @@ struct odi_sw_mc_count {
 #define ODI_SW_MCC_ALL         0xffffffffu
 #define ODI_SW_MCC_MATCH_MAC   1u
 #define ODI_SW_MCC_MATCH_IPV4  2u
+#define ODI_SW_MCC_MATCH_CTAG  3u      /* dst: the C-tag VLAN ID; the tag slots only */
 #define ODI_SW_MCC_SLOTS       16u
+#define ODI_SW_MCC_TAG_SLOTS   8u      /* slots 16 to 23: omcid, a hold of its own */
 
 #define ODI_SW_IOC_REG_GET	0xC0085301U
 #define ODI_SW_IOC_REG_SET	0x80085302U

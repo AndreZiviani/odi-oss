@@ -501,6 +501,15 @@ long sys_unlink(const char *path)
 	return 0;
 }
 
+/* /dev/odi_sw is not modelled, so no file omcid can open takes an ioctl. */
+long sys_ioctl(int fd, unsigned long req, void *arg)
+{
+	(void)fd;
+	(void)req;
+	(void)arg;
+	return -E_BADF;
+}
+
 long sys_rename(const char *from, const char *to)
 {
 	struct fk_file *f = file_find(from), *t = file_find(to);
