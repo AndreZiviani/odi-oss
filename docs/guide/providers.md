@@ -77,9 +77,9 @@ but the user did not report back on that.
   provider is named in
   [issue 630](https://github.com/AndreZiviani/odi-oss/issues/630)).
 
-Not confirmed: **Automatic** on this line. Newer releases read the provider's
-rules, and with them the router would have to tag VLAN 7, not 196. Nobody has
-tried it.
+Not confirmed: **Automatic** on this line. The maintainer wrote in the issue on
+2026-12-25 that a fix then in progress makes that mode expect VLAN 7 from the
+router, not 196. Nobody there has reported trying it.
 
 ## One Hungary (formerly Digi)
 
