@@ -620,7 +620,7 @@ unsigned long omci_rx_reject[RX_REJ_N];
  * purpose; the frame is answered and only counted and logged (action=accepted),
  * so an OLT that fills those fields differently is not silenced. Nor are
  * bytes a received frame carries past its declared length: a capture of
- * this line shows a 48-byte frame delivered as 52 bytes, and the extended
+ * this line shows a 48-byte frame delivered with padding, and the extended
  * trailer sits where the header says, not where the buffer ends.
  *
  * An accepted extended frame is normalized for handle() by ext_accept()
