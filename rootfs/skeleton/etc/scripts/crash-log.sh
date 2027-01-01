@@ -21,9 +21,9 @@
 # when the series ends (a boot that ended in a reboot, halt or poweroff, or
 # one that lived WDT_OK_S). Nothing is written with less than CRASH_FLOOR_KB
 # (64) free: the partition is 240 KiB and holds the identity and every
-# setting. The file holds the log as it was, identity values included, as
-# the rest of the partition does; diag-bundle.sh masks it like the other
-# logs. A failure is logged and changes nothing else. save always exits 0.
+# setting. MAC addresses are masked as the file is written: the file can
+# outlive the identity of the stick, and diag-bundle.sh, which masks it like
+# the other logs, only knows the MACs of today. A failure is logged and changes nothing else. save always exits 0.
 set -u
 
 PATH=${PATH:+$PATH:}/sbin:/usr/sbin:/bin:/usr/bin
@@ -82,7 +82,9 @@ save() {
 	# A leftover of a write that a reset cut.
 	rm -f "$CRASH_FILE".new.*
 	mkdir -m 700 "$WORK" 2>/dev/null || { say "cannot make $WORK, nothing saved"; return 0; }
-	if ! lines "$PREV" > "$WORK/log" || ! grep -q '^previous boot:' "$WORK/log"; then
+	if ! lines "$PREV" > "$WORK/raw" ||
+		! "$TIMEOUT" "$IO_S" sed 's/\([0-9a-fA-F]\{2\}:\)\{5\}[0-9a-fA-F]\{2\}/MASKED/g' "$WORK/raw" > "$WORK/log" ||
+		! grep -q '^previous boot:' "$WORK/log"; then
 		say "no previous boot log in $PREV, nothing saved"
 		return 0
 	fi

@@ -141,6 +141,11 @@ printf 'previous boot: boot=8 slot=0 reason=panic\n---- page A: first 3984 bytes
 sh "$C" save > /dev/null 2>&1
 t "cut lines left out" "^previous boot.* ---- page A.* whole A ---- page B.* whole B $" "$(text | tr '\n' ' ')"
 
+# ---- MAC addresses are masked in the file: it can outlive the identity
+clean
+boot panic 'odi_switch: 0a:1b:2c:3d:4e:FF pinned to the CPU port (static row 3)'
+t "a MAC address is masked in the saved file" "odi_switch: MASKED pinned to the CPU port \(static row 3\)" "$(text)"
+
 # ---- failures
 clean
 boot panic old-log

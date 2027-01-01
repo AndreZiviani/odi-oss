@@ -938,9 +938,11 @@ previous boot log, gzipped, to `/etc/config/crash-log.gz`:
   also holds the identity and every setting.
 - Nothing is written on a normal boot. The file stays until the next series
   replaces it; `rm /etc/config/crash-log.gz` removes it.
-- It is not masked on the stick, like the rest of that partition. Neither the
-  config backup of the web UI nor `tools/config-backup.sh` takes it. The
-  diagnostics bundle holds it as `crash_log.txt`, masked like the other logs.
+- MAC addresses read `MASKED` in the file itself, since it can outlive the
+  identity of the stick. The diagnostics bundle holds it as `crash_log.txt`,
+  masked like the other logs.
+- Neither the config backup of the web UI nor `tools/config-backup.sh` takes
+  it. A factory reset (`flash default cs`) does not remove it.
 
 A trial that ran out of time also ends in a watchdog reset
 (`wdt_client:trial`). It is not saved: that is the revert working, not a
