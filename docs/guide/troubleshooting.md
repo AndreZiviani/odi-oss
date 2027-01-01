@@ -384,6 +384,11 @@ On the stick, "Line up" stays long.
 3. **The router turned the port off because the stick reported no light.**
    See the trap in [No light on the fibre](#no-light-on-the-fibre).
 
+The stick logs each loss and return of this link, as `host port link down`
+and `host port link up`, so the diagnostics download shows when it happened
+(`dmesg.txt`, `syslog.txt`). A link that keeps dropping is counted instead of
+written line by line.
+
 The rows under "Host port" on Config > Network show the mode now, the
 stored mode and whether the host link is up. The settings guide describes
 the two settings under

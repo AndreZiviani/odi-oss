@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Each loss and return of the link to the router is now written to the kernel
+  log (`odi_switch: host port link down`, `... up`), in every host mode, Fiber
+  1G included, which logged nothing before. A flapping link is counted: six
+  lines, then at most one every ten minutes. The lost and found lines of the
+  2.5G and SGMII modes are limited to six in ten minutes.
+
 - The log of a crash now survives a second reboot and a power cycle. When the
   previous boot ended in a watchdog reset, a panic or an oops, its log is saved
   compressed (at most 4 KB) on the config partition, once for a series of

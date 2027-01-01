@@ -1325,7 +1325,7 @@ readme() {
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
 	| a crash from more than one boot ago | crash_log.txt |
-	| the host link to the router | host-link.txt |
+	| the host link to the router, and when it dropped | host-link.txt; dmesg.txt and syslog.txt, the host port link lines |
 	| the board: flash layout, CPU, pin setup, stock calibration files | mtd.txt, cpuinfo.txt, board-regs.txt, board-files.txt, cmdline.txt, module/ |
 	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
 	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |
