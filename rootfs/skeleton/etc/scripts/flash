@@ -188,7 +188,16 @@ is_line_key() {
 	return 1
 }
 
-own_line_on() { [ "$(odi_value_of ODI_OWN_LINE)" = 1 ]; }
+# The switch and the copies are read without a trailing CR, as omcid reads
+# them (cfgstore.c), so a file edited with CR LF line ends means the same to
+# both.
+CR=$(printf '\r')
+own_line_on() {
+	case $(odi_value_of ODI_OWN_LINE) in
+	1 | "1$CR") return 0 ;;
+	esac
+	return 1
+}
 
 # dump_with_odi cs|hs FILE: FILE as `all` prints it. The odi keys that hold a
 # value are added to the cs table as XML lines in the shape of the stock ones,
@@ -220,6 +229,8 @@ dump_with_odi() {
 			if (i < 2)
 				next
 			k = substr($0, 1, i - 1)
+			if (k == "ODI_OWN_LINE" || index(" " line_keys " ", " " k " "))
+				sub(/\r$/, "")
 			if (!(k in v))
 				v[k] = substr($0, i + 1)
 			next
@@ -315,7 +326,8 @@ get)
 		# Which of the two values applies is not known then.
 		odi_readable || exit 1
 		if own_line_on && grep -q "^$2=" "$ODI_CONF"; then
-			printf '%s=%s\n' "$2" "$(odi_value_of "$2")"
+			v=$(odi_value_of "$2")
+			printf '%s=%s\n' "$2" "${v%"$CR"}"
 			exit 0
 		fi
 	fi

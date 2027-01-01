@@ -567,6 +567,14 @@ t "own line on: the stray line is replaced by the copy" "OMCC_VER=128" \
 ofresh ODI_OWN_LINE=1
 t "own line on with no copy: the store value" "OMCC_VER=128" "$(of get OMCC_VER)"
 
+# A copy edited on a computer that ends lines with CR LF: omcid drops the CR
+# (cfgstore.c), so flash has to.
+ofresh
+printf 'ODI_OWN_LINE=1\r\nOMCC_VER=176\r\n' > "$T/o/odi.conf"
+t "own line, CR LF: get reads the own value" "OMCC_VER=176" "$(of get OMCC_VER)"
+t "own line, CR LF: all cs prints it once, without the CR" '<Value Name="OMCC_VER" Value="176"/>' \
+  "$({ of all cs; of all hs; } | grep 'Name="OMCC_VER"' | tr -d '\t')"
+
 # A store that is recreated (config-reseed.sh) does not drop the copies.
 ofresh ODI_OWN_LINE=1 OMCC_VER=176
 cp rootfs/skeleton/etc/config-template/lastgood.xml "$T/o/cs.xml"
