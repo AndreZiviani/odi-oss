@@ -376,6 +376,10 @@ busy=$( (
 	echo "$(( $(date +%s) - t0 )) $out" ) )
 t "the default wait says busy"        "flash: busy" "$(echo "$busy" | grep -o 'flash: busy')"
 t "and gives up within confd's 5 s"   "yes" "$( [ "${busy%% *}" -lt 5 ] && echo yes || echo "no: $busy")"
+# A call that cannot be stored anyway says why, without waiting for the lock.
+t "a held lock does not hide a bad value" "flash: value may not contain a quote, < or &" "$( (
+	exec 9>>"$T/var/flash-writer.lock"; flock -n 9 || exit 2
+	ODI_CONF="$oc" LOCK_S=1 sh $F set NTP_SERVER 'a"b' 2>&1 ) )"
 t "the lock is free again once the holder ended" "NTP_SERVER=other" "$(ODI_CONF="$oc" sh $F set NTP_SERVER other)"
 
 # omcid holds identity changes back after refusals: a changed identity key is

@@ -347,10 +347,7 @@ set)
 	pairs=$(($# / 2)) keys='' cs_set='' hs_set=''
 	# What goes to odi.conf: the names whose lines are replaced, and the
 	# new lines.
-	odi_del='' odi_add='' odi_keys='' top=''
-	# The lock before anything is read: where a line key goes depends on
-	# odi.conf as it is now.
-	take_lock
+	odi_del='' odi_add='' odi_keys='' top='' locked=''
 	while [ $# -gt 0 ]; do
 		key=$1
 		val=$2
@@ -389,6 +386,10 @@ set)
 			continue
 		fi
 		if is_line_key "$key"; then
+			# Where a line key goes depends on odi.conf as it is
+			# now, so the lock is taken before it is read.
+			[ -n "$locked" ] || take_lock
+			locked=1
 			odi_readable || exit 1
 			if own_line_on; then
 				case " $odi_del " in
@@ -412,6 +413,7 @@ set)
 		fi
 		keys="$keys $key"
 	done
+	[ -n "$locked" ] || take_lock
 
 	if [ -n "$odi_keys" ]; then
 		if [ -n "$keys" ]; then

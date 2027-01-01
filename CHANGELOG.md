@@ -15,7 +15,8 @@ listed here.
   switch for it yet (`docs/SETTINGS.md`, "Own line settings"). An `odi.conf`
   with CR LF line ends is read the same way by `flash` and omcid, and the
   switch and the copies are written at the top of the file, inside the part
-  omcid reads. Refs #552
+  omcid reads. A `flash set` with a bad value or an unknown stock key still
+  says so at once, also while another write holds the lock. Refs #552
 
 - VLAN: when the OLT table (class 171) takes both untagged traffic and traffic the
   router tags with the VLAN, the stick now follows the router. Replies come
