@@ -444,10 +444,10 @@ Clean up afterward:
 The upgrade page of the stock web UI takes the same tarball and runs the same
 `fwu.sh`. When `fwu.sh` exits 0, the stock firmware sets `sw_commit` to the
 slot it has just written and reboots, so the new image boots committed: no
-trial, and nothing brings the stock slot back. With v1.24.0 and earlier, and
-the v1.25.0 betas up to beta.5, that is what the page does.
+trial, and nothing brings the stock slot back. With v1.25.0 and earlier,
+that is what the page does.
 
-From v1.25.0, `fwu.sh` sees that the stock web page runs it: the `nv` is the
+From v1.26.0, `fwu.sh` sees that the stock web page runs it: the `nv` is the
 stock one and the image is at `/tmp/img` plus six letters or digits, the name
 that the three stock versions above give an upload. It then:
 
@@ -488,8 +488,8 @@ What this way does not do:
 - **Only `V1.0-220923`, `V1.1.4-250620` and `V1.1.6-240202` were read.**
   Another version may name the upload differently, and then the slot is
   committed as before.
-- **An older tarball commits** (v1.24.0 and earlier, and the v1.25.0 betas up
-  to beta.5). The `fwu.sh` inside the tarball is the one that runs.
+- **A tarball of v1.25.0 or earlier commits.** The `fwu.sh` inside the tarball
+  is the one that runs.
 - **A 2.5 Gb/s host port, or one forced to 1 Gb/s, cannot be prepared here**
   (`HOST_SERDES`, `HOST_AUTONEG`), and the hint that `fwu.sh` prints is not
   shown on the page. Such a stick gets no link and goes back after five
