@@ -2800,7 +2800,9 @@ static int ev_follow_alone(const int *iphost, int ning, int vid)
  * As in ev_any_pri(), not where a class 84 filter goes by the priority, and not
  * beside another rule for the VLAN, which one of them would hide. The two
  * entries have to be in one table; what the other tables of the port say of
- * the VLAN goes with them. */
+ * the VLAN goes with them. An entry for untagged EAPOL frames alone is not
+ * such a pair with the other: the data of that line is tagged, and the EAPOL
+ * replies come back at the priority the entry sets. */
 static void ev_follow(const int *iphost, int ning)
 {
 	const int by_pri = c84_pri_filter();
@@ -2813,7 +2815,8 @@ static void ev_follow(const int *iphost, int ning)
 			const struct ev_rule *er = &ev->rules[i];
 			int vid = er->u.out_vid, keep = 0;
 
-			if (er->follow || vid < 1 || vid > 4094 || ev_role(er, vid) != EV_ROLE_ADD)
+			if (er->follow || vid < 1 || vid > 4094 || ev_role(er, vid) != EV_ROLE_ADD ||
+			    (er->u.et_n && er->u.et[0] == EAPOL_ETHERTYPE))
 				continue;
 			for (int j = 0; j < ev->nrules; j++)
 				keep |= ev->rules[j].u.c.f_pri < 0 &&

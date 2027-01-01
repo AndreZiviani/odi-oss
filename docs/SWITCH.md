@@ -1468,7 +1468,8 @@ resumes has the answer from its snapshot.
 Which entries count, and what goes with them:
 
 - The two entries have to be in one table, and not that of an IP host. An entry
-  for untagged frames that names an EtherType counts as the first. When the UNI
+  for untagged frames that names an EtherType counts as the first, but for one
+  that names EAPOL alone: there the data is what the router tags. When the UNI
   and the VEIP have a table each, the entries of the other table for the same VLAN
   go with them: one answer for both, since they are one port.
 - An entry that adds X to priority-tagged frames, or passes X at one priority,

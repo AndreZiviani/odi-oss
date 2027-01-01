@@ -273,6 +273,7 @@ counts 0 0
 PT=f800000000000000400f800000020328       # priority-tagged 0: VLAN 101, priority 2
 OWNP5=f800000050328000000f8000000f8000    # VLAN 101 priority 5: passed as it is
 V5P2=f800000080028000400f80000002032c     # VLAN 5: to 101, priority 2
+EAP=f8000000f8000005000f80000002032c      # untagged EAPOL: VLAN 101 priority 2 added
 
 TAGGED=100 TAGGED_DOWN=$ON
 shape plain "$Y" "$OFF" "$UNT" "$OWN" "$DEF1" "$DEF2"
@@ -282,6 +283,9 @@ counts 0 0
 # Two GEM ports: one rule on each, for every priority.
 SPLIT=1 TAGGED_DOWN="1000 rewrite 101 any
 657 rewrite 101 any"
+shape eapol2 "$Y" "1000 pop none any
+657 pop none any" "$EAP" "$UNT" "$OWN" "$DEF1" "$DEF2"
+counts 0 0
 shape split "$Y" "1000 pop none any
 657 pop none any" "$UNT" "$OWN" "$DEF1" "$DEF2"
 SPLIT='' TAGGED=''
@@ -294,6 +298,10 @@ shape addonly "" "657 pop none 2
 shape pass5only "" "657 pass 101 5
 657 pass 101 any
 657 pop none 2" "$UNT" "$OWNP5" "$DEF1" "$DEF2"
+# Untagged EAPOL gets the VLAN, and the data is the tagged frames: EAPOL
+# replies lose the tag at the priority of the row, the data keeps it.
+shape eapol "" "657 pop none 2
+657 rewrite 101 any" "$EAP" "$OWN" "$DEF1" "$DEF2"
 shape another "" "657 pop none 2
 657 rewrite 101 any
 657 rewrite 5 2" "$UNT" "$OWN" "$V5P2" "$DEF1" "$DEF2"
