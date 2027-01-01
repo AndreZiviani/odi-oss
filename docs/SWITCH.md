@@ -642,8 +642,9 @@ with `HOST_PAUSE` off, one TCP transfer at a time and one run per limit:
 | upload (ingress meter) | none | 44 |
 | | 100 / 50 / 10 | 12 / 7 / 7 |
 
-- **Download.** The shaper holds the rate. The excess is dropped at the PON
-  port (`dot1dTpPortInDiscards` of port 2), so the drop only moves. The worst
+- **Download.** The shaper holds the rate. The excess is still dropped in the
+  stick, as it comes in from the PON port (`dot1dTpPortInDiscards` of port 2,
+  a counter that also moved without a limit), so the drop only moves. The worst
   ping was about 20 ms idle, 56 ms at 200 and 181 ms at 50. Port 0 held about
   550 buffer pages at most, with a limit and without one, so where the added
   delay builds up is not known.
