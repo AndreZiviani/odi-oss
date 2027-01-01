@@ -8,15 +8,15 @@
 # qemu -L answers an open of /proc/mtd with the file under that directory.
 set -u
 fail=0
-rm -rf build/root
-mkdir -p build/root/proc
-cat > build/root/proc/mtd <<'MTD'
+rm -rf build/qroot
+mkdir -p build/qroot/proc
+cat > build/qroot/proc/mtd <<'MTD'
 dev:    size   erasesize  name
 mtd4: 0014c000 00001000 "k0"
 mtd5: 00274000 00001000 "r0"
 mtd6: 00002000 00001000 "k1"
 MTD
-run() { qemu-mips-static -L build/root build/nv "$@"; }
+run() { qemu-mips-static -L build/qroot build/nv "$@"; }
 t() {   # t <name> <want status> <want text> <image> <args...>
 	name=$1 want=$2 text=$3 img=$4
 	shift 4
@@ -38,5 +38,5 @@ t "a slot that is not 0 or 1" 2 "takes 0 or 1" uImage imgcheck 2 kernel
 t "a part that is neither" 2 "takes 0 or 1" uImage imgcheck 0 env
 t "too few words" 2 "nv imgcheck slot kernel|rootfs" uImage imgcheck 0
 t "the usage still names the fallback verb, which fwu.sh looks for" 1 "nv fallback [" uImage
-rm -rf build/root
+rm -rf build/qroot
 exit $fail
