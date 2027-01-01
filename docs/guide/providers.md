@@ -52,8 +52,9 @@ vendor product code and the OMCC version. It says the stick works only with the 
 variant of the service, not the alternative optics one. The maintainer has not
 checked the guide.
 
-Not confirmed: taking the VLAN priority from the DSCP mark. The provider asks
-for it, and on that line the stick uses priority 0 for all traffic
+Not working yet, as of 2026-12-12: taking the VLAN priority from the DSCP mark.
+The rules of the provider's OLT ask for it, and on that line the stick uses
+priority 0 for all traffic
 ([issue 526](https://github.com/AndreZiviani/odi-oss/issues/526)).
 
 ## MTS (Russia)
