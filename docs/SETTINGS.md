@@ -1473,7 +1473,8 @@ someone acknowledges it ("The timed exit" below). It:
   identity snapshot is not taken in a safe-mode boot either, and the
   trials of the host port and of the management address are refused;
 - writes nothing to the config partition but its record,
-  `/etc/config/safe-mode`, and, after short boots only
+  `/etc/config/safe-mode`, the log of a crash when a watchdog reset led into it
+  (`docs/KERNEL.md`, "The saved crash log"), and, after short boots only
   (`cause=short_boots`), the removal of three keys when they hold the
   value that can lock a person out: `HOST_AUTONEG` when it is `off`,
   `HOST_SERDES` when it is `2500basex` or `hisgmii`, and
