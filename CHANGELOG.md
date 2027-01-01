@@ -12,7 +12,8 @@ listed here.
 
 - Test: every attribute of every class of the OMCI model is now written and
   read back through omcid, in baseline and extended frames: a Create, Sets of
-  zero, all ones and a pattern, table rows, and refused Sets of read-only and
+  zero, all ones and a pattern, Sets and Gets of several attributes at once,
+  table rows, and refused Sets of read-only and
   missing attributes, which must leave the value unchanged
   (`make test-omci-roundtrip`, a CI job of its own).
 

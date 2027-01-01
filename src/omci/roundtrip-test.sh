@@ -9,7 +9,8 @@
 #
 # For each class: a Create with a distinct value in every set-by-create
 # attribute, each read back; a Set of every writable attribute to zero, all
-# ones and a pattern, each read back; two rows into every table attribute,
+# ones and a pattern, each read back; one Set and one Get naming several
+# attributes at once; two rows into every table attribute,
 # read back whole with Get next; a Set of every read-only attribute, refused
 # and leaving the value as it was; and the attribute bits the class lacks,
 # refused. Once in baseline frames and once in extended ones (OMCC 0xB0).

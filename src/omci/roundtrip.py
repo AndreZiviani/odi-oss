@@ -380,6 +380,39 @@ class ClassRun:
                 self.ck.eq(c, self.inst, k, "Set of table row %d" % n, wire, self.got_set(t), (OK, 0))
                 self.ck.eq(c, self.inst, k, "table after row %d" % n, wire, r(), (OK, want))
 
+    def together(self):
+        """One Set and one Get naming several attributes: the values go in
+        mask order, and each must land in its own place."""
+        c = self.c
+        if c.cid in REFUSES_UNLISTED and not c.can(SET):
+            return
+        room = 1959 if self.d.ext else 25      # the values of one Get answer
+        groups, used = [[]], 0
+        for k in self.ks():
+            a = c.attrs[k]
+            if a.acc & (ACC_R | ACC_W) != ACC_R | ACC_W or a.big or a.width > room \
+                    or (c.cid, k) in TABLES or (c.cid, k) in VOLATILE:
+                continue
+            if used + a.width > room:
+                groups.append([])
+                used = 0
+            groups[-1].append(k)
+            used += a.width
+        later = []
+        for ks in groups:
+            if len(ks) < 2:
+                continue
+            mask = sum(bit(k) for k in ks)
+            v = b"".join(pattern(k, c.attrs[k].width, 0x60) for k in ks)
+            later.append((mask, v, self.set(mask, v),
+                          self.d.add(GET, c.cid, self.inst, mask.to_bytes(2, "big"))))
+        self.d.flush()
+        for mask, v, s, g in later:
+            self.ck.eq(c, self.inst, None, "Set of mask %04x" % mask, v, self.got_set(s), (OK, 0))
+            res, answered, val, _ = self.got_get(g, len(v))
+            self.ck.eq(c, self.inst, None, "Get of mask %04x" % mask, v,
+                       (res, answered, val.hex()), (OK, mask, v.hex()))
+
     def readonly(self):
         """A Set of an attribute the OLT may not write is refused, alone in
         the failed mask, and changes nothing."""
@@ -434,6 +467,7 @@ def session(ext, classes, auto, ck, skipped):
                 run.create()
             run.set_sweep()
             run.tables()
+            run.together()
             run.readonly()
             run.unsupported()
             d.flush()
