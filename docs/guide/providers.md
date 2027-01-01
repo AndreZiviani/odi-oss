@@ -46,9 +46,9 @@ Two VLAN setups that a user confirmed:
 Another user wrote a full walk-through for v1.19.0 (2026-11-24, updated
 2026-11-29),
 [discussion 516](https://github.com/AndreZiviani/odi-oss/discussions/516). It
-copies the serial number, PLOAM password and the ONU identity fields (model,
-hardware and software versions, vendor product code, OMCC version) from the
-reader's own equipment. It says the stick works only with the standard GPON
+takes the serial number, model, hardware and software versions from the
+reader's own equipment, and gives fixed values for the PLOAM password, the
+vendor product code and the OMCC version. It says the stick works only with the standard GPON
 variant of the service, not the alternative optics one. The maintainer has not
 checked the guide.
 
