@@ -239,12 +239,15 @@ class ClassRun:
         return self.d.add(GET, self.c.cid, self.inst, bit(k).to_bytes(2, "big"))
 
     def got_get(self, tci, w):
-        """(result, answered mask, values, unsupported mask)."""
+        """(result, answered mask, values, unsupported mask). The values are
+        the w bytes asked for; bytes past them, other than the zeros that pad
+        a baseline frame, stay in and fail the comparison."""
         a = self.d.ans(tci)
         mask = int.from_bytes(a[1:3], "big")
-        if self.d.ext:
-            return a[0], mask, a[7:7 + w], int.from_bytes(a[3:5], "big")
-        return a[0], mask, a[3:3 + w], int.from_bytes(a[28:30], "big")
+        val = a[7:] if self.d.ext else a[3:28]
+        if not self.d.ext and not any(val[w:]):
+            val = val[:w]
+        return a[0], mask, val, int.from_bytes(a[3:5] if self.d.ext else a[28:30], "big")
 
     def set(self, mask, value):
         return self.d.add(SET, self.c.cid, self.inst, mask.to_bytes(2, "big") + value)
