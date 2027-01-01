@@ -160,9 +160,9 @@ below, so check your own.
   both services. The router tagged the VLAN that goes on the fibre (2171 on
   that line).
 
-Not confirmed: with v1.25.0-beta.5 and `OMCC_VER` 176, the provider's own VLAN
-rules apply, and the router would have to use VLAN 35. Nobody has reported it
-yet. Beta.3 with 176 made the stick unreachable, do not use that release.
+Not confirmed: v1.25.0-beta.5 with `OMCC_VER` 176 applies the provider's own
+VLAN rules, and the maintainer expects that the router then has to use VLAN 35.
+Nobody had reported it on 2026-12-31. Beta.3 with 176 made the stick unreachable, do not use that release.
 
 ## VNPT
 
