@@ -643,10 +643,10 @@ with `HOST_PAUSE` off, one TCP transfer at a time and one run per limit:
 | | 100 / 50 / 10 | 12 / 7 / 7 |
 
 - **Download.** The shaper holds the rate. The excess is dropped at the PON
-  port (`dot1dTpPortInDiscards` of port 2), so the drop only moves. Port 0
-  holds about 550 buffer pages with a limit or without one, and a lower rate
-  takes longer to empty them: the worst ping was about 20 ms idle, 56 ms at
-  200 and 181 ms at 50.
+  port (`dot1dTpPortInDiscards` of port 2), so the drop only moves. The worst
+  ping was about 20 ms idle, 56 ms at 200 and 181 ms at 50. Port 0 held about
+  550 buffer pages at most, with a limit and without one, so where the added
+  delay builds up is not known.
 - **Upload.** The meter drops what is above the rate
   (`etherStatsDropEvents` of port 0) and queues nothing, and a single TCP
   upload falls far below the limit. The server was about 150 ms away, which
