@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Host port: `HOST_SERDES=auto` (experimental, opt-in, **not yet run on a
+  stick**). The stick searches 2500BASE-X, Fiber 1G and Fiber 1G with no
+  negotiation, keeps the first with a link and frames from the host, and
+  searches again when the link stays down, for as long as it runs. A link
+  that brings no frame is kept and searched again after 60 s, then less
+  often. `hisgmii` and `sgmii` stay manual. It can be tried with
+  `host-serdes.sh try auto`; a safe mode after short boots removes it. The
+  default and the other values do not change.
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`

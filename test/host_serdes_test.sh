@@ -80,7 +80,9 @@ case "\$1 \$2" in
 	echo "set \$a \$v" >> "$T/sdsset"
 	[ -f "$T/readonly" ] && exit 0
 	[ -f "$T/failrestore" ] && [ "\$a" = 0x214 ] && [ \$(( v & 0x2000 )) = 0 ] && { rm -f "$T/failrestore"; exit 1; }
-	[ "\$a" = 0x214 ] && { [ \$(( v & 0x1f )) = 22 ] || [ \$(( v & 0x1f )) = 18 ]; } && [ \$(( v & 0x2000 )) = 0 ] && cut -d. -f1 "$T/uptime" > "$T/lanestart"
+	# The negotiation word at each latch of the Fiber 1G lane.
+[ "\$a" = 0x214 ] && [ \$(( v & 0x1f )) = 4 ] && [ \$(( v & 0x2000 )) = 0 ] && cat "$T/param/host_autoneg" >> "$T/latchan"
+[ "\$a" = 0x214 ] && { [ \$(( v & 0x1f )) = 22 ] || [ \$(( v & 0x1f )) = 18 ]; } && [ \$(( v & 0x2000 )) = 0 ] && cut -d. -f1 "$T/uptime" > "$T/lanestart"
 	grep -v "^\$a=" "$T/regs" > "$T/regs.n" 2>/dev/null; echo "\$a=\$v" >> "$T/regs.n"
 	mv "$T/regs.n" "$T/regs"
 	;;
@@ -112,9 +114,28 @@ latch:*)
 	[ "\$up" -ge "\$at" ] && [ "\$ls" -ge "\$at" ] &&
 		{ [ "\$mode" = 18 ] || { [ "\$mode" = 22 ] && { [ "\$an" = 0 ] || [ "\$an" = N ]; }; }; } && sync=1 ;;
 f1g)   [ "\$mode" = 4 ] && l=1 sync=1 ;;
+# The hosts of the auto search. f1ga links only a negotiating stick; f1gf
+# does not negotiate: a negotiating stick has the link and gets no frame, a
+# forced one has both. "hunt" is a host that moves between 2.5G and 1G on
+# its own, every 6 s.
+f1ga)  [ "\$mode" = 4 ] && { [ "\$an" = 1 ] || [ "\$an" = Y ]; } && l=1 sync=1 ;;
+f1gf)  [ "\$mode" = 4 ] && l=1 sync=1 ;;
+hunt)
+	if [ \$(( (up / 6) % 2 )) = 0 ]; then
+		[ "\$mode" = 22 ] && sync=1
+	else
+		[ "\$mode" = 4 ] && { [ "\$an" = 1 ] || [ "\$an" = Y ]; } && l=1 sync=1
+	fi ;;
 drop:*)
 	[ "\$up" != "\${m#drop:}" ] && [ "\$mode" = 22 ] && { [ "\$an" = 0 ] || [ "\$an" = N ]; } && sync=1 ;;
 esac
+# Frames from the host: the host port counter grows while the stick runs
+# the mode of the host, unless "$T/quiet" says it sends nothing. An f1gf
+# host gets none through to a negotiating stick.
+rx=\$sync
+[ "\$m" = f1gf ] && { [ "\$an" = 1 ] || [ "\$an" = Y ]; } && rx=0
+[ -f "$T/quiet" ] && rx=0
+[ "\$rx" = 1 ] && echo \$(( \$(sed -n 's/^ctr ifInOctets //p' "$T/mib") + 64 )) > "$T/mib.n" && sed 's/^/ctr ifInOctets /' "$T/mib.n" > "$T/mib"
 { [ "\$fo" = 1 ] || [ "\$fo" = Y ]; } && l=1
 if [ "\$sync" = 1 ]; then r=\$(( r | 0x20000 )); else r=\$(( r & ~0x20000 )); fi
 grep -v '^0x214=' "$T/regs" > "$T/regs.m"; printf '0x214=0x%x\n' "\$r" >> "$T/regs.m"; mv "$T/regs.m" "$T/regs"
@@ -155,6 +176,7 @@ export FLASH=$F SELF=$S DIAG=$T/diag PARAM_DIR=$T/param STATE=$T/run/host-serdes
 export AN_STATE=$T/run/host-autoneg LOCKFILE=$T/run/lock SAFE_FLAG=$T/run/safe-mode SDS_OFF=$T/config/sds.off
 export UPTIME=$T/uptime KMSG=$T/kmsg LOG=$T/services.log SLEEP=$T/bin/sleep TIMEOUT=$T/bin/timeout
 export ODI_CONF=$T/config/odi.conf CS=$T/config/lastgood.xml HS=$T/config/lastgood_hs.xml TMPDIR_=$T
+export MIB=$T/mib
 export WATCH_S=5 WATCH_MAX_S=40 TRIAL_S=20 KEEP_PID=$T/run/host-serdes.keep
 
 st() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null; }
@@ -192,7 +214,8 @@ REGS
 # their defaults (host_forced N, host_autoneg Y), the registers in Fiber 1G
 # unless the test changes them; the config partition is kept.
 newboot() {
-	rm -rf "$T/run" "$T/spawned" "$T/hook" "$T/everyhook" "$T/model" "$T/sdsset" "$T/readonly" "$T/lanestart" "$T/failrestore"
+	rm -rf "$T/run" "$T/spawned" "$T/hook" "$T/everyhook" "$T/model" "$T/sdsset" "$T/readonly" "$T/lanestart" "$T/failrestore" "$T/quiet" "$T/latchan"
+	echo "ctr ifInOctets 100" > "$T/mib"
 	mkdir -p "$T/run"
 	echo "15.00 1.00" > "$T/uptime"
 	echo N > "$T/param/host_forced"
@@ -312,9 +335,9 @@ set 0x2d8b8 0x3ffff
 WANT
 
 # ---- the key
-for v in fiber1g "" 2500basex hisgmii sgmii 2500BASEX 1g sideways; do
+for v in fiber1g "" 2500basex hisgmii sgmii auto 2500BASEX AUTO 1g sideways; do
 	got=$(sh "$S" parse "$v")
-	case $v in 2500basex|hisgmii|sgmii) want=$v ;; *) want=fiber1g ;; esac
+	case $v in 2500basex|hisgmii|sgmii|auto) want=$v ;; *) want=fiber1g ;; esac
 	[ "$got" = "$want" ] && ok "parse '$v' -> $want" || no "parse '$v' -> $want" "got $got"
 done
 
@@ -1427,6 +1450,158 @@ t "a holder killed with SIGKILL leaves the lock free" "trial_started" "$out"
 sh "$S" revert > /dev/null 2>&1
 out=$(LOCKFILE=$T/no/such/dir/lock sh "$S" boot 2>&1)
 t "boot with no place for the lock still applies, and says so" "no lock.*SerDes already Fiber 1G" "$(printf '%s' "$out" | tr '\n' ' ')"
+
+# ---- auto: the search. KEEP_TICKS bounds the keeper; a tick of a search is
+# 1 or 2 s of the stubbed clock, a tick of a found link 5 s.
+rm -f "$T/run/safe-mode"
+autoboot() { setkey auto; newboot; echo "$1" > "$T/model"; sh "$S" boot > /dev/null 2>&1; }
+keep() { KEEP_TICKS=$1 sh "$S" keep > "$T/keep.out" 2>&1; }
+now() { cut -d. -f1 "$T/uptime"; }
+found() { echo "$(st seek) $(st cand) $(st running) forced=$(p host_forced) an=$(p host_autoneg)"; }
+
+autoboot x2500
+t "auto boot: searching, 2500BASE-X first" "^searching 2500basex 2500basex forced=1 an=0$" "$(found)"
+t "auto boot: the keeper is spawned, no boot watch" "^keep$" "$(spawned)"
+t "auto boot: logged once" "event=auto_search" "$(cat "$T/kmsg")"
+keep 3
+t "auto, 2.5G host: found" "^settled 2500basex 2500basex forced=1 an=0$" "$(found)"
+
+autoboot f1ga; keep 20
+t "auto, negotiating 1G host: Fiber 1G" "^settled fiber1g-an fiber1g forced=0 an=1$" "$(found)"
+t "auto, negotiating 1G host: the stored key stays auto" "^auto$" "$(key)"
+
+autoboot f1gf; keep 40
+t "auto, host with no negotiation: the link with no frames is passed over" "^settled fiber1g-forced fiber1g forced=0 an=0$" "$(found)"
+
+# The negotiation word is in place before the lane is latched: between the
+# two Fiber 1G candidates the whole sequence runs with the parameter set.
+autoboot f1gf; keep 40
+n=$(grep -c '^set 0x214 0x26201f$' "$T/sdsset")
+[ "$n" -ge 2 ] && ok "auto: every candidate parks and latches the lane ($n parks)" || no "auto: every candidate parks and latches the lane" "$n"
+
+t "auto: the negotiation word is set before the lane latches, per candidate" "1 0 $" "$(uniq "$T/latchan" | tr '\n' ' ')"
+
+setkey auto; "$F" set HOST_AUTONEG off > /dev/null
+newboot; echo f1gf > "$T/model"; sh "$S" boot > /dev/null 2>&1
+rm -f "$T/sdsset"; keep 8
+t "auto with HOST_AUTONEG=off: forced Fiber 1G goes before negotiated" "^settled fiber1g-forced " "$(found)"
+n "auto with HOST_AUTONEG=off: the negotiated candidate was not needed" "stayed|quiet" "$(cat "$T/kmsg")"
+"$F" set HOST_AUTONEG "" > /dev/null
+
+# A host that sends nothing: the first candidate with a link is kept, and
+# searched again only after AUTO_QUIET_S, doubling.
+autoboot f1g; : > "$T/quiet"; AUTO_QUIET_S=1000 keep 40
+t "auto, quiet host: the first linking candidate is kept" "^quiet fiber1g-an fiber1g " "$(found)"
+a=$(grep -c 'event=auto_quiet' "$T/kmsg")
+[ "$a" = 1 ] && ok "auto, quiet host: one search within the first minute" || no "auto, quiet host: one search within the first minute" "$a"
+keep 60
+a=$(grep -c 'event=auto_search setting' "$T/kmsg")
+[ "$a" -ge 1 ] && [ "$a" -le 3 ] && ok "auto, quiet host: searched again, and rarely ($a)" || no "auto, quiet host: searched again, rarely" "$a"
+rm -f "$T/quiet"; keep 40
+t "auto, quiet host that sends at last: settled" "^settled fiber1g-an " "$(found)"
+
+# A host that comes up minutes later than the stick.
+# AUTO_SLOW_S is shortened so that the slow tries are in it too.
+autoboot late:150:x2500; AUTO_SLOW_S=60 keep 200
+t "auto, host minutes late: found" "^settled 2500basex " "$(found)"
+
+# A 2.5G host that starts only later and needs a lane latched after that.
+autoboot latch:60; keep 120
+t "auto, host that needs a fresh latch: found" "^settled 2500basex " "$(found)"
+
+# The host changes its speed: the link is lost and searched again.
+autoboot x2500; keep 3; echo f1ga > "$T/model"; keep 30
+t "auto, host moves from 2.5G to 1G: followed" "^settled fiber1g-an " "$(found)"
+t "auto, host moves: the loss is logged" "event=auto_lost" "$(cat "$T/kmsg")"
+echo x2500 > "$T/model"; keep 30
+t "auto, host moves back: followed" "^settled 2500basex " "$(found)"
+
+# A short drop does not start a search.
+autoboot x2500; keep 3; : > "$T/kmsg"; echo none > "$T/model"; keep 1; echo x2500 > "$T/model"; keep 4
+n "auto, short drop: no search" "auto_lost" "$(cat "$T/kmsg")"
+
+# A host that hunts itself, 6 s a speed: the dwell varies, so it is caught.
+autoboot hunt; keep 60
+t "auto, hunting host: a link was found" "event=auto_link" "$(cat "$T/kmsg")"
+
+# An OLT lock of the UNI: nothing is switched while it holds.
+autoboot x2500; keep 3; printf '0x1b4=0x50\n0x180=0x0\n' >> "$T/regs"; echo none > "$T/model"
+rm -f "$T/sdsset"; keep 20
+[ ! -f "$T/sdsset" ] && ok "auto, UNI locked: nothing written" || no "auto, UNI locked: nothing written" "$(head -5 "$T/sdsset")"
+t "auto, UNI locked: the found candidate stays" "^settled 2500basex " "$(found)"
+
+# ---- auto: safe mode, sds.off, no kernel
+setkey auto; newboot; : > "$SAFE_FLAG"
+sh "$S" boot > /dev/null 2>&1
+t "auto, safe-mode boot: Fiber 1G, no search" "^fiber1g$" "$(st running)$(st seek)"
+t "auto, safe-mode boot: no keeper" "^$" "$(spawned_none)"
+out=$(sh "$S" try auto 2>&1); t "auto, safe-mode boot: a trial is refused" "safe-mode" "$out"
+rm -f "$SAFE_FLAG"
+setkey auto; newboot; : > "$SDS_OFF"; sh "$S" boot > /dev/null 2>&1
+t "auto, sds.off: unmanaged, no search" "^unmanaged$" "$(st running)$(st seek)"
+rm -f "$SDS_OFF"
+
+# ---- auto: the trial
+setkey ""; newboot; sh "$S" boot > /dev/null 2>&1; echo f1g > "$T/model"; rm -f "$T/spawned"
+out=$(sh "$S" try auto 2>&1)
+t "try auto: started" "trial_started" "$out"
+out=$(sh "$S" confirm 2>&1)
+t "try auto: no confirm before the search found the link" "not found|not applied" "$out"
+# The confirm arrives during the window, once the link is found.
+printf '#!/bin/sh\ngrep -q "^seek=settled" "%s" && [ ! -f "%s/done" ] && { : > "%s/done"; sh "%s" confirm > "%s/confirm.out" 2>&1; }\n' "$STATE" "$T" "$T" "$S" "$T" > "$T/everyhook"
+chmod +x "$T/everyhook"; rm -f "$T/done"
+TRIAL_S=60 sh "$S" trial-run "$(st trial_id)" 60 > /dev/null 2>&1
+t "try auto, confirm: accepted once found" "trial_confirmed" "$(cat "$T/confirm.out" 2>&1)"
+t "try auto, confirm: auto is stored, not the candidate" "^auto$" "$(key)"
+t "try auto, confirm: steady, the keeper spawned" "steady.*keep" "$(st phase) $(spawned_with keep | tr '\n' ' ')"
+rm -f "$T/everyhook"
+
+setkey ""; newboot; sh "$S" boot > /dev/null 2>&1; echo none > "$T/model"
+sh "$S" try auto > /dev/null 2>&1; sh "$S" trial-run "$(st trial_id)" 60 > /dev/null 2>&1
+t "try auto, no host: expires to Fiber 1G, negotiating, nothing stored" "^fiber1g forced=N|0 an=1 steady$" "$(st running) forced=$(p host_forced) an=$(p host_autoneg) $(st phase)"
+t "try auto, expired: the port is back in Fiber 1G" "^0x[0-9a-f]*04$" "$(reg 0x214)"
+t "try auto, expired: no key" "^$" "$(key)"
+
+# Revert out of a forced candidate: the negotiation is back.
+setkey ""; newboot; sh "$S" boot > /dev/null 2>&1; echo f1gf > "$T/model"
+sh "$S" try auto > /dev/null 2>&1; sh "$S" trial-run "$(st trial_id)" 80 > /dev/null 2>&1
+t "try auto, forced host, not confirmed: negotiation on again" "^1|Y$" "$(p host_autoneg)"
+
+# A trial of a fixed mode under auto goes back to the search.
+autoboot f1gf; keep 40; rm -f "$T/spawned"
+sh "$S" try fiber1g > /dev/null 2>&1
+out=$(sh "$S" confirm 2>&1); t "under auto, confirm before the mode applied is refused" "not applied" "$out"
+t "under auto, a trial records auto as the way back" "^auto$" "$(st trial_prev)"
+sh "$S" revert > /dev/null 2>&1
+t "under auto, revert: the candidate again, and searching" "^searching fiber1g-forced fiber1g forced=N|0 an=0$" "$(found)"
+keep 30
+t "under auto, revert: settled again" "^settled fiber1g-forced " "$(found)"
+sh "$S" try fiber1g > /dev/null 2>&1; TRIAL_S=20 sh "$S" trial-run "$(st trial_id)" 20 > /dev/null 2>&1
+t "under auto, expiry of a fiber1g trial: the candidate again" "^searching fiber1g-forced " "$(found)"
+
+# Confirming a fixed mode ends the search.
+autoboot x2500; keep 3; sh "$S" try fiber1g > /dev/null 2>&1; echo f1g > "$T/model"
+printf '#!/bin/sh\n[ ! -f "%s/done" ] && { : > "%s/done"; sh "%s" confirm > "%s/confirm.out" 2>&1; }\n' "$T" "$T" "$S" "$T" > "$T/hook"
+chmod +x "$T/hook"; rm -f "$T/done"
+sh "$S" trial-run "$(st trial_id)" 20 > /dev/null 2>&1
+t "under auto, fiber1g confirmed: stored as the default" "^ fiber1g$" "$(key) $(st setting)"
+t "under auto, fiber1g confirmed: no candidate left" "^$" "$(st cand)$(st seek)"
+keep 3
+t "after it the keeper ends" "^$" "$(cat "$KEEP_PID" 2>/dev/null)"
+
+# ---- auto: reapply, status, host-autoneg.sh
+autoboot f1gf; keep 40
+sh "$S" reapply > /dev/null 2>&1; sh "$S" reapply-run > /dev/null 2>&1
+t "auto reapply: the forced candidate, not plain Fiber 1G" "^0$" "$(p host_autoneg)"
+out=$(sh "$S" status | tr '\n' ' ')
+t "auto status" "setting=auto.*running=fiber1g.*search=settled.*candidate=fiber1g-forced.*link=1" "$out"
+out=$(STATE=$AN_STATE SERDES_STATE=$T/run/host-serdes sh "$AN" try off 2>&1)
+t "auto: host-autoneg.sh refuses a trial" "HOST_SERDES auto" "$out"
+"$F" set HOST_AUTONEG off > /dev/null; rm -f "$AN_STATE"
+autoboot x2500; out=$(STATE=$AN_STATE SERDES_STATE=$T/run/host-serdes sh "$AN" boot 2>&1)
+t "auto: host-autoneg.sh boot writes nothing" "event=serdes_mode" "$out"
+t "auto: the force and the negotiation of the search untouched" "^forced=1 an=0$" "forced=$(p host_forced) an=$(p host_autoneg)"
+"$F" set HOST_AUTONEG "" > /dev/null
 
 echo
 echo "host_serdes_test: $pass passed, $fail failed"
