@@ -1442,7 +1442,10 @@ So the tag follows the router (`ev_follow()` in `apply_bridge.c`, `follow.c`):
 | its link goes down | the start again |
 | 5 minutes with untagged frames from it and none tagged X | the start again |
 
-Tagged wins: a router that tags often sends a few untagged frames too. A router
+Tagged wins: a router that tags often sends a few untagged frames too. So on a
+port with both kinds at once, an untagged router and a switch that lets its own
+VLAN X through, say, the untagged router loses its replies; the manual tag
+(`VLAN_MANU_MODE` 1) takes the tag off whatever the port sends. A router
 that sends nothing changes nothing. The 5 minutes are for a router set up anew
 behind a switch, where the link stays up, and for the host port modes that force
 the port (`2500basex`, `hisgmii`, `sgmii`): `host_link`, which omcid reads, is
