@@ -57,7 +57,8 @@ OWN=f800000080328000400f000000080328      # VLAN 101, any priority: left as it i
 GONE=ffffffffffffffff                     # the treatment that deletes a row
 
 # The isp2 session with these rows on instance 1, DsMode $DSM, and a split
-# mapper when $SPLIT is set: priorities 4 to 7 on GEM port 1000.
+# mapper when $SPLIT is set: priorities 4 to 7 on GEM port 1000. $C84 is a class
+# 84 filter for the bridge port.
 session() {
 	grep -v '^#' "$FIX/omci-session-isp2.txt" |
 		awk 'substr($0, 7, 6) == "0a00ab" { next } { print }'
@@ -71,8 +72,9 @@ session() {
 	if [ -n "${SPLIT:-}" ]; then
 		frame 44 010c 0003 "03e8800003800700000008"
 		frame 44 010a 1003 "00030510020000000200"
-		frame 48 0082 1002 "07801003100310031003"
+		frame 48 0082 1002 "${MAP:-07801003100310031003}"
 	fi
+	if [ -n "${C84:-}" ]; then frame 44 0054 1002 "$C84"; fi
 }
 
 # up <name> [option...]: omcid with the driver calls logged and answered ok.
@@ -325,6 +327,29 @@ DSM=03
 shape dsmode3 "" "657 pop none any
 657 rewrite 101 any" "$UNT" "$OWN" "$DEF1" "$DEF2"
 DSM=
+
+# A class 84 filter that goes by the priority: for VLAN 101 at 2, for priority
+# 2 of any VLAN, and by the VID where priority 4 alone has a GEM port.
+TAGOK=f8000000e8000000000f8000000f8000    # other tagged frames pass
+C84=4065$(printf '%044d' 0)0b01
+shape c84tci "" "657 pop none 2
+657 rewrite 101 any" "$UNT" "$OWN" "$DEF1" "$DEF2"
+C84=4000$(printf '%044d' 0)0701
+shape c84pri "" "657 pop none 2
+657 rewrite 101 any" "$UNT" "$OWN" "$DEF1" "$DEF2"
+C84=0065$(printf '%044d' 0)1001
+shape c84vid "$Y" "$OFF" "$UNT" "$OWN" "$DEF1" "$DEF2"
+SPLIT=1 MAP=04001003
+shape c84split "" "1000 rewrite 101 4
+657 pop none 2
+657 rewrite 101 0
+657 rewrite 101 1
+657 rewrite 101 2
+657 rewrite 101 3
+657 rewrite 101 5
+657 rewrite 101 6
+657 rewrite 101 7" "$UNT" "$OWN" "$TAGOK" "$DEF2"
+SPLIT='' C84='' MAP=''
 
 # Five such VLANs: four are followed, the last is built by the priority.
 rm -f /var/run/omcid-mib.snap
