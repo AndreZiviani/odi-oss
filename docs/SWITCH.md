@@ -1497,7 +1497,11 @@ A VLAN is not followed, and its rows are what they were, when
 The row names no GEM port, so multicast of X goes by it too: the tag control of
 the multicast profile leaves a VLAN that a unicast rule names to that rule.
 
-**Not run on a stick yet**, nor on a line whose OLT sends such a table.
+Run on a stick, with the rows of #738 injected on a line whose OLT sends no such
+table: a router that sends untagged lost no reply at the priority of the table
+or at another; one frame tagged X turned the row round within 2 s, and the
+replies then reached the router port tagged. **Not run:** the way back after
+some minutes, and a line whose OLT sends such a table.
 
 #### A table each for the UNI and the VEIP
 
@@ -2601,7 +2605,8 @@ the log class counts and decides nothing was measured with the group counters,
 and so was the C-tag field: count-only rules on it, in another template, took
 every frame of their VLAN and no untagged one (the ACL row of the table under
 [Extended VLAN rules](#extended-vlan-rules)). A rule of these slots is checked in
-`test/odi_switch_mc_count_test.c` and **not yet on a stick**.
+`test/odi_switch_mc_count_test.c`, and on a stick both kinds counted: the
+untagged frames of the router, and one frame tagged with the VLAN as one.
 
 ### Multicast group counters
 
