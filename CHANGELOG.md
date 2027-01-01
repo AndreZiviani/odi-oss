@@ -13,7 +13,8 @@ listed here.
   check them, receive the log and run two sticks. Only the Linux commands were
   run, on simulated networks; the page says so. The OpenWrt commands
   reload the network; they do not restart it. The page
-  warns that applying a change can drop the connection for a moment.
+  warns that applying a change can drop the connection for a moment,
+  and that several routers ship with the address of the stick.
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`

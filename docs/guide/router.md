@@ -51,7 +51,9 @@ router can drop the internet connection or your session for a moment. Change
 only what the recipe lists, and leave your PPPoE or DHCP connection as it is.
 
 **Before you start:** your home network must not use the same addresses as
-the stick. If it is also `192.168.1.x`, change one of the two first:
+the stick. Many routers, OpenWrt, OPNsense and pfSense among them, come with
+`192.168.1.1` as their own home address, the same as the stick. If your home
+network is `192.168.1.x`, change one of the two first:
 ["When your home network uses the same addresses"](getting-started.md#when-your-home-network-uses-the-same-addresses).
 
 **The address goes on the port itself**, not on the PPPoE connection and not
