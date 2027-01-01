@@ -286,6 +286,7 @@ counts 0 0
 PT=f800000000000000400f800000020328       # priority-tagged 0: VLAN 101, priority 2
 OWNP5=f800000050328000000f8000000f8000    # VLAN 101 priority 5: passed as it is
 V5P2=f800000080028000400f80000002032c     # VLAN 5: to 101, priority 2
+PRI5=f800000058000000000f8000000f8000     # priority 5 of every VLAN: passed as it is
 EAP=f8000000f8000005000f80000002032c      # untagged EAPOL: VLAN 101 priority 2 added
 
 TAGGED=100 TAGGED_DOWN=$ON
@@ -318,10 +319,27 @@ shape eapol "" "657 pop none 2
 shape another "" "657 pop none 2
 657 rewrite 101 any
 657 rewrite 5 2" "$UNT" "$OWN" "$V5P2" "$DEF1" "$DEF2"
+shape onepri "" "657 pop none 2
+657 rewrite 101 any" "$UNT" "$OWN" "$PRI5" "$DEF1" "$DEF2"
 DSM=03
 shape dsmode3 "" "657 pop none any
 657 rewrite 101 any" "$UNT" "$OWN" "$DEF1" "$DEF2"
 DSM=
+
+# Five such VLANs: four are followed, the last is built by the priority.
+rm -f /var/run/omcid-mib.snap
+session "$UNT" "$OWN" \
+	f8000000f8000001000f800000020334 f800000080330000400f000000080330 \
+	f8000000f8000002000f80000002033c f800000080338000400f000000080338 \
+	f8000000f8000003000f800000020344 f800000080340000400f000000080340 \
+	f8000000f8000004000f80000002034c f800000080348000400f000000080348 \
+	"$DEF1" "$DEF2" > "$D/s-five"
+up five -e "$D/counts"
+send "$D/s-five"
+check "five VLANs: four are followed" "$(follow | wc -l | tr -d ' ')" "4"
+check "five VLANs: one rule down for each of those, two for the other" \
+	"$($Q cli/build/omcli services 2>&1 | sed -n 's/.* dir=2 .* pon_inner=\(10[1-5]\) .*/\1/p' | sort | uniq -c | awk '{ print $1 }' | sort | tr '\n' ' ')" "1 1 1 1 2 "
+omcid_stop "$pid"
 
 [ "$fail" -eq 0 ] && echo "follow-test.sh: all checks passed" || echo "follow-test.sh: $fail check(s) failed"
 suite_exit
