@@ -155,27 +155,18 @@ rebuilt() {
 # settled <log>: everything injected so far has been handled (the sentinel's
 # answer) and the rebuild that follows the last frame by one quiet second has
 # run, which is when a session is all in the log and in the MIB bookkeeping.
-# The rebuild is pending after any session that changed the MIB, so a log that
-# never shows one is a failed wait.
+# omcid itself says whether a rebuild is still due. The log is not counted for
+# it: on a busy machine the rebuild can run before this is called, and a wait
+# for one more never ended. A log without any rebuild is a failed wait, since
+# a session that changed the MIB causes one.
 settled() {
-	# The count is read BEFORE the sentinel goes in: a rebuild that falls
-	# between the last frame and the sentinel's answer (a slow machine, a
-	# sentinel that took a second to start) is the one this waits for, and
-	# reading after it would wait for a second one that never comes. Every
-	# frame of the session is queued by now and omcid takes them in order,
-	# so nothing before the sentinel's answer can be a rebuild of half a
-	# session.
-	_st_n=$(rebuilt "$1")
 	sync_send "$1"
-	wait_for "$1" 'bridge connections rebuilt' "${WAIT_S:-30}" $((_st_n + 1)) || return 1
-	# When the injector stalled for a second in the middle of the session,
-	# that rebuild can be the one of the first half, which ended after the
-	# count was read. All frames are handled now, so omcid knows whether
-	# another one is due.
 	_st_i=0
 	while [ "$_st_i" -lt "${WAIT_S:-30}" ]; do
 		case $($Q cli/build/omcli services 2>/dev/null) in
-		*rebuild_pending=0*) return 0;;
+		*rebuild_pending=0*)
+			wait_for "$1" 'bridge connections rebuilt' "${WAIT_S:-30}"
+			return;;
 		esac
 		sleep 1.2
 		_st_i=$((_st_i + 1))

@@ -65,6 +65,21 @@ ck "settled waits for a rebuild that is still due" \
 rm -f "$T/asked"
 ck "and passes when it has run" \
 	"$(WAIT_S=5 Q=$T/twice sh -c '. ./testlib.sh; fail=0; settled "$1"; echo $fail' _ "$T/log")" 0
+# The rebuild ran before settled was called: nothing more is due or comes.
+cat > "$T/early" <<STUB
+#!/bin/sh
+case "\$2" in
+--inject) printf '%s\n' "-> \$(printf %s "\$3" | cut -c1-4)" >> "$T/log";;
+services) echo "summary live=1 rebuild_pending=0";;
+esac
+STUB
+chmod +x "$T/early"
+echo 'bridge connections rebuilt' > "$T/log"
+ck "settled passes when the rebuild ran before the call" \
+	"$(run "$T/early" 'settled "$log" >/dev/null; echo $fail')" 0
+: > "$T/log"
+ck "and fails when none ever ran" \
+	"$(run "$T/early" 'settled "$log" >/dev/null; echo $fail')" 1
 ck "omcid_up on a daemon that never serves fails" \
 	"$(run true 'omcid_up "$log" 1 >/dev/null; echo $fail')" 1
 ck "suite_exit with 256 failures is not 0" \

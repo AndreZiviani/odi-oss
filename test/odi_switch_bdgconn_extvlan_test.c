@@ -447,6 +447,58 @@ int main(void)
 		release(any_ds);
 	}
 
+	puts("the downstream rule of a VLAN whose tag follows the router (issue 738):");
+	{
+		struct evtocd_entry t;
+		struct evtocd_plan u[2], dn[2];
+		int ids[2], row, n, k, others = 0;
+		unsigned int i;
+
+		odi_mock_reset();
+		odi_switch_cmd_reset_state();
+		/* Taken off, as the entry for untagged frames says, and left on,
+		 * as the one for C-VID 101 does; both on the VID alone. */
+		build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  2, 101, 4);
+		evtocd_decode(e, &t);
+		ok(!evtocd_plan(&t, 0x8100, 0x8100, &u[0]) &&
+		   evtocd_plan_ds(&u[0], EVTOCD_DSMODE_VID, &dn[0], &why) == 1, "untagged -> C-tag VID 101");
+		build(e, 15, 4096, 0,  8, 101, 0, 0,   1, 15, 4096, 0,  8, 101, 0);
+		evtocd_decode(e, &t);
+		ok(!evtocd_plan(&t, 0x8100, 0x8100, &u[1]) &&
+		   evtocd_plan_ds(&u[1], EVTOCD_DSMODE_VID, &dn[1], &why) == 1, "C-VID 101 -> C-VID 101");
+		ok(!send_leg(&u[0], OMCI_DIR_US, &ids[0]) && !send_leg(&u[1], OMCI_DIR_US, &ids[1]),
+		   "the two upstream rules");
+		ok(!send_leg(&dn[0], OMCI_DIR_DS, &downstream_id), "and one downstream");
+		row = row_index(downstream_id, 1);
+		d = W1_DS | W1_CT | W1_VID(101);
+		care = CARE_DS_BASE | VIDM;
+		ok_row("VID 101 at any priority -> the tag off", RULE(d), MASK(care, d),
+		       (2U << 1) | DS_FWD_A1, DS_FWD_A2 | S_TRANSP, row_of(downstream_id, 1));
+		for (k = 1; k >= 0; k--) {
+			odi_mock.log_n = 0;
+			n = next_id;
+			next_id = downstream_id;
+			ok(!send_leg(&dn[k], OMCI_DIR_DS, &downstream_id),
+			   k ? "the router tags: the same id again" : "it does not: again");
+			next_id = n;
+			ok(row_index(downstream_id, 1) == row, "the same row, so nothing else moved");
+			for (i = 0; i < odi_mock.log_n; i++)
+				if (odi_mock.log[i].kind == 'T' &&
+				    (odi_mock.log[i].addr & 0xffffU) != (uint32_t)row &&
+				    (odi_mock.log[i].addr >> 16) >= ODI_SW_TBL_CLS_DS_ACTION &&
+				    (odi_mock.log[i].addr >> 16) <= ODI_SW_TBL_CLS_RULE_C)
+					others++;
+			r = row_of(downstream_id, 1);
+			ok(r && r->rule_w1 == RULE(d) && r->mask_w1 == MASK(care, d) &&
+			   (((r->act[1] >> 1) & 3U) == 2U) == !k,
+			   k ? "the tag is not taken off any more" : "and is again");
+		}
+		ok(!others, "and no other row was written");
+		release(ids[0]);
+		release(ids[1]);
+		release(downstream_id);
+	}
+
 	puts("untagged frames: add a C-tag, add an S-tag, add both:");
 	build(e, 15, 4096, 0,  15, 4096, 0, 0,   0, 15, 4096, 0,  2, 100, 4);
 	ok(add_entry(e, 0x8100, 0x8100, 0, &why) == 0, "untagged -> C-tag VID 100 pri 2");

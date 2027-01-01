@@ -1019,6 +1019,7 @@ uint32_t cli_services(void)
 		service_print_compare(r, known);
 		out("\n");
 	}
+	follow_show();
 	out_fmt("summary live=%u pending=%u dry_run=%u rebuild_pending=%u",
 		(unsigned long)live, (unsigned long)pending, (unsigned long)dry,
 		(unsigned long)(conn_dirty != 0 || qos_dirty != 0));

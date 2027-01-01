@@ -160,7 +160,7 @@ daemon that decides whether the OLT sees a working ONU.
 
     omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state] [-g file]
           [-o file] [-l file] [-m file] [-n file] [-p file] [-t file]
-          [-u file] [-i file] [-j seconds] [-k pid]
+          [-e file] [-u file] [-i file] [-j seconds] [-k pid]
 
     -a          program the switch (apply mode); without it, dry run
     -r          restart: first remove every bridge connection a previous
@@ -187,6 +187,8 @@ daemon that decides whether the OLT sees a working ONU.
                 /proc/odi_gpon/flows (test only)
     -t file     take the PM interval clock, in seconds, from this file
                 instead of the monotonic clock (test only)
+    -e file     read the counts of tagged router frames from this file
+                instead of the switch, lines "<vid> <count>" (test only)
     -u file     read the UNI port counters from this file instead of
                 /proc/odi_sw_mib (test only)
     -i file     append the driver verbs of a reload to this file instead of
@@ -1148,7 +1150,8 @@ the last four and a prefix length: `mac 0x3333 0x00000001 48` is
 33:33:00:00:00:01) or to an IPv4 prefix. It only counts. The
 counters belong to the diag process that installed the first one and go when
 it exits, so they are installed and read from one diag fed on stdin; `show`
-works from any process. None goes in while igmpd meters its groups.
+works from any process, also for the counters of tagged frames omcid holds (slots
+16 to 23, `match=ctag`). None goes in while igmpd meters its groups.
 `tools/mcast-probe/count-proof.sh` is the measurement that proved a counter
 on the PON ingress counts (`docs/SWITCH.md`, "Multicast group counters").
 
@@ -1502,6 +1505,12 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
 - `rebuild_pending=1` means the installed view may lag provisioning.
   Rules are individual matches, not a simulation of precedence, traffic,
   or the complete resulting switch configuration.
+- A `follow vid=101 router=tagged counting=1` line, before the summary, is there for
+  each VLAN whose tag follows the router (`docs/SWITCH.md`, "When the table does
+  not say who tags"). `router` is `untagged` (the tag comes off on the way to
+  the router, and where it starts) or `tagged` (it stays on). `counting=0`: the
+  switch does not count the tagged frames, so `router` stays as it was; it is
+  also 0 for the first second. Most tables have no such line.
 - `refused=N` counts the VLAN tables of the OLT (class 171) that the last
   rebuild could not apply; `/var/log/omcid.log` says why. Entries left
   out of a table that applies are not counted. A table on the GEM side or on
@@ -2554,7 +2563,7 @@ drivers behind them.
 
 | file | read | write |
 |---|---|---|
-| `/dev/odi_sw` | ioctls: registers, MIB counters, DDM, the L2 table, the multicast group counters (diag, metricsd, igmpd) | register writes (diag), L2 multicast writes, the snooping lease and the group counters (igmpd -w), the group counters (diag mc-count) |
+| `/dev/odi_sw` | ioctls: registers, MIB counters, DDM, the L2 table, the multicast group counters (diag, metricsd, igmpd), the counters of tagged frames (omcid) | register writes (diag), L2 multicast writes, the snooping lease and the group counters (igmpd -w), the group counters (diag mc-count), the counters of tagged frames (omcid) |
 | `/proc/odi_gpon/status` | ONU state, `in_state_s <n>` (whole seconds in that state on the monotonic clock, so a wrong wall clock does not move it; any transition restarts it, so in O5 it is the time since the line last came up), `onu_id <n>` (the ONU-ID the OLT assigned, 0 to 253, and 0 is a valid one; `-1` while the ONU holds none, which is outside O4, O5 and O6), the serial number, EqD, the Alloc-IDs the OLT assigned (`alloc_ids`, in CAM row order: the assignment order, a row freed by a deallocation reused first), the GEM ports the downstream path decrypts (`enc_ports <n> <port>...`: each DS slot whose AES bit is set in the hardware, and any port the OLT asked to decrypt that has no slot yet; omcid answers the GEM port network CTP's Encryption state from it), the REI count, the TO1/TO2 expiries, `deact_directed <n>` (the Deactivate_ONU-ID PLOAMs addressed to the ONU-ID the ONU holds, counted since the driver loaded; broadcasts and other ONUs' are not: omcid counts refusals from it), `o7_hold keep <0|1> held <0|1>` (`GPON_KEEP_DISABLE`: the key reached the driver, a kept Emergency Stop is in force), `boot_replay not_run|done|failed <errno>` (the boot replay of `gpon_init.bin`: `failed` while the last boot `gponact` did not complete it, `-5` or `-145` after a GPON table clean that failed, another errno when it was refused before the replay; `docs/SWITCH.md`, "GPON boot init"), the interrupt bookkeeping, `laser on <0|1> ldd_id <id byte, -1 if unread> unverified <0|1>` (the `laser` verb's outcome: `on 0` means the laser was left off and `gponact` is refused, `docs/SETTINGS.md`), `laser_emergency_stop <0|1>` (1 while the OLT holds the ONU in Emergency Stop, O7: the TX-disable line is high and the laser off until the OLT re-enables it, or `gpondeact`/`gponact` or a reboot leaves O7), the last LOS sample, the last Upstream_Overhead and Ranging_Time decoded (`upstream_overhead`, `ranging_time`, with the USF_MIN_RESP_DELAY value and the MULTFRAME/INFRAME written), the last PON-ID since the last loss of signal (`pon_id odn_class <0-7> reach_extender <0|1> tol <n> id <14 hex digits> ms <ms since boot>`, or `pon_id none`: G.984.3 Annex C, sent only by an OLT provisioned to; `odn_class` 0 A, 1 B, 2 B+, 3 C, 4 C+; `reach_extender` 1 when TOL is a reach extender's rather than the OLT's; `tol` the mean launch power in 0.1 dB steps above -30 dBm, so `tol 334` is +3.4 dBm and the path loss is about that less the stick's receive power, 65535 when the OLT does not report it; `id` the PON identifier the operator set), and the live alarm and FEC bits and the alarm and ONU state times (below) | -- |
 | `/proc/odi_gpon/counters` | the sampled GPON link counters (below) | -- |
 | `/proc/odi_gpon/flows` | the sampled per-flow GEM counters, one line per flow OMCI created (below) | -- |
