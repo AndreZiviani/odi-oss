@@ -354,16 +354,17 @@ static inline int odi_nic_tx_progress(uint32_t *seen, uint32_t queued_now)
 #define ODI_TX_RING_DEPTH	32U
 /* The buffer must take the largest frame the switch can hand up. 1600 was
  * enough for every frame this line has ever carried, but not for an
- * extended OMCI frame: 1980 bytes (G.988 A.2) plus the 4-byte FCS the
- * descriptor length includes and the 2-byte prefix the DMA starts a frame
- * after -- 1986, rounded to 1988. The cost is 388 bytes on each of the 64
- * RX buffers, about 25 KB of the 32 MB. odi_nic_tx_words() clamps to the
- * same figure, so a 1980-byte OMCI reply is not cut; it leaves the
- * MAC only with ODI_NIC_RUN_EARLY_TX set. */
-#define ODI_NIC_RX_BUF_SIZE	1988U	/* extended OMCI frame + FCS + prefix */
+ * extended OMCI frame: 1980 bytes (G.988 A.2) and the 2-byte prefix the DMA
+ * starts a frame after, with 4 bytes to spare for the FCS an Ethernet frame
+ * counts in its length (an OMCI frame has none) -- 1986, rounded to 1988.
+ * The cost is 388 bytes on each of the 64 RX buffers, about 25 KB of the
+ * 32 MB. odi_nic_tx_words() clamps to the same figure, so a 1980-byte OMCI
+ * reply is not cut; it leaves the MAC only with ODI_NIC_RUN_EARLY_TX set. */
+#define ODI_NIC_RX_BUF_SIZE	1988U	/* extended OMCI frame, FCS room, prefix */
 /* The DMA engine starts every frame at buffer + 2 (4N+2, seen in trial
- * n10 as a 2-byte prefix before the destination MAC) and reports the
- * length with the 4-byte FCS included (64 for a minimum frame). The
+ * n10 as a 2-byte prefix before the destination MAC) and reports the length
+ * of an Ethernet frame with the 4-byte FCS included (64 for a minimum frame);
+ * odi_nic_rx_frame_len() has the OMCI case. The
  * buffer is allocated and mapped 2 bytes longer than the size handed off.
  */
 #define ODI_NIC_RX_OFFSET	2U
