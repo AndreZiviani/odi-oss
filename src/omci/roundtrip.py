@@ -431,6 +431,8 @@ class ClassRun:
         self.d.flush()
         refused = (NOT_SUPPORTED, 0) if c.cid in REFUSES_UNLISTED and not c.can(SET) else None
         for k, v, t, before, after in later:
+            # Two failed reads would compare equal below.
+            self.ck.eq(c, self.inst, k, "Get of a read-only attribute", None, before()[0], OK)
             self.ck.eq(c, self.inst, k, "Set of a read-only attribute", v,
                        self.got_set(t), refused or (ATTR_FAILED, bit(k)))
             if (c.cid, k) in VOLATILE:
