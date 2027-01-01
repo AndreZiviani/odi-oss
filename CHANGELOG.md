@@ -10,7 +10,8 @@ listed here.
   without the tag until the router sends a tagged frame, and with it from then on,
   whatever their priority. Before, the priority of each reply decided, so a router
   of either kind could lose some or all of its replies. It goes back when the link
-  to the router goes down, or after some minutes of untagged traffic alone.
+  to the router goes down (in the Fiber 1G host mode, where the stick can see it),
+  or after some minutes of untagged traffic alone.
   `omcli services` shows it in a `follow` line, and the log names each change. This
   also holds for tables with both rows that earlier releases applied; every other
   table is applied as before. Refs

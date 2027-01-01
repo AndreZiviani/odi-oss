@@ -1444,7 +1444,9 @@ So the tag follows the router (`ev_follow()` in `apply_bridge.c`, `follow.c`):
 
 Tagged wins: a router that tags often sends a few untagged frames too. A router
 that sends nothing changes nothing. The 5 minutes are for a router set up anew
-behind a switch, where the link stays up. A router that tags, and is quiet but
+behind a switch, where the link stays up, and for the host port modes that force
+the port (`2500basex`, `hisgmii`, `sgmii`): `host_link`, which omcid reads, is
+always 1 there, so an unplugged router is not seen. A router that tags, and is quiet but
 for an untagged frame now and then, looks the same; its next tagged frame puts
 the tag back, and each time the wait doubles, up to 2 hours 40 minutes, until the
 link goes down. A rebuild of the rules keeps the answer while the table still
@@ -1489,8 +1491,8 @@ A VLAN is not followed, and its rows are what they were, when
   alone while tagged frames pass: the same reason as above;
 - DsMode is not 0: the OLT says what to do.
 
-Multicast of X on the GEM port of the multicast service goes by the rule of that
-service, not by this row.
+The row names no GEM port, so multicast of X goes by it too: the tag control of
+the multicast profile leaves a VLAN that a unicast rule names to that rule.
 
 **Not run on a stick yet**, nor on a line whose OLT sends such a table.
 

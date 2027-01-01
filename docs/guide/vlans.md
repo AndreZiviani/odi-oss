@@ -103,8 +103,8 @@ Some OLTs send rules that take both: untagged frames, which get the VLAN, and
 frames your router already tagged with that VLAN. Then the stick does what your
 router does. Frames come back without the tag, until your router sends one with
 the tag; from then on they come back with it. You set nothing for this. When you
-change the router from one to the other, unplug and replug its cable (or wait
-some minutes) if the internet does not come back by itself.
+change the router from tagged to untagged, restart the stick, or wait: it goes
+back by itself after some minutes, as long as the router sends no tagged frame.
 
 If the OLT sends no tagging rule, the stick adds no tag. Then the router must
 tag, if the line needs a tag at all.
