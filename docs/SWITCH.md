@@ -1459,9 +1459,9 @@ nothing changes: both kinds of frame are taken at all times.
 The switch counts the tagged frames ([Counters of tagged
 frames](#counters-of-tagged-frames)) and omcid looks once a second, only while a
 VLAN is followed. So the first tagged frame of a router is seen within about a
-second, and what came down before that had no tag. If the counters cannot be had, the tag
-comes off at every priority, the log says so once, and they are tried again
-every minute. `omcli services` has a `follow` line for each VLAN (`docs/TOOLS.md`,
+second, and what came down before that had no tag. If the counters cannot be had, the last
+answer stays (the start, when there was none), the log says so once, and they are
+tried again every minute. `omcli services` has a `follow` line for each VLAN (`docs/TOOLS.md`,
 "Installed VLAN rules"), the log a line for each change. A respawned omcid that
 resumes has the answer from its snapshot.
 

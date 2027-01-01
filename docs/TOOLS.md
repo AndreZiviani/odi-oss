@@ -1509,7 +1509,7 @@ summary live=1 pending=0 dry_run=0 rebuild_pending=0 refused=0
   each VLAN whose tag follows the router (`docs/SWITCH.md`, "When the table does
   not say who tags"). `router` is `untagged` (the tag comes off on the way to
   the router, and where it starts) or `tagged` (it stays on). `counting=0`: the
-  switch does not count the tagged frames, so `router` stays `untagged`; it is
+  switch does not count the tagged frames, so `router` stays as it was; it is
   also 0 for the first second. Most tables have no such line.
 - `refused=N` counts the VLAN tables of the OLT (class 171) that the last
   rebuild could not apply; `/var/log/omcid.log` says why. Entries left

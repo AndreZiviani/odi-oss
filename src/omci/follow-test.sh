@@ -228,7 +228,7 @@ for t in 1060 1120 1180; do clock "$t"; sleep 1.2; done
 check "once, however often it is tried" "$(grep -c 'does not count tagged frames' "$log")" "1"
 omcid_stop "$pid"
 
-# The counters fail later on, with a router that tags: back to the start.
+# The counters fail later on, with a router that tags: the tag stays on.
 rm -f /var/run/omcid-mib.snap
 counts 0 0
 clock 1000
@@ -239,13 +239,15 @@ sleep 1.2
 counts 1 0
 router tagged "tagged"
 rm "$D/counts"
-router untagged "the counters go: as at the start"
-check "down, the tag comes off" "$(down)" "$OFF"
+sleep 2.4
+check "the counters go: the last answer stays" "$(follow)" "follow vid=101 router=tagged counting=0"
+check "down, the tag stays on" "$(down)" "$ON"
 counts 1 0
 clock 1060
-sleep 2.4
-counts 2 0
-router tagged "they come back: followed again"
+stays tagged "they come back: followed again"
+counts 1 5
+clock 1360
+router untagged "and a router that stopped tagging is seen"
 omcid_stop "$pid"
 
 # ---- which tables are followed ----------------------------------------------

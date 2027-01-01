@@ -129,21 +129,16 @@ static int answer(struct follow_vid *f, int tagged, const char *why)
 	return 1;
 }
 
-/* No counters, so nothing says what the router does: the start, and another
- * try now and then. */
-static int counters_failed(long now)
+/* No counters, so nothing says what the router does: the last answer stays,
+ * which is the start when there was none, and another try now and then. A
+ * router that tags must not lose its tag because a counter did not go in. */
+static void counters_failed(long now)
 {
-	int changed = 0;
-
 	counters_out();
 	retry_s = now + FOLLOW_RETRY_S;
 	if (!failed_said)
 		out("   ext vlan: the switch does not count tagged frames, so what the router sends is not known\n");
 	failed_said = 1;
-	for (int i = 0; i < FOLLOW_MAX; i++)
-		changed |= follow.v[i].vid &&
-			   answer(&follow.v[i], 0, "not known what the router sends");
-	return changed;
 }
 
 /* One look at the counters; 1 when an answer changed. */
@@ -153,8 +148,10 @@ static int look(long now)
 	uint32_t n, untagged;
 	int changed = 0;
 
-	if (counter(ODI_SW_MCC_GET, FOLLOW_MAX, &n) != 0)
-		return counters_failed(now);
+	if (counter(ODI_SW_MCC_GET, FOLLOW_MAX, &n) != 0) {
+		counters_failed(now);
+		return 0;
+	}
 	untagged = n - seen[FOLLOW_MAX].count;
 	seen[FOLLOW_MAX].count = n;
 	for (int i = 0; i < FOLLOW_MAX; i++) {
@@ -162,8 +159,10 @@ static int look(long now)
 
 		if (!f->vid)
 			continue;
-		if (counter(ODI_SW_MCC_GET, i, &n) != 0)
-			return changed | counters_failed(now);
+		if (counter(ODI_SW_MCC_GET, i, &n) != 0) {
+			counters_failed(now);
+			return changed;
+		}
 		seen[i].untag |= untagged != 0;
 		if (n != seen[i].count) {
 			seen[i].count = n;
@@ -206,8 +205,8 @@ void follow_tick(void)
 	now = pm_now();
 	if (counting)
 		changed = look(now);
-	else if (retry_s < 0 || now >= retry_s)
-		changed = counters_in(now) != 0 && counters_failed(now);
+	else if ((retry_s < 0 || now >= retry_s) && counters_in(now) != 0)
+		counters_failed(now);
 	/* With a rebuild to come anyway, that one takes the new answer. */
 	if (changed && !conn_dirty) {
 		bdgconn_rebuild();
