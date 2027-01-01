@@ -437,7 +437,8 @@ Clean up afterward:
 
 > **Not run on a stick yet.** The documented first install is the shell one,
 > above. What follows was tested against the shell and the `fwu_starter.sh` of
-> the `V1.0-220923` stock firmware under emulation, not on hardware.
+> three stock firmware versions (`V1.0-220923`, `V1.1.4-250620`,
+> `V1.1.6-240202`) under emulation, not on hardware.
 
 The upgrade page of the stock web UI takes the same tarball and runs the same
 `fwu.sh`. When `fwu.sh` exits 0, the stock firmware sets `sw_commit` to the
@@ -447,7 +448,7 @@ the v1.25.0 betas up to beta.5, that is what the page does.
 
 From v1.25.0, `fwu.sh` sees that the stock web page runs it: the `nv` is the
 stock one and the image is at `/tmp/img` plus six letters or digits, the name
-that the `V1.0-220923` stock firmware gives an upload. It then:
+that the three stock versions above give an upload. It then:
 
 - refuses, before anything is erased, unless `nv getenv`, the `env` partition
   and the `env2` partition all say that `sw_commit` is the running slot (the
@@ -483,8 +484,9 @@ not one that `fwu.sh` could tell apart.
 
 What this way does not do:
 
-- **Only the `V1.0-220923` stock firmware was looked at.** Another version may
-  name the upload differently, and then the slot is committed as before.
+- **Only `V1.0-220923`, `V1.1.4-250620` and `V1.1.6-240202` were read.**
+  Another version may name the upload differently, and then the slot is
+  committed as before.
 - **An older tarball commits** (v1.24.0 and earlier, and the v1.25.0 betas up
   to beta.5). The `fwu.sh` inside the tarball is the one that runs.
 - **A 2.5 Gb/s host port, or one forced to 1 Gb/s, cannot be prepared here**

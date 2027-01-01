@@ -197,7 +197,7 @@ esac
 # and always exits 1, so sw_commit stays as it is (docs/FLASHING.md, "From
 # the stock web page"). It is told by the image path: the stock firmware
 # copies an upload to /tmp/img plus six random characters (read from the
-# V1.0-220923 one). The web UI of this image uses /tmp/img.upload.tar and
+# V1.0-220923, V1.1.4-250620 and V1.1.6-240202 ones). The web UI of this image uses /tmp/img.upload.tar and
 # /tmp/img.tar, with our nv. A stock firmware that names the file otherwise
 # is not told apart and commits, as before.
 web=0
