@@ -494,8 +494,11 @@ What this way does not do:
   (`HOST_SERDES`, `HOST_AUTONEG`), and the hint that `fwu.sh` prints is not
   shown on the page. Such a stick gets no link and goes back after five
   minutes. Use the shell.
-- **A refusal is silent**: the stick reboots into the stock firmware with
-  nothing written. To see why, run the install from the shell.
+- **A refusal is silent**: nothing is written and the stick reboots into the
+  committed slot, normally the stock firmware you uploaded from. If a trial of
+  the other slot had been armed from a shell and not yet booted, that reboot
+  runs the trial once, with what the slot already holds. To see why it was
+  refused, run the install from the shell.
 - It takes no backup. Back up the flash first ("Backing up the whole flash").
 
 ## Trial-booting it

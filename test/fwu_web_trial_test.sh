@@ -184,6 +184,8 @@ reset; rm "$T/env.sw_commit"
 refused "a sw_commit nv does not print" "nv getenv does not say sw_commit=0"
 reset; rm "$T/env.sw_commit"
 refused "the same with FWU_FORCE=1" "nv getenv does not say sw_commit=0" FWU_FORCE=1
+reset; echo 1 > "$T/env.sw_tryactive"
+refused "a trial of the target slot already armed" "next reboot boots slot 1 once, as it is now"
 reset
 refused "a failed getenv" "nv getenv does not say sw_commit=0" NV_GET_RC=1
 reset; echo "root=/dev/nowhere" > "$T/cmdline"; rm "$T/env.sw_active"

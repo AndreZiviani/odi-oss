@@ -341,6 +341,7 @@ try_out=$(nv_read getenv sw_tryactive 2>/dev/null) || try_out=
 if [ "$(printf '%s\n' "$try_out" | sed -n "s/^sw_tryactive=//p")" = "$slot" ]; then
 	echo "fwu: sw_tryactive is $slot: the next boot tries the slot being written. REFUSING." >&2
 	echo "     Cancel the trial first: nv setenv sw_tryactive 2" >&2
+	echo "     Until then the next reboot boots slot $slot once, as it is now." >&2
 	[ "${FWU_FORCE:-0}" = 1 ] || exit 1
 	echo "fwu: FWU_FORCE=1 -- writing the slot the next boot tries" >&2
 fi
