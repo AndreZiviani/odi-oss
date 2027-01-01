@@ -614,7 +614,9 @@ unsigned long omci_rx_reject[RX_REJ_N];
  *            read as a baseline one, which is what lets the OLT fall back;
  *   crc      the CRC-32 does not match: bytes 44-47 over 0..43 for a
  *            baseline frame, the four bytes after the declared contents
- *            over the header and contents for an extended one.
+ *            over the header and contents for an extended one. An extended one
+ *            that reaches the last four bytes of a frame of 56 or more is not
+ *            checked here: they are written over (extmsg.c).
  * Not dropped: bytes 40-43 other than 00 00 00 28, which is what our OLT
  * sends. They are inside the CRC, so with a valid CRC the OLT sent them on
  * purpose; the frame is answered and only counted and logged (action=accepted),
