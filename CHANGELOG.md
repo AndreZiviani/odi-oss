@@ -13,7 +13,9 @@ listed here.
   on changes no value. Turning it off removes the copy and the shared values
   apply again. Set it with `flash set ODI_OWN_LINE 1`; the web UI has no
   switch for it yet (`docs/SETTINGS.md`, "Own line settings"). An `odi.conf`
-  with CR LF line ends is read the same way by `flash` and omcid. Refs #552
+  with CR LF line ends is read the same way by `flash` and omcid, and the
+  switch and the copies are written at the top of the file, inside the part
+  omcid reads. Refs #552
 
 - VLAN: when the OLT table (class 171) takes both untagged traffic and traffic the
   router tags with the VLAN, the stick now follows the router. Replies come

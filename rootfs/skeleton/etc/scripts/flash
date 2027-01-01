@@ -347,7 +347,7 @@ set)
 	pairs=$(($# / 2)) keys='' cs_set='' hs_set=''
 	# What goes to odi.conf: the names whose lines are replaced, and the
 	# new lines.
-	odi_del='' odi_add='' odi_keys=''
+	odi_del='' odi_add='' odi_keys='' top=''
 	# The lock before anything is read: where a line key goes depends on
 	# odi.conf as it is now.
 	take_lock
@@ -383,6 +383,7 @@ set)
 				exit 1
 			fi
 			odi_del=$key odi_keys=$key
+			[ "$key" != ODI_OWN_LINE ] || top=1
 			[ -z "$val" ] || odi_add="$key=$val
 "
 			continue
@@ -393,7 +394,7 @@ set)
 				case " $odi_del " in
 				*" $key "*) echo "flash: $key is given twice; nothing was stored" >&2; exit 1 ;;
 				esac
-				odi_del="$odi_del $key" odi_keys="$odi_keys $key"
+				odi_del="$odi_del $key" odi_keys="$odi_keys $key" top=1
 				odi_add="$odi_add$key=$val
 "
 				continue
@@ -448,14 +449,17 @@ set)
 		( : > "$tmp" ) 2>/dev/null || { echo "flash: could not write $tmp" >&2; rm -f "$tmp"; exit 1; }
 		# grep -v exits 1 when it selects no line, which is fine; 2 is an
 		# error. No odi.conf yet is the same as an empty one.
+		# The switch and the copies go first: omcid reads only the
+		# first 4095 bytes of the file (cfgstore.c).
 		odi_new() {
+			[ -z "$top" ] || printf '%s' "$odi_add"
 			if [ -f "$ODI_CONF" ]; then
 				set --
 				for k in $odi_del; do set -- "$@" -e "^$k="; done
 				grep -v "$@" "$ODI_CONF"
 				[ $? -le 1 ] || return 1
 			fi
-			printf '%s' "$odi_add"
+			[ -n "$top" ] || printf '%s' "$odi_add"
 		}
 		# The new file must be byte for byte what the same pipeline gives
 		# now: every other line, in order, and the new line when a value is

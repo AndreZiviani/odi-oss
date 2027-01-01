@@ -518,7 +518,7 @@ t "own line off: get reads the store"   "$STOCKV" "$(values)"
 t "own line: on echoes the switch"      "ODI_OWN_LINE=1" "$(of set ODI_OWN_LINE 1)"
 t "own line on: the values are the same" "$STOCKV" "$(values)"
 t "own line on: the copies and the switch, one rename" \
-  "NTP_SERVER=a ODI_OWN_LINE=1 OMCC_VER=128 VLAN_CFG_TYPE=1 VLAN_MANU_MODE=1 VLAN_MANU_TAG_VID=11 VLAN_MANU_TAG_PRI=0  / odi.conf " \
+  "ODI_OWN_LINE=1 OMCC_VER=128 VLAN_CFG_TYPE=1 VLAN_MANU_MODE=1 VLAN_MANU_TAG_VID=11 VLAN_MANU_TAG_PRI=0 NTP_SERVER=a  / odi.conf " \
   "$(tr '\n' ' ' < "$T/o/odi.conf") / $(tr '\n' ' ' < "$T/o/mv.log")"
 t "own line on: a line key is set"      "OMCC_VER=176" "$(of set OMCC_VER 176)"
 t "own line on: and read back"          "OMCC_VER=176" "$(of get OMCC_VER)"
@@ -551,7 +551,7 @@ t "own line on: a bad value is refused as ever" "1 same" \
 rm -f "$T/o/mv.log"
 t "own line off: echoes the switch"    "ODI_OWN_LINE=0" "$(of set ODI_OWN_LINE 0)"
 t "own line off: the store values apply" "$STOCKV" "$(values)"
-t "own line off: one rename, no copy left" "NTP_SERVER=a ODI_OWN_LINE=0  / odi.conf " \
+t "own line off: one rename, no copy left" "ODI_OWN_LINE=0 NTP_SERVER=a  / odi.conf " \
   "$(tr '\n' ' ' < "$T/o/odi.conf") / $(tr '\n' ' ' < "$T/o/mv.log")"
 t "own line off: a line key goes to the XML again" "1" \
   "$(of set OMCC_VER 160 >/dev/null; grep -c 'Name="OMCC_VER" Value="160"' "$T/o/hs.xml")"
@@ -574,6 +574,17 @@ printf 'ODI_OWN_LINE=1\r\nOMCC_VER=176\r\n' > "$T/o/odi.conf"
 t "own line, CR LF: get reads the own value" "OMCC_VER=176" "$(of get OMCC_VER)"
 t "own line, CR LF: all cs prints it once, without the CR" '<Value Name="OMCC_VER" Value="176"/>' \
   "$({ of all cs; of all hs; } | grep 'Name="OMCC_VER"' | tr -d '\t')"
+
+# omcid reads the first 4095 bytes of odi.conf (cfgstore.c), so the switch and
+# the copies go to the top of the file, however long the rest is.
+ofresh "$(awk 'BEGIN { for (i = 0; i < 100; i++) printf "# padding padding padding padding padding\n" }')"
+head4k() { head -c 4095 "$T/o/odi.conf" | grep -c -e '^ODI_OWN_LINE=1$' -e '^OMCC_VER=' -e '^VLAN_[A-Z_]*='; }
+of set ODI_OWN_LINE 1 >/dev/null
+t "own line, long odi.conf: on, what omcid reads holds all six lines" "6" "$(head4k)"
+of set OMCC_VER 176 >/dev/null
+of set NTP_SERVER a >/dev/null
+t "own line, long odi.conf: and after later sets" "6" "$(head4k)"
+t "own line, long odi.conf: the other lines are kept" "101" "$(grep -c -e '^# padding' -e '^NTP_SERVER=a$' "$T/o/odi.conf")"
 
 # A store that is recreated (config-reseed.sh) does not drop the copies.
 ofresh ODI_OWN_LINE=1 OMCC_VER=176
