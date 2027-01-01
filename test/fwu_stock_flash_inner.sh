@@ -192,7 +192,7 @@ else
 fi
 
 # 4. The upload page of the stock web UI: the stock fwu_starter.sh runs fwu.sh
-# on /tmp/img plus six characters. The exit status that reaches the stock
+# on /tmp/rtktmp plus six characters, as seen on a stick. The exit status that reaches the stock
 # firmware must be 1, with one trial armed and sw_commit left, and each env
 # copy is read from its partition by the stock sed, NUL-terminated entries and
 # all.
@@ -207,8 +207,8 @@ esac
 STUB
 	chmod +x "$R/bin/nv"
 	# Inside the chroot: /tmp is a link there, which the host would follow.
-	chroot "$R" /bin/ash -c "mkdir -p /var/tmp && cp /t/$TARNAME /tmp/imgAbC123" ||
-		bad "could not put the upload at /tmp/imgAbC123"
+	chroot "$R" /bin/ash -c "mkdir -p /var/tmp && cp /t/$TARNAME /tmp/rtktmpAbC123" ||
+		bad "could not put the upload at /tmp/rtktmpAbC123"
 	envs() {   # envs <sw_commit of env> <sw_commit of env2>
 		python3 -I - "$R/dev" "$1" "$2" "${3:-}" <<'PY'
 import struct, sys, zlib
@@ -233,7 +233,7 @@ PY
 	}
 	web() {
 		chroot "$R" /bin/ash -c \
-			"PROC_MTD=/t/mtd PROC_MEMINFO=/t/meminfo PROC_CMDLINE=/t/cmdline /etc/scripts/fwu_starter.sh 1 /tmp/imgAbC123" 2>&1
+			"PROC_MTD=/t/mtd PROC_MEMINFO=/t/meminfo PROC_CMDLINE=/t/cmdline /etc/scripts/fwu_starter.sh 1 /tmp/rtktmpAbC123" 2>&1
 	}
 	envs 0 0
 	out=$(web)

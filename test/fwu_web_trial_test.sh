@@ -4,7 +4,7 @@
 
 #
 # image/fwu.sh run by the upload page of the stock web UI: the image is at
-# /tmp/img plus six characters and the nv is the stock one. It must arm one
+# /tmp/rtktmp (or /tmp/img) plus six characters and the nv is the stock one. It must arm one
 # trial boot and exit 1, since exit 0 makes the stock firmware set sw_commit,
 # and refuse before the erase unless both env copies name the running slot.
 # Every other way of running it must behave as before: exit 0, no env write.
@@ -18,7 +18,7 @@ ROOT=$PWD
 FWU=$ROOT/image/fwu.sh
 T=$(mktemp -d)
 # The path the stock firmware uses. mktemp creates it, so nothing is taken over.
-WEB=$(mktemp /tmp/imgXXXXXX) || exit 1
+WEB=$(mktemp /tmp/rtktmpXXXXXX) || exit 1
 MADE=
 # shellcheck disable=SC2086 # a list of paths this run created
 trap 'rm -rf "$T"; rm -f "$WEB" $MADE' EXIT
@@ -138,6 +138,15 @@ t "web page: both partitions were written" "KERNEL-IMAGE-BYTES ROOTFS-IMAGE-BYTE
   "$(cat "$T/dev/mtd6") $(cat "$T/dev/mtd7")"
 t "web page: it says this is a trial and not an error" "1 1 0" \
   "$(has "$out" 'NOT AN ERROR') $(has "$out" 'exits 1 on purpose') $(has "$out" 'NOT active yet')"
+
+# The other name the stock firmware has for an upload.
+if IMG=$(mktemp /tmp/imgXXXXXX); then
+	MADE="$MADE $IMG"
+	cp "$T/good.tar" "$IMG"
+	reset
+	out=$(run "$IMG"); rc=$?
+	t "web page, the copied upload: exit 1 with one trial armed" "1 sw_tryactive 1," "$rc $(setenvs)"
+fi
 
 # Armed only after both read-backs: a partition that cannot be written.
 reset

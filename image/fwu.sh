@@ -195,14 +195,17 @@ esac
 # new slot when this script exits 0, so the new image would boot committed,
 # with no way back by itself. There this script arms one trial boot instead
 # and always exits 1, so sw_commit stays as it is (docs/FLASHING.md, "From
-# the stock web page"). It is told by the image path: the stock firmware
-# copies an upload to /tmp/img plus six random characters (read from the
-# V1.0-220923, V1.1.4-250620 and V1.1.6-240202 ones). The web UI of this image uses /tmp/img.upload.tar and
-# /tmp/img.tar, with our nv. A stock firmware that names the file otherwise
-# is not told apart and commits, as before.
+# the stock web page"). It is told by the image path. The stock firmware
+# passes the file its web server saved, /tmp/rtktmp plus six random characters
+# (seen on a stick), or a copy of it, /tmp/img plus six (the other path in its
+# code). V1.0-220923, V1.1.4-250620 and V1.1.6-240202 hold both names. The web
+# UI of this image uses /tmp/img.upload.tar and /tmp/img.tar, with our nv. A
+# stock firmware that names the file otherwise is not told apart and commits,
+# as before.
 web=0
 if [ "$own_nv" = 0 ]; then
 	case $tarball in
+	/tmp/rtktmp[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z] | \
 	/tmp/img[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]) web=1 ;;
 	esac
 fi
