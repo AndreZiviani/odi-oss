@@ -13,10 +13,11 @@ listed here.
   before anything is erased. Nothing is armed or committed. Refs #743
 
 - Install from the upload page of the stock web UI: it now starts one trial
-  boot instead of committing the new image. **Not run on a stick yet**; the
-  shell install stays the documented way. `fwu.sh` tells that page by the
-  stock `nv` and the `/tmp/img` upload name that the stock `V1.0-220923`,
-  `V1.1.4-250620` and `V1.1.6-240202` firmwares use (the versions read), refuses before the erase unless both environment copies name the
+  boot instead of committing the new image. Run on a stick through the page of
+  `V1.0-220923`; the shell install stays the documented way. `fwu.sh` tells
+  that page by the stock `nv` and the upload names `/tmp/rtktmp` and `/tmp/img`
+  that the stock `V1.0-220923`, `V1.1.4-250620` and `V1.1.6-240202` firmwares
+  hold, refuses before the erase unless both environment copies name the
   running slot, arms `sw_tryactive` after the write and exits 1 on purpose, so
   the stock firmware leaves `sw_commit` alone. Open the web UI and press
   **Commit to this image** to keep it. Installs from a shell and updates from

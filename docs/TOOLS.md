@@ -1763,7 +1763,7 @@ partition. It needs only `tar`, `sed`, `cksum`, `md5sum` and `cmp` (no `cut`,
 which some stock images lack, so the first flash can run on stock firmware)
 and names a missing one before touching anything. It writes `sw_version<slot>`
 to the U-Boot environment only with `FWU_RECORD_VERSION=1`. Run by the upload
-page of the stock web UI (from v1.26.0, not yet run on a stick), it also arms
+page of the stock web UI (from v1.26.0), it also arms
 `sw_tryactive` and exits 1 on purpose (`docs/FLASHING.md`, "From the stock web
 page"). `docs/FLASHING.md` is the procedure.
 

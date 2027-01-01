@@ -436,10 +436,13 @@ Clean up afterward:
 
 ### From the stock web page
 
-> **Not run on a stick yet.** The documented first install is the shell one,
-> above. What follows was tested against the shell and the `fwu_starter.sh` of
-> three stock firmware versions (`V1.0-220923`, `V1.1.4-250620`,
-> `V1.1.6-240202`) under emulation, not on hardware.
+> The documented first install is the shell one, above: it lets you back up the
+> flash first. This one was run on a stick through the page of `V1.0-220923`: a
+> good image came up as a trial, a restart without a commit went back to the
+> stock firmware, a damaged file was refused with nothing erased, and an image
+> that could not boot was given up by itself in about two minutes. For
+> `V1.1.4-250620` and `V1.1.6-240202` only the shell, `fwu_starter.sh` and the
+> upload names were checked, under emulation and by reading.
 
 The upgrade page of the stock web UI takes the same tarball and runs the same
 `fwu.sh`. When `fwu.sh` exits 0, the stock firmware sets `sw_commit` to the
@@ -448,8 +451,9 @@ trial, and nothing brings the stock slot back. With v1.25.0 and earlier,
 that is what the page does.
 
 From v1.26.0, `fwu.sh` sees that the stock web page runs it: the `nv` is the
-stock one and the image is at `/tmp/img` plus six letters or digits, the name
-that the three stock versions above give an upload. It then:
+stock one and the image is at `/tmp/rtktmp` or `/tmp/img` plus six letters or
+digits, the names that the three stock versions above have for an upload (on a
+stick it was the first). It then:
 
 - refuses, before anything is erased, unless `nv getenv`, the `env` partition
   and the `env2` partition all say that `sw_commit` is the running slot (the
@@ -459,8 +463,8 @@ that the three stock versions above give an upload. It then:
 - arms one trial of it (`nv setenv sw_tryactive`), cancelling it if the value
   does not read back (the log says if the cancel did not read back either);
 - **exits 1 on purpose**, so that the stock firmware leaves `sw_commit` alone
-  and reboots. What the stock page says about this has not been seen. It may
-  report nothing or a failure. Its log line reads `NOT AN ERROR`.
+  and reboots. The stock page shows its usual countdown either way: it reports
+  neither a success nor a failure.
 
 After the reboot:
 
