@@ -1500,6 +1500,19 @@ a=$(grep -c 'event=auto_search setting' "$T/kmsg")
 rm -f "$T/quiet"; keep 40
 t "auto, quiet host that sends at last: settled" "^settled fiber1g-an " "$(found)"
 
+# A counter that cannot be read is no proof of a frame, at the mark of a
+# candidate or later: one failed read would keep a dead mode for ever.
+autoboot f1g; : > "$T/quiet"; AUTO_QUIET_S=1000 keep 40
+: > "$T/mib"; AUTO_QUIET_S=1000 keep 4
+t "auto, counter unreadable: still quiet" "^quiet " "$(found)"
+echo "ctr ifInOctets 100" > "$T/mib"; AUTO_QUIET_S=1000 keep 4
+t "auto, counter back with the same value at a new mark: still quiet" "^quiet " "$(found)"
+autoboot f1g; : > "$T/quiet"; : > "$T/mib"; AUTO_QUIET_S=1000 keep 30
+echo "ctr ifInOctets 100" > "$T/mib"; AUTO_QUIET_S=1000 keep 6
+t "auto, no counter read at the mark: the first read is not a frame" "^quiet " "$(found)"
+autoboot x2500; rm -f "$T/mib"; : > "$T/quiet"; keep 3
+t "auto, a kernel with no counter file: the link decides" "^settled 2500basex " "$(found)"
+
 # A host that comes up minutes later than the stick.
 # AUTO_SLOW_S is shortened so that the slow tries are in it too.
 autoboot late:150:x2500; AUTO_SLOW_S=60 keep 200

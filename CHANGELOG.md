@@ -10,7 +10,7 @@ listed here.
   negotiation, keeps the first with a link and frames from the host, and
   searches again when the link stays down, for as long as it runs. A link
   that brings no frame is kept and searched again after 60 s, then less
-  often. `hisgmii` and `sgmii` stay manual. It can be tried with
+  often; a counter that cannot be read counts as no frame. `hisgmii` and `sgmii` stay manual. It can be tried with
   `host-serdes.sh try auto`; a safe mode after short boots removes it. The
   default and the other values do not change.
 

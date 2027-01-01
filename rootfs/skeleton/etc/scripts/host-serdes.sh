@@ -604,6 +604,18 @@ rx_octets() {
 	"$TIMEOUT" "$IO_S" cat "$MIB" 2>/dev/null | sed -n 's/^ctr ifInOctets //p'
 }
 
+# frames_in: whether the host sent a byte since auto_mark. A kernel with no
+# counter file answers yes, the link alone decides there. A read that fails
+# is no proof either way: taken as one, a single timeout would keep a
+# candidate that passes nothing for as long as its link stays up.
+frames_in() {
+	[ -e "$MIB" ] || return 0
+	a_rx=$(rx_octets)
+	[ -n "$a_rx" ] || return 1
+	[ -n "$a_base" ] || { a_base=$a_rx; return 1; }
+	[ "$a_rx" != "$a_base" ]
+}
+
 # uni_locked: an OLT lock of the Ethernet UNI holds the port link down (the
 # LINK select bit set and the forced LINK value 0, port 0). No candidate
 # can link then, and the search waits.
@@ -699,8 +711,7 @@ auto_seek() {
 		a_l=$(cand_link "$cand")
 	fi
 	if [ "$a_l" = 1 ]; then
-		a_rx=$(rx_octets)
-		if [ -z "$a_rx" ] || [ "$a_rx" != "$a_base" ]; then
+		if frames_in; then
 			auto_settle
 			return
 		fi
@@ -734,8 +745,7 @@ auto_hold() {
 	if [ "$a_l" = 1 ]; then
 		a_lost=0
 		[ "$seek" = quiet ] || return 0
-		a_rx=$(rx_octets)
-		if [ -z "$a_rx" ] || [ "$a_rx" != "$a_base" ]; then
+		if frames_in; then
 			auto_settle
 		elif [ $(( $(uptime_s) - a_t0 )) -ge "$a_wait" ]; then
 			auto_reset
