@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Bug report form: new optional fields for what the stick is plugged into, how
+  the router sends traffic, whether the provider's own unit works on the line,
+  and what changed before the fault. The diagnostics bundle cannot show these.
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`

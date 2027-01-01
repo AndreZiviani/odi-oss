@@ -26,6 +26,31 @@ body:
       description: Your ISP, the line type (GPON), and the OLT vendor if you know it. The bundle cannot be relied on to show them, and what an OLT asks of the stick differs from one vendor to the next.
     validations:
       required: true
+  - type: input
+    id: router
+    attributes:
+      label: Router, switch or converter (optional)
+      description: What the stick is plugged into, and the speed of that port.
+      placeholder: Router model, SFP port at 2.5G
+  - type: input
+    id: connection
+    attributes:
+      label: How your router sends traffic (optional)
+      description: Untagged or on which VLAN, and PPPoE or DHCP.
+      placeholder: VLAN 100, PPPoE
+  - type: dropdown
+    id: provider_unit
+    attributes:
+      label: Does your provider's own unit work on this line? (optional)
+      options:
+        - "Yes"
+        - "No"
+        - Not tried
+  - type: input
+    id: changed
+    attributes:
+      label: What changed before it broke? (optional)
+      description: A firmware version, a setting, a router, the provider, or nothing you know of. Say when it started.
   - type: textarea
     id: bundle
     attributes:
@@ -55,5 +80,5 @@ body:
   - type: textarea
     id: more
     attributes:
-      label: Anything else
-      description: Workarounds you tried, other hardware involved (router, media converter), when it started.
+      label: Anything else (optional)
+      description: Workarounds you tried, other hardware involved.
