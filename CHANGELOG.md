@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Test: every attribute of every class of the OMCI model is now written and
+  read back through omcid, in baseline and extended frames: a Create, Sets of
+  zero, all ones and a pattern, table rows, and refused Sets of read-only and
+  missing attributes, which must leave the value unchanged
+  (`make test-omci-roundtrip`, a CI job of its own).
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`
