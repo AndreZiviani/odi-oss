@@ -245,6 +245,8 @@ scrape_configs:
       - targets: ['192.168.1.1:9100']
 ```
 
+Without Prometheus, see [Monitoring without Prometheus](monitoring.md).
+
 ## Receive the stick's log
 
 Here the stick starts the connection, so NAT does not help.

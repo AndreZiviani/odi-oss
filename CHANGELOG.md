@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Guides: "Monitoring without Prometheus" shows how to watch the stick with
+  Uptime Kuma, Home Assistant or Telegraf. The examples were run in
+  containers against a sample of the metrics, not against a stick.
 - Guides: "Reach the stick from your network" gives short steps for OPNsense,
   pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox host, with how to
   check them, receive the log and run two sticks. Only the Linux commands were

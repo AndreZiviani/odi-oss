@@ -31,6 +31,8 @@ Read them in this order the first time. Later, open the one you need.
 - [Updating, going back, and keeping your settings](updating.md): how to
   learn about a new release, install it as a trial, commit it or go back,
   and return to the stock firmware.
+- [Monitoring without Prometheus](monitoring.md): watch the line with
+  Uptime Kuma, Home Assistant or Telegraf.
 - [The diagnostics bundle](../DIAGNOSTICS.md): the one file to attach to a
   bug report. How to make it, what is in it, what it hides.
 
