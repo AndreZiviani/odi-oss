@@ -93,7 +93,8 @@ void ext_forget(void)
  * lost: a 117-byte one came as 117 bytes with a trailer that never matched, 90
  * times out of 90, while the OMCI byte counter of the chip had it at 117 with
  * the trailer and its OMCI CRC error counter stayed at 0. Such a message is
- * taken on the check of the chip. */
+ * taken without a check here. The chip counts checksum errors; that it drops
+ * a bad frame has not been seen. */
 #define RX_FRAME_MIN       56u
 #define RX_FRAME_TAIL      4u
 
