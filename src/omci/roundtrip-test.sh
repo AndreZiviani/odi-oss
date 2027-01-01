@@ -5,10 +5,11 @@
 # Write and read back, over every class and attribute of the model, through
 # the real omcid message path (roundtrip.py does the work). getall-test.sh
 # checks the shape of an answer and fuzzing that omcid survives; this one
-# checks the values.
+# checks the values. It expects what the generated model says, the one omcid
+# is built from: a wrong width or access right in the model is not found here.
 #
-# For each class: a Create with a distinct value in every set-by-create
-# attribute, each read back; a Set of every writable attribute to zero, all
+# For each class: where the OLT creates it, a Create with a distinct value in
+# each set-by-create attribute, each readable one read back; a Set of every writable attribute to zero, all
 # ones and a pattern, each read back; one Set and one Get naming several
 # attributes at once; two rows into every table attribute,
 # read back whole with Get next; a Set of every read-only attribute, refused

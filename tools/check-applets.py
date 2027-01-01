@@ -25,8 +25,10 @@ built without is a usage message and an empty pipeline, on the stick only.
   --options BUSYBOX tries each option the scripts pass to an applet, or to
   an ash builtin, on that binary (run through --runner, qemu-mips-static by
   default), with an option no applet has behind it: busybox reports the
-  first option it does not know and stops before doing anything. An applet
-  that reads its arguments itself is judged by its own usage text instead.
+  first option it does not know and stops before doing anything. One that
+  does not answer so is judged by its own usage text instead. A few take
+  anything (chmod, which reads it as a mode; long options of mount), so a
+  wrong option of theirs passes.
   Run it in a container with no network and no privileges, as the Makefile
   does: a probe that does get past the parser must have nothing to harm.
 
@@ -37,7 +39,9 @@ built without is a usage message and an empty pipeline, on the stick only.
   stock busybox itself.
 
   An argument made at run time cannot be tried: an unquoted expansion, or an
-  option built from a variable, is printed; quoted operands are counted.
+  option built from a variable, is printed. A quoted expansion with no dash
+  in front of it is taken for an operand and only counted, even if it holds
+  an option at run time.
   A false alarm is silenced by a line in tools/applet-options.allow,
   `applet option  # reason`; a line without a reason, or one that no longer
   matches anything, is an error.
@@ -809,8 +813,8 @@ def check_options(scripts, applets, busybox, runner, stock):
 
 def check_stock_list(scripts, applets):
     """Every option image/fwu.sh passes is one listed as good on the stock
-    firmware. Needs no binary: which word takes the next one is read off the
-    list itself, `applet -x=` in it."""
+    firmware. Needs no binary: every word with a dash is held to the list,
+    the argument of an option included."""
     fwu = [s for s in scripts if os.path.basename(s.path) == "fwu.sh"]
     if not fwu:
         return []

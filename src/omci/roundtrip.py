@@ -5,9 +5,11 @@
 the real omcid message path (run by roundtrip-test.sh, which has the notes).
 
 Frames go in with `omcli --inject-file`, answers are the `-> HEX` lines omcid
-logs for an injected frame. The expectations come from generated/omci_mib.c
-and from G.988, never from what omcid answers; where omcid is meant to answer
-something else, the exception is listed below with the reason.
+logs for an injected frame. The widths, access rights and actions expected
+come from generated/omci_mib.c, the table omcid is built from, so a wrong
+entry there passes: what this finds is omcid not doing what its own table
+says. The result codes and the table row rules are written here, and the
+value of a read-only attribute is only compared with what it was.
 """
 import re
 import subprocess
