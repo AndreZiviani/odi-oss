@@ -854,7 +854,8 @@ static long inject_queue(void)
  * the contents, and the CRC of those bytes is appended at the length the
  * header declares. `--inject-raw` sends the bytes exactly as given, of any
  * length, which is how a frame omcid must drop (bad trailer, bad CRC,
- * truncated) is injected. */
+ * truncated) is injected, and a long extended one whose CRC it does not
+ * check (respond/extmsg.c). */
 static int inject_raw;
 
 /* The CRC of an extended frame covers the header and contents, so it lands
