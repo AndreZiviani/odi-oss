@@ -68,7 +68,7 @@ and the `README.md` inside the bundle lists the same things:
 | `README.md`, `SUMMARY.txt`, `MANIFEST.txt` (top) | `README.md`: what the bundle is and which file answers which question. `SUMMARY.txt`: one screen of the main facts. `MANIFEST.txt`: every step, whether it worked, and its size. |
 | `log/`, `syslog.txt`, `dmesg.txt` | The end of each log file in `/var/log` (up to 256 KB each, 1 MB in all), the system log, the kernel log. |
 | `ramlog_prev.txt` | The kernel log of the previous boot, and why that boot ended. |
-| `crash_log.txt` | The log of the last crash, kept across reboots and power cycles. Only there if one happened. |
+| `crash_log.txt` | The log of a crash, kept across reboots and power cycles: the first one of the last series of crashes. Only there if one was saved. |
 | `uptime.txt`, `meminfo.txt`, `rss.txt`, `df.txt`, `ps.txt`, `mounts.txt`, `cmdline.txt` | System state: uptime, memory, memory per process, disk, processes, mounts, kernel command line. |
 | `odi-build.txt`, `version.txt`, `nv.txt`, `odi_wdt_*.txt` | The image version, the boot slots and the environment variables of both copies, the watchdog state. |
 | `host-link.txt` | The link to your router: host port mode, lane state, and in Fiber 1G what the router advertised. |
