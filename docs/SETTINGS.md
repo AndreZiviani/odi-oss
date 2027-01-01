@@ -282,6 +282,10 @@ While it is on:
 - The stock firmware does not read `odi.conf`, so it keeps the values of the
   store.
 
+Whether it is on or off is read from `odi.conf`. If that file is there and
+cannot be read, `flash get` and `flash set` of the five fail, switch on or off,
+rather than guess which value applies.
+
 Turning it on copies the values the store has at that moment, so nothing
 changes on the line and there is nothing to apply:
 
