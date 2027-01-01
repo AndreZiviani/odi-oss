@@ -1500,8 +1500,8 @@ the multicast profile leaves a VLAN that a unicast rule names to that rule.
 Run on a stick, with the rows of #738 injected on a line whose OLT sends no such
 table: a router that sends untagged lost no reply at the priority of the table
 or at another; one frame tagged X turned the row round within 2 s, and the
-replies then reached the router port tagged. **Not run:** the way back after
-some minutes, and a line whose OLT sends such a table.
+replies then reached the router port tagged, until the tag came off again after
+301 s of untagged frames alone. **Not run:** a line whose OLT sends such a table.
 
 #### A table each for the UNI and the VEIP
 
