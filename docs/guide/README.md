@@ -17,6 +17,9 @@ Read them in this order the first time. Later, open the one you need.
   firmware to working internet, step by step: what you need, the safe
   install, the first login, the line identity, the VLAN choice and the
   check that it works.
+- [Reach the stick from your network](router.md): the address and NAT rule
+  for OPNsense, pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox
+  host.
 - [Settings, explained](settings.md): a map of the Config tab. Which
   settings most people change, which to leave alone, and what saving a
   change costs.

@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Guides: "Reach the stick from your network" gives short steps for OPNsense,
+  pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox host, with how to
+  check them, receive the log and run two sticks. Only the Linux commands were
+  run, on simulated networks; the page says so.
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`
