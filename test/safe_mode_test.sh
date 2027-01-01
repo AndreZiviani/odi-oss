@@ -61,6 +61,8 @@ EOF
 cat > "$T/bin/setsid" <<EOF
 #!/bin/sh
 shift 2
+# The crash log save is test/crash_log_test.sh; not counted here.
+[ "\$*" = save ] && exit 0
 echo "\$*" >> "$T/spawned.\$BOOTGEN"
 EOF
 cat > "$T/bin/sleep" <<EOF

@@ -16,6 +16,7 @@
 #     safe-mode.sh boot-ok   spawned by count: clears the short-boot counter
 #                            at BOOT_OK_S (60) of uptime and the watchdog
 #                            counter at WDT_OK_S (600)
+#                            (and ends the series of crashes of crash-log.sh)
 #     safe-mode.sh exit      spawned by a safe-mode boot: reboots it at
 #                            SAFE_EXIT_S (1800) of uptime, unless it was
 #                            acknowledged
@@ -47,6 +48,12 @@
 # up. WDT_BOOTS (3) such boots in a row make this boot a safe-mode boot. 3,
 # not 2: one legitimate reset, or two close together, must not trip it; the
 # loops it is for repeat every 2-3 minutes, so it fires in about ten.
+#
+# The log of a crash. A previous boot that ended in wdt_*, panic or oops
+# also has its log saved to the config partition, once for a series of such
+# boots (crash-log.sh, in the background). A series ends where the watchdog
+# counter would: a reboot, halt or poweroff, or WDT_OK_S of uptime. The
+# safe mode clears the counter but does not end the series.
 #
 # The third is a config partition that is not mounted, or not writable
 # (rcS calls no-config): nothing can be counted and the stored address,
@@ -113,6 +120,8 @@ FLASH=${FLASH:-/etc/scripts/flash}
 SELF=${SELF:-/etc/scripts/safe-mode.sh}
 COUNTER=${COUNTER:-/etc/config/boot-count}
 WDTFILE=${WDTFILE:-/etc/config/boot-wdt}
+CRASH_LOG=${CRASH_LOG:-/etc/scripts/crash-log.sh}
+CRASH_MARK=${CRASH_MARK:-/etc/config/crash-log.saved}
 PREV=${PREV:-/proc/odi_ramlog_prev}
 RECORD=${RECORD:-/etc/config/safe-mode}
 FLAG=${FLAG:-/var/run/safe-mode}
@@ -194,7 +203,11 @@ wdt_update() {
 	case "$1" in
 	wdt_*|panic|oops) new=$(( w + 1 )) ;;
 	power|'') new=$w ;;
-	*) new=0 ;;
+	*)
+		new=0
+		# The series of crashes is over: the next one is saved again.
+		[ ! -f "$CRASH_MARK" ] || rm -f "$CRASH_MARK"
+		;;
 	esac
 	if [ "$new" != "$w" ]; then
 		if [ "$new" = 0 ]; then
@@ -220,6 +233,10 @@ count() {
 	fi
 	reason=$(prev_reason)
 	wdt=$(wdt_update "$reason")
+	# In the background: the boot does not wait for it.
+	case $reason in
+	wdt_*|panic|oops) setsid sh "$CRASH_LOG" save < /dev/null >> "$LOG" 2>&1 & ;;
+	esac
 	an=$(key HOST_AUTONEG)
 	hs=$(key HOST_SERDES)
 	case $hs in 2500basex|hisgmii|sgmii) ;; *) hs="" ;; esac
@@ -588,10 +605,10 @@ boot_ok() {
 	# The watchdog counter outlives this: a loop of unconfirmed boots dies at
 	# 123 s, so a boot that lives WDT_OK_S has ended it. Nothing to wait for
 	# when the previous boots did not end in a reset.
-	[ -f "$WDTFILE" ] || return 0
+	[ -f "$WDTFILE" ] || [ -f "$CRASH_MARK" ] || return 0
 	up=$(uptime_s)
 	[ "${up:-0}" -ge "$WDT_OK_S" ] || "$SLEEP" $(( WDT_OK_S - ${up:-0} ))
-	rm -f "$WDTFILE"
+	rm -f "$WDTFILE" "$CRASH_MARK"
 	say "up ${WDT_OK_S} s: the watchdog counter is cleared"
 }
 

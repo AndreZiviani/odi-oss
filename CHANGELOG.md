@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- The log of a crash now survives a second reboot and a power cycle. When the
+  previous boot ended in a watchdog reset, a panic or an oops, its log is saved
+  compressed (at most 4 KB) on the config partition, once for a series of
+  crashes, and only with 64 KB or more free. A normal boot writes nothing. The
+  diagnostics bundle holds it as `crash_log.txt`, masked like the other logs.
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`
