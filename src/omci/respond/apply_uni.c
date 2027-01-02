@@ -170,6 +170,8 @@ static int mbpcd_uni_port(const struct mib_row *r, const struct omci_class *c,
 
 	if (row_u32(r, c, 3) != MBPCD_TP_PPTP_ETH_UNI)
 		return -1;
+	if (eth_fake_row(r))
+		return -1;
 	port = uni_switch_port((uint16_t)row_u32(r, c, 4), OMCI_UNI_SLOT_PPTP);
 	if (port < 0)
 		out_fmt("   [47/%04x] tp pointer %04x is in no capability slot\n",
@@ -425,6 +427,11 @@ void apply_pptp_uni(const struct omci_class *c, uint16_t inst,
 
 	int port = uni_switch_port(inst, OMCI_UNI_SLOT_PPTP);
 
+	if (eth_fake_uni(inst)) {
+		out_fmt("   uni %04x is reported only (OMCI_ETH_PORTS), nothing is programmed\n",
+			(long)inst);
+		return;
+	}
 	if (port < 0) {
 		out_fmt("   [%s] uni %04x is in no capability slot\n",
 			apply_hw ? "hw" : "dry",
@@ -688,7 +695,7 @@ void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 	int off, any = 0;
 
 	k = 8;                           /* DscpToPbitMapping */
-	if (!(mask & (1u << (16 - k))))
+	if (!(mask & (1u << (16 - k))) || eth_fake_row(r))
 		return;
 	off = attr_offset(c, k);
 	if (off < 0 || off + 24 > MIB_ROW_MAX)
@@ -770,7 +777,7 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 				if (row_u32(&mib[i], bp, 1) != inst)
 					continue;
 				if (row_u32(&mib[i], bp, 3)
-				    != MBPCD_TP_PPTP_ETH_UNI)
+				    != MBPCD_TP_PPTP_ETH_UNI || eth_fake_row(&mib[i]))
 					continue;
 				n++;
 				/* The limit of the port comes first; with

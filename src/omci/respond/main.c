@@ -386,6 +386,7 @@ int main(int argc, char **argv)
 	if (custom_mcast & CUSTOM_MCAST_DS_UNTAGGED)
 		out("multicast: downstream tag stripped whatever the OLT sets (OMCI_CUSTOM_MCAST bit 1)\n");
 	cfg_load_pots_ports();
+	cfg_load_eth_ports();
 	aut_rebuild();
 	if (omcc_ext_msg())
 		out_fmt("extended message set: accepted (OMCC_VER %d, device id 0x0b)\n",
@@ -397,6 +398,9 @@ int main(int argc, char **argv)
 		veip_slot_key >= 0 && veip_slot == VEIP_SLOT_DEFAULT && veip_slot_key != veip_slot
 		? " (OMCI_VEIP_SLOT_ID is set but OMCI_CUSTOM_ME bit 256 is not)" : "",
 		private_me ? "created" : "left out (OMCI_PRIVATE_ME=0)");
+	if (eth_ports > 1)
+		out_fmt("ethernet: %d ports reported, 2 to %d carry nothing (OMCI_ETH_PORTS, experimental)\n",
+			(long)eth_ports, (long)eth_ports);
 	if (pots_ports)
 		out_fmt("phone: %d POTS port(s) in slot %d, the VoIP entities accepted (OMCI_POTS_PORTS)\n",
 			(long)pots_ports, (long)pots_slot);

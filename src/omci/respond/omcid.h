@@ -788,7 +788,11 @@ void alarm_pm_forget(uint16_t cls, uint16_t inst);
 /* The alarm state a respawned omcid takes over with the MIB snapshot: the
  * bitmaps the OLT was told, the sequence number of the next notification and
  * the table a Get All Alarms in progress reads from. */
-#define ALARM_ENT_MAX 16
+/* ALARM_ENT_BASE entities, and one more for each reported-only Ethernet port
+ * (OMCI_ETH_PORTS), so the room left for the PM alerts does not shrink. */
+#define ETH_PORTS_MAX  4
+#define ALARM_ENT_BASE 16
+#define ALARM_ENT_MAX  (ALARM_ENT_BASE + ETH_PORTS_MAX - 1)
 #define ALARM_BITMAP_BYTES 28
 struct alarm_rec {
 	uint16_t cls, inst;
@@ -1067,6 +1071,7 @@ struct cfg_snap {
 	int veip_on;
 	int custom_me;
 	int custom_mcast;
+	int eth_ports;
 	int pots_ports;
 	int pots_slot_key;
 	int pots_slot;
@@ -1092,7 +1097,8 @@ struct cfg_snap {
 #define CFGD_POTS_PORTS (1u << 21)
 #define CFGD_POTS_SLOT  (1u << 22)
 #define CFGD_VENDOR_ID  (1u << 26)
-#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID)
+#define CFGD_ETH_PORTS  (1u << 29)
+#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID | CFGD_ETH_PORTS)
 /* Rebuild class, like the VLAN keys: what the bridge rules are built from. */
 #define CFGD_CUSTOM_MCAST (1u << 23)
 #define CFGD_FWDOP        (1u << 24)
@@ -1154,6 +1160,20 @@ extern int private_me;
  * cardholder and circuit pack are then left out. */
 extern int veip_on;
 void cfg_load_veip_on(void);
+/* OMCI_ETH_PORTS (odi.conf): how many Ethernet ports the ONU reports, 1 to
+ * ETH_PORTS_MAX (above), 1 when absent or out of range. Port 1 (instance 0x0101) is
+ * the one the stick has. Ports 2 to N, at 0x0100 | port, are reported only:
+ * what the OLT creates or sets on them is held and read back, and none of it
+ * reaches the driver. Their downstream queues are 8 each from
+ * ETH_FAKE_QUEUE up. */
+#define ETH_FAKE_QUEUE   0x0010
+extern int eth_ports;
+void cfg_load_eth_ports(void);
+int eth_fake_uni(uint16_t inst);
+int eth_fake_queue(uint16_t id);
+/* Whether an OLT row belongs to one of those ports. */
+int eth_fake_row(const struct mib_row *r);
+
 /* OMCI_POTS_PORTS (odi.conf): the phone ports, 0 to POTS_PORTS_MAX; 0 when
  * absent or anything else. While it is 0 the VoIP classes of the model
  * (voip_class(), mibstore.c) are unknown to the OLT, exactly as before the

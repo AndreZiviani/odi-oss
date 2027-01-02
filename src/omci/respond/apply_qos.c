@@ -55,7 +55,7 @@ static uint16_t nth_uni_entity(unsigned k)
 		uint16_t want = cls ? 329 : 11;
 
 		for (unsigned i = 0; i < aut_count; i++)
-			if (aut[i].classId == want) {
+			if (aut[i].classId == want && !eth_fake_uni(aut[i].inst)) {
 				if (!k)
 					return aut[i].inst;
 				k--;
@@ -86,6 +86,9 @@ static uint16_t nth_uni_entity(unsigned k)
  */
 uint32_t priq_related_port(uint16_t meId)
 {
+	if (eth_fake_queue(meId))
+		return ((uint32_t)(0x0102 + (meId - ETH_FAKE_QUEUE) / 8) << 16)
+		     | (7u - (meId & 7));
 	if (meId < 0x10)
 		return ((uint32_t)nth_uni_entity(meId >> 3) << 16)
 		     | (7u - (meId & 7));
@@ -142,6 +145,10 @@ static void ds_queue_words(struct omci_gemflow *f, uint16_t priqMeId)
 	uint32_t rp, weight, dp;
 	int port;
 
+	/* A flow that names a queue of a reported-only port is programmed
+	 * with the queue of port 1 at the same priority. */
+	if (eth_fake_queue(priqMeId))
+		priqMeId &= 7;
 	if (!priq_attrs(priqMeId, &rp, &weight, &dp))
 		return;
 	f->ds_dp_mark = dp;
@@ -175,9 +182,10 @@ static int priq_program(uint16_t priqMeId, struct omci_priq *out)
 	uint32_t rp, weight, dp;
 	int port;
 
-	if (priqMeId & 0x8000)
+	if ((priqMeId & 0x8000) || eth_fake_queue(priqMeId))
 		return 0;
-	if (!priq_attrs(priqMeId, &rp, &weight, &dp))
+	if (!priq_attrs(priqMeId, &rp, &weight, &dp) ||
+	    eth_fake_uni((uint16_t)(rp >> 16)))
 		return 0;
 	for (unsigned i = 0; i < sizeof *out / 4; i++)
 		((uint32_t *)out)[i] = 0;

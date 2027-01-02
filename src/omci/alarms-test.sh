@@ -311,6 +311,37 @@ send 0214 4c 0002 0000 "0001"
 check "and past the count is still a parameter error" "$(answer 0214 | cut -c1-2)" "03"
 omcid_stop "$pid"
 
+# ---------------------------------------------- OMCI_ETH_PORTS (odi.conf)
+#
+# The reported-only ports have no link: LAN-LOS stands on each, declared once,
+# and the host link of port 1 does not move them. No change of their
+# operational state is ever sent.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+printf 'OMCI_ETH_PORTS=3\n' > /var/config/odi.conf
+gpon 5
+printf '1\n' > /tmp/alarms-link
+: > "$log"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+need "$log" '^=> 0000100a000b0103' 10
+sleep 3
+printf '0\n' > /tmp/alarms-link
+need "$log" "^=> 0000100a000b0101" 10
+sleep 3
+printf '1\n' > /tmp/alarms-link
+need "$log" "^=> 0000100a000b0101" 10 2
+sleep 3
+check "ports 2 and 3: LAN-LOS declared once each" \
+      "$(count '=> 0000100a000b010280')$(count '=> 0000100a000b010380')" "11"
+check "ports 2 and 3: never cleared" \
+      "$(count '=> 0000100a000b010200')$(count '=> 0000100a000b010300')" "00"
+check "ports 2 and 3: no attribute value change" \
+      "$(count '=> 0000110a000b0102')$(count '=> 0000110a000b0103')" "00"
+check "port 1 follows the host link" "$(count '=> 0000110a000b0101')" "2"
+omcid_stop "$pid"
+rm -f /var/config/odi.conf
+
 [ "$fail" -eq 0 ] || keep_log "$log" alarms-test.log
 if [ "$fail" -eq 0 ]; then echo "alarms-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 exit "$fail"

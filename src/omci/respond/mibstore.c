@@ -194,6 +194,68 @@ static int slot_port_class(uint16_t cls)
 }
 int private_class(uint16_t cls) { return cls == 350 || cls == 370 || cls == 373; }
 
+int eth_fake_uni(uint16_t inst)
+{
+	return eth_ports > 1 && inst >= 0x0102 && inst <= (0x0100 | eth_ports);
+}
+
+int eth_fake_queue(uint16_t id)
+{
+	return eth_ports > 1 && id >= ETH_FAKE_QUEUE &&
+	       id < ETH_FAKE_QUEUE + 8 * (eth_ports - 1);
+}
+
+/* The MAC bridge port `id` is on a reported-only Ethernet port. */
+static int eth_fake_bport(uint16_t id)
+{
+	const struct omci_class *c = find_class(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA);
+	const struct mib_row *r = c ? mib_find(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA, id) : 0;
+
+	return r && row_u32(r, c, 3) == MBPCD_TP_PPTP_ETH_UNI &&
+	       eth_fake_uni((uint16_t)row_u32(r, c, 4));
+}
+
+/* A MAC bridge port whose termination point is such a port; a class 171 or 78
+ * instance that names it or its bridge port; and the entities that share the
+ * instance id of the bridge port (the VLAN filter and the multicast ones). */
+int eth_fake_row(const struct mib_row *r)
+{
+	const struct omci_class *c;
+	uint32_t type, point;
+
+	if (eth_ports <= 1 || !r || !(c = find_class(r->classId)))
+		return 0;
+	switch (r->classId) {
+	case OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA:
+		return eth_fake_bport(r->inst);
+	case OMCI_ME_VLAN_TAGGING_FILTER_DATA:
+	case 310:
+	case 311:
+		return eth_fake_bport(r->inst);
+	case OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA:
+		type = row_u32(r, c, 1);
+		point = row_u32(r, c, 7);
+		return (type == 2 && eth_fake_uni((uint16_t)point)) ||
+		       (type == 0 && eth_fake_bport((uint16_t)point));
+	case OMCI_ME_VLAN_TAGGING_OP_CFG_DATA:
+		type = row_u32(r, c, 4);
+		point = row_u32(r, c, 5);
+		return (type == 0 && eth_fake_uni(r->inst)) ||
+		       (type == 10 && eth_fake_uni((uint16_t)point)) ||
+		       (type == 3 && eth_fake_bport((uint16_t)point));
+	default:
+		return 0;
+	}
+}
+
+/* The classes the ONU holds one of for each Ethernet UNI, beside the
+ * cardholder and circuit pack of its slot. */
+static int uni_class(uint16_t cls)
+{
+	return cls == OMCI_ME_PPTP_ETH_UNI || cls == 242 || cls == 253 ||
+	       cls == 255 || cls == 264 || cls == 370;
+}
+
 /* The cardholder and circuit pack id of the phone ports' slot. */
 static int pots_card(uint16_t inst)
 {
@@ -241,6 +303,21 @@ void aut_rebuild(void)
 		aut[n].inst = inst;
 		n++;
 	}
+	/* The Ethernet ports OMCI_ETH_PORTS reports beyond the one the stick
+	 * has: for each, what the ONU holds for port 1, then its eight
+	 * downstream queues. After everything the ONU has anyway, so the MIB
+	 * upload of the entities before them does not move. */
+	for (int p = 2; p <= eth_ports; p++)
+		for (unsigned i = 0; i < omci_autonomous_count; i++) {
+			uint16_t cls = omci_autonomous[i].classId;
+
+			if (omci_autonomous[i].inst != 0x0101 || !uni_class(cls) ||
+			    class_left_out(cls))
+				continue;
+			aut_push(&n, cls, (uint16_t)(0x0100 | p));
+		}
+	for (int q = 0; q < 8 * (eth_ports - 1); q++)
+		aut_push(&n, OMCI_ME_PRIORITY_QUEUE, (uint16_t)(ETH_FAKE_QUEUE + q));
 	/* The phone ports OMCI_POTS_PORTS asks for (G.988 9.1.5, 9.9.1,
 	 * 9.9.11, 9.9.18): a cardholder and a circuit pack of type POTS in
 	 * their own slot, one PPTP POTS UNI per port, with the UNI-G and the
@@ -1511,9 +1588,13 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 	if (c->classId == OMCI_ME_THRESHOLD_DATA_64 && k >= 1 && k < c->nattr)
 		for (uint16_t i = 0; i < n; i++)
 			out[i] = 0xff;
+	/* A reported-only Ethernet port answers what port 1 answers. */
+	uint16_t as = uni_class(c->classId) && eth_fake_uni(inst)
+		      ? 0x0101 : canon_inst(c->classId, inst);
+
 	for (unsigned d = 0; d < omci_defaults_count; d++) {
 		const struct omci_default *df = &omci_defaults[d];
-		if (df->cls == c->classId && df->inst == canon_inst(c->classId, inst) &&
+		if (df->cls == c->classId && df->inst == as &&
 		    df->attr == k) {
 			for (uint16_t i = 0; i < n && i < df->width; i++)
 				out[i] = df->data[i];
@@ -1538,11 +1619,19 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 		 * buffer, queue or scheduler of its own (the zeros). */
 		else if (pots_card(inst) && k == 1) out[0] = CARD_TYPE_POTS;
 		else if (pots_card(inst) && k == 2) out[0] = (uint8_t)pots_ports;
+		/* The Ethernet pack: its ports, and eight queues each. */
+		else if (inst == 0x0101 && eth_ports > 1 && k == 2)
+			out[0] = (uint8_t)eth_ports;
+		else if (inst == 0x0101 && eth_ports > 1 && k == 12)
+			out[0] = (uint8_t)(8 * eth_ports);
 	} else if (c->classId == OMCI_ME_CARDHOLDER && pots_card(inst)) {
 		/* Its cardholder: a POTS card expected and present, with the
 		 * ports. */
 		if (k == 1 || k == 2) out[0] = CARD_TYPE_POTS;
 		else if (k == 3) out[0] = (uint8_t)pots_ports;
+	} else if (c->classId == OMCI_ME_CARDHOLDER && inst == 0x0101 &&
+		   eth_ports > 1 && k == 3) {
+		out[0] = (uint8_t)eth_ports;       /* expected port count */
 	} else if (c->classId == OMCI_ME_ONU_G) { /* ONU-G */
 		serial_refresh(0);
 		if (k == 1) report_vid(out);
@@ -1629,7 +1718,7 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 		 * counters measure (2, zero while nothing is metered), the joins
 		 * the subscriber sent (3), and the joins past the bandwidth of
 		 * ME 310 (4). */
-		if ((k == 2 || k == 3 || k == 4) && n >= 4) {
+		if ((k == 2 || k == 3 || k == 4) && n >= 4 && !eth_fake_row(r)) {
 			uint32_t v = k == 2 ? mcast_meter_get("bps") :
 				     k == 3 ? mcast_state_get("joins") :
 				     mcast_state_get("bw_exceeded");
@@ -1643,7 +1732,11 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 		 * unknown (0) with no link, otherwise the speed and duplex of
 		 * the port, which is 1000BASE-X full duplex here. */
 		if (k == 2) out[0] = UNI_SENSED_TYPE;
-		else if (k == 7) out[0] = uni_link_state() == 1 ? UNI_CFG_IND_1G_FULL : 0;
+		/* A reported-only port has no link, ever: port 1 with the
+		 * host link down. */
+		else if (eth_fake_uni(inst)) {
+			if (k == 6) out[0] = OPER_DISABLED;
+		} else if (k == 7) out[0] = uni_link_state() == 1 ? UNI_CFG_IND_1G_FULL : 0;
 		/* The operational state follows the link too: the stock LAN-LOS
 		 * handler (pptp_eth_uni_alarm_handler) writes 1 (disabled) when
 		 * the link goes and 0 when it comes back, and the AVC of it

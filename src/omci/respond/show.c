@@ -1296,6 +1296,9 @@ uint32_t cli_provision(void)
 
 		if (!r->used || !(c = find_class(r->classId)))
 			continue;
+		/* The VLANs of a reported-only Ethernet port carry nothing. */
+		if (eth_fake_row(r))
+			continue;
 		if (r->classId == OMCI_ME_GEM_PORT_CTP) {
 			out_fmt("gem me=%u port=%u direction=%u tcont_me=%u "
 				"us_td=%u ds_td=%u\n", (unsigned long)r->inst,

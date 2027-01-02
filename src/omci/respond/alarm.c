@@ -90,7 +90,7 @@
 #define ALM_BYTES        ALARM_BITMAP_BYTES
 #define AVC_MAX          96
 #define AVC_VAL_MAX      25          /* the contents after the mask, less one */
-#define ARC_MAX          8
+#define ARC_MAX          16
 #define OPT_HYST         250         /* 0.5 dB in 0.002 dB steps */
 
 /* The hold of the measured alarms, in evaluations, which come once a second:
@@ -450,7 +450,9 @@ static void eval_anig(struct alm *a, const char *proc, int pn)
 
 static void eval_uni(struct alm *a)
 {
-	int link = uni_link_state();
+	/* A reported-only port has no link: raised once, as for a host link
+	 * that is down, and it never clears. */
+	int link = eth_fake_uni(a->inst) ? 0 : uni_link_state();
 
 	if (link >= 0)
 		bit_put(a, ALM_UNI_LAN_LOS, !link);
@@ -682,7 +684,7 @@ void alarm_pm_set(uint16_t cls, uint16_t inst, unsigned num, int on)
 	if (num >= ALM_BYTES * 8)
 		return;
 	if (!a) {
-		if (!on || alm_n >= ALM_MAX)
+		if (!on || alm_n >= ALARM_ENT_BASE + (unsigned)(eth_ports - 1))
 			return;
 		a = &alm[alm_n++];
 		a->cls = cls;

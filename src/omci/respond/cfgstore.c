@@ -1193,6 +1193,24 @@ void cfg_load_private_me(void)
 		       && v[0] == '0');
 }
 
+/* ------------------------------------------------ OMCI_ETH_PORTS
+ *
+ * odi.conf, odi-only, experimental: one digit, 2 to 4, is the number of
+ * Ethernet ports the ONU reports; anything else, an absent key included, is
+ * the one the stick has. A change re-registers: the entities the ONU creates
+ * change with it. */
+int eth_ports = 1;
+
+void cfg_load_eth_ports(void)
+{
+	char v[8];
+
+	eth_ports = 1;
+	if (cfg_odi_get(CFG_ODI_PATH, "OMCI_ETH_PORTS", v, sizeof v) == 1 &&
+	    v[0] >= '1' && v[0] <= '0' + ETH_PORTS_MAX)
+		eth_ports = v[0] - '0';
+}
+
 /* ------------------------------------------------ OMCI_POTS_PORTS
  *
  * odi.conf, odi-only: the phone (POTS) ports, 1 or 2; anything else, an
@@ -1673,6 +1691,7 @@ void cfg_load_values(void)
 	cfg_load_custom_me();
 	cfg_load_custom_mcast();
 	cfg_load_pots_ports();
+	cfg_load_eth_ports();
 }
 
 void cfg_load_all(void)
@@ -1694,6 +1713,7 @@ void cfg_snap_take(struct cfg_snap *s)
 	s->veip_on = veip_on;
 	s->custom_me = custom_me;
 	s->custom_mcast = custom_mcast;
+	s->eth_ports = eth_ports;
 	s->pots_ports = pots_ports;
 	s->pots_slot_key = pots_slot_key;
 	s->pots_slot = pots_slot;
@@ -1712,6 +1732,7 @@ void cfg_snap_restore_values(const struct cfg_snap *s)
 	veip_on = s->veip_on;
 	custom_me = s->custom_me;
 	custom_mcast = s->custom_mcast;
+	eth_ports = s->eth_ports;
 	pots_ports = s->pots_ports;
 	pots_slot_key = s->pots_slot_key;
 	pots_slot = s->pots_slot;
@@ -1780,6 +1801,8 @@ unsigned cfg_snap_diff(const struct cfg_snap *o, const struct cfg_snap *n)
 		m |= CFGD_VEIP_ON;
 	if ((o->custom_me ^ n->custom_me) & CUSTOM_ME_ONU_CAPABILITY)
 		m |= CFGD_CUSTOM_ME;
+	if (o->eth_ports != n->eth_ports)
+		m |= CFGD_ETH_PORTS;
 	if (o->pots_ports != n->pots_ports)
 		m |= CFGD_POTS_PORTS;
 	/* The slot matters only while there are ports in it, before and after:
@@ -1853,6 +1876,7 @@ void cfg_diff_names(unsigned mask, char *out, int max)
 		{ CFGD_PRIVATE_ME, "OMCI_PRIVATE_ME" },
 		{ CFGD_VEIP_ON, "OMCI_VEIP" },
 		{ CFGD_CUSTOM_ME, "OMCI_CUSTOM_ME" },
+		{ CFGD_ETH_PORTS, "OMCI_ETH_PORTS" },
 		{ CFGD_POTS_PORTS, "OMCI_POTS_PORTS" },
 		{ CFGD_POTS_SLOT, "OMCI_POTS_SLOT_ID" },
 		{ CFGD_VLAN_TYPE, "VLAN_CFG_TYPE" },

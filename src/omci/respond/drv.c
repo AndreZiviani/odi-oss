@@ -458,6 +458,10 @@ int uni_switch_port(uint16_t meId, uint8_t slot_type)
 
 	if (!caps_ok)
 		return -1;
+	/* No switch port for a reported-only Ethernet port, whatever the
+	 * capability table holds. */
+	if (slot_type == OMCI_UNI_SLOT_PPTP && eth_fake_uni(meId))
+		return -1;
 	for (unsigned i = 0; i < OMCI_CAPS_UNI_SLOTS; i++)
 		if (caps[i * 2 + 1] == want && caps[i * 2] == slot_type)
 			return (int)i;

@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- OMCI, experimental: `OMCI_ETH_PORTS` (2 to 4, default 1) makes the ONU tell
+  the OLT it has that many Ethernet ports, for a line whose OLT is given the
+  model of a 4-port ONT. Not tried against an OLT. Ports 2 to 4 carry nothing:
+  what the OLT sets on them is held and read back, and never programmed. See
+  `docs/SETTINGS.md`. Refs #552
+
 - Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
   on the one described so far (`docs/SETTINGS.md`, "What the host reads from
   the module"). Refs #758

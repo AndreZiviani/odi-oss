@@ -784,7 +784,8 @@ static int eth_cfg(const struct pm_ent *e, const struct eth_slot **prof,
 	if (!c)
 		return 0;
 	if (!ext_class(e->cls)) {
-		if (attr_width(c, 2) != 2 || !instance_is_autonomous(ME_PPTP_UNI, e->inst))
+		if (attr_width(c, 2) != 2 || !instance_is_autonomous(ME_PPTP_UNI, e->inst) ||
+		    eth_fake_uni(e->inst))
 			return 0;
 		attr_value(c, e->inst, 2, b);
 		*thr = be16(b);
@@ -817,7 +818,8 @@ static int eth_cfg(const struct pm_ent *e, const struct eth_slot **prof,
 	    (be16(b + 10) & 0xc001))             /* VID, priority filter; continuous mode */
 		return 0;
 	if (be16(b + 2) == ME_PPTP_UNI) {
-		if (!instance_is_autonomous(ME_PPTP_UNI, be16(b + 4)))
+		if (!instance_is_autonomous(ME_PPTP_UNI, be16(b + 4)) ||
+		    eth_fake_uni(be16(b + 4)))
 			return 0;
 	} else if (be16(b + 2) == ME_MBPCD) {
 		const struct omci_class *m = find_class(ME_MBPCD);
@@ -831,7 +833,8 @@ static int eth_cfg(const struct pm_ent *e, const struct eth_slot **prof,
 		if (t[0] != MBPCD_TP_PPTP_ETH_UNI)
 			return 0;
 		attr_value(m, be16(b + 4), MBPCD_TPID_ATTR, t);
-		if (!instance_is_autonomous(ME_PPTP_UNI, be16(t)))
+		if (!instance_is_autonomous(ME_PPTP_UNI, be16(t)) ||
+		    eth_fake_uni(be16(t)))
 			return 0;
 	} else {
 		return 0;

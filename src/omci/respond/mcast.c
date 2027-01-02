@@ -157,7 +157,7 @@ static struct mib_row *subscriber_row(void)
 		struct mib_row *bp;
 		uint32_t tp;
 
-		if (!r || r->classId != CLS_MCAST_SUBSCRIBER)
+		if (!r || r->classId != CLS_MCAST_SUBSCRIBER || eth_fake_row(r))
 			continue;
 		if (!first)
 			first = r;

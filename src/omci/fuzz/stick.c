@@ -86,7 +86,8 @@ static const char store_vlan[] =
  * manual VLAN in the store, 16 a driver that never answers, 32 no /proc,
  * and in the top two bits OMCI_ACCEPT_REBOOT (absent, 0, 1, 2). Byte 1: the
  * driver command that fails, counted from 1. Byte 2: 1 no VEIP, 2 the UNI
- * lock, 4 started as a restart (-r), 8 OMCC version 0xb0 reported. */
+ * lock, 4 started as a restart (-r), 8 OMCC version 0xb0 reported, 16 four
+ * Ethernet ports reported. */
 void stick_from_bytes(const uint8_t b[3], struct stick *s)
 {
 	s->dry_run = b[0] & 1;
@@ -101,6 +102,7 @@ void stick_from_bytes(const uint8_t b[3], struct stick *s)
 	s->uni_lock = !!(b[2] & 2);
 	s->respawn = !!(b[2] & 4);
 	s->ext_msg = !!(b[2] & 8);
+	s->eth4 = !!(b[2] & 16);
 }
 
 static void put(const char *path, const char *text)
@@ -231,7 +233,8 @@ void stick_run(const struct stick *s, const struct stick_file *files,
 	}
 	if (s->ext_msg)
 		put("/var/config/omci-identity.on", "\n");
-	snprintf(conf, sizeof conf, "%s%s%s%s",
+	snprintf(conf, sizeof conf, "%s%s%s%s%s",
+		 s->eth4 ? "OMCI_ETH_PORTS=4\n" : "",
 		 s->pots ? "OMCI_POTS_PORTS=1\n" : "",
 		 s->unknown_me_ok ? "OMCI_UNKNOWN_ME_OK=1\n" : "",
 		 s->no_veip ? "OMCI_VEIP=0\n" : "",
