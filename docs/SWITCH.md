@@ -2235,6 +2235,11 @@ it is the link of HiSGMII with this sequence only. In SGMII it read
 ("SGMII", above). The boot
 watch and the keeper read it in all three modes, twice a second apart.
 
+**The link in the log.** `odi_hostlink.c` reads that link once a second,
+`host_link` while the port is not forced and bit 17 of 0x214 while it is,
+and logs each loss and return (`odi_switch: host port link ...`,
+`docs/TOOLS.md`). It reads two words and writes nothing.
+
 `odi_switch.host_forced` (bool, default `N`, 0644), `odi_sw_host_forced_apply()`
 in `odi_switch_port.c`: written `Y`, it writes the forced value, then the
 select, then the PAUSE policy again (which owns the `TX_PAUSE` bit of both

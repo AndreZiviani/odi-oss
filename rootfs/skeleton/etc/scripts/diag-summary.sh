@@ -405,6 +405,8 @@ if [ -n "$pb" ]; then
 else
 	echo "previous boot  : $na"
 fi
+cl=$(val crash_log.txt | sed -n 's/^previous boot: .*reason=\([^ ]*\).*/\1/p' | head -n 1)
+[ -n "$cl" ] && echo "saved crash    : a boot that ended by $cl, kept across reboots  (crash_log.txt)"
 sm=$(readok dmesg.txt && sed -n 's/.*safe-mode: event=boot_count \(.*\)/\1/p' "$d/dmesg.txt" | tail -n 1)
 echo "boot count     : ${sm:-$na}${sm:+  (dmesg.txt)}"
 sf=$(readok dmesg.txt && grep -c 'safe-mode: event=safe_mode ' "$d/dmesg.txt")

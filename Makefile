@@ -215,6 +215,7 @@ test-host-2:
 	bash test/identity_trial_test.sh
 	bash test/identity_trial_line_test.sh
 	bash test/safe_mode_test.sh
+	bash test/crash_log_test.sh
 	bash test/config_reseed_test.sh
 	bash test/ntp_event_test.sh
 	bash test/gpon_hold_test.sh
@@ -276,6 +277,7 @@ test-host-3:
 	bash test/odi_host_pause_test.sh
 	bash test/odi_host_autoneg_test.sh
 	bash test/odi_host_forced_test.sh
+	bash test/odi_hostlink_test.sh
 	bash test/odi_pon_isolation_test.sh
 	bash test/odi_omci_test.sh
 	bash test/regdump_test.sh

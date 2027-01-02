@@ -926,10 +926,40 @@ The decoded file starts with two lines, then the page text the same way
     ---- page B: last 4080 of 51234 bytes ----
     ...
 
-It reaches one boot back, and a power cycle still wipes both pages. A
+It reaches one boot back, and a power cycle still wipes both pages. For a
+crash there is a copy that lasts longer ("The saved crash log", below). A
 boot of the stock image in between writes nothing, so the "previous boot"
 is then the last boot of ours before it; the boot counter and build id
 say which one it was.
+
+### The saved crash log
+
+When the previous boot ended in `wdt_*`, `panic` or `oops` (the expiry of a
+trial excepted, below),
+`safe-mode.sh` starts `crash-log.sh save` in the background. It writes the
+previous boot log, gzipped, to `/etc/config/crash-log.gz`:
+
+    gzip -dc /etc/config/crash-log.gz
+
+- One file, at most 4096 bytes, written to a temporary name and renamed.
+  Older text is dropped first when the log does not fit.
+- One write for a series of crashes. The marker `crash-log.saved` says the
+  series is saved. A boot that ended in `reboot`, `halt` or `poweroff`, or
+  one that lives 600 s, ends the series. A power cycle does not, and a safe
+  mode does not. So the file holds the **first** crash of the last series.
+- Nothing is written with less than 64 KiB free on the partition, which
+  also holds the identity and every setting.
+- Nothing is written on a normal boot. The file stays until the next series
+  replaces it; `rm /etc/config/crash-log.gz` removes it.
+- MAC addresses read `MASKED` in the file itself, since it can outlive the
+  identity of the stick. The diagnostics bundle holds it as `crash_log.txt`,
+  masked like the other logs.
+- Neither the config backup of the web UI nor `tools/config-backup.sh` takes
+  it. A factory reset (`flash default cs`) does not remove it.
+
+A trial that ran out of time also ends in a watchdog reset
+(`wdt_client:trial`). It is not saved: that is the revert working, not a
+crash. Its log is in `ramlog_prev.txt` for one boot, like any other.
 
 ### The page A boot metadata block
 

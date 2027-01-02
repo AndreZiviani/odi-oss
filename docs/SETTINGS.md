@@ -1406,7 +1406,10 @@ syncs again: `event=serdes_lost` when the sync goes (bit 17 of 0x214
 clear twice, a second apart, and at the re-latch's own read),
 `event=serdes_back` when it returns (set twice, a second apart);
 `host-serdes.sh status` gives `keeper=<pid>`, or `keeper=none` once it
-has ended. A lane in sync is not touched and the mode does
+has ended. It logs at most six of the two lines in each window of ten
+minutes; the first line of a later window says how many it left out. The kernel logs the loss and the
+return of the link too, in every mode (`docs/TOOLS.md`, "host port link").
+A lane in sync is not touched and the mode does
 not change, so a host port left at 1G has no link until the next boot
 (whose watch falls back to Fiber 1G) or a `fiber1g` trial started with
 the port back at 2.5G.
@@ -1541,7 +1544,8 @@ someone acknowledges it ("The timed exit" below). It:
   identity snapshot is not taken in a safe-mode boot either, and the
   trials of the host port and of the management address are refused;
 - writes nothing to the config partition but its record,
-  `/etc/config/safe-mode`, and, after short boots only
+  `/etc/config/safe-mode`, the log of a crash when a watchdog reset led into it
+  (`docs/KERNEL.md`, "The saved crash log"), and, after short boots only
   (`cause=short_boots`), the removal of three keys when they hold the
   value that can lock a person out: `HOST_AUTONEG` when it is `off`,
   `HOST_SERDES` when it is `2500basex`, `hisgmii` or `auto`, and
@@ -2173,6 +2177,7 @@ applies to every later image.
 | `pon-steps` | development: a PON step list that replaces the built-in one (`docs/BOOT.md`); a wrong list means no PON | REBOOT |
 | `sds.off` | skip the host SerDes check and fix in `network.sh` | REBOOT |
 | `boot-count`, `boot-wdt`, `safe-mode` | not switches: the boot counters and the safe-mode record ("Recovery: the safe mode" above), written by `safe-mode.sh`; removing the record is the acknowledgement | -- |
+| `crash-log.gz`, `crash-log.saved` | not switches: the log of the last series of crashes and its marker, written by `crash-log.sh` (`docs/KERNEL.md`, "The saved crash log") | -- |
 | `config-reseeded` | not a switch: the record of a store `config-reseed.sh` recreated at boot (`docs/FLASHING.md`, "An erased config partition"); `config-reseed.sh ack` removes it | -- |
 | `identity.orig` | not a switch: the identity snapshot ("The identity snapshot" above), written once by `identity.sh`; `identity.sh replace --yes` rewrites it | -- |
 | `optics.off` | skip the `laser` PON step (the I2C steps still run): **the laser stays off, no service** | REBOOT |

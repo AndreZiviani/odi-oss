@@ -161,7 +161,7 @@ up=\$(cut -d. -f1 "$T/uptime")
 echo "\$((up + \$1)).00 1.00" > "$T/uptime"
 "$T/bin/model"
 [ -x "$T/hook" ] && [ "\$1" -gt 1 ] && { "$T/hook"; rm -f "$T/hook"; }
-[ -x "$T/everyhook" ] && "$T/everyhook"
+[ -x "$T/everyhook" ] && "$T/everyhook" "\$1"
 exit 0
 EOF
 chmod +x "$T/bin/"* "$T/diag"
@@ -886,6 +886,27 @@ KEEP_TICKS=3 sh "$S" keep > /dev/null 2>&1
 t "keeper, a fiber1g trial applied: nothing written, all its ticks run" "^$((up + 15)) $" \
 	"$(cut -d. -f1 "$T/uptime") $(cat "$T/sdsset")"
 sedi 's/^phase=.*/phase=steady/; s/^running=.*/running=2500basex/' "$STATE"
+# A link that flaps at every tick: the keeper goes on re-latching and saving,
+# and logs only KEEP_EV_MAX lines in KEEP_EV_S, then says how many it left out.
+cat > "$T/everyhook" <<EOF
+#!/bin/sh
+[ "\$1" = 5 ] || exit 0
+if [ "\$(cat "$T/model")" = none ]; then echo x2500 > "$T/model"; else echo none > "$T/model"; fi
+"$T/bin/model"
+EOF
+chmod +x "$T/everyhook"
+echo x2500 > "$T/model"
+: > "$T/kmsg"
+KEEP_TICKS=40 sh "$S" keep > /dev/null 2>&1
+t "keeper, a flapping link: six lines in the window" "^6$" "$(grep -c 'event=serdes' "$T/kmsg")"
+t "  ... the state still follows" "^serdes_(lost|back)$" "$(st event)"
+: > "$T/kmsg"
+KEEP_EV_MAX=2 KEEP_EV_S=30 KEEP_TICKS=40 sh "$S" keep > /dev/null 2>&1
+t "  ... and the next window says how many were left out" "left out" "$(cat "$T/kmsg")"
+rm -f "$T/everyhook"
+echo x2500 > "$T/model"
+"$T/bin/model"
+sedi 's/^event=.*/event=serdes_back/' "$STATE"
 # iohook_at N CMD: CMD runs before the Nth command from now that goes
 # through the timeout stub (a register read or write, here).
 iohook_at() {

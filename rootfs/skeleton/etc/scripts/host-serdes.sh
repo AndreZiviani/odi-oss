@@ -133,6 +133,8 @@ WATCH_MAX_S=${WATCH_MAX_S:-600} # the whole boot watch
 RESYNC_S=${RESYNC_S:-5}         # re-latch a lane out of sync this often (the SerDes modes)
 KEEP_PID=${KEEP_PID:-/var/run/host-serdes.keep}
 KEEP_TICKS=${KEEP_TICKS:-0}     # keep: RESYNC_S ticks before it ends (0: no bound)
+KEEP_EV_MAX=${KEEP_EV_MAX:-6}   # keep: lost and back lines logged in one window
+KEEP_EV_S=${KEEP_EV_S:-600}     # keep: that window
 FB_DOWN_TICKS=${FB_DOWN_TICKS:-3} # keep: ticks in a row the Fiber 1G link of a fallback reads down before the watch again
 AUTO_DWELL_S=${AUTO_DWELL_S:-4}       # auto: 2500basex and Fiber 1G, one try
 AUTO_FORCED_S=${AUTO_FORCED_S:-12}    # auto: Fiber 1G with no negotiation, one try
@@ -1233,6 +1235,7 @@ keep() {
 	fi
 	echo $$ > "$KEEP_PID" 2>/dev/null || say "could not write $KEEP_PID" >&2
 	k_lost='' k_n=0 k_fd=0
+	k_ev_from=0 k_ev_n=0 k_ev_out=0
 	while :; do
 		if [ "$KEEP_TICKS" -gt 0 ]; then
 			[ "$k_n" -lt "$KEEP_TICKS" ] || break
@@ -1290,7 +1293,7 @@ keep() {
 			[ "$k_rc" != 1 ] || say "the lane could not be re-latched" >&2
 			if [ "$k_rc" != 2 ] && [ -z "$k_lost" ]; then
 				k_lost=$(uptime_s)
-				event serdes_lost "the host SerDes lost the sync in $(label "$setting"); re-latching the lane every ${RESYNC_S} s until it syncs"
+				flap_event serdes_lost "the host SerDes lost the sync in $(label "$setting"); re-latching the lane every ${RESYNC_S} s until it syncs"
 				save
 			fi
 		fi
@@ -1342,6 +1345,30 @@ keep_fallback() {
 	return 0
 }
 
+# flap_event NAME TEXT: event, for the lines a flapping link repeats. Past
+# KEEP_EV_MAX of them in KEEP_EV_S the state still moves and nothing is
+# written to the logs; the first line of a later window says how many were
+# left out. The kernel counts every loss and return of the link too
+# (odi_hostlink.c).
+flap_event() {
+	_now=$(uptime_s)
+	if [ $(( _now - k_ev_from )) -ge "$KEEP_EV_S" ]; then
+		k_ev_from=$_now k_ev_n=0
+	fi
+	k_ev_n=$(( k_ev_n + 1 ))
+	if [ "$k_ev_n" -gt "$KEEP_EV_MAX" ]; then
+		k_ev_out=$(( k_ev_out + 1 ))
+		ev=$1 ev_up=$_now ev_msg=$2
+		return 0
+	fi
+	if [ "$k_ev_out" -gt 0 ]; then
+		event "$1" "$2 ($k_ev_out lines of a flapping link left out before this one)"
+		k_ev_out=0
+	else
+		event "$1" "$2"
+	fi
+}
+
 # keep_event NAME TEXT: an event of the keeper, saved under the lock in
 # phase steady; 1 when the lock is busy, so the keeper tries again.
 keep_event() {
@@ -1349,7 +1376,7 @@ keep_event() {
 	[ $? != 1 ] || return 1
 	load
 	if [ "$phase" = steady ]; then
-		event "$1" "$2"
+		flap_event "$1" "$2"
 		save
 	fi
 	unlock

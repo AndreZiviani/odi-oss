@@ -11,6 +11,7 @@ obj-$(CONFIG_ODI_SWITCH) += odi_switch.o odi_switch_cmd.o odi_switch_bdgconn.o o
 obj-$(CONFIG_ODI_SWITCH) += odi_i2c_adapter.o
 obj-$(CONFIG_ODI_SWITCH) += odi_switch_port.o odi_switch_qos.o odi_switch_ds_gem.o odi_switch_cf.o odi_sfp_mirror.o \
 			   odi_switch_platform.o odi_switch_mib.o
+obj-$(CONFIG_ODI_SWITCH) += odi_hostlink.o
 obj-$(CONFIG_ODI_SWITCH) += odi_replay.o odi_replay_blob.o odi_replay_fw.o
 obj-$(CONFIG_ODI_SWITCH) += odi_switch_sdkinit.o
 obj-$(CONFIG_ODI_SWITCH) += odi_board.o odi_board_data.o
