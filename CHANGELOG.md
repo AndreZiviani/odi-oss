@@ -19,6 +19,103 @@ listed here.
   missing attributes, which must leave the value unchanged
   (`make test-omci-roundtrip`, a CI job of its own).
 
+- Host port: `HOST_SERDES=auto` (experimental, opt-in, **not yet run on a
+  stick**). The stick searches 2500BASE-X, Fiber 1G and Fiber 1G with no
+  negotiation, keeps the first with a link and frames from the host, and
+  searches again when the link stays down, for as long as it runs. A link
+  that brings no frame is kept and searched again after 60 s, then less
+  often; a counter that cannot be read counts as no frame. `hisgmii` and `sgmii` stay manual. It can be tried with
+  `host-serdes.sh try auto`; a safe mode after short boots removes it. The
+  default and the other values do not change.
+
+- Kernel: a flush of the whole TLB now clears all 64 entries, not entries 8
+  to 63. Mainline leaves 0 to 7 out because an R3000 never fills them at
+  random; that has not been established for this CPU, and a translation left
+  there would serve a later process. A precaution: no crash was ever tied to
+  it. The kernel patches now edit 22 lines in 7 mainline files.
+
+- OMCI: alarm reporting control (ARC) now follows G.988 A.1.4.3 and A.1.4.2.
+  ARC ends only after the entity has had no alarm for its interval (it was a
+  timer from the moment ARC was set), and an alarm that stands or comes back
+  starts the time again. A change withheld under ARC is sent when ARC ends,
+  if it differs from what the OLT last had (it was dropped). The ARC of a
+  port also covers the threshold alerts of its performance monitoring, and
+  the ARC of a cardholder everything in its slot. *Get all alarms* with
+  retrieval mode 1 leaves out what is under ARC (the mode was ignored). An
+  OLT that sets neither sees no change. None of the OLT sessions recorded in
+  the tests does.
+
+- Install from the upload page of the stock web UI: it now starts one trial
+  boot instead of committing the new image. Run on a stick through the page of
+  `V1.0-220923`; the shell install stays the documented way. `fwu.sh` tells
+  that page by the stock `nv` and the upload names `/tmp/rtktmp` and `/tmp/img`
+  that the stock `V1.0-220923`, `V1.1.4-250620` and `V1.1.6-240202` firmwares
+  hold, refuses before the erase unless both environment copies name the
+  running slot, arms `sw_tryactive` after the write and exits 1 on purpose, so
+  the stock firmware leaves `sw_commit` alone. Open the web UI and press
+  **Commit to this image** to keep it. Installs from a shell and updates from
+  this image are unchanged. See `docs/FLASHING.md`, "From the stock web page".
+
+- Docs: the web UI of v1.26.0 can download the whole flash as one file (System, Backup & reset), the same bytes as the
+  `ssh` recipe in `docs/FLASHING.md`; the md5 check is still done over `ssh`. Refs #743
+
+- Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
+  on the one described so far (`docs/SETTINGS.md`, "What the host reads from
+  the module"). Refs #758
+
+- Docs: `docs/QUALIFICATION.md` lists a user report of two HSGQ v08 sticks at
+  2.5G in a Banana Pi BPI-R4 Pro on OpenWrt, with v1.25.0.
+
+- OMCI: a message from the OLT longer than 52 bytes is no longer dropped. The
+  network driver removed its last four bytes as if they were an Ethernet FCS,
+  and the chip writes over the same four bytes, the checksum of the message,
+  before the driver gets them. The driver now hands the message on whole, and
+  omcid takes one whose checksum was written over, without checking it: the chip
+  counts checksum errors and counted none for these messages (that it drops a
+  bad one has not been seen). v1.25.1-beta.1 has only the first half, and still
+  drops it. Only the extended message set has such messages, so this could only
+  happen with an
+  `OMCC_VER` that offers it (150, or 176 to 191): the OLT got no answer, and on
+  one line it then took the stick off the line and started again, in a loop.
+  The model of the fuzz targets follows the same rule. `docs/TOOLS.md` says
+  which frames are not checked.
+  Refs #760
+
+- Docs: why the stick has no speed limit setting, with the measurements
+  (`docs/SWITCH.md`), and the advice to limit the download in the router when
+  the delay is high under load (`docs/guide/troubleshooting.md`). Refs #552
+
+## v1.25.0 (2027-01-01)
+
+- Releases: confd v1.30.0, metricsd v1.14.0. The Status page starts with the
+  answer and with what to set on the router, and *Watch live* reads the light
+  once a second while you clean a connector. Config > VLAN asks one question,
+  with the outer VLAN among the answers and *Automatic* as the first, a new ISP
+  login is tried before it is
+  stored, and OMCI > Services draws what the stick does with each service.
+  metricsd is the same program; its alert rules have one more, for an ONU that
+  keeps losing the line. The asset hashes in src/release-sha256.txt are the
+  release SHA256SUMS; source.tar.gz is the GitHub tag archive.
+
+- VLAN: when the OLT table (class 171) takes both untagged traffic and traffic the
+  router tags with the VLAN, the stick now follows the router. Replies come
+  without the tag until the router sends a tagged frame, and with it from then on,
+  whatever their priority. Before, the priority of each reply decided, so a router
+  of either kind could lose some or all of its replies. It goes back when the link
+  to the router goes down (in the Fiber 1G host mode, where the stick can see it),
+  or after some minutes of untagged traffic alone.
+  `omcli services` shows it in a `follow` line, and the log names each change. This
+  also holds for tables with both rows that earlier releases applied; every other
+  table is applied as before. Refs
+  [#738](https://github.com/AndreZiviani/odi-oss/issues/738).
+
+- Kernel: the ACL counters can count the frames from the router with one VLAN
+  tag, or with none, in eight slots beside those of the multicast groups. They
+  only count. `diag mc-count show <slot>` reads one (16 to 23). Refs #738
+
+- Tests: the OMCI suites no longer wait for a second rebuild that never comes
+  when the machine is busy; they ask omcid whether one is due.
+
 - Diagnostics bundle: the serial number, board serial, MACs, LOID and module
   serial now read `MASKED`, without their last four characters, which gave away
   half of the part of a serial that tells one unit from another. `omcli voip`
@@ -30,10 +127,7 @@ listed here.
   that already have one is no longer ignored as a whole. The switch cannot do
   that row, so it is left out and the others apply: untagged traffic now gets its
   VLAN upstream without a manual tag. This is only done when the table also
-  passes that VLAN when the router sets it. What comes down on that VLAN loses the
-  tag only at the priority the table gives untagged frames, and keeps it at any
-  other: a router that sends untagged gets no reply at another priority, and one
-  that tags the VLAN itself gets untagged replies at that one. The manual tag and
+  passes that VLAN when the router sets it. The manual tag and
   *Tagged with the VLAN, the stick passes it on* are unaffected. Frames the router
   tags with another VLAN now follow the default rule of the table, which in the
   reported table discards them; while the table was ignored they passed. The log names the
@@ -59,15 +153,6 @@ listed here.
   both applied: the first one tags as before, and the log names the other.
   A table that discards untagged traffic gives way to one that tags it.
   Refs #552
-
-- Network: the stick no longer drops off the network after it sends a large
-  OMCI message. With an `OMCC_VER` that turns on the extended message set (e.g.
-  `176`), an OLT that reads the MIB in large messages made the stick send frames
-  of up to 1980 bytes. One of more than 1806 bytes stopped everything the CPU
-  sends (OMCI, web, ssh, ping) until a reboot, with no error counted. The network
-  controller now starts sending a frame before all of it is in its buffer. Only
-  v1.25.0-beta.3 had this. Refs
-  [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
 
 - OMCI: the vendor-private entities 350, 370 and 373 have new field sizes and
   default values. They were copied from the stock firmware, which packs them
@@ -110,8 +195,10 @@ listed here.
   included, an extended frame is dropped and counted as before. Alarms, attribute
   value changes and the Test result stay baseline. **If your stick already
   reports a `0xb_` version, it gets the extended set with this upgrade**; until
-  now omcid advertised it and dropped the frames. Experimental: not tested
-  against a real OLT yet. Tests: the `ext` suite of `make test-omci`.
+  now omcid advertised it and dropped the frames. One user runs it with
+  `OMCC_VER` `176` on a real line. v1.25.0-beta.3 stopped answering on the network
+  after a large OMCI message; later versions do not.
+  Tests: the `ext` suite of `make test-omci`.
   Refs [#552](https://github.com/AndreZiviani/odi-oss/issues/552).
 
 - Tests: `make test-host` runs in three parts (`make test-host-1` to `-3`), side by side in `make test` and as three jobs in CI.
@@ -189,21 +276,6 @@ listed here.
   not applied, on the GEM side for one, and `omcli services` counts it as
   refused. It says the same of a class 78 tag there when it finds none on the
   Ethernet port or the VEIP.
-
-- Docs: adding only the outer VLAN (`VLAN_MANU_OUTER_VID` with a router that
-  sends the inner one) has now been run on a real line too, like adding both
-  (#520). The guide and `docs/SETTINGS.md` no longer say that it was not
-  tried.
-
-- Releases: confd v1.30.0, metricsd v1.14.0. The Status page starts with the
-  answer and with what to set on the router, and *Watch live* reads the light
-  once a second while you clean a connector. Config > VLAN asks one question,
-  with the outer VLAN among the answers and *Automatic* as the first, a new ISP
-  login is tried before it is
-  stored, and OMCI > Services draws what the stick does with each service.
-  metricsd is the same program; its alert rules have one more, for an ONU that
-  keeps losing the line. The asset hashes in src/release-sha256.txt are the
-  release SHA256SUMS; source.tar.gz is the GitHub tag archive.
 
 - Docs: the guides and `docs/SETTINGS.md` follow the current web UI: the new
   Status page and *Watch live*, the VLAN question under Config > VLAN and the
@@ -506,8 +578,8 @@ listed here.
   the rules are then the ones without it, except when the switch refuses the
   rule or no GEM port takes `VLAN_MANU_TAG_PRI`. With the key unset
   no rule changes. One user runs a line with two tags with the stick adding
-  both (`VLAN_MANU_MODE` 1), at full speed. Adding only the outer one has not been
-  tried with traffic. Set it in the web UI under Config > VLAN or with
+  both (`VLAN_MANU_MODE` 1), at full speed, and has also run it adding only the
+  outer one. Set it in the web UI under Config > VLAN or with
   `flash set`.
   Refs #520. (`docs/SETTINGS.md`)
 

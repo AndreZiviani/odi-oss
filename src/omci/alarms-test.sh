@@ -96,6 +96,18 @@ send 0103 4c 0002 0000 "0001"
 check "Get All Alarms Next past the end is a parameter error" \
       "$(answer 0103 | cut -c1-2)" "03"
 
+# The alarm retrieval mode (G.988 A.1.4.2), contents byte 1: 1 leaves out
+# what is under ARC. ARC on the PPTP port (attributes 12 and 13, mask 0018).
+send 0104 48 000b 0101 "001801ff"
+send 0105 4b 0002 0000 "01"
+check "mode 1 leaves out the entity under ARC" "$(answer 0105 | cut -c1-4)" "0000"
+send 0106 4b 0002 0000 "00"
+check "mode 0 counts it whatever its ARC" "$(answer 0106 | cut -c1-4)" "0001"
+n=$(count '=> ')
+send 0109 48 000b 0101 "00180000"
+sleep 2
+check "ARC off: an alarm the OLT has read is not sent again" "$(count '=> ')" "$n"
+
 # A reload that changes nothing (apply.sh omci with the store as it was)
 # leaves the alarms as they stand: LAN-LOS is not declared again. It was,
 # with each reload, since every one rebuilt the autonomous entities and
@@ -310,6 +322,49 @@ check "Get All Alarms Next 0 after the respawn: the PPTP port and its bitmap"   
 send 0214 4c 0002 0000 "0001"
 check "and past the count is still a parameter error" "$(answer 0214 | cut -c1-2)" "03"
 omcid_stop "$pid"
+
+# 3: what ARC holds back survives a respawn. ARC on, then the link goes:
+# nothing is sent. The next omcid still owes it, and sends it when the OLT
+# turns ARC off.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+printf '1\n' > /tmp/alarms-link
+log=/tmp/omcid-alarms-f.log
+respawn_up "$log"
+send 0231 48 000b 0101 "001801ff"
+sleep 2                 # the first evaluation takes the values as they are
+printf '0\n' > /tmp/alarms-link
+need "$log" "^$(avc 000b 0101 0400 01)" 10
+sleep 2
+check "under ARC the LAN-LOS is withheld" "$(count '=> 0000100a')" "0"
+respawn_kill
+log=/tmp/omcid-alarms-g.log
+respawn_up "$log"
+check "the third respawn resumed" "$(grep -c 'snapshot loaded' "$log")" "1"
+sleep 3
+check "still withheld after the respawn" "$(count '=> 0000100a')" "0"
+send 0232 48 000b 0101 "00180000"
+need "$log" "^$(alarm 000b 0101 80 01)" 10
+check "ARC off: the withheld LAN-LOS is sent" "$(count "$(alarm 000b 0101 80 01)")" "1"
+omcid_stop "$pid"
+
+# ------------------------------------- the extended format: the same byte
+# OMCC_VER 176 reported turns the extended message set on (ext-test.sh). The
+# frame is the header, the contents length, and the mode as its one byte.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+printf '1\n' > /tmp/alarms-link
+cp test/cfg_omcc_b0.xml /var/config/lastgood.xml
+: > /var/config/omci-identity.on
+log=/tmp/omcid-alarms-e.log
+respawn_up "$log"
+printf '0\n' > /tmp/alarms-link
+need "$log" "^$(alarm 000b 0101 80 01)" 10
+send 0221 48 000b 0101 "001801ff"
+inject_wait "$log" "02224b0b00020000000101"
+check "extended, mode 1: the entity under ARC left out" "$(answer 0222 | cut -c1-8)" "00020000"
+inject_wait "$log" "02234b0b00020000000100"
+check "extended, mode 0: counted" "$(answer 0223 | cut -c1-8)" "00020001"
+omcid_stop "$pid"
+rm -f /var/config/lastgood.xml /var/config/omci-identity.on
 
 [ "$fail" -eq 0 ] || keep_log "$log" alarms-test.log
 if [ "$fail" -eq 0 ]; then echo "alarms-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi

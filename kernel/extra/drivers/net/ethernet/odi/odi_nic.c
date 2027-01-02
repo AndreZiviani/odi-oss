@@ -1038,12 +1038,12 @@ static int odi_rx(int budget)
 				  ODI_NIC_RX_ALLOC, DMA_FROM_DEVICE);
 		odi.rx_skb[odi.rx_head] = fresh;
 		skb_reserve(skb, ODI_NIC_RX_OFFSET);
-		skb_put(skb, len - ETH_FCS_LEN);
+		skb_put(skb, odi_nic_rx_frame_len(d));
 
 		if (dev) {
 			skb->dev = dev;
 			dev->stats.rx_packets++;
-			dev->stats.rx_bytes += len - ETH_FCS_LEN;
+			dev->stats.rx_bytes += odi_nic_rx_frame_len(d);
 			/* Hooks see the frame at the MAC header, as the stock
 			 * callers expect it; eth_type_trans pulls the header and is
 			 * only right for the net device path.
