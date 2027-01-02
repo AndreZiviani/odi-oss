@@ -963,7 +963,8 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		 * is one Next command each, and an extended answer still counts
 		 * entities (G.988 A.2.10), however many fit in one Next. The snapshot and the sequence number
 		 * reset are alarm.c's (OMCI_OnGetAllAlarms, 0x412eac). */
-		uint16_t n = alarm_get_all();
+		/* Contents byte 1: the alarm retrieval mode. */
+		uint16_t n = alarm_get_all(f[8] == 1);
 
 		/* The table the Next commands read, and the sequence number
 		 * it reset, are kept for a respawn in the middle of them. */

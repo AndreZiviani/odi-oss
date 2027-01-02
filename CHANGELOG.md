@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- OMCI: alarm reporting control (ARC) now follows G.988 A.1.4.3 and A.1.4.2.
+  ARC ends only after the entity has had no alarm for its interval (it was a
+  timer from the moment ARC was set), and an alarm that stands or comes back
+  starts the time again. A change withheld under ARC is sent when ARC ends,
+  if it differs from what the OLT last had (it was dropped). The ARC of a
+  port also covers the threshold alerts of its performance monitoring, and
+  the ARC of a cardholder everything in its slot. *Get all alarms* with
+  retrieval mode 1 leaves out what is under ARC (the mode was ignored). An
+  OLT that sets neither sees no change. None of the OLT sessions recorded in
+  the tests does.
+
 - Install from the upload page of the stock web UI: it now starts one trial
   boot instead of committing the new image. Run on a stick through the page of
   `V1.0-220923`; the shell install stays the documented way. `fwu.sh` tells

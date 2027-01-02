@@ -765,6 +765,42 @@ static uint16_t be16(const uint8_t *b)
 	return (uint16_t)(((unsigned)b[0] << 8) | b[1]);
 }
 
+/* The PPTP Ethernet UNI an Ethernet class measures, -1 for none: its own
+ * instance, or for ME 334 and 425 the parent of the control block. */
+static int eth_uni(const struct pm_ent *e)
+{
+	const struct omci_class *c = find_class(e->cls), *m;
+	uint8_t b[16], t[4];
+
+	if (!c || !eth_class(e->cls))
+		return -1;
+	if (!ext_class(e->cls))
+		return instance_is_autonomous(ME_PPTP_UNI, e->inst) ? e->inst : -1;
+	if (attr_width(c, 2) != 16)
+		return -1;
+	attr_value(c, e->inst, 2, b);
+	if (be16(b + 2) == ME_PPTP_UNI)
+		return instance_is_autonomous(ME_PPTP_UNI, be16(b + 4)) ?
+		       be16(b + 4) : -1;
+	m = find_class(ME_MBPCD);
+	if (be16(b + 2) != ME_MBPCD || !m || !mib_find(ME_MBPCD, be16(b + 4)) ||
+	    attr_width(m, MBPCD_TP_ATTR) != 1 ||
+	    attr_width(m, MBPCD_TPID_ATTR) != 2)
+		return -1;
+	attr_value(m, be16(b + 4), MBPCD_TP_ATTR, t);
+	if (t[0] != MBPCD_TP_PPTP_ETH_UNI)
+		return -1;
+	attr_value(m, be16(b + 4), MBPCD_TPID_ATTR, t);
+	return instance_is_autonomous(ME_PPTP_UNI, be16(t)) ? be16(t) : -1;
+}
+
+int pm_alarm_uni(uint16_t cls, uint16_t inst)
+{
+	struct pm_ent e = { .cls = cls, .inst = inst };
+
+	return eth_uni(&e);
+}
+
 /* What an entity counts by. 1 when it counts the UNI: *prof is its slot table,
  * *tca its alert table of *ntca entries with the alarm number `*abase` for
  * the first, *thr the id of its threshold data and *tca_ok whether alerts may
@@ -816,26 +852,8 @@ static int eth_cfg(const struct pm_ent *e, const struct eth_slot **prof,
 	if (be16(b + 6) != 0 ||                  /* accumulation control */
 	    (be16(b + 10) & 0xc001))             /* VID, priority filter; continuous mode */
 		return 0;
-	if (be16(b + 2) == ME_PPTP_UNI) {
-		if (!instance_is_autonomous(ME_PPTP_UNI, be16(b + 4)))
-			return 0;
-	} else if (be16(b + 2) == ME_MBPCD) {
-		const struct omci_class *m = find_class(ME_MBPCD);
-		uint8_t t[4];
-
-		if (!m || !mib_find(ME_MBPCD, be16(b + 4)) ||
-		    attr_width(m, MBPCD_TP_ATTR) != 1 ||
-		    attr_width(m, MBPCD_TPID_ATTR) != 2)
-			return 0;
-		attr_value(m, be16(b + 4), MBPCD_TP_ATTR, t);
-		if (t[0] != MBPCD_TP_PPTP_ETH_UNI)
-			return 0;
-		attr_value(m, be16(b + 4), MBPCD_TPID_ATTR, t);
-		if (!instance_is_autonomous(ME_PPTP_UNI, be16(t)))
-			return 0;
-	} else {
+	if (eth_uni(e) < 0)
 		return 0;
-	}
 	down = (be16(b + 10) >> 1) & 1;
 	*prof = down ? prof_ds : prof_us;
 	*tca = tca_frame;
