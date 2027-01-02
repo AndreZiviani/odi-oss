@@ -11,7 +11,8 @@ listed here.
   what the OLT sets on them is held and read back, and never programmed. See
   `docs/SETTINGS.md`.
   A DSCP map in a VLAN table that comes before its bridge port waits for it.
-  The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed. Refs #552
+  The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed.
+  A changed key does not leave alarms of the other count after a restart of omcid. Refs #552
 
 - Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
   on the one described so far (`docs/SETTINGS.md`, "What the host reads from

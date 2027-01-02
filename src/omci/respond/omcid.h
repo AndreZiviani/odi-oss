@@ -806,6 +806,8 @@ struct alarm_state {
 };
 void alarm_state_get(struct alarm_state *s);
 void alarm_state_put(const struct alarm_state *s);
+/* Forget the alarms of Ethernet UNIs the ONU no longer creates. */
+void alarm_prune_uni(void);
 uint16_t alarm_get_all(void);
 int alarm_get_next(uint16_t seq, uint8_t *body);
 void anig_signal_thresholds(int sf, int sd);

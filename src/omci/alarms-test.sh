@@ -342,6 +342,34 @@ check "port 1 follows the host link" "$(count '=> 0000110a000b0101')" "2"
 omcid_stop "$pid"
 rm -f /var/config/odi.conf
 
+# The key changes while omcid is down: the resumed omcid runs on the value it
+# had (one port), and keeps no alarm for an entity it does not have.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+gpon 5
+printf '1\n' > /tmp/alarms-link
+log=/tmp/omcid-alarms-eth1.log
+: > "$log"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+send 0220 44 002d 0001 "010000001400020000000000012c"
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+printf 'OMCI_ETH_PORTS=4\n' > /var/config/odi.conf
+log=/tmp/omcid-alarms-eth2.log
+: > "$log"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -s 5 -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+check "key changed while down: resumed" "$(grep -c 'snapshot loaded' "$log")" "1"
+printf '0\n' > /tmp/alarms-link
+need "$log" "^=> 0000100a000b0101" 10
+sleep 3
+check "key changed while down: no alarm for the ports it does not run with" \
+      "$(count '=> 0000100a000b010[234]')" "0"
+omcid_stop "$pid"
+rm -f /var/config/odi.conf
+
 [ "$fail" -eq 0 ] || keep_log "$log" alarms-test.log
 if [ "$fail" -eq 0 ]; then echo "alarms-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 exit "$fail"

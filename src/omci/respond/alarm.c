@@ -847,6 +847,17 @@ void alarm_state_get(struct alarm_state *s)
 	}
 }
 
+void alarm_prune_uni(void)
+{
+	for (unsigned i = 0; i < alm_n;) {
+		if (alm[i].cls == OMCI_ME_PPTP_ETH_UNI &&
+		    !instance_is_autonomous(alm[i].cls, alm[i].inst))
+			alm[i] = alm[--alm_n];
+		else
+			i++;
+	}
+}
+
 void alarm_state_put(const struct alarm_state *s)
 {
 	alarm_seq = s->seq ? s->seq : 1;

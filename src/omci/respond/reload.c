@@ -203,6 +203,7 @@ void reload_started(int resumed)
 		alarm_state_get(&alarms);
 		cfg_snap_restore(&rl.base);
 		alarm_state_put(&alarms);
+		alarm_prune_uni();
 	}
 }
 
