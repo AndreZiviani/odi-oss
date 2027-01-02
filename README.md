@@ -444,9 +444,11 @@ odi-oss image. Each step names the section with the detail; read
    verifies both members before it erases anything, and never touches the
    config partition ([`docs/FLASHING.md`](docs/FLASHING.md), "Before
    anything" and "Flashing"). One user installed from the stock web page
-   instead ([#299](https://github.com/AndreZiviani/odi-oss/issues/299)). That
-   way has no trial: the stock firmware commits the slot it wrote
-   ([`docs/FLASHING.md`](docs/FLASHING.md#the-stock-web-page-commits-what-it-writes)).
+   instead ([#299](https://github.com/AndreZiviani/odi-oss/issues/299)). With
+   v1.25.0 and earlier that way has no trial: the stock firmware commits the
+   slot it wrote. From v1.26.0 it is meant to start a trial instead, which has not been run on
+   a stick yet, so keep to the shell
+   ([`docs/FLASHING.md`](docs/FLASHING.md#from-the-stock-web-page)).
 
 5. **Boot it once, on trial**, from the stock shell:
 
@@ -571,7 +573,7 @@ tells it as prose. "Stock" is the OEM image as observed on the lab sticks.
 
 | area | stock (OEM) firmware | this firmware | detail |
 |---|---|---|---|
-| source and kernel | closed; Linux 2.6.30 | fully open, built from source; Linux 6.18 (LTS), carried as 19 changed lines in 6 mainline files plus our own overlay | [`KERNEL.md`](docs/KERNEL.md) |
+| source and kernel | closed; Linux 2.6.30 | fully open, built from source; Linux 6.18 (LTS), carried as 22 changed lines in 7 mainline files plus our own overlay | [`KERNEL.md`](docs/KERNEL.md) |
 | switch, GPON MAC and OMCI | closed | our own GPL driver built into the kernel, our own `omcid` with `omcli`, `omciprobe` and `omcicap` | [`SWITCH.md`](docs/SWITCH.md), [`TOOLS.md`](docs/TOOLS.md) |
 | fibre loss | leaves O5 and ranges again | the same, by G.984.3; the line is sampled every 100 ms; on a stick, three fibre pulls of 16 to 27 s each came back to O5 with no reboot | [`SWITCH.md`](docs/SWITCH.md) |
 | host port | negotiates PAUSE (an Intel 10G NIC behind one stick received about 5.9 million XOFF frames and reset itself in a loop); no setting for auto-negotiation; no trial | sends no PAUSE by default; `HOST_AUTONEG` and `HOST_SERDES` (Fiber 1G, 2500BASE-X, HiSGMII, SGMII), each change a trial that reverts after 120 s unless confirmed; a 2500BASE-X, HiSGMII or SGMII lane out of sync is re-latched every 5 s during a trial, in the boot watch and, once in sync, whenever it loses the sync while the stick keeps power | [`SETTINGS.md`](docs/SETTINGS.md) |

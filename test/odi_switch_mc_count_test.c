@@ -90,6 +90,7 @@ struct frame {
 	uint8_t dmac[6];
 	uint16_t ethertype;	/* after any tag */
 	uint32_t dst;		/* IPv4 destination, for an IPv4 frame */
+	uint16_t ctag;		/* C-tag as on the wire, 0 without one */
 };
 
 static unsigned int slot_code(unsigned int t, unsigned int k)
@@ -108,6 +109,7 @@ static uint16_t field(unsigned int code, const struct frame *f)
 	case 0x02: return (uint16_t)(f->dmac[2] << 8 | f->dmac[3]);
 	case 0x03: return (uint16_t)(f->dmac[0] << 8 | f->dmac[1]);
 	case 0x07: return f->ethertype;
+	case 0x09: return f->ctag;
 	case 0x12: return f->ethertype == 0x0800 ? (uint16_t)f->dst : 0;
 	case 0x13: return f->ethertype == 0x0800 ? (uint16_t)(f->dst >> 16) : 0;
 	default: return 0;
@@ -155,13 +157,13 @@ static uint32_t act_bits(unsigned int entry, unsigned int lsb, unsigned int widt
 #define IP4(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(c) << 8) | (d))
 
 /* 239.1.1.1 from the PON, as a stream, and its neighbours. */
-static const struct frame grp_pon = { 2, { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x01 }, 0x0800, IP4(239, 1, 1, 1) };
-static const struct frame grp_uni = { 0, { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x01 }, 0x0800, IP4(239, 1, 1, 1) };
-static const struct frame next_pon = { 2, { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x02 }, 0x0800, IP4(239, 1, 1, 2) };
-static const struct frame ra_pon = { 2, { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 }, 0x86dd, 0 };
-static const struct frame ns_pon = { 2, { 0x33, 0x33, 0xff, 0x12, 0x34, 0x56 }, 0x86dd, 0 };
-static const struct frame bcast_pon = { 2, { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }, 0x0806, 0 };
-static const struct frame ucast_pon = { 2, { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55 }, 0x0800, IP4(192, 168, 1, 10) };
+static const struct frame grp_pon = { 2, { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x01 }, 0x0800, IP4(239, 1, 1, 1), 0 };
+static const struct frame grp_uni = { 0, { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x01 }, 0x0800, IP4(239, 1, 1, 1), 0 };
+static const struct frame next_pon = { 2, { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x02 }, 0x0800, IP4(239, 1, 1, 2), 0 };
+static const struct frame ra_pon = { 2, { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 }, 0x86dd, 0, 0 };
+static const struct frame ns_pon = { 2, { 0x33, 0x33, 0xff, 0x12, 0x34, 0x56 }, 0x86dd, 0, 0 };
+static const struct frame bcast_pon = { 2, { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }, 0x0806, 0, 0 };
+static const struct frame ucast_pon = { 2, { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55 }, 0x0800, IP4(192, 168, 1, 10), 0 };
 
 static const uint8_t grp_mac[6] = { 0x01, 0x00, 0x5e, 0x01, 0x01, 0x01 };
 static const uint8_t all48[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
@@ -272,7 +274,7 @@ static void test_group_from_the_pon(void)
 	      "template 1: the destination MAC in slots 0 to 2");
 	CHECK(slot_code(1, 3) == 0x07 && slot_code(1, 4) == 0x12 && slot_code(1, 5) == 0x13,
 	      "then the EtherType and the IPv4 destination halves");
-	CHECK(slot_code(1, 6) == 0 && slot_code(1, 7) == 0, "slots 6 and 7 compare nothing");
+	CHECK(slot_code(1, 6) == 0x09 && slot_code(1, 7) == 0, "then the C-tag, and slot 7 compares nothing");
 	CHECK((reg(0x15010U) >> 28) == (before[2] >> 28) && (reg(0x15014U) >> 28) == (before[3] >> 28),
 	      "the top bits of the template words are kept");
 	for (w = 0; w < 14; w++)
@@ -401,14 +403,15 @@ static void test_refusals(void)
 	CHECK(mcc_set_mac(0, 2, 2, grp_mac, all48, NULL) == -22, "an unknown unit is refused");
 	CHECK(mcc_set_mac(0, 2, 1, grp_mac, none, NULL) == -22, "a MAC rule comparing nothing is refused");
 	CHECK(mcc_set_ip(0, 2, 1, 0, 0) == -22, "an IPv4 rule comparing nothing is refused");
-	CHECK(mcc_set_mac(16, 2, 1, grp_mac, all48, NULL) == -22, "slot 16 is refused");
+	CHECK(mcc_set_mac(16, 2, 1, grp_mac, all48, NULL) == -22, "a MAC rule in a tag slot is refused");
+	CHECK(mcc_set_mac(24, 2, 1, grp_mac, all48, NULL) == -22, "slot 24 is refused");
 	{
 		struct odi_sw_mc_count r;
 
 		memset(&r, 0, sizeof r);
 		r.op = ODI_SW_MCC_SET;
 		r.port = 2;
-		r.match = 3;
+		r.match = 4;
 		r.dst_mask = 1;
 		CHECK(odi_sw_mc_count_request(&r) == -22, "an unknown match is refused");
 		r.op = 7;
@@ -445,14 +448,14 @@ static void test_removal_restores(void)
 	CHECK(reg(0x15048U + 4U * e0) == 0x7f, "its class word is back at reset, never zero");
 	CHECK(reg(MCC_LOG_TYPE_OFF) & 1U, "the pair keeps bytes while the second slot counts");
 	CHECK(reg(0x15010U) != t2, "the template stays while a rule uses it");
-	CHECK(odi_sw_mc_count_active(), "still active");
+	CHECK(odi_sw_mc_count_active(0), "still active");
 	CHECK(mcc_del(0) == 0, "a second delete is harmless");
 
 	CHECK(mcc_del(ODI_SW_MCC_ALL) == 0, "delete all");
 	CHECK(!matches(e1, &grp_pon) && reg(0x15048U + 4U * e1) == 0x7f, "the second is gone");
 	CHECK(reg(0x15010U) == t2 && reg(0x15014U) == t3, "template 1 is as the replay left it");
 	CHECK(reg(MCC_LOG_TYPE_OFF) == 0U, "pair 0 back to frames");
-	CHECK(!odi_sw_mc_count_active(), "nothing active");
+	CHECK(!odi_sw_mc_count_active(0), "nothing active");
 	CHECK(reg(0x15040U) == 0xd && reg(0x15044U) == 0xd,
 	      "lookup and permit stay on: they are never taken away");
 	CHECK(bad_reads == 0, "LOG_TYPE is never read");
@@ -460,8 +463,8 @@ static void test_removal_restores(void)
 	/* Release, as the holder's close does. */
 	boot_state();
 	CHECK(mcc_set_mac(7, 2, 1, grp_mac, all48, NULL) == 0, "one");
-	odi_sw_mc_count_release();
-	CHECK(!matches(ODI_SW_MCC_ENTRY_BASE + 7, &grp_pon) && !odi_sw_mc_count_active(),
+	odi_sw_mc_count_release(0);
+	CHECK(!matches(ODI_SW_MCC_ENTRY_BASE + 7, &grp_pon) && !odi_sw_mc_count_active(0),
 	      "release takes it out");
 	CHECK(reg(MCC_LOG_TYPE_OFF) == 0 && reg(0x15010U) == 0x0080c101U, "and puts things back");
 }
@@ -471,7 +474,7 @@ static void test_failed_install_rolls_back(void)
 	boot_state();
 	tw_fail_at = 2;		/* the action write */
 	CHECK(mcc_set_mac(0, 2, 1, grp_mac, all48, NULL) == -110, "a table error is returned");
-	CHECK(!slots[0].used && !odi_sw_mc_count_active(), "nothing is held");
+	CHECK(!slots[0].used && !odi_sw_mc_count_active(0), "nothing is held");
 	CHECK(!matches(ODI_SW_MCC_ENTRY_BASE, &grp_pon), "the entry matches nothing");
 	CHECK(reg(0x15048U + 4U * ODI_SW_MCC_ENTRY_BASE) == 0x7f, "its class word is at reset");
 	CHECK(reg(0x15010U) == 0x0080c101U && reg(MCC_LOG_TYPE_OFF) == 0,
@@ -486,8 +489,71 @@ static void test_failed_install_rolls_back(void)
 	CHECK(slot_code(1, 0) == 0x01, "the template stays");
 }
 
+static int mcc_set_tag(uint32_t slot, uint32_t port, uint32_t vid, struct odi_sw_mc_count *out)
+{
+	struct odi_sw_mc_count r;
+	int rc;
+
+	memset(&r, 0, sizeof r);
+	r.op = ODI_SW_MCC_SET;
+	r.slot = slot;
+	r.port = port;
+	r.match = ODI_SW_MCC_MATCH_CTAG;
+	r.dst = vid;
+	rc = odi_sw_mc_count_request(&r);
+	if (out)
+		*out = r;
+	return rc;
+}
+
+/* The tag slots: what omcid learns from that the router tags. */
+static void test_tag_slots(void)
+{
+	struct odi_sw_mc_count r;
+	struct frame f = grp_uni;
+	unsigned int e = ODI_SW_MCC_ENTRY_BASE + 16, pri;
+
+	boot_state();
+	CHECK(mcc_set_tag(0, 0, 101, NULL) == -22, "a tag rule in a group slot is refused");
+	CHECK(mcc_set_tag(16, 2, 101, NULL) == -22, "and one on the PON");
+	CHECK(mcc_set_tag(16, 0, 4095, NULL) == -22, "and VLAN 4095");
+	CHECK(mcc_set_tag(16, 0, 101, &r) == 0, "VLAN 101 from the UNI");
+	CHECK(r.entry == 64 && r.counter == 16 && r.in_use == 1, "entry 64, log counter 16");
+	CHECK(mcc_set_tag(17, 0, 0, &r) == 0 && r.entry == 65 && r.counter == 17, "VLAN 0 beside it");
+	for (pri = 0; pri < 8; pri++) {
+		f.ctag = (uint16_t)(pri << 13 | 101);
+		CHECK(matches(e, &f) && !matches(e + 1, &f), "VLAN 101 counts at every priority");
+	}
+	f.ctag = 102;
+	CHECK(!matches(e, &f) && !matches(e + 1, &f), "VLAN 102 counts in neither");
+	f.ctag = 0;
+	CHECK(!matches(e, &f) && matches(e + 1, &f), "a frame with no tag counts as VLAN 0");
+	f.ctag = 101;
+	f.port = 2;
+	CHECK(!matches(e, &f), "from the PON nothing counts");
+	CHECK(reg(0x15048U + 4U * e) == 0x08, "the entry applies the log class only");
+	CHECK(act_bits(e, 41, 2) == 0 && act_bits(e, 37, 4) == 0, "no forwarding decision");
+	CHECK(act_bits(e, 35, 2) == 1 && act_bits(e, 30, 5) == 16, "log class: count in counter 16");
+
+	/* Two holds on one template. */
+	CHECK(mcc_set_mac(0, 2, 1, grp_mac, all48, NULL) == 0, "a group beside them");
+	CHECK(odi_sw_mc_count_active(0) && odi_sw_mc_count_active(1), "both holds active");
+	CHECK(mcc_del(ODI_SW_MCC_ALL) == 0, "delete all");
+	CHECK(!odi_sw_mc_count_active(0) && odi_sw_mc_count_active(1), "takes the group slots only");
+	f.port = 0;
+	CHECK(matches(e, &f), "VLAN 101 still counts");
+	CHECK(mcc_set_mac(0, 2, 1, grp_mac, all48, NULL) == 0, "the group again");
+	odi_sw_mc_count_release(1);
+	CHECK(!matches(e, &f) && !odi_sw_mc_count_active(1), "the other holder gone: no tag rule");
+	CHECK(matches(ODI_SW_MCC_ENTRY_BASE, &grp_pon), "and the group counts on");
+	odi_sw_mc_count_release(0);
+	CHECK(reg(0x15010U) == 0x0080c101U && reg(0x15014U) == 0x01424305U,
+	      "the last one gone puts the template back");
+}
+
 int main(void)
 {
+	test_tag_slots();
 	test_group_from_the_pon();
 	test_masks_and_ipv4();
 	test_total_is_folded();

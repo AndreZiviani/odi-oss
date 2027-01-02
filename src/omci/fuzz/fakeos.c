@@ -501,6 +501,15 @@ long sys_unlink(const char *path)
 	return 0;
 }
 
+/* /dev/odi_sw is not modelled, so no file omcid can open takes an ioctl. */
+long sys_ioctl(int fd, unsigned long req, void *arg)
+{
+	(void)fd;
+	(void)req;
+	(void)arg;
+	return -E_BADF;
+}
+
 long sys_rename(const char *from, const char *to)
 {
 	struct fk_file *f = file_find(from), *t = file_find(to);
@@ -636,7 +645,8 @@ static void req_done(void)
  *
  * Whether omcid takes an extended frame depends on the OMCC version it
  * reports, which this model does not follow: a whole one may be answered
- * and need not be. */
+ * and need not be. One that reaches the last four bytes of a frame of 56 or
+ * more may carry any trailer (respond/extmsg.c, trailer_overwritten()). */
 static void req_note(const uint8_t *f, uint32_t n)
 {
 	req_done();
@@ -644,8 +654,10 @@ static void req_note(const uint8_t *f, uint32_t n)
 	if (n >= 14 && f[3] == OMCI_DEVICE_ID_EXT) {
 		uint32_t clen = nl_get16(f + 8);
 
-		if (clen > OMCI_EXT_CLEN_MAX || 14 + clen > n ||
-		    nl_get32(f + 10 + clen) != fk_crc32(f, 10 + clen))
+		if (clen > OMCI_EXT_CLEN_MAX || 14 + clen > n)
+			return;
+		if (nl_get32(f + 10 + clen) != fk_crc32(f, 10 + clen) &&
+		    !(n >= 56 && 14 + clen > n - 4))
 			return;
 		memcpy(fk.req, f, sizeof fk.req);
 		fk.req_may = fk.line_fd >= 0 && (f[2] & OMCI_AR);
