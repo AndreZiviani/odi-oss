@@ -384,6 +384,11 @@ On the stick, "Line up" stays long.
 3. **The router turned the port off because the stick reported no light.**
    See the trap in [No light on the fibre](#no-light-on-the-fibre).
 
+The stick logs each loss and return of this link, as `host port link down`
+and `host port link up`, so the diagnostics download shows when it happened
+(`dmesg.txt`, `syslog.txt`). A link that keeps dropping is counted instead of
+written line by line.
+
 The rows under "Host port" on Config > Network show the mode now, the
 stored mode and whether the host link is up. The settings guide describes
 the two settings under
@@ -442,6 +447,14 @@ The PAUSE measurements and warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
 in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
 
+**High delay while a download runs.** Limit the download in the router,
+a little below your plan, best with CAKE or FQ-CoDel. The stick has no speed
+limit setting, on purpose: when it was tried, a download limit in the stick
+still lost the excess and a low one added delay, and an upload limit could slow
+a single upload far below it. A router can queue the excess and share
+the line fairly
+(["Why there is no speed limit setting"](../SWITCH.md#why-there-is-no-speed-limit-setting)).
+
 ## Cannot reach the web UI
 
 **What it means.** The stick answers only on the side of your router,
@@ -466,7 +479,8 @@ started guide.
    and usually a NAT rule for it. Without NAT, the stick needs a route back
    to your home network: "Static routes" under Config > Network
    (["Reach the stick"](settings.md#reach-the-stick) in the settings
-   guide).
+   guide). Steps for common routers, and how to check each part, are in
+   [Reach the stick from your network](router.md).
 4. **A name in place of the address.** The page answers to the stick's IP
    address, to names without a dot and to names that end in `.lan`,
    `.local`, `.home.arpa` and similar. It refuses any other name unless you

@@ -4,6 +4,7 @@
 """Refuse an on-device script that runs a command the image does not have.
 
     tools/check-applets.py [--list] [--applets FILE] SCRIPT...
+    tools/check-applets.py --options BUSYBOX [--runner CMD] [--stock ROOTFS] SCRIPT...
 
 busybox is built from packages/busybox/applets.txt, and an applet that is not
 on it is not "applet not found" at build time: it is that message on stderr
@@ -18,6 +19,33 @@ against what the image ships:
     tool pushed to the stick lives (tools/regdump, tools/mcast-probe).
 
 Anything else is reported with its file and line, and the exit status is 1.
+The options. The same missing piece one level down: an option busybox was
+built without is a usage message and an empty pipeline, on the stick only.
+
+  --options BUSYBOX tries each option the scripts pass to an applet, or to
+  an ash builtin, on that binary (run through --runner, qemu-mips-static by
+  default), with an option no applet has behind it: busybox reports the
+  first option it does not know and stops before doing anything. One that
+  does not answer so is judged by its own usage text instead. A few take
+  anything (chmod, which reads it as a mode; long options of mount), so a
+  wrong option of theirs passes.
+  Run it in a container with no network and no privileges, as the Makefile
+  does: a probe that does get past the parser must have nothing to harm.
+
+  image/fwu.sh also runs on the stock firmware, before the first flash: the
+  options it may pass there are listed in image/stock-options.txt, which
+  the plain check (make lint) holds it to, and --options with --stock ROOTFS
+  (the extracted stock root, not in this repository) tries that list on the
+  stock busybox itself.
+
+  An argument made at run time cannot be tried: an unquoted expansion, or an
+  option built from a variable, is printed. A quoted expansion with no dash
+  in front of it is taken for an operand and only counted, even if it holds
+  an option at run time.
+  A false alarm is silenced by a line in tools/applet-options.allow,
+  `applet option  # reason`; a line without a reason, or one that no longer
+  matches anything, is an error.
+
 --list prints every command found instead, with where. --applets reads
 another list than packages/busybox/applets.txt (test/check_applets_test.sh).
 
@@ -48,11 +76,15 @@ python3 and its standard library only, as tools/sbom.py.
 """
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APPLETS = os.path.join(ROOT, "packages", "busybox", "applets.txt")
 SKELETON = os.path.join(ROOT, "rootfs", "skeleton")
+STOCK_OPTIONS = os.path.join(ROOT, "image", "stock-options.txt")
+ALLOW = os.path.join(ROOT, "tools", "applet-options.allow")
 
 # What the image ships besides busybox (image/build.sh): our binaries,
 # dropbear and its links, iproute2 ip.
@@ -441,8 +473,9 @@ class Checker:
             return ['"$@"']
         return []
 
-    def run(self, words, out, where, depth, wrappers=True):
-        """Append (name, where) for each command one simple command runs."""
+    def run(self, words, out, where, depth, wrappers=True, calls=None):
+        """Append (name, where) for each command one simple command runs;
+        `calls`, if given, gets (name, its argument words, where)."""
         k = 0
         while k < len(words) and ASSIGN_RE.match(words[k].raw):
             k += 1
@@ -452,6 +485,8 @@ class Checker:
             if not names:
                 return
             name = os.path.basename(names[0])
+            if calls is not None:
+                calls += [(os.path.basename(n), words[k + 1:], where) for n in names]
             rest = [w.text for w in words[k + 1:]]
             k += 1
             if name in ("exec", "nohup", "nice", "setsid", "busybox", "command"):
@@ -479,7 +514,7 @@ class Checker:
                 if k < len(words) and words[k].literal and depth < 3:
                     sub = Script(words[k].text)
                     for ws, _, _ in sub.cmds:
-                        self.run(ws, out, where, depth + 1, wrappers)
+                        self.run(ws, out, where, depth + 1, wrappers, calls)
                 return
             elif wrappers and name in self.wrappers:
                 k += self.wrappers[name]
@@ -509,7 +544,7 @@ class Checker:
                                 group[p] = merged
         return group
 
-    def commands(self):
+    def commands(self, calls=None):
         """(name, where, the functions visible there) for every command:
         a function counts in its own script and its group (groups())."""
         out, group = [], self.groups()
@@ -518,11 +553,281 @@ class Checker:
             funcs = set()
             for p in group[sc.path]:
                 funcs |= byname[p].funcs
-            found = []
+            found, made = [], []
             for words, line, _ in sc.cmds:
-                self.run(words, found, f"{sc.path}:{line}", 0)
+                self.run(words, found, f"{sc.path}:{line}", 0, calls=made)
+            if calls is not None:
+                calls += [c for c in made if c[0] not in funcs]
             out += [(n, w, funcs) for n, w in found]
         return out
+
+
+# --- the options ------------------------------------------------------------
+
+SENTINEL = "-~"
+# These stop reading options at their first operand: the rest is the command
+# they run (recorded as a call of its own) or their program.
+STOP_AT_OPERAND = {
+    "sh", "ash", "awk", "chroot", "env", "nice", "nohup", "nsenter",
+    "setsid", "start-stop-daemon", "time", "timeout", "unshare", "watch",
+    "xargs", "flock", "devmem", "command",
+}
+# Their arguments are text, or are all one of the few echo takes.
+NO_OPTIONS = {"echo", "printf", "true", "false", ":"}
+ASH = {"command", "read", "set", "trap", "type", "ulimit", "umask", "export",
+       "readonly", "unset", "wait", "cd", "shift", "return", "exit",
+       "local", "getopts", "eval", "jobs", "hash", "pwd", "."}
+# $#, $?, $!, $$, ${#x} and $(( )) make numbers, never an option.
+NUMBER = re.compile(r"^\$(\(\(.*\)\)|[#?!$]|\{#\w+\})$", re.S)
+REFUSED = re.compile(r"(?:invalid|illegal|unrecognized) option(?: --)?:? '?-*([^'\s]+)"
+                     r"|find: unrecognized: (\S+)")
+
+
+def quote(word):
+    """One word for ash (shlex is not in the python of the toolchain image)."""
+    return "'" + word.replace("'", "'\\''") + "'"
+
+
+class Busybox:
+    """Asks one busybox binary whether it takes an option."""
+
+    def __init__(self, path, runner):
+        self.argv = runner + [os.path.abspath(path)]
+        self.cwd = tempfile.mkdtemp()
+        self.cache, self.usages = {}, {}
+
+    def run(self, args):
+        try:
+            r = subprocess.run(self.argv + args, capture_output=True, timeout=20,
+                               stdin=subprocess.DEVNULL, cwd=self.cwd)
+        except subprocess.TimeoutExpired:
+            return None, ""
+        return r.returncode, (r.stdout + r.stderr).decode(errors="replace")
+
+    def usage(self, applet):
+        """({option letter: takes an argument}, long options) of the usage."""
+        if applet not in self.usages:
+            _, text = self.run([applet, "--help"])
+            letters = {}
+            for group in re.findall(r"\[-([A-Za-z0-9]+)\]", text):
+                letters.update(dict.fromkeys(group, False))
+            for letter, arg in re.findall(
+                    r"(?<![A-Za-z0-9-])-([A-Za-z0-9])(?![A-Za-z0-9])( [A-Z][A-Z_]*)?", text):
+                letters[letter] = letters.get(letter, False) or bool(arg)
+            self.usages[applet] = (letters, set(re.findall(r"--[a-z][a-z0-9-]+", text)))
+        return self.usages[applet]
+
+    def verdict(self, args, token):
+        """True taken, False refused, None when the applet did not say."""
+        _, text = self.run(args)
+        m = REFUSED.search(text)
+        if not m:
+            return None
+        bad = (m.group(1) or m.group(2)).lstrip("-").rstrip(":,.")
+        if bad == SENTINEL[1:]:
+            return True
+        return False if bad in token else None
+
+    def option(self, applet, token, shell=False):
+        """(taken, takes the next word) for one option word."""
+        key = (applet, token, shell)
+        if key not in self.cache:
+            self.cache[key] = self.ask(applet, token, shell)
+        return self.cache[key]
+
+    def ask(self, applet, token, shell):
+        if shell:
+            def argv(*words):
+                return ["ash", "-c", " ".join([applet] + [quote(w) for w in words])]
+        else:
+            def argv(*words):
+                return [applet] + list(words)
+        # Applets that read their arguments themselves.
+        if applet in ("kill", "killall"):
+            args = argv(token, "999999999" if applet == "kill" else "no-such-process")
+            _, text = self.run(args)
+            return not re.search(r"bad signal|unknown signal|invalid signal|invalid option", text), False
+        for value, takes in (((), False), (("1",), True)):
+            got = self.verdict(argv(token, *value, SENTINEL), token)
+            if got is not None:
+                return got, takes
+        letters, longs = self.usage(applet)
+        if token.startswith("--"):
+            return token.split("=")[0] in longs, False
+        for i, letter in enumerate(token[1:]):
+            if letter not in letters:
+                return False, False
+            if letters[letter]:
+                return True, i == len(token) - 2
+        return True, False
+
+    def test_operator(self, op):
+        """test and [: an operator it does not know makes it exit 2, used
+        either way."""
+        if op not in self.cache:
+            rcs = [self.run(["ash", "-c", f"test {a}"])[0]
+                   for a in (f"{op} 1", f"1 {op} 1")]
+            self.cache[op] = (0 in rcs or 1 in rcs), False
+        return self.cache[op]
+
+    def find(self, words):
+        """find parses a whole expression: the first word it does not know."""
+        _, text = self.run(["find", "/no-such-dir"] + words + [SENTINEL])
+        m = REFUSED.search(text)
+        bad = m and (m.group(2) or m.group(1))
+        return None if not bad or bad.lstrip("-") == SENTINEL[1:] else bad
+
+
+class Options:
+    """The option words of every call, as (applet, word, where)."""
+
+    def __init__(self, calls, applets, takes):
+        """`takes(applet, word)` answers (taken, takes the next word)."""
+        self.used, self.dynamic, self.finds = [], [], []
+        self.operands = 0
+        for name, words, where in calls:
+            if name in NO_OPTIONS or not (name in applets or name in ASH
+                                          or name in ("[", "test")):
+                continue
+            if name == "find":
+                self.finds.append((["1" if not w.literal else w.text for w in words], where))
+                continue
+            self.call(name, words, where, takes)
+
+    def call(self, name, words, where, takes):
+        i = 0
+        while i < len(words):
+            w = words[i]
+            text = w.text
+            if name == "tar" and i == 0 and w.literal and not text.startswith("-"):
+                text = "-" + text
+            if w.literal and text == "--":
+                return
+            if not w.literal:
+                flag = re.match(r'^"?(-[A-Za-z0-9]+|--[a-z][a-z-]*=?)', w.raw)
+                if flag:
+                    self.dynamic.append((where, name, w.raw))
+                    self.used.append((name, flag.group(1), where))
+                elif not NUMBER.match(w.raw) and (
+                        w.raw.startswith(('"-', "-")) or not w.raw.startswith('"')):
+                    self.dynamic.append((where, name, w.raw))
+                else:
+                    self.operands += 1
+                    if name in STOP_AT_OPERAND:
+                        return
+                i += 1
+                continue
+            if name in ("[", "test"):
+                if re.match(r"^-[A-Za-z]{1,2}$", text):
+                    self.used.append((name, text, where))
+                i += 1
+                continue
+            if len(text) > 1 and text.startswith("-") and text != SENTINEL:
+                self.used.append((name, text, where))
+                i += 2 if takes(name, text)[1] else 1
+                continue
+            if text != "-" and name in STOP_AT_OPERAND:
+                return
+            i += 1
+
+
+def read_list(path, reasons):
+    """`applet option` lines as {(applet, option): line number}; with
+    `reasons`, each line must give one after a #."""
+    out, bad = {}, []
+    if not os.path.isfile(path):
+        return out, bad
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            entry, _, why = line.partition("#")
+            words = entry.split()
+            if not words:
+                continue
+            if reasons and not why.strip():
+                bad.append(f"{path}:{n}: no reason after a #")
+            for option in words[1:]:
+                out[words[0], option] = n
+    return out, bad
+
+
+def check_options(scripts, applets, busybox, runner, stock):
+    chk = Checker(scripts)
+    calls = []
+    chk.commands(calls)
+    bb = Busybox(busybox, [runner])
+    # If the probe stops working, say so rather than pass everything.
+    if bb.option("grep", "-q")[0] is not True or bb.option("grep", "-Q")[0] is not False:
+        print("check-applets: the probe cannot tell a good option of grep from a bad one",
+              file=sys.stderr)
+        return 1
+
+    def takes(name, word):
+        if name in ("[", "test"):
+            return bb.test_operator(word)
+        return bb.option(name, word, shell=name in ASH)
+
+    opts = Options(calls, applets, takes)
+    allow, bad = read_list(ALLOW, reasons=True)
+    silenced = set()
+    for name, word, where in opts.used:
+        if takes(name, word)[0]:
+            continue
+        if (name, word) in allow:
+            silenced.add((name, word))
+        else:
+            bad.append(f"{where}: `{name} {word}`: the busybox we ship does not take it")
+    for words, where in opts.finds:
+        word = bb.find(words)
+        if word and ("find", word) in allow:
+            silenced.add(("find", word))
+        elif word:
+            bad.append(f"{where}: `find {word}`: the busybox we ship does not take it")
+    bad += [f"{ALLOW}:{allow[k]}: `{k[0]} {k[1]}` silences nothing: remove it"
+            for k in sorted(set(allow) - silenced)]
+    tried = len({(n, w) for n, w, _ in opts.used})
+    if stock:
+        listed, _ = read_list(STOCK_OPTIONS, reasons=False)
+        exe = os.path.join(stock, "bin", "busybox")
+        old = Busybox(exe, [runner, "-L", os.path.abspath(stock)])
+        for name, word in sorted(listed):
+            if name in ("[", "test"):
+                ok = old.test_operator(word)[0]
+            else:
+                ok = old.option(name, word, shell=name in ASH)[0]
+            if not ok:
+                bad.append(f"{STOCK_OPTIONS}:{listed[name, word]}: `{name} {word}`: "
+                           f"the stock busybox does not take it")
+        print(f"check-applets: {len(listed)} options of {STOCK_OPTIONS} tried on the stock busybox")
+    else:
+        print("check-applets: no stock rootfs (STOCK_ROOTFS), image/stock-options.txt "
+              "not tried on the stock busybox")
+    for where, name, raw in sorted(opts.dynamic):
+        print(f"not checked, made at run time: {where}: {name} {raw}")
+    for line in bad:
+        print(line, file=sys.stderr)
+    print(f"check-applets: {tried} distinct options tried, {len(silenced)} allowed, "
+          f"{len(opts.dynamic)} arguments made at run time not checked, "
+          f"{opts.operands} quoted operands skipped, {len(bad)} failed")
+    return 1 if bad else 0
+
+
+def check_stock_list(scripts, applets):
+    """Every option image/fwu.sh passes is one listed as good on the stock
+    firmware. Needs no binary: every word with a dash is held to the list,
+    the argument of an option included."""
+    fwu = [s for s in scripts if os.path.basename(s.path) == "fwu.sh"]
+    if not fwu:
+        return []
+    chk = Checker(fwu)
+    calls = []
+    chk.commands(calls)
+    listed, _ = read_list(STOCK_OPTIONS, reasons=False)
+    opts = Options(calls, applets, lambda n, w: (True, False))
+    bad = [f"{where}: `{n} {w}` runs on the stock firmware too, and is not in "
+           f"image/stock-options.txt" for n, w, where in opts.used if (n, w) not in listed]
+    bad += [f"{where}: a find on the stock firmware is not covered by the option check"
+            for _, where in opts.finds]
+    return bad
 
 
 def shipped(path):
@@ -549,11 +854,20 @@ def known(name, applets, funcs):
 
 def main(argv):
     listing, applets_file = False, APPLETS
-    while argv[:1] in (["--list"], ["--applets"]):
+    busybox, runner, stock = None, "qemu-mips-static", None
+    while argv[:1] in (["--list"], ["--applets"], ["--options"], ["--runner"], ["--stock"]):
         if argv[0] == "--list":
             listing, argv = True, argv[1:]
+            continue
+        flag, value, argv = argv[0], argv[1], argv[2:]
+        if flag == "--applets":
+            applets_file = value
+        elif flag == "--options":
+            busybox = value
+        elif flag == "--runner":
+            runner = value
         else:
-            applets_file, argv = argv[1], argv[2:]
+            stock = value
     paths = argv
     if not paths:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -568,6 +882,8 @@ def main(argv):
                              and not line.startswith("#") else ""
                              for line in text.split("\n"))
         scripts.append(Script(text, p))
+    if busybox:
+        return check_options(scripts, shipped(applets_file), busybox, runner, stock)
     chk = Checker(scripts)
     found = chk.commands()
     if listing:
@@ -582,7 +898,10 @@ def main(argv):
         print(f"{where}: runs `{name}`, which the image does not ship "
               f"(not an applet in packages/busybox/applets.txt, not a builtin, "
               f"not one of ours)", file=sys.stderr)
-    if bad:
+    stock_bad = check_stock_list(scripts, applets)
+    for line in stock_bad:
+        print(line, file=sys.stderr)
+    if bad or stock_bad:
         return 1
     print(f"check-applets: {len(paths)} files, {len(set(n for n, _, _ in found))} "
           f"distinct commands, all in the image")

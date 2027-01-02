@@ -244,7 +244,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [qemu, drv, resume, events, swdl, vlan, reload, live, keys, tables, getall, alarms, writes, mcast, pm, enc, voip, frames, check, services, ext, follow]
+        suite: [qemu, drv, resume, events, swdl, vlan, reload, live, keys, tables, getall, alarms, writes, mcast, pm, enc, voip, frames, check, services, ext, follow, roundtrip]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -370,6 +370,10 @@ jobs:
       # was in no job, and the goldens had gone stale without anything saying so.
       - name: rcS action trace against its goldens
         run: make test-rcs
+
+      # Needs that busybox too: every option the on-device scripts pass.
+      - name: Options the scripts pass, on the built busybox
+        run: make check-applet-options
 
   # The one check the main ruleset requires. It passes when every job above
   # passed, or was skipped for a reason this file gives: changelog runs on

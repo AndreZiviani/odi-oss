@@ -147,9 +147,9 @@ Two ways to connect:
   network, for example `192.168.1.10` with the netmask `255.255.255.0`.
 - **Through the router.** With the stick in the router's SFP port, the
   router needs an address of its own in the stick's network on that port
-  (for example `192.168.1.2`), and usually a NAT rule for it. How to do
-  this depends on the router, so look in its manual for "access the modem"
-  or a similar title.
+  (for example `192.168.1.2`), and usually a NAT rule for it. The steps for
+  common routers are in
+  [Reach the stick from your network](router.md).
 
 The picture shows both ways, with the example addresses from above:
 
@@ -272,6 +272,18 @@ The first install is the most technical part: it is done from the command
 line of the stock firmware. The whole sequence, with every command, is in
 ["Install from the stock firmware"](../../README.md#install-from-the-stock-firmware).
 Read [FLASHING.md](../FLASHING.md) once before you start.
+
+**About the upgrade page of the stock firmware.** It takes the same file, but
+keep to the command line for now. With v1.25.0 and earlier it makes the
+new image permanent at once, with no trial. From v1.26.0 it starts a trial.
+**This ran on one stick only**, with the stock firmware `V1.0-220923`. If you
+use it: open
+the web page of odi-oss within five minutes, check that the bar says **Trial
+boot**, and press **Commit to this image** once the line works. If you close
+the browser without that, the next reboot goes back to the stock firmware. If
+the page does not open, wait five minutes and power-cycle the stick. The limits
+are in
+["From the stock web page"](../FLASHING.md#from-the-stock-web-page).
 
 If the trial does not come up, wait a few minutes and then power-cycle the
 stick: it starts the old firmware again. See

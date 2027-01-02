@@ -591,6 +591,8 @@ chip:
   management off, so a refusal fails open. The rate unit of the driver
   (8 kbit/s) is the register's, so the kbit/s are divided by 8 and a rate
   that is not a multiple is rounded down.
+- The ingress meter and the egress shaper of port 0 were measured, see [Why
+  there is no speed limit setting](#why-there-is-no-speed-limit-setting).
 - A MIB reset (cmd 0) puts back, on the ports whose limits were set, the boot
   state; the stock stack puts the learning limit back to a global default on
   a bridge port delete, which omcid does not recover, so the reset is where
@@ -626,6 +628,33 @@ chip:
   share profile 0 at 16368, so a per-UNI limit would move the CPU's), 54 and
   55 (MAC filters, ACL rules; omcid does not send them), 56 (S-VLAN TPID, not
   sent) and 71 (UNI QoS, not sent).
+
+### Why there is no speed limit setting
+
+A rate limit set by the owner of the stick, on the registers of cmd 67, was
+built, measured and left out. Measured on the ISP2 test stick, 2027-01-01,
+with `HOST_PAUSE` off, one TCP transfer at a time and one run per limit:
+
+| direction | limit, Mbit/s | result, Mbit/s |
+|---|---|---|
+| download (egress shaper) | none | 737 and 804 left port 0 (two runs) |
+| | 500 / 200 / 50 | 490 / 182 / 51 left port 0 |
+| upload (ingress meter) | none | 44 |
+| | 100 / 50 / 10 | 12 / 7 / 7 |
+
+- **Download.** The shaper holds the rate. The excess is still dropped in the
+  stick, as it comes in from the PON port (`dot1dTpPortInDiscards` of port 2,
+  a counter that also moved without a limit), so the drop only moves. The worst
+  ping was about 20 ms idle, 56 ms at 200 and 181 ms at 50. Port 0 held about
+  550 buffer pages at most, with a limit and without one, so where the added
+  delay builds up is not known.
+- **Upload.** The meter drops frames (`etherStatsDropEvents` of port 0, no
+  PAUSE frame sent), and a single TCP upload got much less than a limit of
+  100 or 50. Each run was one upload of 20 MB to a distant server; the round
+  trip time was not measured, and a nearer server was not tried.
+
+A router can queue the excess and share the line fairly, so the limit belongs
+there. A rate the OLT sets is still applied (cmd 67).
 
 ### Storm control
 
@@ -2206,6 +2235,11 @@ it is the link of HiSGMII with this sequence only. In SGMII it read
 ("SGMII", above). The boot
 watch and the keeper read it in all three modes, twice a second apart.
 
+**The link in the log.** `odi_hostlink.c` reads that link once a second,
+`host_link` while the port is not forced and bit 17 of 0x214 while it is,
+and logs each loss and return (`odi_switch: host port link ...`,
+`docs/TOOLS.md`). It reads two words and writes nothing.
+
 `odi_switch.host_forced` (bool, default `N`, 0644), `odi_sw_host_forced_apply()`
 in `odi_switch_port.c`: written `Y`, it writes the forced value, then the
 select, then the PAUSE policy again (which owns the `TX_PAUSE` bit of both
@@ -2242,6 +2276,18 @@ To see it on a stick: `register get 0x214 1` in `diag` (bits 4:0 the mode,
 bit 17 the sync), `register get 0x180 1` and `register get 0x1b4 1`, `cat
 /sys/module/odi_switch/parameters/host_forced`, and `host-serdes.sh
 status`.
+
+**The automatic search** (`HOST_SERDES=auto`, `docs/SETTINGS.md`, "Host
+port SerDes mode"; host-tested only) runs the sequences above and no other.
+Its three candidates are 2500BASE-X as above, and Fiber 1G with
+`host_forced` = `N` and `host_autoneg` = `Y` or `N`. For each try the two
+parameters are written first and the whole sequence after them, so the lane
+is parked (step 2) and latched (step 12) with the negotiation bit in place.
+Signals: bit 17 of 0x214 for 2500BASE-X, `host_link` for negotiated Fiber
+1G, both for Fiber 1G with no negotiation (what `PORT_ABILITY` reports for a
+forced PCS with no host is not measured), and `ifInOctets` of
+`/proc/odi_sw_mib` for frames. An OLT lock of the UNI is read from
+`PORT_FORCE_SELECT(0)` bit 4 set with `PORT_FORCE_ABILITY(0)` bit 4 clear.
 
 ### Status registers for a link problem
 

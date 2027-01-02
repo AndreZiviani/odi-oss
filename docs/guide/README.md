@@ -17,17 +17,24 @@ Read them in this order the first time. Later, open the one you need.
   firmware to working internet, step by step: what you need, the safe
   install, the first login, the line identity, the VLAN choice and the
   check that it works.
+- [Reach the stick from your network](router.md): the address and NAT rule
+  for OPNsense, pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox
+  host.
 - [Settings, explained](settings.md): a map of the Config tab. Which
   settings most people change, which to leave alone, and what saving a
   change costs.
 - [VLANs](vlans.md): what a VLAN tag is, the three ways the stick can
   handle it, and how to find the one your line needs.
+- [Provider notes from users](providers.md): settings that users said worked,
+  by provider, with the date, the firmware version and the thread.
 - [When something does not work](troubleshooting.md): by what you see. No
   light, not registered, O5 but no internet, drops, a web UI that cannot
   be reached, the safe mode, and how to ask for help.
 - [Updating, going back, and keeping your settings](updating.md): how to
   learn about a new release, install it as a trial, commit it or go back,
   and return to the stock firmware.
+- [Monitoring without Prometheus](monitoring.md): watch the line with
+  Uptime Kuma, Home Assistant or Telegraf.
 - [The diagnostics bundle](../DIAGNOSTICS.md): the one file to attach to a
   bug report. How to make it, what is in it, what it hides.
 

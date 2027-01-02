@@ -61,6 +61,8 @@ EOF
 cat > "$T/bin/setsid" <<EOF
 #!/bin/sh
 shift 2
+# The crash log save is test/crash_log_test.sh; not counted here.
+[ "\$*" = save ] && exit 0
 echo "\$*" >> "$T/spawned.\$BOOTGEN"
 EOF
 cat > "$T/bin/sleep" <<EOF
@@ -195,6 +197,13 @@ setkey off
 for i in 1 2 3; do newboot 12; sh "$S" count > /dev/null; done
 t "HOST_SERDES=sgmii and HOST_AUTONEG=off: the safe boot removes HOST_AUTONEG only" "event=safe_mode cause=short_boots short_boots=3 wdt_resets=0 cleared=HOST_AUTONEG root_password=default" "$(cat "$T/kmsg")"
 t "  HOST_SERDES stays sgmii" "^ sgmii$" "$(key) $(sed -n 's/^HOST_SERDES=//p' "$ODI_CONF")"
+sh "$S" ack > /dev/null; rm -f "$FLAG" "$COUNTER"
+"$F" set HOST_SERDES auto > /dev/null
+for i in 1 2 3; do newboot 12; sh "$S" count > /dev/null; done
+t "HOST_SERDES=auto: the limit is 3" "limit=3" "$(cat "$T/kmsg")"
+newboot 12; sh "$S" count > /dev/null
+t "HOST_SERDES=auto: the fourth boot is the safe one, the key cleared" "cleared=HOST_SERDES root_password=default" "$(cat "$T/kmsg")"
+t "  HOST_SERDES=auto is removed" "^$" "$(sed -n 's/^HOST_SERDES=//p' "$ODI_CONF")"
 sh "$S" ack > /dev/null; rm -f "$FLAG" "$COUNTER"
 "$F" set HOST_SERDES sideways > /dev/null
 newboot 12; sh "$S" count > /dev/null

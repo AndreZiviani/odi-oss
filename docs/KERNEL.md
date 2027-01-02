@@ -42,7 +42,8 @@ already has must be re-applied, and re-read, against new code. So:
 - `kernel/618/patches/` holds only edits to files mainline already has:
   the hooks that make the overlay reachable (Kconfig entries and
   `source` lines, Makefile `obj-` lines) and the few core changes the CPU
-  needs. `0001` is the RLX5281 PRId probe case, `0002` the board's
+  needs. `0001` is the RLX5281 PRId probe case and the TLB flush from
+  entry 0 ("The CPU"), `0002` the board's
   System type entry, its Kconfig `source` and the `Kbuild.platforms` line, `0004` the SPI NOR driver's Makefile line and
   `0005` the two lines that reach our driver directory. The numbers are
   stable names; gaps are patches that no longer exist.
@@ -107,7 +108,7 @@ implementation: it keeps CP0 `Status` as a KU/IE stack, returns from
 exceptions with `rfe`, and uses a 6-bit ASID. The kernel is built as
 plain `CONFIG_CPU_R3000` (the board selects `SYS_HAS_CPU_R3000`), so
 mainline's own R3000 branches supply that exception model, the TLB code
-and the context switch; no core file is edited for it. `objdump -d
+and the context switch; the one line changed in them is below. `objdump -d
 vmlinux | grep -cw eret` must print 0. Its caches are driven
 through a Lexra CP0 register (CCTL) and are board code:
 `arch/mips/rtl8686/cache.c`, installed from `plat_mem_setup()`, before
@@ -211,6 +212,18 @@ the probe sets are what the core has: a TLB of 64 entries, R3000-style
 caches, no FPU. It does not call `__cpu_has_fpu()`, which toggles CP0
 `Status` CU1 and reads it back, a sequence never tried on this core;
 `cpu_has_fpu` is 0 at compile time anyway.
+
+`local_flush_tlb_all()`, which runs on every rollover of the 64 ASIDs,
+starts at entry 8 in mainline (`arch/mips/mm/tlb-r3k.c`), because the
+Random register of an R3000 never picks entries 0 to 7, which are left for
+wired translations. That this holds on the RLX5281 has not been
+established; if it does pick them, a translation there would survive the
+rollover and serve a later process with the same ASID. `patches/0001`
+makes the flush start at 0, as `tlb_init()` already does, at the cost of
+eight more indexed writes per flush. It is a precaution: no crash was ever
+tied to it. Nothing in this build calls `add_wired_entry()`, whose entries
+the flush would now clear. The other flush functions find an entry with
+`tlbp`, whatever its index.
 
 ### Atomics, no thread pointer, and the empty first KiB
 
@@ -913,10 +926,40 @@ The decoded file starts with two lines, then the page text the same way
     ---- page B: last 4080 of 51234 bytes ----
     ...
 
-It reaches one boot back, and a power cycle still wipes both pages. A
+It reaches one boot back, and a power cycle still wipes both pages. For a
+crash there is a copy that lasts longer ("The saved crash log", below). A
 boot of the stock image in between writes nothing, so the "previous boot"
 is then the last boot of ours before it; the boot counter and build id
 say which one it was.
+
+### The saved crash log
+
+When the previous boot ended in `wdt_*`, `panic` or `oops` (the expiry of a
+trial excepted, below),
+`safe-mode.sh` starts `crash-log.sh save` in the background. It writes the
+previous boot log, gzipped, to `/etc/config/crash-log.gz`:
+
+    gzip -dc /etc/config/crash-log.gz
+
+- One file, at most 4096 bytes, written to a temporary name and renamed.
+  Older text is dropped first when the log does not fit.
+- One write for a series of crashes. The marker `crash-log.saved` says the
+  series is saved. A boot that ended in `reboot`, `halt` or `poweroff`, or
+  one that lives 600 s, ends the series. A power cycle does not, and a safe
+  mode does not. So the file holds the **first** crash of the last series.
+- Nothing is written with less than 64 KiB free on the partition, which
+  also holds the identity and every setting.
+- Nothing is written on a normal boot. The file stays until the next series
+  replaces it; `rm /etc/config/crash-log.gz` removes it.
+- MAC addresses read `MASKED` in the file itself, since it can outlive the
+  identity of the stick. The diagnostics bundle holds it as `crash_log.txt`,
+  masked like the other logs.
+- Neither the config backup of the web UI nor `tools/config-backup.sh` takes
+  it. A factory reset (`flash default cs`) does not remove it.
+
+A trial that ran out of time also ends in a watchdog reset
+(`wdt_client:trial`). It is not saved: that is the revert working, not a
+crash. Its log is in `ramlog_prev.txt` for one boot, like any other.
 
 ### The page A boot metadata block
 
@@ -1016,7 +1059,7 @@ instruction the RLX5281 does not implement (`packages/isa-audit.sh`,
 not in the rootfs, so check it by hand after a kernel change:
 
     packages/isa-audit.sh build/kernel-618/vmlinux    # must find nothing
-    tools/kernel-footprint.sh                         # 19 lines, 6 mainline files today
+    tools/kernel-footprint.sh                         # 22 lines, 7 mainline files today
 
 and, with the toolchain's `mips-linux-uclibc-objdump -d` on that
 `vmlinux`, count `eret` and `tne`: both must be 0 (the first proves the

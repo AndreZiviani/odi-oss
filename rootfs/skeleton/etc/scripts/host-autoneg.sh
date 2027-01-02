@@ -146,10 +146,11 @@ link() {
 # sd_phase. Read with the shell alone, under the lock; no state file is
 # fiber1g, steady.
 serdes_owns() {
-	sd_running=fiber1g sd_phase=steady
+	sd_running=fiber1g sd_phase=steady sd_setting=''
 	if [ -f "$SERDES_STATE" ]; then
 		while IFS='=' read -r _k _v; do
 			case $_k in
+			setting) sd_setting=$_v ;;
 			running) sd_running=$_v ;;
 			phase) sd_phase=$_v ;;
 			esac
@@ -157,6 +158,11 @@ serdes_owns() {
 	fi
 	case $sd_running in 2500basex|hisgmii|sgmii) return 0 ;; esac
 	case $sd_phase in watch|trial|reapply) return 0 ;; esac
+	# HOST_SERDES=auto sets the bit itself in Fiber 1G too, unless this
+	# boot does not run the search.
+	if [ "$sd_setting" = auto ] && [ ! -f "$SAFE_FLAG" ]; then
+		case $sd_running in unmanaged|unknown) ;; *) return 0 ;; esac
+	fi
 	return 1
 }
 
@@ -199,7 +205,7 @@ boot() {
 		return 0
 	fi
 	if serdes_owns; then
-		event serdes_mode "HOST_AUTONEG=off is not applied: the host port runs HOST_SERDES $sd_running ($sd_phase), which sets its own auto-negotiation"
+		event serdes_mode "HOST_AUTONEG=off is not applied: the host port runs HOST_SERDES ${sd_setting:-$sd_running} ($sd_phase), which sets its own auto-negotiation"
 		save
 		unlock
 		return 0
@@ -293,7 +299,7 @@ try() {
 	esac
 	if serdes_owns; then
 		unlock
-		die "the host port runs HOST_SERDES $sd_running ($sd_phase), which sets its own auto-negotiation; HOST_AUTONEG applies to fiber1g (host-serdes.sh)"
+		die "the host port runs HOST_SERDES ${sd_setting:-$sd_running} ($sd_phase), which sets its own auto-negotiation; HOST_AUTONEG applies to fiber1g (host-serdes.sh)"
 	fi
 	if [ "$mode" = "$running" ] && [ "$mode" = "$setting" ]; then
 		unlock
@@ -394,7 +400,7 @@ status() {
 	echo "running=$running"
 	echo "owner=$owner"
 	[ "$owner" = host-autoneg ] ||
-		echo "owner_message=the link mode HOST_SERDES=$sd_running ($sd_phase) sets the auto-negotiation; HOST_AUTONEG ($setting) applies in fiber1g"
+		echo "owner_message=the link mode HOST_SERDES=${sd_setting:-$sd_running} ($sd_phase) sets the auto-negotiation; HOST_AUTONEG ($setting) applies in fiber1g"
 	echo "phase=$phase"
 	echo "fallback=$fallback"
 	echo "trial_mode=$trial_mode"

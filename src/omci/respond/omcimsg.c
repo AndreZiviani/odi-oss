@@ -614,13 +614,15 @@ unsigned long omci_rx_reject[RX_REJ_N];
  *            read as a baseline one, which is what lets the OLT fall back;
  *   crc      the CRC-32 does not match: bytes 44-47 over 0..43 for a
  *            baseline frame, the four bytes after the declared contents
- *            over the header and contents for an extended one.
+ *            over the header and contents for an extended one. An extended one
+ *            that reaches the last four bytes of a frame of 56 or more is not
+ *            checked here: they are written over (extmsg.c).
  * Not dropped: bytes 40-43 other than 00 00 00 28, which is what our OLT
  * sends. They are inside the CRC, so with a valid CRC the OLT sent them on
  * purpose; the frame is answered and only counted and logged (action=accepted),
  * so an OLT that fills those fields differently is not silenced. Nor are
  * bytes a received frame carries past its declared length: a capture of
- * this line shows a 48-byte frame delivered as 52 bytes, and the extended
+ * this line shows a 48-byte frame delivered with padding, and the extended
  * trailer sits where the header says, not where the buffer ends.
  *
  * An accepted extended frame is normalized for handle() by ext_accept()
@@ -961,7 +963,8 @@ void handle(int fd, uint32_t tid, const uint8_t *f)
 		 * is one Next command each, and an extended answer still counts
 		 * entities (G.988 A.2.10), however many fit in one Next. The snapshot and the sequence number
 		 * reset are alarm.c's (OMCI_OnGetAllAlarms, 0x412eac). */
-		uint16_t n = alarm_get_all();
+		/* Contents byte 1: the alarm retrieval mode. */
+		uint16_t n = alarm_get_all(f[8] == 1);
 
 		/* The table the Next commands read, and the sequence number
 		 * it reset, are kept for a respawn in the middle of them. */

@@ -216,12 +216,44 @@ int main(void)
 	ck(rcheck(SQFS_SB_LEN - 1, 0, &r) == SLOT_R_SHORT,
 	   "a partition smaller than a superblock is refused");
 
+	/* An image about to be written (nv imgcheck): read from a stream. */
+	{
+		static uint8_t buf[512];
+		struct mem m;
+		struct slot_src src = { &m, mem_read, 0 };
+#define IMG(img, len, part, kern) (m = (struct mem){ img, len, 0, 0, 0 }, src.size = (part), \
+	memset(&r, 0, sizeof r), slot_check_image(&src, kern, buf, sizeof buf, &r))
+
+		build_kernel(12345);
+		ck(IMG(kpart, 12345 + UIMAGE_HDR_LEN, KPART, 1) == SLOT_OK,
+		   "image: a kernel as long as its header says passes");
+		ck(IMG(kpart, KPART, KPART, 1) == SLOT_OK && m.pos == KPART,
+		   "image: the whole stream is read, past the end of the kernel");
+		ck(IMG(kpart, 12345 + UIMAGE_HDR_LEN - 1, KPART, 1) == SLOT_K_DCRC,
+		   "image: a kernel one byte short is damaged, not unknown");
+		ck(IMG(kpart, 20, KPART, 1) == SLOT_K_DCRC, "image: a kernel cut in its header");
+		kpart[UIMAGE_HDR_LEN] ^= 1;
+		ck(IMG(kpart, KPART, KPART, 1) == SLOT_K_DCRC, "image: a changed kernel byte");
+		build_kernel(12345);
+		ck(IMG(kpart, KPART, 12000, 1) == SLOT_K_SIZE,
+		   "image: a kernel larger than the partition it is for");
+		build_rootfs(40000);
+		ck(IMG(rpart, 40000, RPART, 0) == SLOT_OK, "image: a rootfs of bytes_used passes");
+		ck(IMG(rpart, 39999, RPART, 0) == SLOT_R_CUT, "image: a rootfs one byte short was cut");
+		ck(IMG(rpart, 50, RPART, 0) == SLOT_R_SHORT, "image: a rootfs cut in its superblock");
+		ck(IMG(rpart, 40000, 39000, 0) == SLOT_R_SIZE,
+		   "image: a rootfs larger than the partition it is for");
+		memset(rpart, 0xff, sizeof rpart);
+		ck(IMG(rpart, 40000, RPART, 0) == SLOT_R_MAGIC, "image: an erased rootfs");
+		ck(slot_bad(SLOT_R_CUT), "image: a cut rootfs is broken");
+	}
+
 	/* What counts as broken. */
 	ck(!slot_bad(SLOT_OK) && !slot_bad(SLOT_K_READ) && !slot_bad(SLOT_R_READ),
 	   "ok and read failures are not a broken slot");
 	ck(slot_bad(SLOT_K_DCRC) && slot_bad(SLOT_R_MAGIC) && slot_bad(SLOT_K_SHORT),
 	   "check failures are a broken slot");
-	for (rc = SLOT_OK; rc <= SLOT_R_SIZE; rc++)
+	for (rc = SLOT_OK; rc <= SLOT_R_CUT; rc++)
 		if (!strcmp(slot_check_msg(rc), "unknown result"))
 			ck(0, "every result has a message");
 

@@ -524,6 +524,22 @@ inj 0150440b01aa0003001000000000000000050000000000000006
 check "a longer Create with the same id is no repeat: instance exists" \
       "$(answer 0150 | cut -c17-22)" "000107"
 
+# A request longer than any baseline one: Set of every attribute of class 148,
+# 103 bytes of contents, with whatever follows the checksum ignored.
+inj 0151440b009400010000
+long="0152480b009400010067f80001$(printf '61%.0s' 1 2 3 4 5)$(printf '%0190d' 0)"
+inj "$long"
+check "a Set of 103 bytes is taken whole" "$(answer 0152 | cut -c1-22)" "0152280b00940001000100"
+
+# The stick writes over the last four bytes of a received frame, so the checksum
+# of a message that fills the frame is lost: taken all the same. One that ends
+# before those four bytes still has its checksum, and a wrong one is dropped.
+body="$(printf '61%.0s' 1 2 3 4 5)$(printf '%0190d' 0)"
+$Q cli/build/omcli --inject-raw "0153480b009400010067f80001${body}cd24b0ed" > /dev/null 2>&1
+inj 0154440b009400020000
+check "a message that fills the frame is taken without its checksum" \
+      "$(answer 0153 | cut -c1-22)" "0153280b00940001000100"
+
 # ------------------------------------------------------------- malformed
 # A good frame with its CRC broken: dropped, counted as crc.
 inj_drop_raw() {
@@ -534,12 +550,14 @@ inj_drop_raw() {
 inj_drop_raw 035e490b010100000002fffcdeadbeef
 # Declared length past the frame.
 inj_drop_raw 035e490b01010000ffff00000000
+# 52 bytes of message in a frame of 56: the checksum is there, and wrong.
+inj_drop_raw "0155480b009400010026f80001$(printf '%070d' 0)deadbeefcd24b0ed"
 # A device id that is neither format (short, so the length check comes first,
 # as it always has).
 inj_drop_raw 035e490c010100000002fffc00000000
-check "the malformed frames are counted per reason: two lengths, one CRC" \
+check "the malformed frames are counted per reason: two lengths, two CRC" \
       "$($Q cli/build/omcli state 2>&1 | grep -a '^rx dropped')" \
-      "rx dropped : length 2  devid 0  crc 1  (trailer odd, answered: 0)"
+      "rx dropped : length 2  devid 0  crc 2  (trailer odd, answered: 0)"
 
 # --------------------------------------------------------------- the export
 inj 0203490b010100000002fffc

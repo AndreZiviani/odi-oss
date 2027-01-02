@@ -558,6 +558,20 @@ cutrun 262144
 [ "$(tail -n 1 "$C/ramlog_prev.txt")" = "panic line" ] && ok "a page A that is not full keeps its last line" ||
 	no "a page A that is not full keeps its last line" "$(cat "$C/ramlog_prev.txt")"
 
+# ------------------------------------------- the saved crash log
+# crash_log.txt is the file of crash-log.sh unpacked, masked like the rest.
+printf 'previous boot: boot=1 slot=0 reason=panic\nhw ether 0a:1b:2c:3d:4e:ff sn %s pw %s\n' "$SN" "$PW" | gzip -c > "$T/cfg/crash-log.gz"
+cutrun 262144
+[ "$(tail -n 1 "$C/crash_log.txt" 2>/dev/null)" = "hw ether MASKED sn MASKED pw REDACTED" ] &&
+	ok "the saved crash log is in the bundle, masked" ||
+	no "the saved crash log is in the bundle, masked" "$(cat "$C/crash_log.txt" 2>&1)"
+head -c 20 "$T/cfg/crash-log.gz" > "$T/cut.gz" && mv "$T/cut.gz" "$T/cfg/crash-log.gz"
+cutrun 262144
+# extract() drops MANIFEST.txt: read it from the archive.
+[ ! -e "$C/crash_log.txt" ] && tar -xzf "$T/cut.tar.gz" -O odi-diag/MANIFEST.txt | "$real_grep" -q 'crash_log.txt (withheld' &&
+	ok "a crash log that does not unpack is withheld" || no "a crash log that does not unpack is withheld" "$(cat "$T/run.out")"
+rm -f "$T/cfg/crash-log.gz"
+
 # ------------------------------------------- the board facts
 # /proc/mtd and /proc/cpuinfo, the pin words through diag, and the names of
 # the calibration files, never their contents. The diag stub echoes what it
