@@ -474,7 +474,8 @@ started guide.
    and usually a NAT rule for it. Without NAT, the stick needs a route back
    to your home network: "Static routes" under Config > Network
    (["Reach the stick"](settings.md#reach-the-stick) in the settings
-   guide).
+   guide). Steps for common routers, and how to check each part, are in
+   [Reach the stick from your network](router.md).
 4. **A name in place of the address.** The page answers to the stick's IP
    address, to names without a dot and to names that end in `.lan`,
    `.local`, `.home.arpa` and similar. It refuses any other name unless you

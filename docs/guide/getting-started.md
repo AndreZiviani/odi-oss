@@ -147,9 +147,9 @@ Two ways to connect:
   network, for example `192.168.1.10` with the netmask `255.255.255.0`.
 - **Through the router.** With the stick in the router's SFP port, the
   router needs an address of its own in the stick's network on that port
-  (for example `192.168.1.2`), and usually a NAT rule for it. How to do
-  this depends on the router, so look in its manual for "access the modem"
-  or a similar title.
+  (for example `192.168.1.2`), and usually a NAT rule for it. The steps for
+  common routers are in
+  [Reach the stick from your network](router.md).
 
 The picture shows both ways, with the example addresses from above:
 

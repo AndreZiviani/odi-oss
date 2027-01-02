@@ -5,6 +5,18 @@ listed here.
 
 ## Unreleased
 
+- Guides: "Monitoring without Prometheus" shows how to watch the stick with
+  Uptime Kuma, Home Assistant or Telegraf. The examples were run in
+  containers against a sample of the metrics, not against a stick.
+- Guides: "Reach the stick from your network" gives short steps for OPNsense,
+  pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox host, with how to
+  check them, receive the log and run two sticks. Only the Linux commands were
+  run, on simulated networks; the page says so. The OpenWrt commands
+  reload the network; they do not restart it. The page
+  warns that applying a change can drop the connection for a moment,
+  and that several routers ship with the address of the stick. An
+  existing Linux interface line is kept, not replaced.
+
 - One firmware partition of a whole-flash file can be put back from the web UI
   (System > Firmware), the stock firmware included. **Not run on a stick yet.**
   The image now carries `/etc/scripts/fwu.sh`; `fwu_starter.sh --slot-image`
