@@ -753,6 +753,28 @@ void pm_resume(void);
 void pm_mib_reset(void);
 void pm_sync_time(unsigned hh, unsigned mm, unsigned ss);
 void pm_tick(void);
+
+/* follow.c: whether the router tags its frames, for the VLANs of a class 171
+ * table that takes both kinds. A rebuild names the VLANs it follows between
+ * follow_plan_begin() and follow_plan_end() and asks follow_tagged(); a
+ * change of the answer runs a rebuild of its own (follow_tick()). */
+#define FOLLOW_MAX 4
+struct follow_vid {
+	uint16_t vid;           /* 0: free */
+	uint16_t limit;         /* seconds without a tagged frame it is believed for */
+	uint8_t tagged;         /* a tagged frame came from the router */
+};
+struct follow_state {
+	struct follow_vid v[FOLLOW_MAX];
+};
+extern struct follow_state follow;
+extern const char *follow_count_path;
+void follow_plan_begin(void);
+int follow_plan_vid(int vid);
+void follow_plan_end(void);
+int follow_tagged(int vid);
+void follow_tick(void);
+void follow_show(void);
 void pm_view(int current);
 int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n);
 void alarm_mib_reset(void);

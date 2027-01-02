@@ -410,7 +410,8 @@ sequence number of the next alarm notification and the table a Get All
 Alarms in progress reads from; written again whenever an alarm changes or
 Get All Alarms is answered), and the bookkeeping that maps a managed entity to what is actually programmed in
 the switch -- the GEM flow ids, the T-CONT map, the broadcast flow, the
-service (bridge connection) table. Written atomically, temp file then
+service (bridge connection) table, and whether the router tags the VLANs
+whose tag follows it. Written atomically, temp file then
 rename, same as `cfgstore.c`'s own config writes, with a version header and
 a CRC32 -- a torn write is never mistaken for a valid snapshot. A MIB reset
 (from the OLT, or the CLI) deletes it at once: a MIB the OLT just discarded
