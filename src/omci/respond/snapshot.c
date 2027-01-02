@@ -46,7 +46,7 @@
  * 33920), + the bytes past 96 of every wide row (32 * 288: 9216), + the
  * fixed pools (tblpool 255 * 35, flow_us, flow_ds, bc_flow, tcont_map, the
  * rate limiter slots, the followed VLANs, the upstream state) + the service table worst case (256 * (2 + 160)) + the
- * alarm state (3 + 16 * 61 + 16 * 32) + the trailing crc32 (4): close to 100 KB.
+ * alarm state (3 + 19 * 61 + 19 * 32) + the trailing crc32 (4): close to 100 KB.
  * Every row and 256 services in use at once never happens on this MIB (ISP1
  * holds 185 rows and a handful of services), but the buffer is sized for it
  * so a pathological session degrades to "truncated, next save catches up"
