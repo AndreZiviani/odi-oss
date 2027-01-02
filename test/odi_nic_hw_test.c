@@ -63,6 +63,23 @@ static void test_rx_len_mask(void)
 	CHECK((d.opts1 & ODI_RXD_BIT14) != 0, "bit 14 is distinct from the length field");
 }
 
+static void test_rx_frame_len(void)
+{
+	struct odi_rx_desc d = {0};
+
+	/* A host frame of 64 bytes, FCS included. */
+	d.opts1 = 0x36000040U;
+	d.opts3 = 0x00200000U;
+	CHECK(odi_nic_rx_frame_len(&d) == 60, "an Ethernet frame is handed on without its FCS");
+	/* An OMCI frame as logged on a stick: 56 bytes, padding included. */
+	d.opts1 = 0x3600c038U;
+	d.opts3 = 0x203edc00U;
+	CHECK(odi_nic_rx_frame_len(&d) == 56, "a short OMCI frame keeps every byte");
+	/* An extended Set of class 148: 10 header, 103 contents, 4 checksum. */
+	d.opts1 = 0x3600c000U | 117U;
+	CHECK(odi_nic_rx_frame_len(&d) == 117, "a long OMCI frame keeps its checksum");
+}
+
 static void test_tx_own_bit_and_eor(void)
 {
 	struct odi_tx_desc d = {0};
@@ -393,6 +410,7 @@ int main(void)
 	test_rx_own_bit();
 	test_rx_whole();
 	test_rx_len_mask();
+	test_rx_frame_len();
 	test_tx_own_bit_and_eor();
 	test_cpu_tag_pack_for_port();
 	test_cpu_tag_unpack_for_rx();

@@ -701,7 +701,8 @@ in `test/odi_switch_isp2_test.c` and on hardware.
 
 The driver-call goldens (`drv-test.sh`, the two ISP sessions through
 `omcid-drvtrace`), `resume-test.sh`, `events-test.sh`, `swdl-test.sh`,
-`vlan-test.sh` and `reload-test.sh` are suites of their own. `reload-test.sh` is the
+`vlan-test.sh`, `follow-test.sh` and `reload-test.sh` are suites of their own.
+`follow-test.sh` has a router that changes between tagged and untagged frames. `reload-test.sh` is the
 SIGHUP reload: a VLAN change rebuilt in place is compared, driver call for
 driver call and connection dump for connection dump, with a fresh omcid that
 had the new settings from its first frame (both ISPs, a new tag and
@@ -1272,7 +1273,7 @@ read side.
 | `/proc/odi_wdt/clients` | `odi_wdt.c` | none | one line per client: `name=... deadline=... armed=... last_ping_age=...` | dev (debugging) |
 | `/proc/odi_gpon/status`, `counters`, `ploam` | `odi_gpon.c` | none | `status`: ONU state and `in_state_s` (seconds in it), `o7_hold keep X held Y` (GPON_KEEP_DISABLE: the feature is on, a kept Emergency Stop is in force), `boot_replay not_run|done|failed <errno>` (the boot replay; `failed -5`/`-145` after a GPON table clean that failed, another errno when the boot `gponact` was refused), ONU id, serial, Alloc-IDs, the laser line (`laser on X ldd_id Y unverified Z`), alarm and state times; `counters`: the GPON link counters; `ploam`: PLOAM counters (`ploam_us_dropped`: upstream replies that found no room) and the ring (`docs/TOOLS.md`) | prod (`diag`, `omcid` and `metricsd` read it; its format is an interface) |
 | `/proc/odi_ramlog_prev`, `_raw` | `odi_ramlog.c` | none | the previous boot's ramlog (root only) | prod (debug aid) |
-| `/dev/odi_sw` | `odi_reg.c` | ioctls `REG_SET`, `L2_MC_ADD`/`DEL`, `MC_SNOOP` (the snooping lease, held by the open file), `MC_SEND` (igmpd's re-sent report, the lease holder only), `MC_COUNT` set and delete (`diag mc-count`) | ioctls `REG_GET`, `MIB_GET`, `DDM_GET`, `L2_GET`/`NEXT`, `L2_MODE`, `MC_ROUTE` (the flow igmpd's re-sent report goes up on), `MC_COUNT` get (`odi_reg.h`) | prod |
+| `/dev/odi_sw` | `odi_reg.c` | ioctls `REG_SET`, `L2_MC_ADD`/`DEL`, `MC_SNOOP` (the snooping lease, held by the open file), `MC_SEND` (igmpd's re-sent report, the lease holder only), `MC_COUNT` set and delete (`diag mc-count`; `omcid` for tagged frames) | ioctls `REG_GET`, `MIB_GET`, `DDM_GET`, `L2_GET`/`NEXT`, `L2_MODE`, `MC_ROUTE` (the flow igmpd's re-sent report goes up on), `MC_COUNT` get (`odi_reg.h`) | prod |
 
 The `odi_omci` netlink transport rides on its own private protocol number
 (`NETLINK_ODI`; the stock firmware used `NETLINK_USERSOCK`) and refuses
