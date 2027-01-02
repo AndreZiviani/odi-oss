@@ -403,7 +403,11 @@ omcid. Two ways, tried in this order:
    undoes it downstream as DsMode says. With DsMode 0 an entry that sets the
    priority is undone at that priority, and frames of its VLAN at a priority no
    entry names go by the first entry that sets the VLAN (`docs/SWITCH.md`,
-   "Downstream priorities of a table"). A single VID translated to another
+   "Downstream priorities of a table"). When the table both adds a VLAN to
+   untagged frames and takes frames the router tagged with it, the tag follows
+   the router: it comes off on the way down until the router sends a tagged
+   frame, and stays on after that ("When the table does not say who tags" there).
+   A single VID translated to another
    (C-VID 410 to 1410), one VID split into rows by priority, an S-tag pushed
    or popped, a tag removed or added, untagged frames of one EtherType (IPoE,
    PPPoE, ARP, IPv6, EAPOL) given their own tag, the C-tagged frames of one
@@ -1257,7 +1261,14 @@ port mode is set by hand (a router SFP port forced to 2.5G, as in the
 measurement above) is not affected. This is a caution, not a measured
 failure. The only report that names phylink is a MikroTik RB5009 on OpenWrt 25.12 (`mvpp2`, phylink) with an HSGQ v08 ([#554](https://github.com/AndreZiviani/odi-oss/issues/554)); the report of the RTL9302C switch on OpenWrt does not say which driver runs its port. It read `HSGQ` / `HSGQ-XPON-Stick` at 1300 MBd (1000BASE-LX) from the module and still linked at 2500baseX with auto-negotiation on. The report does not say whether the host selected 2.5G itself or was told to; mainline Linux (`drivers/net/phy/sfp.c`, 6.18.63) has a quirk that adds 2500baseX for exactly that vendor and model string pair, which would explain it, but whether the OpenWrt kernel carries it was not checked. So the caution stands for a module that reports any other vendor and model.
 
-**LOS polarity on the LL-XS2510.** The fixed EEPROM that host reads
+Not every LL-XS2510 behaves like the one above. On a second one (v1.24.0,
+[#758](https://github.com/AndreZiviani/odi-oss/issues/758)) a UniFi Cloud
+Gateway Fiber reads `OEM` / `XPON-Stick` at 1200 MBd (byte 12 0x0c) and
+live diagnostics: the values changed between two reads and the second read
+matched the stick's own. Whether they come through `SFP_HOST_DDM` was not
+checked.
+
+**LOS polarity on the LL-XS2510.** The fixed EEPROM described above
 (`OEM` / `XPON-Stick`) has options byte 65 at 0x1C: LOS inverted (bit 2)
 plus TX_FAULT and TX_DISABLE implemented. The reporter's host (a Turris
 Omnia, Linux `sfp`) needs a device tree with LOS inverted for the stick to

@@ -142,6 +142,14 @@ login keys a stick in service does not carry (`USER_NAME`, `USER_PASSWORD`,
 `E8BDUSER_NAME`, `E8BDUSER_PASSWORD`) are left out; nothing in this image
 reads them.
 
+**From the web UI.** The web UI of v1.26.0 can download the whole flash as one
+file: System, Backup & reset, "Download whole flash". It finds the eight partitions by name
+in `/proc/mtd` and reads them from the `...ro` nodes, so the file is what the
+`ssh` command below writes. It is refused until a password of your own is set.
+Keep it as private as the dump below, and check it against the stick over `ssh`
+("Check it"): the page compares only the size. There is no restore from the
+page.
+
 **Read it.** Read the partitions in order and stream them to the host; do not
 stage them on the stick, whose `/tmp` is RAM (a tmpfs capped at 8 MB) and cannot hold 8 MiB
 (`docs/ACCESS.md`, "Copying files: scp"). Reading the `...ro` nodes cannot
@@ -298,8 +306,9 @@ to recover.
    your issue. `fwu.sh` only warns when the stock `nv` cannot read
    `sw_commit`.
 5. Flash with `fwu.sh` from the stock shell ([Flashing](#flashing)), **never**
-   from the stock web page, which
-   [commits what it writes](#the-stock-web-page-commits-what-it-writes). If
+   from the stock web page
+   ([From the stock web page](#from-the-stock-web-page): it does not show what
+   `fwu.sh` printed). If
    `fwu.sh` says that the flash partitions or the RAM are not those of the
    reference board, nothing has been written: post its message and wait. Do
    not set `FWU_FORCE_BOARD=1` unless you are told to and can recover the
@@ -432,16 +441,76 @@ Clean up afterward:
 
     rm /tmp/<version>.tar /tmp/fwu.sh /tmp/md5.txt
 
-### The stock web page commits what it writes
+### From the stock web page
 
-Do the first install from the stock shell, as above, not from the upgrade page
-of the stock web UI. The stock page takes the same tarball and runs the same
-`fwu.sh`, but when that succeeds the stock firmware sets `sw_commit` to the
-slot it has just written and reboots. The new image boots committed: there is
-no trial, and an image that does not come up is not replaced by the stock slot
-on the next reset. This is how the `V1.0-220923` stock firmware is built to
-behave; it has not been watched on a stick, and other stock versions were not
-checked.
+> The documented first install is the shell one, above: it lets you back up the
+> flash first. This one was run on a stick through the page of `V1.0-220923`: a
+> good image came up as a trial, a restart without a commit went back to the
+> stock firmware, a damaged file was refused with nothing erased, and an image
+> that could not boot was given up by itself in about two minutes. For
+> `V1.1.4-250620` and `V1.1.6-240202` only the shell, `fwu_starter.sh` and the
+> upload names were checked, under emulation and by reading.
+
+The upgrade page of the stock web UI takes the same tarball and runs the same
+`fwu.sh`. When `fwu.sh` exits 0, the stock firmware sets `sw_commit` to the
+slot it has just written and reboots, so the new image boots committed: no
+trial, and nothing brings the stock slot back. With v1.25.0 and earlier,
+that is what the page does.
+
+From v1.26.0, `fwu.sh` sees that the stock web page runs it: the `nv` is the
+stock one and the image is at `/tmp/rtktmp` or `/tmp/img` plus six letters or
+digits, the names that the three stock versions above have for an upload (on a
+stick it was the first). It then:
+
+- refuses, before anything is erased, unless `nv getenv`, the `env` partition
+  and the `env2` partition all say that `sw_commit` is the running slot (the
+  stock `nv` shows one copy, so the partitions are read as well; the first
+  `sw_commit` of each counts, and their CRC is not checked);
+- writes and reads back the other slot as usual;
+- arms one trial of it (`nv setenv sw_tryactive`), cancelling it if the value
+  does not read back (the log says if the cancel did not read back either);
+- **exits 1 on purpose**, so that the stock firmware leaves `sw_commit` alone
+  and reboots. The stock page shows its usual countdown either way: it reports
+  neither a success nor a failure.
+
+After the reboot:
+
+1. Open the web UI of the new image **within five minutes** (the same address
+   as before). On a stick that never ran this image, sign in with `admin` /
+   `admin` and set a password; a password saved by an earlier install of this
+   image is still the one to use.
+2. The bar at the top must say **Trial boot**. Check the line, then press
+   **Commit to this image**.
+3. **Do not just close the browser.** Once something has reached the trial,
+   the trial guard no longer ends it, and it stays up until the next reboot or
+   power cycle, which goes back to the stock firmware.
+
+**If the web page does not open, wait five minutes, then power-cycle the
+stick.** It starts the stock firmware again. Waiting alone may not be enough: a
+router or computer that only answers the stick (ARP, a ping) counts for the
+guard as having reached it, and the trial then stays up without a usable page.
+
+If nothing reaches it in 300 s, it goes back by itself ("The trial guard",
+below). If there is **no** bar, the image was committed: the stock firmware is
+not one that `fwu.sh` could tell apart.
+
+What this way does not do:
+
+- **Only `V1.0-220923`, `V1.1.4-250620` and `V1.1.6-240202` were read.**
+  Another version may name the upload differently, and then the slot is
+  committed as before.
+- **A tarball of v1.25.0 or earlier commits.** The `fwu.sh` inside the tarball
+  is the one that runs.
+- **A 2.5 Gb/s host port, or one forced to 1 Gb/s, cannot be prepared here**
+  (`HOST_SERDES`, `HOST_AUTONEG`), and the hint that `fwu.sh` prints is not
+  shown on the page. Such a stick gets no link and goes back after five
+  minutes. Use the shell.
+- **A refusal is silent**: nothing is written and the stick reboots into the
+  committed slot, normally the stock firmware you uploaded from. If a trial of
+  the other slot had been armed from a shell and not yet booted, that reboot
+  runs the trial once, with what the slot already holds. To see why it was
+  refused, run the install from the shell.
+- It takes no backup. Back up the flash first ("Backing up the whole flash").
 
 ## Trial-booting it
 

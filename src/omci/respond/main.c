@@ -77,7 +77,7 @@ static void catch_signals(int fd, uint32_t tid)
 static void usage(void)
 {
 	out("usage: omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state]\n"
-	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-u file] [-i file] [-j seconds] [-k pid] [-h]\n"
+	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-e file] [-u file] [-i file] [-j seconds] [-k pid] [-h]\n"
 	    "\n"
 	    "The OMCI responder: registers for redirect type 1 and answers the\n"
 	    "OLT, and serves the omcli and omcicli queues.\n"
@@ -106,6 +106,8 @@ static void usage(void)
 	    "              of /proc/odi_gpon/flows (test only)\n"
 	    "  -t file     take the PM interval clock, in seconds, from this\n"
 	    "              file instead of the monotonic clock (test only)\n"
+	    "  -e file     read the counts of tagged router frames from this file\n"
+	    "              instead of /dev/odi_sw (test only)\n"
 	    "  -u file     read the UNI port counters from this file instead of\n"
 	    "              /proc/odi_sw_mib (test only)\n"
 	    "  -i file     append the driver verbs of a reload to this file\n"
@@ -277,6 +279,10 @@ int main(int argc, char **argv)
 		}
 		else if (str_eq(argv[i], "-t") && i + 1 < argc) {
 			pm_clock_path = argv[++i];
+		}
+		/* -e file: the counts of tagged frames, lines "<vid> <count>". */
+		else if (str_eq(argv[i], "-e") && i + 1 < argc) {
+			follow_count_path = argv[++i];
 		}
 		/* -u file: the UNI port counters (the /proc/odi_sw_mib shape). */
 		else if (str_eq(argv[i], "-u") && i + 1 < argc) {
@@ -609,6 +615,7 @@ int main(int argc, char **argv)
 					ev_tick();
 					alarm_tick();
 					pm_tick();
+					follow_tick();
 					rereg_hold_write();
 				}
 				/* Every 15 s: a quarter of the 60 s deadline
