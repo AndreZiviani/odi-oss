@@ -121,7 +121,7 @@ image-all:
 # any did. TEST_JOBS is the number of legs at once (default: the CPUs);
 # `make test TEST_JOBS=1` runs them one by one. `make test-<leg>` runs one leg
 # on its own, its output streaming.
-OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services ext
+OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services ext follow
 TEST_LEGS := lint $(HOST_PARTS:%=test-host-%) test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
 TEST_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
@@ -345,7 +345,8 @@ test-diag:
 # line the way an OLT does, with OMCI_POTS_PORTS on, and checks that with it
 # off the VoIP classes are still unknown to the OLT. check-test.sh runs
 # omcli check against written /proc/odi_gpon/ponq, cam and
-# classifier files.
+# classifier files. follow-test.sh has a router that changes between tagged
+# and untagged frames under a table that takes both.
 # One target per suite (test-omci-<suite>) so CI can run them as parallel
 # jobs; test-omci runs them all side by side, as `make test` does (see there).
 # Each suite needs only omcli and omcid (plus its drvtrace build), which
