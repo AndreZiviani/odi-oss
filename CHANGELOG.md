@@ -5,9 +5,18 @@ listed here.
 
 ## Unreleased
 
+- Docs: a new guide page, [provider notes from users](docs/guide/providers.md),
+  with the settings users reported working, by provider, with the date, the
+  firmware version and the thread.
+
+- Bug report form: new optional fields for what the stick is plugged into, how
+  the router sends traffic, whether the provider's own unit works on the line,
+  and what changed before the fault. The diagnostics bundle cannot show these.
+
 - Guides: "Monitoring without Prometheus" shows how to watch the stick with
   Uptime Kuma, Home Assistant or Telegraf. The examples were run in
   containers against a sample of the metrics, not against a stick.
+
 - Guides: "Reach the stick from your network" gives short steps for OPNsense,
   pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox host, with how to
   check them, receive the log and run two sticks. Only the Linux commands were

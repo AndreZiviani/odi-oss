@@ -25,6 +25,8 @@ Read them in this order the first time. Later, open the one you need.
   change costs.
 - [VLANs](vlans.md): what a VLAN tag is, the three ways the stick can
   handle it, and how to find the one your line needs.
+- [Provider notes from users](providers.md): settings that users said worked,
+  by provider, with the date, the firmware version and the thread.
 - [When something does not work](troubleshooting.md): by what you see. No
   light, not registered, O5 but no internet, drops, a web UI that cannot
   be reached, the safe mode, and how to ask for help.
