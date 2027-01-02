@@ -197,6 +197,9 @@ omcid_stop "$pid"
 # it still not applied.
 start_omcid -r -s 1 -j 3
 sleep 2
+seen
+hup
+check "a reload with nothing changed notes too" "candidate" "$(calls)"
 serial BAD
 hup
 : > /var/run/identity.candidate
