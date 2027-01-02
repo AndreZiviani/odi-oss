@@ -1948,7 +1948,7 @@ bundle (`host-link.txt`):
 |---|---|
 | `setting` | `on` or `off`: `HOST_AUTONEG` as this boot read it, or as a confirm stored it |
 | `running` | `on` or `off`: what the host port runs now in Fiber 1G. While `host-serdes.sh` owns the port (below) the file keeps what this script runs in Fiber 1G, the value the port gets back there; `status` prints the bit the kernel holds instead |
-| `owner` (`status` only) | `host-autoneg`, or `host-serdes` while a `HOST_SERDES` mode other than `fiber1g` runs, or a `host-serdes.sh` trial, reapply or boot watch does: that script sets the bit then, and this one applies nothing |
+| `owner` (`status` only) | `host-autoneg`, or `host-serdes` while `HOST_SERDES=auto` searches, a `HOST_SERDES` mode other than `fiber1g` runs, or a `host-serdes.sh` trial, reapply or boot watch does: that script sets the bit then, and this one applies nothing |
 | `owner_message` (`status` only, with `owner=host-serdes`) | which link mode owns the bit, and that `HOST_AUTONEG` applies in Fiber 1G |
 | `phase` | `steady`, `watch` (the boot watch is deciding) or `trial` |
 | `fallback` | `1` while the port runs auto-negotiation with the key off because the forced link did not come up this boot |
@@ -1978,7 +1978,7 @@ A boot with the key unset logs nothing and writes nothing.
 
 ### `host-serdes.sh` -- the host SerDes mode
 
-    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii [SECONDS]
+    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii|auto [SECONDS]
                                                      a trial, 120 s by default (10 to 600)
     /etc/scripts/host-serdes.sh confirm              keep it: stores HOST_SERDES
     /etc/scripts/host-serdes.sh revert               end the trial now
@@ -1998,7 +1998,8 @@ interface the web UI is to use (through `/api/hostlink`, as for
 `boot` runs from `network.sh`, before the MAC and the bridge: it reads every
 register of the mode and writes nothing when they already hold it, applies
 the whole sequence otherwise, and in every mode but Fiber 1G starts the boot watch,
-detached. `try` answers at once and switches one second later, detached,
+detached (with `auto` it applies the first candidate and starts the keeper,
+which searches). `try` answers at once and switches one second later, detached,
 so the answer leaves before the link changes; the trial reverts by itself
 at the end of its window unless `confirm` (over ssh, so over the link being
 tried) stores the key first. `confirm` reads the key back and fails,
@@ -2025,12 +2026,14 @@ diagnostics bundle (`host-link.txt`):
 
 | key | value |
 |---|---|
-| `setting` | `fiber1g`, `2500basex`, `hisgmii` or `sgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
+| `setting` | `fiber1g`, `2500basex`, `hisgmii`, `sgmii` or `auto`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
 | `running` | the mode the host SerDes runs now; `unmanaged` with `sds.off` or without `diag`, `unknown` when the registers could not be read (nothing written) or, in `status`, with no state file |
 | `phase` | `steady`, `watch` (the boot watch of a mode other than `fiber1g` is deciding), `trial` or `reapply` |
 | `fallback` | `1` while the port runs Fiber 1G with the key at another mode because only Fiber 1G linked this boot, or nothing linked in either mode |
 | `trial_mode`, `trial_deadline` | the mode on trial and the uptime, in seconds, at which it reverts |
 | `watch_until` | the uptime by which the boot watch ends at the latest |
+| `seek` (`search` in `status`) | with `auto`: `searching`, `settled` (link and frames from the host) or `quiet` (link, no frame yet); `pending` for the second before a trial out of `auto` is applied |
+| `cand` (`candidate` in `status`) | with `auto`: the candidate applied, `2500basex`, `fiber1g-an` or `fiber1g-forced`; `running` holds the mode (`2500basex` or `fiber1g`) |
 | `event`, `event_uptime`, `message` | the last event, below |
 | `uptime` (`status` only) | the uptime, in seconds |
 | `autoneg` (`status` only) | `on`, `off` or `unknown`: `odi_switch.host_autoneg` now |
@@ -2047,6 +2050,7 @@ klogd), at notice:
 | event | when |
 |---|---|
 | `applied` | a boot applied 2500basex, hisgmii or sgmii and started the boot watch |
+| `auto_search`, `auto_link`, `auto_quiet`, `auto_lost` | with `auto`: the search started (at boot, or again on a quiet link); a link with frames was found; a link with no frames was kept; the link stayed down and the search started again. `host-serdes.sh` logs no event for the single tries; the kernel still logs its own line for each parameter it is given, on every try |
 | `serdes_link` | the boot watch saw the SerDes sync; no fallback |
 | `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex`, `hisgmii` or `sgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
 | `watch_switch` | no link for 30 s; the watch switches mode |
@@ -2057,7 +2061,7 @@ klogd), at notice:
 | `trial_started`, `trial_expired`, `trial_reverted`, `trial_confirmed`, `trial_failed` | a trial and how it ended |
 | `revert_unverified` | a trial ended, and the sequence of the mode before it did not read back or its port side could not be written |
 | `reapply_started`, `reapplied`, `reapply_failed` | a reapply, and whether the registers read back after it |
-| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the four modes, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
+| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the modes, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
 | `sds_off`, `no_diag` | `/etc/config/sds.off` or no `diag`: nothing written to the host port |
 
 A boot in Fiber 1G logs nothing; its messages (`SerDes already Fiber 1G`,

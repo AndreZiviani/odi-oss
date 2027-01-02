@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- Host port: `HOST_SERDES=auto` (experimental, opt-in, **not yet run on a
+  stick**). The stick searches 2500BASE-X, Fiber 1G and Fiber 1G with no
+  negotiation, keeps the first with a link and frames from the host, and
+  searches again when the link stays down, for as long as it runs. A link
+  that brings no frame is kept and searched again after 60 s, then less
+  often; a counter that cannot be read counts as no frame. `hisgmii` and `sgmii` stay manual. It can be tried with
+  `host-serdes.sh try auto`; a safe mode after short boots removes it. The
+  default and the other values do not change.
+
 - Kernel: a flush of the whole TLB now clears all 64 entries, not entries 8
   to 63. Mainline leaves 0 to 7 out because an R3000 never fills them at
   random; that has not been established for this CPU, and a translation left
