@@ -328,6 +328,28 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	eth_run other4 4 /tmp/eth-other.txt "$CAPS4"
 	eth_same "four switch ports in the capability table" other4 /tmp/omci-drv-eth-base4.txt
 
+	# What the OLT adds to the other ports long after the services are up
+	# reaches the driver no more than what comes with them.
+	{ cat /tmp/eth-base.txt; eth_ports_frames $ROW9; } > /tmp/eth-late.txt
+	log=/tmp/omcid-drv-eth-late.log
+	cp "$FIX/omci-store-isp1.xml" /var/config/lastgood.xml
+	printf 'OMCI_ETH_PORTS=4\n' > /var/config/odi.conf
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/gpon-isp1 > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+	$Q cli/build/omcli --inject-file /tmp/eth-late.txt > /dev/null 2>&1
+	settled "$log"
+	n=$(grep -c '^drv ' "$log")
+	inject_wait "$log" "$(ef f300 48 002f 0012 '000c0000')"
+	inject_wait "$log" "$(ef f301 46 00ab 0013 '')"
+	inject_wait "$log" "$(ef f302 46 002f 0014 '')"
+	settled "$log"
+	check_n "OMCI_ETH_PORTS: a later change of their entities makes no driver call" \
+		"$(grep -c '^drv ' "$log")" "$n"
+	omcid_stop "$pid"
+	rm -f /var/config/odi.conf /var/run/omcid-mib.snap
+
 	# The DSCP map is one for the whole switch, and a Set of it goes to the
 	# driver at once. A class 171 table or a mapper of a reported-only port
 	# must not: not even when the OLT creates the table before the bridge
@@ -371,6 +393,35 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	check_n "OMCI_ETH_PORTS: every DSCP frame was accepted" \
 		"$(cat /tmp/omcid-drv-eth-dscp-fake.log /tmp/omcid-drv-eth-dscp-mapper.log |
 		   grep -c -E '^-> f4..[24].0a.{8}00')" 10
+
+	# Class 78 (VLAN tagging operation) on the other ports: by its own
+	# instance, by a UNI pointer and by a bridge port pointer. Port 1 has
+	# the one of the OLT, and no class 171 table.
+	{
+		cat /tmp/eth-notable.txt
+		ef f500 44 004e 0101 "010021010000"
+	} > /tmp/eth-78-1.txt
+	{
+		cat /tmp/eth-78-1.txt
+		eth_ports_frames $ROW9
+		ef f501 44 004e 0102 "010063010000"
+		ef f502 44 004e 0200 "010063010a0103"
+		ef f503 44 004e 0201 "01006301030014"
+	} > /tmp/eth-78-4.txt
+	eth_run 78-one 1 /tmp/eth-78-1.txt "$CAPS" "" olt
+	eth_run 78-four 4 /tmp/eth-78-4.txt "$CAPS" "" olt
+	eth_same "class 78 and 171 on the other ports" 78-four /tmp/omci-drv-eth-78-one.txt
+	check_n "OMCI_ETH_PORTS: the class 78 tag of port 1 is still applied" \
+		"$(grep -c 'untagged frames get VLAN 33' /tmp/omcid-drv-eth-78-four.log)" \
+		"$(grep -c 'untagged frames get VLAN 33' /tmp/omcid-drv-eth-78-one.log)"
+	check_n "OMCI_ETH_PORTS: and it is there at all" \
+		"$(grep -q 'untagged frames get VLAN 33' /tmp/omcid-drv-eth-78-one.log && echo yes)" yes
+	{ cat /tmp/eth-notable.txt; eth_ports_frames $ROW9 | grep -v '^....4[48]0a00ab';
+	  ef f501 44 004e 0102 "010063010000"; ef f503 44 004e 0201 "01006301030014"; } > /tmp/eth-78-only.txt
+	eth_run 78-only 4 /tmp/eth-78-only.txt "$CAPS" "" olt
+	eth_same "class 78 on the other ports only" 78-only /tmp/omci-drv-eth-notable.txt
+	check_n "OMCI_ETH_PORTS: a class 78 tag of theirs is not even considered" \
+		"$(grep -c 'vlan tag 78' /tmp/omcid-drv-eth-78-only.log)" 0
 fi
 
 # ------------------------------------------------ the voice path (OMCI_POTS_PORTS)
