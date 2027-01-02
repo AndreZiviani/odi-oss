@@ -10,7 +10,7 @@ HOST_PARTS := 1 2 3
 
 .PHONY: help kernel-tree toolchain toolchain-audit kernel packages busybox \
 	src releases image image-all clean distclean lint test test-host $(HOST_PARTS:%=test-host-%) test-host-asan test-omci \
-	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets cppcheck \
+	test-diag test-rcs test-qemu test-omci-respond test-igmp check-applets check-applet-options print-device-scripts cppcheck \
 	fuzz-omci fuzz-omci-replay
 
 help:
@@ -121,7 +121,7 @@ image-all:
 # any did. TEST_JOBS is the number of legs at once (default: the CPUs);
 # `make test TEST_JOBS=1` runs them one by one. `make test-<leg>` runs one leg
 # on its own, its output streaming.
-OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services ext
+OMCI_SUITES := qemu drv resume events swdl vlan reload live keys tables getall alarms writes mcast pm enc voip frames check services ext follow roundtrip
 TEST_LEGS := lint $(HOST_PARTS:%=test-host-%) test-diag test-omci-respond test-igmp $(OMCI_SUITES:%=test-omci-%)
 TEST_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
@@ -170,6 +170,7 @@ test-host: $(HOST_PARTS:%=test-host-%)
 test-host-1:
 	sh src/omci/testlib-test.sh
 	bash test/root_pw_test.sh
+	bash test/tlb_flush_test.sh
 	bash test/image_modes_test.sh
 	bash test/bundle_sources_check_test.sh
 	bash test/sbom_test.sh
@@ -347,7 +348,8 @@ test-diag:
 # line the way an OLT does, with OMCI_POTS_PORTS on, and checks that with it
 # off the VoIP classes are still unknown to the OLT. check-test.sh runs
 # omcli check against written /proc/odi_gpon/ponq, cam and
-# classifier files.
+# classifier files. follow-test.sh has a router that changes between tagged
+# and untagged frames under a table that takes both.
 # One target per suite (test-omci-<suite>) so CI can run them as parallel
 # jobs; test-omci runs them all side by side, as `make test` does (see there).
 # Each suite needs only omcli and omcid (plus its drvtrace build), which
@@ -441,6 +443,15 @@ cppcheck:
 	cppcheck -q -j$(TEST_JOBS) --std=c11 --enable=warning --max-configs=1 \
 		--inline-suppr --error-exitcode=1 $$(git ls-files '*.c')
 	@echo "cppcheck: clean"
+
+# The options those scripts pass, tried on the busybox we built: needs
+# out/busybox and docker, so it runs where test-rcs does, not in lint.
+# STOCK_ROOTFS=<extracted stock root> also tries what image/fwu.sh passes.
+check-applet-options:
+	bash test/applet_options_test.sh
+
+print-device-scripts:
+	@echo $(DEVICE_SCRIPTS)
 
 check-applets:
 	python3 -I tools/check-applets.py rootfs/skeleton/etc/inittab $(DEVICE_SCRIPTS) image/fwu.sh

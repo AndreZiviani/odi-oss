@@ -405,7 +405,10 @@ works if the page still answers in the new mode.
   [Reference](../SETTINGS.md#host-port-auto-negotiation).
 - **Link mode** (`HOST_SERDES`): Fiber 1G is the default and the most
   compatible. Choose 2.5G only when the router's port runs at 2.5G; it
-  runs with auto-negotiation off. HiSGMII is a third mode that some hosts
+  runs with auto-negotiation off. *Automatic* (experimental, not yet tried
+  on a stick) tries 2.5G and Fiber 1G, with and without negotiation, and
+  keeps what works; it does not find HiSGMII or SGMII, and a router that
+  sends nothing can see the link drop now and then. HiSGMII is a third mode that some hosts
   need, and SGMII is only for a router port set to SGMII at 1 Gbit/s; read
   the reference before you try either.
   [Reference](../SETTINGS.md#host-port-serdes-mode).

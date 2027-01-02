@@ -572,7 +572,7 @@ tells it as prose. "Stock" is the OEM image as observed on the lab sticks.
 
 | area | stock (OEM) firmware | this firmware | detail |
 |---|---|---|---|
-| source and kernel | closed; Linux 2.6.30 | fully open, built from source; Linux 6.18 (LTS), carried as 19 changed lines in 6 mainline files plus our own overlay | [`KERNEL.md`](docs/KERNEL.md) |
+| source and kernel | closed; Linux 2.6.30 | fully open, built from source; Linux 6.18 (LTS), carried as 22 changed lines in 7 mainline files plus our own overlay | [`KERNEL.md`](docs/KERNEL.md) |
 | switch, GPON MAC and OMCI | closed | our own GPL driver built into the kernel, our own `omcid` with `omcli`, `omciprobe` and `omcicap` | [`SWITCH.md`](docs/SWITCH.md), [`TOOLS.md`](docs/TOOLS.md) |
 | fibre loss | leaves O5 and ranges again | the same, by G.984.3; the line is sampled every 100 ms; on a stick, three fibre pulls of 16 to 27 s each came back to O5 with no reboot | [`SWITCH.md`](docs/SWITCH.md) |
 | host port | negotiates PAUSE (an Intel 10G NIC behind one stick received about 5.9 million XOFF frames and reset itself in a loop); no setting for auto-negotiation; no trial | sends no PAUSE by default; `HOST_AUTONEG` and `HOST_SERDES` (Fiber 1G, 2500BASE-X, HiSGMII, SGMII), each change a trial that reverts after 120 s unless confirmed; a 2500BASE-X, HiSGMII or SGMII lane out of sync is re-latched every 5 s during a trial, in the boot watch and, once in sync, whenever it loses the sync while the stick keeps power | [`SETTINGS.md`](docs/SETTINGS.md) |

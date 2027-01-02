@@ -36,7 +36,7 @@ LDFLAGS := -nostdlib -nostartfiles -static -Wl,-e,_start -Wl,--build-id=none \
 # The translation units of omcid, divided by what each one talks to: the
 # store, the driver, the renderers, one file per transport. omcid.h declares
 # everything that crosses.
-SRCS := main mibstore drv apply apply_qos apply_uni apply_bridge show clisrv vqsrv omcimsg extmsg cfgstore snapshot events swimage reload rereg alarm mcast pm voip frames
+SRCS := main mibstore drv apply apply_qos apply_uni apply_bridge show clisrv vqsrv omcimsg extmsg cfgstore snapshot events swimage reload rereg alarm mcast pm voip frames follow
 
 OBJS := $(BUILD)/start.o $(BUILD)/io.o $(SRCS:%=$(BUILD)/%.o) \
         $(BUILD)/extvlan.o $(BUILD)/mcastvlan.o $(BUILD)/omci_mib.o \
@@ -73,7 +73,7 @@ OMCID_HDRS := omcid.h $(DIAG)/src/sys.h $(DIAG)/src/io.h \
               $(UAPI)/omci_caps.h $(UAPI)/omci_bdgconn.h $(UAPI)/omci_bridgeport.h \
               ../omci_cli_proto.h \
               ../omci_msgq.h ../omci_tmpfile.h ../extvlan.h ../mcastvlan.h \
-              ../procparse.h ../redirect_guard.h
+              ../procparse.h ../redirect_guard.h $(DIAG)/src/odi_sw_ioctl.h
 
 $(BUILD)/%.o: %.c $(OMCID_HDRS) | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
