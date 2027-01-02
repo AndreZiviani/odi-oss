@@ -306,10 +306,15 @@ line does not work without it. Detail:
 
 **First captured identity.** The first time this firmware starts, the stick
 keeps a copy of its serial number, passwords and the other identity values.
-This block says what has changed since, shows it in a table, and can put
-them back after a wrong edit (**Restore first captured identity**) or take
-the values of today as the new copy (**Keep the current values as the
-snapshot**). It does not replace a backup, because the copy lives on the
+After the line has worked for 10 minutes, the stick keeps the values it
+worked with instead, and saves them again when they change. The block says
+how the identity differs from the saved one, shows it in a table, and can
+put the saved values back after a wrong edit (**Restore first captured
+identity**). Once the line has worked, that restore also puts back the VLAN
+and OMCI settings, which the table does not show: apply OMCI afterwards.
+**Keep the current values as the snapshot** takes the identity of today as
+the new copy and drops the values the line worked with, until it works
+again. None of this replaces a backup, because the copies live on the
 stick. [Reference](../SETTINGS.md#the-identity-snapshot).
 
 **How the stick answers requests from the OLT.** These are under *Rarely
