@@ -126,6 +126,10 @@ behind every rule here.
   one of our scripts or binaries, or an applet in
   `packages/busybox/applets.txt`. busybox is built from that list, so a
   new command in a script means a new line there, or the check fails.
+  The same run holds the options of `image/fwu.sh` to
+  `image/stock-options.txt`, since that script also runs on the stock
+  firmware. The options themselves are tried on the built busybox by
+  `make check-applet-options`, in the CI job that builds it, not in lint.
 - `tools/check-inline-quotes.sh` — the apostrophe/inline-quote rule above.
 - A `git grep` guard against references to the private investigation
   workspace this project was developed alongside (paths, document names,

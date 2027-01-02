@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Andre Ziviani
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The options image/fwu.sh may pass on the stock firmware, which runs it for
+# the first flash (image/stock-commands.txt lists the commands). `make lint`
+# refuses any other; `make check-applet-options STOCK_ROOTFS=...` tries each
+# on the stock busybox itself. One command per line, then its options. Add
+# one only after that run passes with it.
+[ -f -n -x -z -ge -gt -lt
+read -r
+rm -f
+sed -n
+set -u
+tar -O -xf

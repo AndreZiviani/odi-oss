@@ -127,6 +127,14 @@ out=$(python3 -I tools/check-applets.py --list "$T/s.sh") && echo "$out" | grep 
 	{ echo "ok    --list prints what was found"; pass=$((pass + 1)); } ||
 	{ echo "FAIL  --list"; fail=$((fail + 1)); }
 
+# What image/fwu.sh passes also runs on the stock firmware: an option that is
+# not listed in image/stock-options.txt fails, in that script only.
+printf 'sed -r p /etc/x\n' > "$T/fwu.sh"
+out=$(python3 -I tools/check-applets.py --applets "$LIST" "$T/fwu.sh" 2>&1); rc=$?
+if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q 'fwu.sh:1: `sed -r` runs on the stock firmware'; then
+	echo "ok    an option of fwu.sh the stock firmware was not tried with"; pass=$((pass + 1))
+else echo "FAIL  an option of fwu.sh the stock firmware was not tried with"; fail=$((fail + 1)); fi
+
 # And the image itself: the scripts make lint checks, against the real list.
 if out=$(make -s check-applets 2>&1); then
 	echo "ok    the on-device scripts against packages/busybox/applets.txt"; pass=$((pass + 1))

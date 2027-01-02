@@ -5,6 +5,20 @@ listed here.
 
 ## Unreleased
 
+- Test: the options the on-device scripts and the installer write out for
+  busybox are now tried on the busybox we build (`make check-applet-options`),
+  so one built without fails CI instead of on the stick. Options made at run
+  time are not tried, and a few applets take anything. What the installer
+  passes on the stock firmware is held to a list (`image/stock-options.txt`).
+
+- Test: the attributes of every class of the OMCI model that a Get or Set can
+  name, and that fit the frame, are now written and read back through omcid, in
+  baseline and extended frames: a Create, Sets of
+  zero, all ones and a pattern, Sets and Gets of several attributes at once,
+  table rows, and refused Sets of read-only and
+  missing attributes, which must leave the value unchanged
+  (`make test-omci-roundtrip`, a CI job of its own).
+
 - Host port: `HOST_SERDES=auto` (experimental, opt-in, **not yet run on a
   stick**). The stick searches 2500BASE-X, Fiber 1G and Fiber 1G with no
   negotiation, keeps the first with a link and frames from the host, and
