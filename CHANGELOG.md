@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Docs: `docs/QUALIFICATION.md` lists a user report of two HSGQ v08 sticks at
+  2.5G in a Banana Pi BPI-R4 Pro on OpenWrt, with v1.25.0.
+
 - OMCI: a message from the OLT longer than 52 bytes is no longer dropped. The
   network driver removed its last four bytes as if they were an Ethernet FCS,
   and the chip writes over the same four bytes, the checksum of the message,
