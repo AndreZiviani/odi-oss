@@ -268,6 +268,14 @@ fl set ELAN_MAC_ADDR 02000000ffff >/dev/null
 id candidate; id good >/dev/null 2>&1
 t "a boot key saves the value of the boot"   "hs ELAN_MAC_ADDR=020000000001" "$(grep ' ELAN_MAC_ADDR=' "$GOOD")"
 
+# A value that holds the text of another key is not that key.
+fresh; line_keys
+fl set LOID 'a ELAN_MAC_ADDR=b' >/dev/null
+id snapshot >/dev/null
+fl set LOID newuser >/dev/null
+id candidate; id good >/dev/null 2>&1
+t "a value naming a boot key is not kept from the boot" "1" "$(grep -c '^[a-z]* LOID=newuser$' "$GOOD")"
+
 # No save on safe mode, during an identity trial, or from a broken store.
 fresh; line_keys
 id snapshot >/dev/null; id candidate

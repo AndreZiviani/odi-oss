@@ -187,6 +187,10 @@ get_line() {
 # The key lines of a file.
 body() { grep -E '^(cs|hs|odi|sw|-) ' "$1"; }
 
+# key_line KEY: from the key lines on stdin, the line of KEY. Anchored at the
+# start, as a value may hold the text of another key.
+key_line() { grep -e "^[a-z]* $1=" -e "^- $1\$"; }
+
 # diff_keys A B: the keys of the key lines A whose value is another one in the
 # key lines B. The store a value is in does not count.
 diff_keys() {
@@ -353,7 +357,7 @@ cmd_candidate() {
 	if [ "${1:-}" = boot ]; then
 		boot_lines=
 		for k in $BOOT_KEYS; do
-			boot_lines="$boot_lines$(printf '%s\n' "$text" | grep -e " $k=" -e "^- $k\$")
+			boot_lines="$boot_lines$(printf '%s\n' "$text" | key_line "$k")
 "
 		done
 		put "$BOOT_CAND" "$boot_lines" || say "could not write $BOOT_CAND"
@@ -435,7 +439,7 @@ cmd_info() {
 	echo "image=$(sed -n 's/^image=//p' "$REF" | head -n 1)"
 	saved=
 	for k in $SETTINGS; do
-		saved="$saved$(body "$REF" | grep -e " $k=" -e "^- $k\$")
+		saved="$saved$(body "$REF" | key_line "$k")
 "
 	done
 	echo "differs=$(diff_keys "$saved" "$(dump_keys "$SETTINGS")" | tr '\n' ',' | sed 's/,$//')"

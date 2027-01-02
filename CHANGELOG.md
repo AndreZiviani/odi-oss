@@ -15,7 +15,8 @@ listed here.
   says whether they are confirmed. Nothing is restored by itself. The stick
   cannot tell whether the router got internet. `identity.sh replace --yes`
   now also removes the confirmed file (`docs/SETTINGS.md`, "The identity
-  snapshot").
+  snapshot"). A value that holds the text of another key is not taken for
+  that key.
 
 - New, off by default: `ODI_OWN_LINE=1` gives this image its own copy of
   `OMCC_VER`, `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID` and
