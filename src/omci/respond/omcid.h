@@ -746,6 +746,9 @@ extern const char *pm_flows_path;
 extern const char *pm_clock_path;
 /* The monotonic clock in seconds, or what the -t file says (test only). */
 long pm_now(void);
+/* The GEM frames of all flows of /proc/odi_gpon/flows, each way; 0, or -1
+ * when the file cannot be read. */
+int pm_flow_totals(uint64_t *ds, uint64_t *us);
 extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
@@ -883,6 +886,20 @@ void reload_init(void);
 void reload_started(int resumed);
 void reload_on_hup(int sig);
 void reload_poll(void);
+
+/* Services programmed and in use. */
+unsigned services_in_use(void);
+
+/* ------------------------------------------------- goodline.c
+ *
+ * The last known good settings: identity.sh is told when the settings were
+ * applied (goodline_applied), when what was applied is not what the store
+ * holds (goodline_drop), and when the line has worked with them. */
+extern const char *goodline_script;      /* -x, test only */
+void goodline_applied(void);
+void goodline_drop(void);
+void goodline_poll(void);
+void goodline_tick(void);
 
 /* ------------------------------------------- re-registrations (rereg.c)
  *

@@ -433,6 +433,43 @@ static int line_u64(const char *p, const char *b, uint64_t *v)
 	return 0;
 }
 
+int pm_flow_totals(uint64_t *ds, uint64_t *us)
+{
+	static char buf[FLOWS_BUF];
+	long fd = sys_open(pm_flows_path, O_RDONLY);
+	unsigned len = 0;
+
+	*ds = 0;
+	*us = 0;
+	if (fd < 0)
+		return -1;
+	while (len < sizeof buf) {
+		long r = sys_read((int)fd, buf + len, sizeof buf - len);
+
+		if (r <= 0)
+			break;
+		len += (unsigned)r;
+	}
+	sys_close((int)fd);
+	if (len >= sizeof buf)
+		return -1;
+	for (unsigned i = 0; i < len;) {
+		const char *a = buf + i, *b = a, *v;
+		uint64_t n;
+
+		while (b < buf + len && *b != '\n')
+			b++;
+		i = (unsigned)(b - buf) + 1;
+		if (b - a < 4 || a[1] != 's' || a[2] != ' ' ||
+		    (a[0] != 'd' && a[0] != 'u'))
+			continue;
+		v = line_key(a, b, " gem_frames ");
+		if (v && line_u64(v, b, &n) == 0)
+			*(a[0] == 'd' ? ds : us) += n;
+	}
+	return 0;
+}
+
 /* One step over /proc/odi_gpon/flows: the frames each downstream flow added
  * since the last step, into fl_delta[]. The first step after the last gem
  * entity was created only seeds the totals (fl_seeded): what was counted

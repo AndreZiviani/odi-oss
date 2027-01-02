@@ -398,9 +398,9 @@ Details that bite:
   missing (display only; rcS reads the right file, so ranging was fine).
 - **The identity keys (`GPON_SN`, `GPON_PLOAM_PASSWD`, `ELAN_MAC_ADDR`,
   `GPON_ONU_MODEL`) need the UI's confirmation tick.** They cannot be
-  regenerated: take a backup first. The stick keeps one copy of its own,
-  taken at the first boot of an image that has it ("The identity snapshot"
-  below).
+  regenerated: take a backup first. The stick keeps copies of its own, one
+  taken at the first boot of an image that has it and one of the values the
+  line last worked with ("The identity snapshot" below).
 - **A key is cleared by saving it empty, where empty means something.** The
   UI takes an empty field for the odi-only keys that hold text (`SYSLOG_SERVER`,
   `NTP_SERVER`, `DNS_SERVERS`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`,
@@ -2193,51 +2193,109 @@ the backup taken before it.
 
 ### The identity snapshot
 
-The first boot of an image that has `/etc/scripts/identity.sh` copies the
-provisioning identity to `/etc/config/identity.orig`, and no later boot
-writes it again. It is the way back after an identity edit, or after
-`flash default cs` emptied the LOID keys, when no backup was taken. It holds
-what the stick had at that boot: on a stick whose identity was changed
-before (under the stock firmware or an earlier image), that is the changed
-identity, not the factory one. Its `image=` and `taken=` lines say which
-image took it and when. The boot step runs before NTP can set the clock
-(the stick has no RTC), so a snapshot taken at boot always says
-`taken=unknown` and the file itself is dated 1970. A snapshot taken
-later, once NTP has set the clock, records a date; for an existing one
-that means `identity.sh replace --yes`.
+The way back to the settings the line worked with, after an edit that broke
+it, or after `flash default cs` emptied the LOID keys, when no backup was
+taken. Nothing is ever restored by itself: `identity.sh restore` is the only
+way.
 
-The keys: `GPON_SN`, `GPON_PLOAM_PASSWD`, `ELAN_MAC_ADDR`, `GPON_ONU_MODEL`,
-the four LOID keys, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, and the stock-only `MAC_KEY`,
-`PON_VENDOR_ID` and `GPON_PLOAM_FORMAT`. Each with the store that held it
-(`cs`, `hs` or `odi`) and its value as stored, or marked absent. A snapshot taken
-by an image older than `ONU_VENDOR_ID` has no line for it and is still read:
-the key shows as absent there, and `restore` keeps its current value. The file is
-mode 600 and holds the passwords in clear, like the stores next to it; the
-diagnostics bundle does not collect it. From v1.26.0 the web UI backup
-carries it; a restore ticks it only when it is missing and the backup is of
-the same stick (a backup restored onto another stick must not bring the
-snapshot of the first one along). It is a separate file because the stock firmware drops a
-key it does not know from `lastgood*.xml` at its first save, and `odi.conf`
-holds live settings.
+**Two files**, both on the config partition, mode 600:
+
+| file | holds | written |
+|---|---|---|
+| `/etc/config/identity.orig` | the 13 identity keys as the first boot found them. **Not confirmed**: the line may never have worked with them (an empty or wrong identity at that boot stays in it) | by the first boot, and by `identity.sh replace --yes` |
+| `/etc/config/identity.good` | the identity and the line settings the line last worked with. **Confirmed** | by omcid, when the line has worked and the values differ from the saved ones |
+
+`show`, `info` and `restore` use `identity.good` when it exists, else
+`identity.orig`.
+
+**When the line counts as working.** The ONU has been in O5 with the OLT
+services programmed for 10 minutes, and GEM frames passed in both directions
+in that time. The 10 minutes start again whenever settings are applied,
+whenever the ONU leaves O5, and whenever the OLT services are gone (an OLT
+MIB reset). omcid then has `identity.sh` compare the values
+with the saved file, and asks again every 10 minutes while the line works.
+Flash is written only when a value changed, so a line that keeps working, or
+that drops and comes back, costs no write.
+
+**What is saved is what was applied**, not what is stored. The stores are
+noted in RAM (`/var/run/identity.candidate`) at boot and each time omcid
+takes the settings (`apply.sh omci`, `omci-live`, a respawn that registers
+afresh, a kept identity trial). A value edited and not applied is not saved.
+The keys that apply at boot only (`ELAN_MAC_ADDR`, `SVLAN_TPID_8100`,
+`ODI_LASER_UNVERIFIED`) keep the value of the boot. `OMCI_UNI_LOCK`,
+`OMCI_GEM_US_RATE` and `OMCI_TCONT_ALLOC_UNSET` apply with no reload: a
+change of one of them waits for the next 10 minutes.
+
+**Nothing is saved** on a safe-mode boot (it removes settings for the boot),
+while an identity trial runs (the line runs values no store holds), or when
+an apply left a serial number or password out. A trial boot of an image
+(`sw_tryactive`) saves as any other: the config partition is shared by both
+slots either way, and a save means the line really worked with those values.
+The `image=` line names the image.
+
+**The limit: the stick cannot tell whether the router got internet.** Frames
+in both directions show that the fibre side carries traffic, not that a
+session came up or that the VLAN the router uses is right. So a wrong VLAN
+value that still lets frames pass both ways replaces the saved values 10
+minutes after it was applied: run `identity.sh restore` before that, or take
+the old value from a backup.
+
+**The identity keys** (both files): `GPON_SN`, `GPON_PLOAM_PASSWD`,
+`ELAN_MAC_ADDR`, `GPON_ONU_MODEL`, the four LOID keys, `ONU_HW_VERSION`,
+`ONU_VENDOR_ID`, and the stock-only `MAC_KEY`, `PON_VENDOR_ID` and
+`GPON_PLOAM_FORMAT`.
+
+**The line settings** (`identity.good` only):
+
+| saved | why |
+|---|---|
+| `ODI_OWN_LINE` | decides which store the five line keys are read from |
+| `omci-identity.on` (the switch file) | decides whether the OLT sees the identity keys above |
+| `OMCC_VER`, `OMCI_SW_VER1/2`, `OMCI_VENDOR_PRODUCT_CODE` | what the ONU reports; an OLT may refuse another value |
+| `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `OMCI_CUSTOM_MCAST`, `RTK_DEVINFO_SPECVER`, `SVLAN_TPID_8100` | VLAN handling |
+| `OMCI_CUSTOM_ME`, `OMCI_VEIP_SLOT_ID`, `OMCI_VEIP`, `OMCI_PRIVATE_ME`, `OMCI_FIXED_ME`, `OMCI_UNKNOWN_ME_OK`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_ETH_PORTS` | the entities the OLT finds, which decide how it provisions |
+| `OMCI_UNI_LOCK`, `OMCI_GEM_US_RATE`, `OMCI_TCONT_ALLOC_UNSET` | can shut the UNI port, limit the upstream, or change which T-CONT the OLT picks |
+| `ODI_LASER_UNVERIFIED` | without it the laser of such a board stays off |
+
+**Left out:** the IP address, routes and management VLAN (`LAN_*`,
+`MGMT_VLAN*`), web and SSH credentials, the device name, NTP, DNS and syslog
+servers, and the host port keys (`HOST_*`, `SFP_HOST_DDM`), so that a
+restore never moves the way you reach the stick. `OMCI_ACCEPT_REBOOT` and
+`OLT_SW_DOWNLOAD` are permissions you give the OLT, not something to put back
+unasked. `IGMP_*`, `MLD_SNOOPING` and `GPON_MCAST_DROP` change multicast
+only. `GPON_KEEP_DISABLE`, `GPON_DYING_GASP` and `OMCI_VOIP_LINE_REPORT`
+change nothing about whether the line comes up. The other stock plugin keys
+and `HW_HWVER` are only displayed.
+
+**The file format.** One line per key, `<store> KEY=value` with store `cs`,
+`hs`, `odi` or `sw` (the switch file), or `- KEY` for a key that was in no
+store, after `image=`, and `taken=` (`identity.orig`) or `saved=` and
+`confirmed=yes` (`identity.good`). The time is `unknown` while the clock is
+not set (the stick has no RTC, and the first boot step runs before NTP). The
+passwords are in clear, as in the stores next to it. The diagnostics bundle
+collects neither file. The web UI backup carries `identity.orig` from
+v1.26.0; a restore ticks it only when it is missing and the backup is of the
+same stick. It does not carry `identity.good`. Neither file is in
+`lastgood*.xml`, because the stock firmware drops a key it does not know at
+its first save. An older image booted afterwards reads `identity.orig` as
+before and ignores `identity.good`.
 
 | command | does |
 |---|---|
-| `identity.sh show` | the snapshot against the current values, one line per key (`same` or `differs`); secrets show as `(hidden)` |
-| `identity.sh restore` | writes back every value that differs, into the store that holds the key now, then reads them back. Applies nothing: it prints `apply.sh omci` when an OMCI key changed (INTERRUPTS INTERNET) and a reboot when `ELAN_MAC_ADDR` did; `GPON_ONU_MODEL`, `ONU_HW_VERSION` and `ONU_VENDOR_ID` reach the OLT only while `omci-identity.on` exists. A key that is in no store any more is named and not restored (exit 1); an odi-only key that was cleared is added back |
-| `identity.sh replace --yes` | overwrites the snapshot with the current values, for example right after restoring a known-good backup on a stick whose snapshot holds a changed identity |
+| `identity.sh show` | the saved identity against the current values, one line per key (`same` or `differs`); secrets show as `(hidden)` |
+| `identity.sh info` | confirmed or not, when saved, and the names of the other saved settings that differ |
+| `identity.sh restore` | writes back every value that differs, into the store it was read from, and reads them back. `ODI_OWN_LINE` goes first, and a value of this image never goes into the store the stock firmware reads. Applies nothing: it prints `apply.sh omci` (INTERRUPTS INTERNET when an identity or OMCI key changed) and a reboot where one is needed. `GPON_ONU_MODEL`, `ONU_HW_VERSION` and `ONU_VENDOR_ID` reach the OLT only while `omci-identity.on` exists. A key that is in no store any more is named and not restored (exit 1). From `identity.good`, a key of this image that was not set is removed. A setting the file has no line for keeps its value |
+| `identity.sh replace --yes` | writes `identity.orig` from the current values and removes `identity.good`: the saved values are then the current ones, not confirmed until the line has worked with them |
 
-rcS runs `identity.sh snapshot` at every boot, after the safe-mode count:
-it returns at once when the file exists, takes none on a safe-mode boot,
-and takes none from a store that is missing, cut off or has no `GPON_SN`
-(the next boot tries again). Snapshot and restore hold the writer lock of
-`flash`, and every file is written beside its target and renamed over it.
-restore writes `lastgood.xml`, `lastgood_hs.xml` and `odi.conf` one after
-the other, so a power cut between them leaves part of the keys restored;
-running it again finishes. The snapshot lives on the same partition as the
-stores, so it is no substitute for a backup off the stick ("Backing up from
-a host" above).
+The exact output is in `docs/TOOLS.md`, "`identity.sh`". Saves and restores
+hold the writer lock of `flash`, and every file is written beside its target
+and renamed over it. restore writes `lastgood.xml`, `lastgood_hs.xml`,
+`odi.conf` and the switch one after the other, so a power cut between them
+leaves part of the keys restored; running it again finishes. Both files live
+on the same partition as the stores, so they are no substitute for a backup
+off the stick ("Backing up from a host" above).
 
-Whether the stock firmware leaves the file alone when the stick falls back
+Whether the stock firmware leaves the files alone when the stick falls back
 to it has not been measured; it is expected to, as with `odi.conf`.
 
 ## Keys this image stores but does not use
@@ -2286,6 +2344,7 @@ applies to every later image.
 | `crash-log.gz`, `crash-log.saved` | not switches: the log of the last series of crashes and its marker, written by `crash-log.sh` (`docs/KERNEL.md`, "The saved crash log") | -- |
 | `config-reseeded` | not a switch: the record of a store `config-reseed.sh` recreated at boot (`docs/FLASHING.md`, "An erased config partition"); `config-reseed.sh ack` removes it | -- |
 | `identity.orig` | not a switch: the identity snapshot ("The identity snapshot" above), written once by `identity.sh`; `identity.sh replace --yes` rewrites it | -- |
+| `identity.good` | not a switch: the settings the line last worked with (the same section), written by `identity.sh` when omcid asks; `identity.sh replace --yes` removes it | -- |
 | `optics.off` | skip the `laser` PON step (the I2C steps still run): **the laser stays off, no service** | REBOOT |
 | `modules.off` | skip the platform init and omcid: **no OMCI, no service**; `apply.sh omci` refuses | REBOOT |
 | `breadcrumbs.on` | development: boot crumbs, `trial-diag.txt` and a heartbeat, on flash | REBOOT |
