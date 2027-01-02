@@ -170,6 +170,8 @@ static int mbpcd_uni_port(const struct mib_row *r, const struct omci_class *c,
 
 	if (row_u32(r, c, 3) != MBPCD_TP_PPTP_ETH_UNI)
 		return -1;
+	if (eth_fake_row(r))
+		return -1;
 	port = uni_switch_port((uint16_t)row_u32(r, c, 4), OMCI_UNI_SLOT_PPTP);
 	if (port < 0)
 		out_fmt("   [47/%04x] tp pointer %04x is in no capability slot\n",
@@ -425,6 +427,11 @@ void apply_pptp_uni(const struct omci_class *c, uint16_t inst,
 
 	int port = uni_switch_port(inst, OMCI_UNI_SLOT_PPTP);
 
+	if (eth_fake_uni(inst)) {
+		out_fmt("   uni %04x is reported only (OMCI_ETH_PORTS), nothing is programmed\n",
+			(long)inst);
+		return;
+	}
 	if (port < 0) {
 		out_fmt("   [%s] uni %04x is in no capability slot\n",
 			apply_hw ? "hw" : "dry",
@@ -673,6 +680,38 @@ void delete_mbpcd(const struct omci_class *c, uint16_t inst)
 		bc_gem_update(inst);
 }
 
+/* With reported-only Ethernet ports (OMCI_ETH_PORTS), a class 171 table
+ * that names a bridge port (association type 0) or a mapper (1) the OLT has
+ * not created yet may turn out to be on one of them. Its DSCP map waits for
+ * the entity: apply_dscp_waiting(). */
+static int dscp_waits(const struct omci_class *c, const struct mib_row *r)
+{
+	uint32_t type = row_u32(r, c, 1);
+	uint16_t point = (uint16_t)row_u32(r, c, 7);
+
+	if (eth_ports <= 1)
+		return 0;
+	return (type == 0 && !mib_find(OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA, point)) ||
+	       (type == 1 && !mib_find(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE, point));
+}
+
+/* The bridge port (type 0) or mapper (1) `point` is there now: the DSCP maps
+ * of the tables that name it go, unless it is on a reported-only port. */
+void apply_dscp_waiting(uint32_t type, uint16_t point)
+{
+	const struct omci_class *c = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
+
+	if (eth_ports <= 1 || !c)
+		return;
+	for (int i = 0; i < MIB_ROWS; i++) {
+		const struct mib_row *r = mib_row_at(i);
+
+		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
+		    row_u32(r, c, 1) == type && row_u32(r, c, 7) == point)
+			apply_ext_vlan_dscp(c, r->inst, r, 1u << (16 - 8));
+	}
+}
+
 /* Class 171, the extended VLAN tagging operation. Its VLAN rules do not go
  * to the driver from here: they are carried in the bridge connection
  * (apply_bridge.c). What goes, straight off a Set, is the DSCP-to-P-bit
@@ -688,7 +727,7 @@ void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 	int off, any = 0;
 
 	k = 8;                           /* DscpToPbitMapping */
-	if (!(mask & (1u << (16 - k))))
+	if (!(mask & (1u << (16 - k))) || eth_fake_row(r) || dscp_waits(c, r))
 		return;
 	off = attr_offset(c, k);
 	if (off < 0 || off + 24 > MIB_ROW_MAX)
@@ -719,7 +758,7 @@ void apply_mapper_dscp(const struct omci_class *c, uint16_t inst,
 	int off;
 
 	k = 11;                          /* DscpMap2Pbit */
-	if (!(mask & (1u << (16 - k))))
+	if (!(mask & (1u << (16 - k))) || eth_fake_row(r))
 		return;
 	if (row_u32(r, c, 10) != MAP8021P_UNMARKED_DSCP_TO_PBIT)
 		return;
@@ -770,7 +809,7 @@ void apply_mbsp(const struct omci_class *c, uint16_t inst,
 				if (row_u32(&mib[i], bp, 1) != inst)
 					continue;
 				if (row_u32(&mib[i], bp, 3)
-				    != MBPCD_TP_PPTP_ETH_UNI)
+				    != MBPCD_TP_PPTP_ETH_UNI || eth_fake_row(&mib[i]))
 					continue;
 				n++;
 				/* The limit of the port comes first; with

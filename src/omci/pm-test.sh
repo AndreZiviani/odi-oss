@@ -842,6 +842,29 @@ waitnote $C425 0200 10
 check "resume: and raises its alert" "$(note $C425 0200 10)" "1"
 omcid_stop "$pid"
 
+# ---------------------------------------------- OMCI_ETH_PORTS (odi.conf)
+#
+# The counters are those of the one port the stick has: a reported-only port
+# counts 0, while port 1 counts.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+printf 'OMCI_ETH_PORTS=2\n' > /var/config/odi.conf
+clock 100
+eth etherStatsCRCAlignErrors=0
+: > "$log"
+$Q respond/build/omcid -d -c "$CAPS" -g /tmp/pm-gpon -n /tmp/pm-ctr -p /tmp/pm-flows -t /tmp/pm-clk -u /tmp/pm-eth > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+send "$(tci)" 4f 0002 0000 ""
+send "$(tci)" 44 0018 0101 0000
+send "$(tci)" 44 0018 0102 0000
+clock 101
+eth etherStatsCRCAlignErrors+2
+check "ETH_PORTS=2: port 1 counts its FCS errors" \
+      "$(vals 0018 0101 cur be00 5)" "00$(h8 2)"
+check "ETH_PORTS=2: port 2 counts 0" "$(vals 0018 0102 cur be00 5)" "00${Z}"
+omcid_stop "$pid"
+rm -f /var/config/odi.conf
+
 [ "$fail" -eq 0 ] || keep_log "$log" pm-test.log
 if [ "$fail" -eq 0 ]; then echo "pm-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 suite_exit

@@ -414,6 +414,74 @@ for bad in 1 6 128 255 0 abc; do
 done
 rm -f /var/config/odi.conf
 
+# ---------------------------------------------- OMCI_ETH_PORTS (odi.conf)
+#
+# Absent, 1 or out of range: the stock MIB upload, record for record. 2 to 4:
+# the entities of port 1 again at 0x0102 up, with their eight downstream
+# queues each (0x0010 up), after everything else; the cardholder and circuit
+# pack of slot 1 count the ports.
+for v in 1 0 5 22 abc ""; do
+	printf 'OMCI_ETH_PORTS=%s\n' "$v" > /var/config/odi.conf
+	run /tmp/keys-e0.log
+	upl_dump /tmp/keys-e0.log /tmp/keys-upl-e0.txt
+	check "OMCI_ETH_PORTS=$v: the MIB upload is the golden, byte for byte" \
+	      "$(cmp -s "$UPL" /tmp/keys-upl-e0.txt && echo same)" "same"
+	check "OMCI_ETH_PORTS=$v: one Ethernet UNI, no start-up line" \
+	      "$(inst 11)$(grep -c '^ethernet:' /tmp/keys-e0.log)" "257,0"
+	stop
+done
+printf 'OMCI_ETH_PORTS=1\n' > /var/config/odi.conf
+run /tmp/keys-e1.log
+q1=$(inst 277 | tr , '\n' | grep -c .)
+unig1=$(inst 264)
+me370=$(inst 370)
+stop
+printf 'OMCI_ETH_PORTS=4\n' > /var/config/odi.conf
+run /tmp/keys-e4.log
+check "OMCI_ETH_PORTS=4: four PPTP Ethernet UNIs" "$(inst 11)" "257,258,259,260,"
+check "OMCI_ETH_PORTS=4: each with its UNI-G" "$(inst 264)" "257,258,259,260,${unig1#257,}"
+check "OMCI_ETH_PORTS=4: ME 370 where port 1 has it" "$(inst 370)" \
+      "$([ -n "$me370" ] && echo 257,258,259,260,)"
+check "OMCI_ETH_PORTS=4: 24 downstream queues more" \
+      "$(inst 277 | tr , '\n' | grep -c .)" "$((q1 + 24))"
+check "OMCI_ETH_PORTS=4: queues 0x0010 to 0x0027 among them" \
+      "$(inst 277 | tr , '\n' | awk '$1 >= 16 && $1 <= 39' | grep -c .)" "24"
+check "OMCI_ETH_PORTS=4: queue 0x0010 is on port 2, priority 7" \
+      "$(ga2 277 16 6)" "class 277 entity 16 attr 6 = 01020007"
+check "OMCI_ETH_PORTS=4: queue 0x0027 is on port 4, priority 0" \
+      "$(ga2 277 39 6)" "class 277 entity 39 attr 6 = 01040000"
+check "OMCI_ETH_PORTS=4: queue 0x0000 stays on port 1" \
+      "$(ga2 277 0 6)" "class 277 entity 0 attr 6 = 01010007"
+check "OMCI_ETH_PORTS=4: the cardholder expects four ports" \
+      "$(ga2 5 257 3)" "class 5 entity 257 attr 3 = 04"
+check "OMCI_ETH_PORTS=4: the circuit pack has four, and 32 queues" \
+      "$(ga2 6 257 2)$(ga2 6 257 12)" "class 6 entity 257 attr 2 = 04class 6 entity 257 attr 12 = 20"
+check "OMCI_ETH_PORTS=4: port 2 is disabled, with no duplex and speed" \
+      "$(ga2 11 258 6)$(ga2 11 258 7)" "class 11 entity 258 attr 6 = 01class 11 entity 258 attr 7 = 00"
+check "OMCI_ETH_PORTS=4: and answers what port 1 does to the expected type" \
+      "$(ga2 11 258 2 | sed 's/258/257/')" "$(ga2 11 257 2)"
+check "OMCI_ETH_PORTS=4: the start-up line says how many" \
+      "$(grep -c '^ethernet: 4 ports reported' /tmp/keys-e4.log)" "1"
+upl_dump /tmp/keys-e4.log /tmp/keys-upl-e4.txt
+# Records of the golden whose class and instance do not count ports.
+slot1='^.\{19\}000[56]0101'
+check "OMCI_ETH_PORTS=4: the stock records keep their order and bytes" \
+      "$(grep -v "$slot1" "$UPL" | cut -c14- > /tmp/keys-e-a.txt
+         grep -v "$slot1" /tmp/keys-upl-e4.txt | cut -c14- |
+		awk 'NR==FNR { w[$0] = 1; next } $0 in w' /tmp/keys-e-a.txt - | cmp -s /tmp/keys-e-a.txt - && echo same)" "same"
+check "OMCI_ETH_PORTS=4: the new records are of ports 2 to 4 and queues 0x10 up" \
+      "$(cut -c14- "$UPL" > /tmp/keys-e-b.txt
+         grep -v "$slot1" /tmp/keys-upl-e4.txt | cut -c14- |
+		grep -vxF -f /tmp/keys-e-b.txt | cut -c7-14 |
+		grep -vcE '^(000b|0108|0172|00f2|00fd|00ff)010[234]$|^011500[12][0-9a-f]$')" "0"
+stop
+printf 'OMCI_ETH_PORTS=2\nOMCI_PRIVATE_ME=0\n' > /var/config/odi.conf
+run /tmp/keys-e2.log
+check "OMCI_ETH_PORTS=2 with OMCI_PRIVATE_ME=0: two UNIs, no ME 370" \
+      "$(inst 11)$(inst 370)" "257,258,"
+stop
+rm -f /var/config/odi.conf
+
 # The tables the ONU keeps for each MAC bridge port (classes 49, 50 and 79)
 # are created when the OLT creates the port, each at the port's entity id,
 # and go with it; a decoded stock MIB after provisioning has them under every

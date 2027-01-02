@@ -203,6 +203,227 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	rm -f /var/config/odi.conf
 fi
 
+# ------------------------------------------- Ethernet ports (OMCI_ETH_PORTS)
+#
+# At 2 to 4 the OLT is told of ports the stick does not have. Nothing it does
+# on them may reach the driver. Checked with the goldens (a session that never
+# names them), then with ISP1 provisioned the way an OLT provisions a four
+# port ONT: every port in bridge 1 (MAC bridge ports 0x12 to 0x14), each with
+# its class 171 table, its VLAN PM and multicast subscriber, and a lock and a
+# queue weight on port 2.
+
+check_n() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: $2, want $3"; fail=$((fail + 1)); fi; }
+
+# ef <tci> <type> <class> <inst> <contents hex>: one frame of a session.
+ef() {
+	_c=$5
+	while [ "${#_c}" -lt 64 ]; do _c="${_c}0"; done
+	printf '%s%s0a%s%s%s00000028%08d\n' "$1" "$2" "$3" "$4" "$_c" 0
+}
+# eth_ports_frames <tagged VID rule of port p>: the provisioning of ports 2 to
+# 4; the second argument of a row is what ISP1 gives its own port.
+eth_ports_frames() {
+	for p in 2 3 4; do
+		bp=001$p
+		ef "f1${p}0" 44 002f $bp "0001${bp#00}01010${p}00000001000101"
+		ef "f1${p}1" 44 00ab $bp "02010${p}"
+		ef "f1${p}2" 48 00ab $bp "380081008100"
+		ef "f1${p}3" 48 00ab $bp "0400$1"
+		ef "f1${p}4" 44 0136 $bp "000001"
+		ef "f1${p}5" 44 0018 "010$p" "0000"
+	done
+}
+ROW1=f8000000e8000000c00f0000000f0000
+ROW9=f8000000f8000000000f00000000004c     # untagged gets VLAN 9, unlike port 1
+eth_ports_extra() {    # what only port 2 gets, after the session
+	ef f200 48 000b 0102 "080001"          # lock
+	ef f201 48 0115 0010 "010010"          # queue weight
+	ef f202 48 0115 0027 "010020"
+}
+
+# eth_run <name> <ports> <session> <caps> [odi.conf lines]: the driver calls
+# of the session into /tmp/omci-drv-eth-<name>.txt, the log beside it.
+eth_run() {
+	log=/tmp/omcid-drv-eth-$1.log
+	eth_isp=${6:-isp1}
+	# "olt": a store with no VLAN key, so the tag is the one the OLT sets.
+	if [ "$eth_isp" = olt ]; then
+		printf '<Config Name="ROOT">\n<Dir Name="MIB_TABLE">\n</Dir>\n</Config>\n' \
+			> /var/config/lastgood.xml
+		eth_isp=isp1
+	else
+		cp "$FIX/omci-store-$eth_isp.xml" /var/config/lastgood.xml
+	fi
+	printf 'OMCI_ETH_PORTS=%s\n%s' "$2" "${5:-}" > /var/config/odi.conf
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -w 6 -c "$4" -g "/tmp/gpon-$eth_isp" > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+	$Q cli/build/omcli --inject-file "$3" > /dev/null 2>&1
+	settled "$log"
+	$Q cli/build/omcli services > "/tmp/omci-eth-services-$1.txt" 2>&1
+	$Q cli/build/omcli provision > "/tmp/omci-eth-provision-$1.txt" 2>&1
+	omcid_stop "$pid"
+	grep '^drv ' "$log" > "/tmp/omci-drv-eth-$1.txt"
+	rm -f /var/config/odi.conf /var/run/omcid-mib.snap
+}
+# eth_same <what> <name> <golden file>
+eth_same() {
+	if [ -s "$3" ] && cmp -s "$3" "/tmp/omci-drv-eth-$2.txt"; then
+		echo "ok    OMCI_ETH_PORTS: $1: the driver calls are the same, $(wc -l < "$3") of them"
+	else
+		echo "FAIL  OMCI_ETH_PORTS: $1: driver calls differ"
+		diff "$3" "/tmp/omci-drv-eth-$2.txt" | head -20
+		keep_log "/tmp/omcid-drv-eth-$2.log" "drv-test-eth-$2.log"
+		fail=$((fail + 1))
+	fi
+}
+if [ "${UPDATE:-0}" != 1 ]; then
+	for run in "isp1 1" "isp1 4" "isp2 4" "isp3 4"; do
+		set -- $run
+		eth_run "plain-$1-$2" "$2" "$FIX/omci-session-$1.txt" "$CAPS" "" "$1"
+		eth_same "$1 at $2, a session that names no other port" "plain-$1-$2" "$FIX/omci-drv-golden-$1.txt"
+	done
+
+	# The ISP1 session with the other ports provisioned right after port 1
+	# (their frames follow its table), before it (ahead of its bridge port)
+	# and with a table of their own that differs from its.
+	grep -v '^#' "$FIX/omci-session-isp1.txt" > /tmp/eth-base.txt
+	{ cat /tmp/eth-base.txt; eth_ports_frames $ROW1; eth_ports_extra; } > /tmp/eth-after.txt
+	{ cat /tmp/eth-base.txt; eth_ports_frames $ROW9; eth_ports_extra; } > /tmp/eth-other.txt
+	at=$(grep -n '^....440a002f0001' /tmp/eth-base.txt | head -1 | cut -d: -f1)
+	{
+		head -n $((at - 1)) /tmp/eth-base.txt
+		eth_ports_frames $ROW9
+		tail -n +"$at" /tmp/eth-base.txt
+		eth_ports_extra
+	} > /tmp/eth-before.txt
+	eth_run base 1 /tmp/eth-base.txt "$CAPS"
+	for name in after other before; do
+		eth_run "$name" 4 "/tmp/eth-$name.txt" "$CAPS" 'OMCI_UNI_LOCK=1
+'
+		eth_same "four ports in one bridge ($name)" "$name" /tmp/omci-drv-eth-base.txt
+		check_n "OMCI_ETH_PORTS: ($name) every frame of them was accepted" \
+			"$(grep -c -E '^-> f[12]..[24].0a.{8}00' "/tmp/omcid-drv-eth-$name.log")" 21
+		check_n "OMCI_ETH_PORTS: ($name) the provisioned VLANs are those of one port" \
+			"$(grep '^vlan' /tmp/omci-eth-provision-base.txt | tr '\n' ' ')" \
+			"$(grep '^vlan' "/tmp/omci-eth-provision-$name.txt" | tr '\n' ' ')"
+		check_n "OMCI_ETH_PORTS: ($name) the services are those of one port" \
+			"$(diff /tmp/omci-eth-services-base.txt "/tmp/omci-eth-services-$name.txt" | grep -c '^[<>]')" 0
+	done
+	# The OLT names the tag, port 1 and the VEIP get no table, and the
+	# other ports get one: their tables must not become the tag of the
+	# ports that have none.
+	grep -v '^....4[48]0a00ab' /tmp/eth-base.txt > /tmp/eth-notable.txt
+	{ cat /tmp/eth-notable.txt; eth_ports_frames $ROW9; } > /tmp/eth-notable4.txt
+	eth_run notable 1 /tmp/eth-notable.txt "$CAPS" "" olt
+	eth_run notable4 4 /tmp/eth-notable4.txt "$CAPS" "" olt
+	eth_same "tables on the other ports only, the tag from the OLT" notable4 /tmp/omci-drv-eth-notable.txt
+	check_n "OMCI_ETH_PORTS: tables on the other ports only: the services are those of one port" \
+		"$(diff /tmp/omci-eth-services-notable.txt /tmp/omci-eth-services-notable4.txt | grep -c '^[<>]')" 0
+
+	# A capability table with four switch ports must not give them one.
+	CAPS4=0200020102040205${CAPS#0200????????????}
+	eth_run base4 1 /tmp/eth-base.txt "$CAPS4"
+	eth_run other4 4 /tmp/eth-other.txt "$CAPS4"
+	eth_same "four switch ports in the capability table" other4 /tmp/omci-drv-eth-base4.txt
+
+	# What the OLT adds to the other ports long after the services are up
+	# reaches the driver no more than what comes with them.
+	{ cat /tmp/eth-base.txt; eth_ports_frames $ROW9; } > /tmp/eth-late.txt
+	log=/tmp/omcid-drv-eth-late.log
+	cp "$FIX/omci-store-isp1.xml" /var/config/lastgood.xml
+	printf 'OMCI_ETH_PORTS=4\n' > /var/config/odi.conf
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/gpon-isp1 > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+	$Q cli/build/omcli --inject-file /tmp/eth-late.txt > /dev/null 2>&1
+	settled "$log"
+	n=$(grep -c '^drv ' "$log")
+	inject_wait "$log" "$(ef f300 48 002f 0012 '000c0000')"
+	inject_wait "$log" "$(ef f301 46 00ab 0013 '')"
+	inject_wait "$log" "$(ef f302 46 002f 0014 '')"
+	settled "$log"
+	check_n "OMCI_ETH_PORTS: a later change of their entities makes no driver call" \
+		"$(grep -c '^drv ' "$log")" "$n"
+	omcid_stop "$pid"
+	rm -f /var/config/odi.conf /var/run/omcid-mib.snap
+
+	# The DSCP map is one for the whole switch, and a Set of it goes to the
+	# driver at once. A class 171 table or a mapper of a reported-only port
+	# must not: not even when the OLT creates the table before the bridge
+	# port it names. Map: every code point to P-bit 7.
+	MAP=ffffffffffffffffffffffffffffffffffffffffffffffff
+	dscp_maps() { grep -c '\[hw [0-9]*/[0-9a-f]*\] dscp remap' "/tmp/omcid-drv-eth-$1.log"; }
+	{
+		cat /tmp/eth-base.txt
+		ef f400 44 00ab 0012 "000012"
+		ef f401 48 00ab 0012 "0100$MAP"
+		ef f402 44 002f 0012 "00011201010200000001000101"
+	} > /tmp/eth-dscp-fake.txt
+	{
+		cat /tmp/eth-base.txt
+		ef f400 44 00ab 0021 "000021"
+		ef f401 48 00ab 0021 "0100$MAP"
+		ef f402 44 002f 0021 "00012101010100000001000101"
+	} > /tmp/eth-dscp-real.txt
+	{
+		cat /tmp/eth-base.txt
+		ef f410 44 0082 0102 "0102ffffffffffffffffffffffffffffffff000001"
+		ef f411 48 0082 0102 "0020$MAP"
+		ef f412 44 00ab 0030 "010102"
+		ef f413 48 00ab 0030 "0100$MAP"
+		# A table that names a mapper the OLT creates after it.
+		ef f414 44 00ab 0031 "010103"
+		ef f415 48 00ab 0031 "0100$MAP"
+		ef f416 44 0082 0103 "0103ffffffffffffffffffffffffffffffff000001"
+	} > /tmp/eth-dscp-mapper.txt
+	eth_run dscp-fake 4 /tmp/eth-dscp-fake.txt "$CAPS"
+	eth_run dscp-real1 1 /tmp/eth-dscp-real.txt "$CAPS"
+	eth_run dscp-real4 4 /tmp/eth-dscp-real.txt "$CAPS"
+	eth_run dscp-mapper 4 /tmp/eth-dscp-mapper.txt "$CAPS"
+	check_n "OMCI_ETH_PORTS: a DSCP map that comes before its reported-only bridge port" \
+		"$(dscp_maps dscp-fake)" 0
+	check_n "OMCI_ETH_PORTS: at 1 a map before its bridge port is sent" "$(dscp_maps dscp-real1)" 1
+	check_n "OMCI_ETH_PORTS: at 4 a map before a real bridge port is sent, once" \
+		"$(dscp_maps dscp-real4)" 1
+	check_n "OMCI_ETH_PORTS: the map of a mapper on a reported-only port, and of its table" \
+		"$(dscp_maps dscp-mapper)" 0
+	check_n "OMCI_ETH_PORTS: every DSCP frame was accepted" \
+		"$(cat /tmp/omcid-drv-eth-dscp-fake.log /tmp/omcid-drv-eth-dscp-mapper.log |
+		   grep -c -E '^-> f4..[24].0a.{8}00')" 10
+
+	# Class 78 (VLAN tagging operation) on the other ports: by its own
+	# instance, by a UNI pointer and by a bridge port pointer. Port 1 has
+	# the one of the OLT, and no class 171 table.
+	{
+		cat /tmp/eth-notable.txt
+		ef f500 44 004e 0101 "010021010000"
+	} > /tmp/eth-78-1.txt
+	{
+		cat /tmp/eth-78-1.txt
+		eth_ports_frames $ROW9
+		ef f501 44 004e 0102 "010063010000"
+		ef f502 44 004e 0200 "010063010a0103"
+		ef f503 44 004e 0201 "01006301030014"
+	} > /tmp/eth-78-4.txt
+	eth_run 78-one 1 /tmp/eth-78-1.txt "$CAPS" "" olt
+	eth_run 78-four 4 /tmp/eth-78-4.txt "$CAPS" "" olt
+	eth_same "class 78 and 171 on the other ports" 78-four /tmp/omci-drv-eth-78-one.txt
+	check_n "OMCI_ETH_PORTS: the class 78 tag of port 1 is still applied" \
+		"$(grep -c 'untagged frames get VLAN 33' /tmp/omcid-drv-eth-78-four.log)" \
+		"$(grep -c 'untagged frames get VLAN 33' /tmp/omcid-drv-eth-78-one.log)"
+	check_n "OMCI_ETH_PORTS: and it is there at all" \
+		"$(grep -q 'untagged frames get VLAN 33' /tmp/omcid-drv-eth-78-one.log && echo yes)" yes
+	{ cat /tmp/eth-notable.txt; eth_ports_frames $ROW9 | grep -v '^....4[48]0a00ab';
+	  ef f501 44 004e 0102 "010063010000"; ef f503 44 004e 0201 "01006301030014"; } > /tmp/eth-78-only.txt
+	eth_run 78-only 4 /tmp/eth-78-only.txt "$CAPS" "" olt
+	eth_same "class 78 on the other ports only" 78-only /tmp/omci-drv-eth-notable.txt
+	check_n "OMCI_ETH_PORTS: a class 78 tag of theirs is not even considered" \
+		"$(grep -c 'vlan tag 78' /tmp/omcid-drv-eth-78-only.log)" 0
+fi
+
 # ------------------------------------------------ the voice path (OMCI_POTS_PORTS)
 #
 # The ISP1 session, then a voice session (test/fixtures/omci-session-voice.txt,

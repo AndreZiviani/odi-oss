@@ -21,6 +21,7 @@ struct stick {
 	int no_proc;             /* no /proc/odi_gpon, no sysfs: a bare host */
 	int manual_vlan;         /* the store holds a manual VLAN (VID 11) */
 	int pots;                /* OMCI_POTS_PORTS=1 */
+	int eth4;                /* OMCI_ETH_PORTS=4 */
 	int unknown_me_ok;       /* OMCI_UNKNOWN_ME_OK=1 */
 	int no_veip;             /* OMCI_VEIP=0 */
 	int uni_lock;            /* OMCI_UNI_LOCK=1 */

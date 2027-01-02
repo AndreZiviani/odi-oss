@@ -52,6 +52,9 @@ struct mips_sigaction {
 #define __NR_getdents64 4219
 #define __NR_unlink 4010
 #define __NR_rename 4038
+#define __NR_fork   4002
+#define __NR_execve 4011
+#define __NR_wait4  4114
 #define __NR_flock 4143               /* __NR_Linux + 143, asm/unistd_o32.h */
 #define __NR_nanosleep 4166
 /* __NR_Linux + 263, from asm/unistd_o32.h in the cross toolchain. There is no
@@ -197,6 +200,25 @@ static inline long sys_signal(int sig, void (*handler)(int))
 static inline long sys_alarm(unsigned sec)
 {
 	return syscall3(__NR_alarm, (long)sec, 0, 0);
+}
+
+/* fork: 0 in the child, its pid in the parent, negative errno. */
+static inline long sys_fork(void)
+{
+	return syscall3(__NR_fork, 0, 0, 0);
+}
+
+static inline long sys_execve(const char *path, const char *const *argv,
+			      const char *const *envp)
+{
+	return syscall3(__NR_execve, (long)path, (long)argv, (long)envp);
+}
+
+/* The rusage argument is always 0. The fourth argument register is what the
+ * stub gives it, so this goes through the six-argument call. */
+static inline long sys_wait4(long pid, int *status, int options)
+{
+	return __syscall6(__NR_wait4, pid, (long)status, options, 0, 0, 0);
 }
 
 static inline long sys_kill(long pid, int sig)

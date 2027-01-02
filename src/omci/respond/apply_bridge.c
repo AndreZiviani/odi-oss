@@ -137,6 +137,15 @@ static int host_lane_port(void)
 	return -1;
 }
 
+/* The rows the services are planned from: every row but those of a
+ * reported-only Ethernet port (OMCI_ETH_PORTS), which program nothing. */
+static struct mib_row *svc_row_at(int i)
+{
+	struct mib_row *r = mib_row_at(i);
+
+	return r && eth_fake_row(r) ? 0 : r;
+}
+
 /* Whether IP host `id` is the voice one: a SIP agent (class 150) names, by
  * its TCP/UDP pointer (attribute 5), a TCP/UDP config data (136) whose IP
  * host pointer (4) names it -- the path the SIP signalling takes (G.988
@@ -151,7 +160,7 @@ int iphost_is_voice(uint16_t id)
 	if (!c150 || !c136)
 		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i), *tu;
+		struct mib_row *r = svc_row_at(i), *tu;
 
 		if (!r || r->classId != OMCI_ME_SIP_AGENT_CFG_DATA)
 			continue;
@@ -686,7 +695,7 @@ static int olt_tag(int *pri, const char **why_out)
 	if (!c171 || !cfg_olt_tagging())
 		return -1;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 		uint8_t tbl[EXTVLAN_ENTRIES_MAX * EVTOCD_ENTRY_LEN], place[EXTVLAN_ENTRIES_MAX];
 		int n, p = 0, v = 0;
 
@@ -801,7 +810,7 @@ static int ev_on_veip(const struct omci_class *c171, const int *ingress,
 		      const int *bport, const int *iphost, int ning)
 {
 	for (int i = 0; c171 && i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 
 		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA)
 			continue;
@@ -826,7 +835,7 @@ static int me78_tag(int *pri, const int *ingress, const int *bport,
 	if (!c78 || !cfg_olt_tagging())
 		return -1;
 	for (int i = 0; c171 && i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 
 		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
 		    row_u32(r, c171, 1) == EXTVLAN_ASSOC_ETH_UNI)
@@ -836,7 +845,7 @@ static int me78_tag(int *pri, const int *ingress, const int *bport,
 		if (want == ME78_IPHOST)
 			continue;
 		for (int i = 0; i < MIB_ROWS; i++) {
-			struct mib_row *r = mib_row_at(i);
+			struct mib_row *r = svc_row_at(i);
 			uint32_t mode, tci;
 
 			if (!r || r->classId != OMCI_ME_VLAN_TAGGING_OP_CFG_DATA ||
@@ -1116,7 +1125,7 @@ static int c84_pri_filter(void)
 	if (!c84)
 		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 		struct fwdop f;
 		uint32_t code;
 
@@ -1169,7 +1178,7 @@ static int c84_tci_names(int vid)
 	if (!c84)
 		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 		uint8_t tbl[24];
 		uint32_t nent;
 
@@ -1203,7 +1212,7 @@ static int c84_pbit_names(int vid)
 	if (!c47 || !c130 || !c266)
 		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i), *iw, *m[2];
+		struct mib_row *r = svc_row_at(i), *iw, *m[2];
 		uint16_t ptr;
 
 		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA ||
@@ -1978,7 +1987,7 @@ static int ev_read_for(const struct omci_class *c171, struct ev_ing *ev,
 
 	ev_reset(ev);
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 
 		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA ||
 		    !ev_match(c171, r, ingress, bport, legacy))
@@ -2048,7 +2057,7 @@ static int olt_tag_shared(void)
 	const struct omci_class *c171 = find_class(OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA);
 
 	for (int i = 0; c171 && i < MIB_ROWS; i++) {
-		const struct mib_row *r = mib_row_at(i);
+		const struct mib_row *r = svc_row_at(i);
 
 		if (r && r->classId == OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA &&
 		    r->inst != olt_inst && ev_has_rule(r) &&
@@ -2373,7 +2382,7 @@ static void ev_note_unplaced(const int *ingress, const int *bport, int ning)
 	int n = 0;
 
 	for (int i = 0; c171 && i < MIB_ROWS && n < 8; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 		uint32_t type, point;
 		int g, k;
 
@@ -2509,7 +2518,7 @@ static int lane_ev_build(struct ev_ing *ev, uint16_t iphost, uint16_t bport)
 	if (!c171)
 		return 0;
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 		uint32_t type, point;
 
 		if (!r || r->classId != OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA)
@@ -3551,14 +3560,14 @@ static int mcast_vid_install(const struct omci_class *c47, const struct omci_cla
 	mcast_vid_bad_said = 0;
 	mcv_vid_pass((unsigned)vid, &rule);
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *m = mib_row_at(i), *ctp;
+		struct mib_row *m = svc_row_at(i), *ctp;
 		uint32_t port, dir;
 		int bridged = 0;
 
 		if (!m || m->classId != OMCI_ME_MCAST_GEM_IW_TP)
 			continue;
 		for (int k = 0; k < MIB_ROWS && !bridged; k++) {
-			struct mib_row *r = mib_row_at(k);
+			struct mib_row *r = svc_row_at(k);
 
 			bridged = r && r->classId == OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA &&
 				  row_u32(r, c47, 3) == 6 &&
@@ -3771,7 +3780,7 @@ static int outer_carried(const int *ingress_bridge, const int *iphost, int ning,
 	int seen = 0;
 
 	for (int i = 0; i < MIB_ROWS; i++) {
-		struct mib_row *r = mib_row_at(i), *iw;
+		struct mib_row *r = svc_row_at(i), *iw;
 		uint32_t tp;
 
 		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
@@ -3897,7 +3906,7 @@ static int bdgconn_plan(void)
 	if (!c47 || !c266 || !c268 || !c281 || !c84)
 		return -1;
 	for (int i = 0; i < MIB_ROWS && ning < 8; i++) {
-		struct mib_row *r = mib_row_at(i);
+		struct mib_row *r = svc_row_at(i);
 		uint32_t tp;
 
 		if (!r || r->classId != OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA)
@@ -4032,7 +4041,7 @@ static int bdgconn_plan(void)
 		}
 		for (int i = 0; i < MIB_ROWS; i++) {
 			int row = pass == 1 ? MIB_ROWS - 1 - i : i;
-			struct mib_row *r = mib_row_at(row), *iw, *ctp, *mapper = 0;
+			struct mib_row *r = svc_row_at(row), *iw, *ctp, *mapper = 0;
 			struct mib_row *tgt_iw[8];
 			int tgt_pbit[8], ntgt = 0;
 			unsigned tgt_pmask[8];   /* the priorities each target carries */

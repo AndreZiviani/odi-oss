@@ -277,7 +277,8 @@ as the snapshot" on the Config, ONU identity page or over ssh:
     identity.sh replace --yes
 
 Until then, "Restore first captured identity" would write the stock
-defaults back. An erase under this image leaves `GPON_SN` empty, and no
+defaults back. Once the line has worked for 10 minutes, restore takes the
+values it worked with (`identity.good`) instead. An erase under this image leaves `GPON_SN` empty, and no
 snapshot is taken before the first boot after a serial is set.
 
 ## A board that is not listed

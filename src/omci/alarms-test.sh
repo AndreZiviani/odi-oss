@@ -366,6 +366,105 @@ check "extended, mode 0: counted" "$(answer 0223 | cut -c1-8)" "00020001"
 omcid_stop "$pid"
 rm -f /var/config/lastgood.xml /var/config/omci-identity.on
 
+# ---------------------------------------------- OMCI_ETH_PORTS (odi.conf)
+#
+# The reported-only ports have no link: LAN-LOS stands on each, declared once,
+# and the host link of port 1 does not move them. No change of their
+# operational state is ever sent.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+printf 'OMCI_ETH_PORTS=3\n' > /var/config/odi.conf
+gpon 5
+printf '1\n' > /tmp/alarms-link
+: > "$log"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+need "$log" '^=> 0000100a000b0103' 10
+sleep 3
+printf '0\n' > /tmp/alarms-link
+need "$log" "^=> 0000100a000b0101" 10
+sleep 3
+printf '1\n' > /tmp/alarms-link
+need "$log" "^=> 0000100a000b0101" 10 2
+sleep 3
+check "ports 2 and 3: LAN-LOS declared once each" \
+      "$(count '=> 0000100a000b010280')$(count '=> 0000100a000b010380')" "11"
+check "ports 2 and 3: never cleared" \
+      "$(count '=> 0000100a000b010200')$(count '=> 0000100a000b010300')" "00"
+check "ports 2 and 3: no attribute value change" \
+      "$(count '=> 0000110a000b0102')$(count '=> 0000110a000b0103')" "00"
+check "port 1 follows the host link" "$(count '=> 0000110a000b0101')" "2"
+omcid_stop "$pid"
+rm -f /var/config/odi.conf
+
+# The key changes while omcid is down: the resumed omcid runs on the value it
+# had (one port), and keeps no alarm for an entity it does not have.
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+gpon 5
+printf '1\n' > /tmp/alarms-link
+log=/tmp/omcid-alarms-eth1.log
+: > "$log"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+send 0220 44 002d 0001 "010000001400020000000000012c"
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+printf 'OMCI_ETH_PORTS=4\n' > /var/config/odi.conf
+log=/tmp/omcid-alarms-eth2.log
+: > "$log"
+$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -s 5 -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+pid=$!
+omcid_up "$log"
+check "key changed while down: resumed" "$(grep -c 'snapshot loaded' "$log")" "1"
+printf '0\n' > /tmp/alarms-link
+need "$log" "^=> 0000100a000b0101" 10
+sleep 3
+check "key changed while down: no alarm for the ports it does not run with" \
+      "$(count '=> 0000100a000b010[234]')" "0"
+omcid_stop "$pid"
+rm -f /var/config/odi.conf
+
+# The ARC of a cardholder covers its slot and ends only when nothing there has
+# an alarm. At 2 ports one alarm stands for good, so it does not end by itself,
+# and the alarms of port 1 wait until the OLT turns it off. At 1 port with a
+# link it ends at once (interval 0).
+for ports in 1 2; do
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	printf 'OMCI_ETH_PORTS=%s\n' "$ports" > /var/config/odi.conf
+	gpon 5
+	printf '1\n' > /tmp/alarms-link
+	log=/tmp/omcid-alarms-arc$ports.log
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+	[ "$ports" = 1 ] || need "$log" '^=> 0000100a000b0102' 10
+	sleep 2
+	send 0240 48 0005 0101 "01800100"
+	check "ETH_PORTS=$ports: ARC set on the cardholder" "$(answer 0240 | cut -c1-2)" "00"
+	if [ "$ports" = 1 ]; then
+		need "$log" "^$(avc 0005 0101 0100 00)" 10
+		check "ETH_PORTS=1: the cardholder ARC ends by itself" \
+		      "$(count "$(avc 0005 0101 0100 00)")" "1"
+	else
+		sleep 3
+		check "ETH_PORTS=2: the cardholder ARC does not end by itself" \
+		      "$(count "$(avc 0005 0101 0100 00)")" "0"
+		printf '0\n' > /tmp/alarms-link
+		need "$log" "^$(avc 000b 0101 0400 01)" 10
+		sleep 2
+		check "ETH_PORTS=2: and the LAN-LOS of port 1 is withheld" \
+		      "$(count "$(alarm 000b 0101 80 01)")$(count '=> 0000100a000b010180')" "00"
+		send 0241 48 0005 0101 "01000000"
+		need "$log" '^=> 0000100a000b010180' 10
+		check "ETH_PORTS=2: sent when the OLT turns ARC off" \
+		      "$(count '=> 0000100a000b010180')" "1"
+	fi
+	omcid_stop "$pid"
+	rm -f /var/config/odi.conf
+done
+
 [ "$fail" -eq 0 ] || keep_log "$log" alarms-test.log
 if [ "$fail" -eq 0 ]; then echo "alarms-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 exit "$fail"

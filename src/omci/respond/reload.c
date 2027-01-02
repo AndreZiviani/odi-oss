@@ -193,6 +193,7 @@ void reload_started(int resumed)
 		rl.pending = 0;
 		rl.act_failed = 0;
 		applied_save();
+		goodline_applied();
 		return;
 	}
 	/* Resumed: this omcid answers from what the ONU runs, and what the
@@ -203,6 +204,7 @@ void reload_started(int resumed)
 		alarm_state_get(&alarms);
 		cfg_snap_restore(&rl.base);
 		alarm_state_put(&alarms);
+		alarm_prune_uni();
 	}
 }
 
@@ -266,7 +268,7 @@ static void sline_u(struct sbuf *s, const char *key, unsigned long v)
 	sput(s, "\n");
 }
 
-static unsigned services_in_use(void)
+unsigned services_in_use(void)
 {
 	unsigned n = 0;
 
@@ -463,6 +465,10 @@ static void finish(const char *result, long o5_ms)
 		rereg_record(rl.confirm == 2, result, rl.refusals, rl.keys);
 	status_write(1, result, o5_ms);
 	applied_save();
+	/* The ONU does not run what the store holds: nothing to note. */
+	if (str_eq(result, "sn_not_applied") || str_eq(result, "pw_not_applied") ||
+	    str_eq(result, "no_serial") || str_eq(result, "failed"))
+		goodline_drop();
 	ev_reload_done(rl.changed, rl.action, result, dur, o5_ms,
 		       services_in_use(), rereg ? (long)rl.refusals : -1);
 	out_flush();
@@ -700,6 +706,8 @@ static void do_reload(void)
 		return;
 	}
 	if (!mask && !retry) {
+		/* Keys outside the ones compared here may have changed. */
+		goodline_applied();
 		aut_rebuild();
 		rl.changed = "none";
 		rl.action = "none";
@@ -727,6 +735,8 @@ static void do_reload(void)
 		hold(&old, "held");
 		return;
 	}
+	/* Noted now, as the store holds what is about to be applied. */
+	goodline_applied();
 	aut_rebuild();
 	if (mask & (CFGD_FIXED_ME | CFGD_PRIVATE_ME))
 		fixed_me_log();

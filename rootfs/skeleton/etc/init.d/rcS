@@ -133,6 +133,7 @@ fi
 # nothing. After the safe-mode count, which sets the flag that makes a
 # safe-mode boot take none. Bounded: the writer lock wait is 5 s, and timeout
 # ends anything else; a failure only logs.
+# Each boot also notes in RAM the settings it applies, before omcid starts.
 if config_mounted; then
 	timeout 20 /etc/scripts/identity.sh snapshot || echo "rcS: identity snapshot not taken" >&2
 fi
