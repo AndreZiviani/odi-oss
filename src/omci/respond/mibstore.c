@@ -215,9 +215,20 @@ static int eth_fake_bport(uint16_t id)
 	       eth_fake_uni((uint16_t)row_u32(r, c, 4));
 }
 
-/* A MAC bridge port whose termination point is such a port; a class 171 or 78
- * instance that names it or its bridge port; and the entities that share the
- * instance id of the bridge port (the VLAN filter and the multicast ones). */
+/* The 802.1p mapper `id` is on a reported-only Ethernet port: its TP pointer
+ * names one, with a TP type (attribute 13) of a PPTP Ethernet UNI or none. */
+static int eth_fake_mapper(uint16_t id)
+{
+	const struct omci_class *c = find_class(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE);
+	const struct mib_row *r = c ? mib_find(OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE, id) : 0;
+
+	return r && row_u32(r, c, 13) <= 1 && eth_fake_uni((uint16_t)row_u32(r, c, 1));
+}
+
+/* A MAC bridge port whose termination point is such a port; a mapper on such
+ * a port; a class 171 or 78 instance that names it, its bridge port or its
+ * mapper (171); and the entities that share the instance id of the bridge
+ * port (the VLAN filter and the multicast ones). */
 int eth_fake_row(const struct mib_row *r)
 {
 	const struct omci_class *c;
@@ -232,10 +243,13 @@ int eth_fake_row(const struct mib_row *r)
 	case 310:
 	case 311:
 		return eth_fake_bport(r->inst);
+	case OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE:
+		return eth_fake_mapper(r->inst);
 	case OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA:
 		type = row_u32(r, c, 1);
 		point = row_u32(r, c, 7);
 		return (type == 2 && eth_fake_uni((uint16_t)point)) ||
+		       (type == 1 && eth_fake_mapper((uint16_t)point)) ||
 		       (type == 0 && eth_fake_bport((uint16_t)point));
 	case OMCI_ME_VLAN_TAGGING_OP_CFG_DATA:
 		type = row_u32(r, c, 4);

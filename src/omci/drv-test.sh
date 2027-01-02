@@ -329,7 +329,7 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	eth_same "four switch ports in the capability table" other4 /tmp/omci-drv-eth-base4.txt
 
 	# The DSCP map is one for the whole switch, and a Set of it goes to the
-	# driver at once. A class 171 table of a reported-only port
+	# driver at once. A class 171 table or a mapper of a reported-only port
 	# must not: not even when the OLT creates the table before the bridge
 	# port it names. Map: every code point to P-bit 7.
 	MAP=ffffffffffffffffffffffffffffffffffffffffffffffff
@@ -346,17 +346,31 @@ if [ "${UPDATE:-0}" != 1 ]; then
 		ef f401 48 00ab 0021 "0100$MAP"
 		ef f402 44 002f 0021 "00012101010100000001000101"
 	} > /tmp/eth-dscp-real.txt
+	{
+		cat /tmp/eth-base.txt
+		ef f410 44 0082 0102 "0102ffffffffffffffffffffffffffffffff000001"
+		ef f411 48 0082 0102 "0020$MAP"
+		ef f412 44 00ab 0030 "010102"
+		ef f413 48 00ab 0030 "0100$MAP"
+		# A table that names a mapper the OLT creates after it.
+		ef f414 44 00ab 0031 "010103"
+		ef f415 48 00ab 0031 "0100$MAP"
+		ef f416 44 0082 0103 "0103ffffffffffffffffffffffffffffffff000001"
+	} > /tmp/eth-dscp-mapper.txt
 	eth_run dscp-fake 4 /tmp/eth-dscp-fake.txt "$CAPS"
 	eth_run dscp-real1 1 /tmp/eth-dscp-real.txt "$CAPS"
 	eth_run dscp-real4 4 /tmp/eth-dscp-real.txt "$CAPS"
+	eth_run dscp-mapper 4 /tmp/eth-dscp-mapper.txt "$CAPS"
 	check_n "OMCI_ETH_PORTS: a DSCP map that comes before its reported-only bridge port" \
 		"$(dscp_maps dscp-fake)" 0
 	check_n "OMCI_ETH_PORTS: at 1 a map before its bridge port is sent" "$(dscp_maps dscp-real1)" 1
 	check_n "OMCI_ETH_PORTS: at 4 a map before a real bridge port is sent, once" \
 		"$(dscp_maps dscp-real4)" 1
+	check_n "OMCI_ETH_PORTS: the map of a mapper on a reported-only port, and of its table" \
+		"$(dscp_maps dscp-mapper)" 0
 	check_n "OMCI_ETH_PORTS: every DSCP frame was accepted" \
-		"$(cat /tmp/omcid-drv-eth-dscp-fake.log |
-		   grep -c -E '^-> f4..[24].0a.{8}00')" 3
+		"$(cat /tmp/omcid-drv-eth-dscp-fake.log /tmp/omcid-drv-eth-dscp-mapper.log |
+		   grep -c -E '^-> f4..[24].0a.{8}00')" 10
 fi
 
 # ------------------------------------------------ the voice path (OMCI_POTS_PORTS)

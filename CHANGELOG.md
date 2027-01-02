@@ -10,7 +10,8 @@ listed here.
   model of a 4-port ONT. Not tried against an OLT. Ports 2 to 4 carry nothing:
   what the OLT sets on them is held and read back, and never programmed. See
   `docs/SETTINGS.md`.
-  A DSCP map in a VLAN table that comes before its bridge port waits for it. Refs #552
+  A DSCP map in a VLAN table that comes before its bridge port waits for it.
+  The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed. Refs #552
 
 - Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
   on the one described so far (`docs/SETTINGS.md`, "What the host reads from

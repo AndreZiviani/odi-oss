@@ -758,7 +758,7 @@ void apply_mapper_dscp(const struct omci_class *c, uint16_t inst,
 	int off;
 
 	k = 11;                          /* DscpMap2Pbit */
-	if (!(mask & (1u << (16 - k))))
+	if (!(mask & (1u << (16 - k))) || eth_fake_row(r))
 		return;
 	if (row_u32(r, c, 10) != MAP8021P_UNMARKED_DSCP_TO_PBIT)
 		return;
