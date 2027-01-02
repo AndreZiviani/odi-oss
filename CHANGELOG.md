@@ -5,6 +5,10 @@ listed here.
 
 ## Unreleased
 
+- Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
+  on the one described so far (`docs/SETTINGS.md`, "What the host reads from
+  the module"). Refs #758
+
 - Docs: `docs/QUALIFICATION.md` lists a user report of two HSGQ v08 sticks at
   2.5G in a Banana Pi BPI-R4 Pro on OpenWrt, with v1.25.0.
 
