@@ -295,12 +295,16 @@ void apply_entity(const struct omci_class *c, uint16_t inst,
 		return;
 	case OMCI_ME_MAC_BRIDGE_PORT_CFG_DATA:
 		apply_mbpcd(c, inst, r, mask, creating);
+		if (creating)
+			apply_dscp_waiting(0, inst);
 		return;
 	case OMCI_ME_EXT_VLAN_TAGGING_OP_CFG_DATA:
 		apply_ext_vlan_dscp(c, inst, r, mask);
 		return;
 	case OMCI_ME_DOT1P_MAPPER_SERVICE_PROFILE:
 		apply_mapper_dscp(c, inst, r, mask);
+		if (creating)
+			apply_dscp_waiting(1, inst);
 		return;
 	case OMCI_ME_OLT_G:
 		apply_olt_g(c, r, mask);

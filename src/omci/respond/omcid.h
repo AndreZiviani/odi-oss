@@ -560,6 +560,7 @@ void apply_mbpcd(const struct omci_class *c, uint16_t inst,
 void delete_mbpcd(const struct omci_class *c, uint16_t inst);
 void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 			 const struct mib_row *r, uint16_t mask);
+void apply_dscp_waiting(uint32_t type, uint16_t point);
 void apply_mapper_dscp(const struct omci_class *c, uint16_t inst,
 		       const struct mib_row *r, uint16_t mask);
 void apply_mbsp(const struct omci_class *c, uint16_t inst,

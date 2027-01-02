@@ -327,6 +327,36 @@ if [ "${UPDATE:-0}" != 1 ]; then
 	eth_run base4 1 /tmp/eth-base.txt "$CAPS4"
 	eth_run other4 4 /tmp/eth-other.txt "$CAPS4"
 	eth_same "four switch ports in the capability table" other4 /tmp/omci-drv-eth-base4.txt
+
+	# The DSCP map is one for the whole switch, and a Set of it goes to the
+	# driver at once. A class 171 table of a reported-only port
+	# must not: not even when the OLT creates the table before the bridge
+	# port it names. Map: every code point to P-bit 7.
+	MAP=ffffffffffffffffffffffffffffffffffffffffffffffff
+	dscp_maps() { grep -c '\[hw [0-9]*/[0-9a-f]*\] dscp remap' "/tmp/omcid-drv-eth-$1.log"; }
+	{
+		cat /tmp/eth-base.txt
+		ef f400 44 00ab 0012 "000012"
+		ef f401 48 00ab 0012 "0100$MAP"
+		ef f402 44 002f 0012 "00011201010200000001000101"
+	} > /tmp/eth-dscp-fake.txt
+	{
+		cat /tmp/eth-base.txt
+		ef f400 44 00ab 0021 "000021"
+		ef f401 48 00ab 0021 "0100$MAP"
+		ef f402 44 002f 0021 "00012101010100000001000101"
+	} > /tmp/eth-dscp-real.txt
+	eth_run dscp-fake 4 /tmp/eth-dscp-fake.txt "$CAPS"
+	eth_run dscp-real1 1 /tmp/eth-dscp-real.txt "$CAPS"
+	eth_run dscp-real4 4 /tmp/eth-dscp-real.txt "$CAPS"
+	check_n "OMCI_ETH_PORTS: a DSCP map that comes before its reported-only bridge port" \
+		"$(dscp_maps dscp-fake)" 0
+	check_n "OMCI_ETH_PORTS: at 1 a map before its bridge port is sent" "$(dscp_maps dscp-real1)" 1
+	check_n "OMCI_ETH_PORTS: at 4 a map before a real bridge port is sent, once" \
+		"$(dscp_maps dscp-real4)" 1
+	check_n "OMCI_ETH_PORTS: every DSCP frame was accepted" \
+		"$(cat /tmp/omcid-drv-eth-dscp-fake.log |
+		   grep -c -E '^-> f4..[24].0a.{8}00')" 3
 fi
 
 # ------------------------------------------------ the voice path (OMCI_POTS_PORTS)
