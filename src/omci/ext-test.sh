@@ -798,6 +798,23 @@ for bad in 'queues=65536' 'schedulers=256' 'gem=' 'gem=x' 'gem=0x10000' 'gem' \
 	wait_count "$log" 'event=reload_done' $((n += 1)) 10
 	check "ignored whole, said once: $bad" "$(($(ignored) - before)) $(gets)" "1 $DEF $DEF"
 done
+
+# apply.sh omci-live defers a re-registration, and a bad value is one when a
+# claim is running: nothing says the defaults are reported until they are.
+caps "$ALL"
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' $((n += 1)) 10
+before=$(ignored)
+echo "live $pid" > /var/run/omcid-reregister.confirm
+caps 'gem=x'
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' $((n += 1)) 10
+check "bad value deferred: the claim is still answered, nothing said yet" \
+      "$(($(ignored) - before)) $(gets)" "0 $CLAIM $CLAIM"
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' $((n += 1)) 10
+check "bad value applied: the defaults, said once" \
+      "$(($(ignored) - before)) $(gets)" "1 $DEF $DEF"
 stop
 : > "$log"
 run

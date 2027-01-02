@@ -672,8 +672,11 @@ static void do_reload(void)
 	}
 	cfg_snap_take(&cur);
 	mask = cfg_snap_diff(&rl.base, &cur);
-	/* An ignored value answers as an unset one, so the diff is silent. */
-	if (cur.report.capsBad && !rl.base.report.capsBad)
+	/* An ignored value answers as an unset one, so the diff is silent.
+	 * With a claim running it is not, and it is said below, once the
+	 * reload is not held back: until then the claim is still answered. */
+	if (cur.report.capsBad && !rl.base.report.capsBad &&
+	    !(mask & CFGD_ONU2G_CAPS))
 		onu2g_caps_log();
 	rl.base.report.capsBad = cur.report.capsBad;
 	/* A serial number or password edited since the last run. */
@@ -735,8 +738,9 @@ static void do_reload(void)
 	aut_rebuild();
 	if (mask & (CFGD_FIXED_ME | CFGD_PRIVATE_ME))
 		fixed_me_log();
-	/* An ignored value was said above. */
-	if ((mask & (CFGD_ONU2G_CAPS | CFGD_SWITCH)) && !cur.report.capsBad)
+	/* A value ignored with nothing claimed was said above. */
+	if ((mask & CFGD_ONU2G_CAPS) ||
+	    ((mask & CFGD_SWITCH) && !cur.report.capsBad))
 		onu2g_caps_log();
 	if ((mask & CFGD_IDENTITY) || retry) {
 		do_reregister(&old);
