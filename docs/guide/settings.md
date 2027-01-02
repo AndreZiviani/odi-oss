@@ -485,6 +485,13 @@ the stick starts the stock firmware again, that firmware uses the same
 serial number and the same addresses. This is also why the Stock keys
 must stay.
 
+One exception, off by default. If the OMCI version or the VLAN settings must
+differ between the two images, turn on `ODI_OWN_LINE` and this image keeps
+its own copy of them. In the web UI it is *Keep separate from the stock
+firmware* on Config, VLAN, among the rarely needed settings (it needs the
+web UI release that has it): see
+["Own line settings"](../SETTINGS.md#own-line-settings-odi_own_line).
+
 The diagram shows it: an update writes one image, and both images read the
 one store of settings.
 

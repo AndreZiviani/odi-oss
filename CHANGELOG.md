@@ -5,6 +5,21 @@ listed here.
 
 ## Unreleased
 
+- New, off by default: `ODI_OWN_LINE=1` gives this image its own copy of
+  `OMCC_VER`, `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID` and
+  `VLAN_MANU_TAG_PRI`, in `odi.conf`, so the stock firmware of the other slot
+  keeps its values. For a line where the two need different values, such as a
+  stock firmware that fails with the OMCI version this one reports. Turning it
+  on changes no value. Turning it off removes the copy and the shared values
+  apply again. Set it with `flash set ODI_OWN_LINE 1`, or with the switch on
+  Config, VLAN of the web UI release that has it (`docs/SETTINGS.md`, "Own
+  line settings"). An `odi.conf`
+  with CR LF line ends is read the same way by `flash` and omcid, and the
+  switch and the copies are written at the top of the file, inside the part
+  omcid reads. A `flash set` with a bad value or an unknown stock key still
+  says so at once, also while another write holds the lock. While `odi.conf`
+  cannot be read, `get` and `set` of the five keys fail, on or off. Refs #552
+
 - Each loss and return of the link to the router is now written to the kernel
   log (`odi_switch: host port link down`, `... up`), in every host mode, Fiber
   1G included, which logged nothing before. A flapping link is counted: six

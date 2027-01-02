@@ -601,6 +601,42 @@ check "SIGHUP: back under 0xb0, the extended Get is answered" \
 
 stop
 
+# ----------------------------------------------- own line settings, end to end
+# ODI_OWN_LINE=1, set with the real flash script: OMCC_VER and the VLAN keys
+# are kept in odi.conf, the XML stays byte for byte as it was, and omcid
+# answers the OLT with the own version.
+FLASH=../../rootfs/skeleton/etc/scripts/flash
+fl() { TMPDIR_=/tmp sh "$FLASH" "$@" > /dev/null; }
+rm -f /var/config/odi.conf /var/run/omcid-mib.snap
+omcc 128
+cp /var/config/lastgood.xml /tmp/lastgood.was
+fl set ODI_OWN_LINE 1
+fl set OMCC_VER 176
+fl set VLAN_CFG_TYPE 1 VLAN_MANU_MODE 1 VLAN_MANU_TAG_VID 77 VLAN_MANU_TAG_PRI 0
+check "own line: lastgood.xml is byte for byte unchanged" \
+      "$(cmp -s /var/config/lastgood.xml /tmp/lastgood.was && echo same)" "same"
+run
+check "own line: the startup takes the own version" \
+      "$(grep -c 'extended message set: accepted (OMCC_VER 176,' "$log")" "1"
+inj 0e01490b010100000002fffc
+check "own line: the extended Get is answered" "$(answer 0e01 | cut -c17-20)" "0031"
+# A baseline Get of ONU2-G attribute 2 (mask 0x4000): OMCC version.
+inj "$(printf '0e02490a01010000%s%060d00000028%08d' 4000 0 0)"
+check "own line: ONU2-G answers OMCC version 0xb0" "$(answer 0e02 | cut -c17-24)" "004000b0"
+check "own line: the manual VLAN is the own one" \
+      "$($Q cli/build/omcli vlan 2>&1 | grep -a '^manual tag')" "manual tag  applied: vid 77 pri 0"
+# Off: the store values apply again, as a normal settings change.
+fl set ODI_OWN_LINE 0
+kill -HUP "$pid"
+wait_count "$log" 'event=reload changed=identity' 1 10
+check "own line off: SIGHUP re-registers with the version of the store" \
+      "$(grep -c 'event=reload changed=identity action=reregister keys=OMCC_VER' "$log")" "1"
+inj "$(printf '0e03490a01010000%s%060d00000028%08d' 4000 0 0)"
+check "own line off: ONU2-G answers 0x80" "$(answer 0e03 | cut -c17-24)" "00400080"
+stop
+rm -f /var/config/odi.conf /tmp/lastgood.was
+omcc 176
+
 # ------------------------------------------------------ alarms, two in one
 # The host link down and the received power low (omcid-drvtrace, as in
 # alarms-test.sh): two entities with an alarm, one packed answer. The count

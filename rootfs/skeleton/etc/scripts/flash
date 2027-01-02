@@ -18,7 +18,8 @@
 #
 # set takes more pairs too, flash set KEY VALUE KEY VALUE..., for keys that
 # belong together (identity-trial.sh): all of them are checked before anything
-# is written, and those in one file go in with one rename. Stock keys only.
+# is written, and those in one file go in with one rename. Stock keys only,
+# or line keys only while ODI_OWN_LINE=1 (below).
 #
 # It also implements `get KEY`, which the vendor has and our own boot scripts
 # can use rather than each carrying its own sed.
@@ -42,6 +43,15 @@
 # A get on an odi key that holds no value prints KEY= and succeeds, like a
 # stock key present with an empty value: the key is known, it is only empty.
 # "GET fail." stays for a name that is no key at all.
+#
+# OWN LINE SETTINGS. The store is shared with the stock firmware of the other
+# slot. While odi.conf holds ODI_OWN_LINE=1, the keys in LINE_KEYS are kept in
+# odi.conf too, under their own names: set writes them there, get and all
+# print that value in place of the stock one, and the XML is left alone. A
+# line with an empty value is an empty value, not a missing one. Setting
+# ODI_OWN_LINE to 1 copies the values the XML has at that moment; setting it to
+# anything else removes the copies, so the XML values apply again. Both are one
+# rename. omcid reads the same way (cfgstore.c).
 #
 # /var/config is jffs2 and read-write. Writes are built in a temporary file,
 # copied next to the target and renamed over it, so a power cut leaves the
@@ -67,7 +77,11 @@ FLASH_LOCK=${FLASH_LOCK:-$TMPDIR_/flash-writer.lock}
 # on a stick, so 3 s leaves room for the write itself.
 LOCK_S=${LOCK_S:-3}
 REREG_HOLD=${REREG_HOLD:-/var/run/omcid-reregister.hold}
-ODI_KEYS="SYSLOG_SERVER NTP_SERVER ONU_HW_VERSION ONU_VENDOR_ID OMCI_UNKNOWN_ME_OK OMCI_FIXED_ME OMCI_PRIVATE_ME OMCI_VEIP OMCI_POTS_PORTS OMCI_POTS_SLOT_ID OMCI_VOIP_LINE_REPORT OLT_SW_DOWNLOAD OMCI_ACCEPT_REBOOT OMCI_UNI_LOCK VLAN_EAPOL_UNTAGGED VLAN_MANU_OUTER_VID OMCI_MCAST_VID OMCI_TCONT_ALLOC_UNSET OMCI_GEM_US_RATE ODI_LASER_UNVERIFIED HOST_AUTONEG HOST_SERDES IGMP_SNOOPING IGMP_PON_DROP GPON_DYING_GASP GPON_KEEP_DISABLE GPON_MCAST_DROP MLD_SNOOPING SFP_HOST_DDM HOST_PAUSE SVLAN_TPID_8100 LAN_ROUTES MGMT_VLAN MGMT_VLAN_ADDR ODI_DEVICE_NAME DNS_SERVERS"
+ODI_KEYS="ODI_OWN_LINE SYSLOG_SERVER NTP_SERVER ONU_HW_VERSION ONU_VENDOR_ID OMCI_UNKNOWN_ME_OK OMCI_FIXED_ME OMCI_PRIVATE_ME OMCI_VEIP OMCI_POTS_PORTS OMCI_POTS_SLOT_ID OMCI_VOIP_LINE_REPORT OLT_SW_DOWNLOAD OMCI_ACCEPT_REBOOT OMCI_UNI_LOCK VLAN_EAPOL_UNTAGGED VLAN_MANU_OUTER_VID OMCI_MCAST_VID OMCI_TCONT_ALLOC_UNSET OMCI_GEM_US_RATE ODI_LASER_UNVERIFIED HOST_AUTONEG HOST_SERDES IGMP_SNOOPING IGMP_PON_DROP GPON_DYING_GASP GPON_KEEP_DISABLE GPON_MCAST_DROP MLD_SNOOPING SFP_HOST_DDM HOST_PAUSE SVLAN_TPID_8100 LAN_ROUTES MGMT_VLAN MGMT_VLAN_ADDR ODI_DEVICE_NAME DNS_SERVERS"
+
+# The stock keys that ODI_OWN_LINE=1 keeps a copy of: the line settings that
+# both firmwares read and that an owner may need to differ between them.
+LINE_KEYS="OMCC_VER VLAN_CFG_TYPE VLAN_MANU_MODE VLAN_MANU_TAG_VID VLAN_MANU_TAG_PRI"
 
 # The keys omcid presents to the OLT. While omcid holds a changed identity back
 # after refusals (REREG_HOLD is there, see "Re-registrations are counted" in
@@ -169,30 +183,84 @@ odi_readable() {
 	return 1
 }
 
-# The odi keys that hold a value, as XML lines in the shape of the stock ones,
-# so confd (which parses `flash all cs` by that shape) sees them. In ODI_KEYS
-# order, and the first line of a key wins, as odi_value_of reads it.
-# One awk over odi.conf, not odi_value_of per key: that was a subshell, sed and
-# head for each of the keys, about 70 forks, and made `flash all cs` (every
-# load of the config page) take 0.37 s on the stick.
-odi_xml() {
-	[ -f "$ODI_CONF" ] || return 0
-	awk -v keys="$ODI_KEYS" '
-		BEGIN { n = split(keys, order, " ") }
-		{
+is_line_key() {
+	for k_ in $LINE_KEYS; do [ "$k_" = "$1" ] && return 0; done
+	return 1
+}
+
+# The switch and the copies are read without a trailing CR, as omcid reads
+# them (cfgstore.c), so a file edited with CR LF line ends means the same to
+# both.
+CR=$(printf '\r')
+own_line_on() {
+	case $(odi_value_of ODI_OWN_LINE) in
+	1 | "1$CR") return 0 ;;
+	esac
+	return 1
+}
+
+# dump_with_odi cs|hs FILE: FILE as `all` prints it. The odi keys that hold a
+# value are added to the cs table as XML lines in the shape of the stock ones,
+# so confd (which parses `flash all cs` by that shape) sees them, before the
+# last closing tag, in ODI_KEYS order; the first line of a key wins, as
+# odi_value_of reads it. With own line settings on, the line of the XML that
+# carries such a key is replaced (cs) or left out (hs), so each key is printed
+# once. One awk over both files, not odi_value_of per key: that was a
+# subshell, sed and head for each of the keys, about 70 forks, and made
+# `flash all cs` (every load of the config page) take 0.37 s on the stick.
+dump_with_odi() {
+	awk -v table="$1" -v keys="$ODI_KEYS" -v line_keys="$LINE_KEYS" '
+		function xml(k) {
+			return "\t\t<Value Name=\"" k "\" Value=\"" v[k] "\"/>"
+		}
+		function extra(   j) {
+			if (table != "cs")
+				return
+			for (j = 1; j <= nl; j++)
+				if (own && (lk[j] in v) && !(lk[j] in seen))
+					print xml(lk[j])
+			for (j = 1; j <= n; j++)
+				if (v[order[j]] != "")
+					print xml(order[j])
+		}
+		BEGIN { n = split(keys, order, " "); nl = split(line_keys, lk, " ") }
+		FILENAME == ARGV[1] {
 			i = index($0, "=")
 			if (i < 2)
 				next
 			k = substr($0, 1, i - 1)
+			if (k == "ODI_OWN_LINE" || index(" " line_keys " ", " " k " "))
+				sub(/\r$/, "")
 			if (!(k in v))
 				v[k] = substr($0, i + 1)
+			next
+		}
+		!started { started = 1; own = (v["ODI_OWN_LINE"] == "1") }
+		own && match($0, /Name="[^"]*" Value=/) {
+			k = substr($0, RSTART + 6, RLENGTH - 14)
+			for (j = 1; j <= nl; j++)
+				if (k == lk[j] && (k in v)) {
+					seen[k] = 1
+					if (table != "cs")
+						next
+					$0 = xml(k)
+				}
+		}
+		{
+			if (held_back)
+				print last
+			last = $0
+			held_back = 1
 		}
 		END {
-			for (j = 1; j <= n; j++)
-				if (v[order[j]] != "")
-					printf "\t\t<Value Name=\"%s\" Value=\"%s\"/>\n", order[j], v[order[j]]
-		}' "$ODI_CONF" 2>/dev/null
-	return 0
+			own = (v["ODI_OWN_LINE"] == "1")
+			closing = held_back && index(last, "</") == 1
+			if (held_back && !closing)
+				print last
+			extra()
+			if (closing)
+				print last
+		}' "$ODI_CONF" "$2"
 }
 
 has_key() {
@@ -233,17 +301,14 @@ all)
 		echo "flash: $f is not there -- is the config partition mounted?" >&2
 		exit 1
 	fi
-	if [ "$2" = cs ]; then
-		last=$(tail -n 1 "$f")
-		case "$last" in
-		"</"*) sed '$d' "$f"; odi_xml; printf '%s\n' "$last" ;;
-		*)     cat "$f"; odi_xml ;;
-		esac
-		# The stock keys are printed all the same, so the config page
-		# opens; the status tells a backup that keys are missing.
-		odi_readable || exit 1
+	# The stock keys are printed all the same when odi.conf cannot be
+	# read, so the config page opens; the status of `all cs` tells a backup
+	# that keys are missing.
+	if [ -f "$ODI_CONF" ] && odi_readable 2>/dev/null; then
+		dump_with_odi "$2" "$f"
 	else
 		cat "$f"
+		[ "$2" != cs ] || odi_readable || exit 1
 	fi
 	;;
 
@@ -256,6 +321,15 @@ get)
 		odi_readable || exit 1
 		printf '%s=%s\n' "$2" "$(odi_value_of "$2")"
 		exit 0
+	fi
+	if is_line_key "$2"; then
+		# Which of the two values applies is not known then.
+		odi_readable || exit 1
+		if own_line_on && grep -q "^$2=" "$ODI_CONF"; then
+			v=$(odi_value_of "$2")
+			printf '%s=%s\n' "$2" "${v%"$CR"}"
+			exit 0
+		fi
 	fi
 	for f in "$CS" "$HS"; do
 		if has_key "$2" "$f"; then
@@ -271,6 +345,9 @@ set)
 	shift
 	[ $# -ge 2 ] && [ $(($# % 2)) -eq 0 ] || usage
 	pairs=$(($# / 2)) keys='' cs_set='' hs_set=''
+	# What goes to odi.conf: the names whose lines are replaced, and the
+	# new lines.
+	odi_del='' odi_add='' odi_keys='' top='' locked=''
 	while [ $# -gt 0 ]; do
 		key=$1
 		val=$2
@@ -298,9 +375,31 @@ set)
 		held "$key" "$val" && exit 1
 
 		if is_odi_key "$key"; then
-			[ "$pairs" = 1 ] && break
-			echo "flash: $key is kept in odi.conf: set it in a call of its own; nothing was stored" >&2
-			exit 1
+			if [ "$pairs" != 1 ]; then
+				echo "flash: $key is kept in odi.conf: set it in a call of its own; nothing was stored" >&2
+				exit 1
+			fi
+			odi_del=$key odi_keys=$key
+			[ "$key" != ODI_OWN_LINE ] || top=1
+			[ -z "$val" ] || odi_add="$key=$val
+"
+			continue
+		fi
+		if is_line_key "$key"; then
+			# Where a line key goes depends on odi.conf as it is
+			# now, so the lock is taken before it is read.
+			[ -n "$locked" ] || take_lock
+			locked=1
+			odi_readable || exit 1
+			if own_line_on; then
+				case " $odi_del " in
+				*" $key "*) echo "flash: $key is given twice; nothing was stored" >&2; exit 1 ;;
+				esac
+				odi_del="$odi_del $key" odi_keys="$odi_keys $key" top=1
+				odi_add="$odi_add$key=$val
+"
+				continue
+			fi
 		fi
 		if has_key "$key" "$CS"; then
 			cs_set="$cs_set$(set_expr "$key" "$esc")
@@ -314,27 +413,55 @@ set)
 		fi
 		keys="$keys $key"
 	done
+	[ -n "$locked" ] || take_lock
 
-	if is_odi_key "$key"; then
+	if [ -n "$odi_keys" ]; then
+		if [ -n "$keys" ]; then
+			echo "flash:$odi_keys kept in odi.conf and$keys in the store: set them in calls of their own; nothing was stored" >&2
+			exit 1
+		fi
 		dir=$(dirname "$ODI_CONF")
 		if [ ! -d "$dir" ]; then
 			echo "flash: $dir is not there -- is the config partition mounted?" >&2
 			exit 1
 		fi
-		take_lock
+		# The switch itself: turning it on from off copies the values of
+		# the XML in the same rename, and anything but 1 removes the
+		# copies.
+		if [ "$odi_keys" = ODI_OWN_LINE ] && { [ "$val" != 1 ] || { odi_readable && ! own_line_on; }; }; then
+			odi_del="$odi_del $LINE_KEYS"
+			if [ "$val" = 1 ]; then
+				if [ ! -r "$CS" ]; then
+					echo "flash: $CS is not there -- is the config partition mounted?" >&2
+					exit 1
+				fi
+				for k in $LINE_KEYS; do
+					target=$CS
+					has_key "$k" "$CS" || target=$HS
+					odi_add="$odi_add$k=$(value_of "$k" "$target")
+"
+				done
+			fi
+		fi
 		# Temp file in the SAME directory, so the rename is one jffs2 rename
 		# and a power cut leaves the old file whole. Other lines are kept
-		# as they are; only this key is replaced (or dropped when empty).
+		# as they are; only these keys are replaced (or dropped when an odi
+		# key is set empty).
 		tmp="$ODI_CONF.tmp.$$"
 		( : > "$tmp" ) 2>/dev/null || { echo "flash: could not write $tmp" >&2; rm -f "$tmp"; exit 1; }
 		# grep -v exits 1 when it selects no line, which is fine; 2 is an
 		# error. No odi.conf yet is the same as an empty one.
+		# The switch and the copies go first: omcid reads only the
+		# first 4095 bytes of the file (cfgstore.c).
 		odi_new() {
+			[ -z "$top" ] || printf '%s' "$odi_add"
 			if [ -f "$ODI_CONF" ]; then
-				grep -v "^$key=" "$ODI_CONF"
+				set --
+				for k in $odi_del; do set -- "$@" -e "^$k="; done
+				grep -v "$@" "$ODI_CONF"
 				[ $? -le 1 ] || return 1
 			fi
-			[ -z "$val" ] || printf '%s=%s\n' "$key" "$val"
+			[ -n "$top" ] || printf '%s' "$odi_add"
 		}
 		# The new file must be byte for byte what the same pipeline gives
 		# now: every other line, in order, and the new line when a value is
@@ -350,11 +477,12 @@ set)
 			rm -f "$tmp"
 			exit 1
 		fi
-		printf '%s=%s\n' "$key" "$(odi_value_of "$key")"
+		for key in $odi_keys; do
+			printf '%s=%s\n' "$key" "$(odi_value_of "$key")"
+		done
 		exit 0
 	fi
 
-	take_lock
 	tmp="$TMPDIR_/flash.$$"
 	# drop MESSAGE: no copy stays behind. Up to the first rename the store
 	# is as it was.
