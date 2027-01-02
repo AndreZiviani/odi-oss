@@ -90,6 +90,10 @@ cat > "$T/bin/pidof" <<EOF
 #!/bin/sh
 [ -f "$T/no-omcid" ] || echo 1
 EOF
+cat > "$T/bin/identity" <<EOF
+#!/bin/sh
+echo "\$1 trial=\$([ -e "$T/trial.conf" ] && echo present || echo absent)" >> "$T/identity.log"
+EOF
 chmod +x "$T/bin/"*
 
 omcli_state() {   # omcli_state <onu> <loop>
@@ -97,7 +101,7 @@ omcli_state() {   # omcli_state <onu> <loop>
 }
 run() {
 	env PATH="$T/bin:$PATH" FLASH="${FLASH:-$T/bin/flash}" APPLY="$T/bin/apply" OMCLI="$T/bin/omcli" \
-	    SELF="$S" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
+	    SELF="$S" IDENTITY="$T/bin/identity" STATE="$T/state" TRIAL="$T/trial.conf" REQ="$T/req" LOCKFILE="$T/lock" \
 	    RELOAD_STATUS="$T/status" UPTIME="$T/uptime" KMSG="$T/kmsg" LOG="$T/log" \
 	    GPON="$T/gpon" SAFE_FLAG="$T/safe-mode" \
 	    WATCH_S="${WATCH:-2}" POLL_S=1 REVERT_WAIT_S=2 UP_S=2 \
@@ -115,7 +119,7 @@ settle() {
 }
 fresh() {
 	rm -f "$T/state" "$T/trial.conf"* "$T/req" "$T/apply.log" "$T/delay" "$T/flash-fails" \
-	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid" "$T/omcli-ident" "$T/status"
+	      "$T/flash-breaks" "$T/flash-refuses" "$T/flash-count" "$T/revert-fails" "$T/revert-result" "$T/flash-slow" "$T/no-omcid" "$T/omcli-ident" "$T/status" "$T/identity.log"
 	printf 'GPON_SN=ODIT00000001\nGPON_PLOAM_PASSWD=oldsecret\nLOID=olduser\nLOID_OLD=olduser\nLOID_PASSWD=oldpw\n' > "$T/store"
 	printf 'SERVID 0: Used: 1\nSERVID 1: Used: 1\n' > "$T/omcli-conn"
 	omcli_state O5 no
@@ -130,6 +134,7 @@ t "good: try returns at once" "re-registers with the new values" "$out"
 t "good: exit 0" "^0$" "$rc"
 settle
 t "good: kept" "^kept$" "$(st outcome)"
+t "good: identity.sh told to note what runs, after the RAM file went" "^candidate trial=absent$" "$(cat "$T/identity.log" 2>/dev/null)"
 t "good: the reload result and its deactivations" "^ok 1$" "$(st result) $(st refusals)"
 t "good: the serial is stored" "GPON_SN=ODIT0000ABCD" "$(cat "$T/store")"
 t "good: LOID_OLD follows, as the store has it" "LOID_OLD=newuser" "$(cat "$T/store")"

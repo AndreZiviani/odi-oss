@@ -696,6 +696,10 @@ sshx "echo '$DIAG_ZERO_LINE' > /var/log/qemu-zero.log"
 sshx '/etc/scripts/identity.sh replace --yes' >/dev/null || fail "identity.sh replace --yes failed"
 [ "$(sshx 'stat -c %a /etc/config/identity.orig')" = 600 ] || fail "the identity snapshot is not mode 600"
 sshx "grep -c ' LOID_PASSWD=$DIAG_LOIDPW\$' /etc/config/identity.orig" | grep -qx 1 || fail "the identity snapshot does not hold the planted LOID password"
+# And the confirmed file, as omcid has it written on a working line.
+sshx '/etc/scripts/identity.sh candidate && /etc/scripts/identity.sh good' >/dev/null || fail "identity.sh good failed"
+[ "$(sshx 'stat -c %a /etc/config/identity.good')" = 600 ] || fail "the last good settings are not mode 600"
+sshx "grep -c ' LOID_PASSWD=$DIAG_LOIDPW\$' /etc/config/identity.good" | grep -qx 1 || fail "the last good settings do not hold the planted LOID password"
 # The same values sent to syslog (through /dev/kmsg and klogd: the image has
 # no logger), which the bundle copies from logread. klogd loses the first
 # kernel line after syslogd restarts (its socket send fails once, then it
@@ -739,6 +743,7 @@ done
 ! grep -q 'module/a2-p' "$D/MANIFEST.txt" || fail "a page was dumped with no I2C bus: $(grep module/ "$D/MANIFEST.txt")"
 echo "  module/: a0, a2 and chip listed with a failing status (no I2C bus in qemu), the bundle still succeeds"
 [ ! -e "$D/config/identity.orig" ] || fail "the identity snapshot is in the bundle"
+[ ! -e "$D/config/identity.good" ] || fail "the last good settings are in the bundle"
 grep -q 'Name="GPON_PLOAM_PASSWD" Value="REDACTED"' "$D/config/lastgood.xml" || fail "GPON_PLOAM_PASSWD is not redacted in the config copy"
 grep -q 'Name="LAN_IP_ADDR" Value="10.0.2.15"' "$D/config/lastgood.xml" || fail "the config copy lost a key that is not a secret"
 [ ! -e "$D/config/confd.auth" ] || fail "confd.auth is in the bundle"

@@ -109,6 +109,7 @@ GPON=${GPON:-/proc/odi_gpon/status}
 RESUME_DECISION=${RESUME_DECISION:-/var/run/omcid-resume-decision}
 HELPER=${HELPER:-/etc/scripts/omci-respawn-reprovision.sh}
 SAFE_FLAG=${SAFE_FLAG:-/var/run/safe-mode}
+IDENTITY=${IDENTITY:-/etc/scripts/identity.sh}
 UPTIME=${UPTIME:-/proc/uptime}
 KMSG=${KMSG:-/dev/kmsg}
 LOG=${LOG:-/var/log/services.log}
@@ -608,6 +609,9 @@ finish_keep() {
 		return 1
 	fi
 	rm -f "$TRIAL"
+	# No reload follows a keep, so omcid takes no note of the values the
+	# line now runs from the store (docs/SETTINGS.md).
+	"$TIMEOUT" "$IO_S" "$IDENTITY" candidate > /dev/null 2>&1
 	outcome=kept
 	event identity_trial "state=kept after_onu=$after_onu after_services=$after_services"
 	save

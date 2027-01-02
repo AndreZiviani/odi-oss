@@ -594,6 +594,29 @@ long sys_alarm(unsigned sec)
 }
 
 /* Written down, never done. */
+/* No process is ever started: omcid says fork failed and goes on. */
+long sys_fork(void)
+{
+	return -38;     /* ENOSYS */
+}
+
+long sys_execve(const char *path, const char *const *argv,
+		const char *const *envp)
+{
+	(void)path;
+	(void)argv;
+	(void)envp;
+	return -38;
+}
+
+long sys_wait4(long pid, int *status, int options)
+{
+	(void)pid;
+	(void)status;
+	(void)options;
+	return -10;     /* ECHILD */
+}
+
 long sys_kill(long pid, int sig)
 {
 	if (pid <= 0)

@@ -77,7 +77,7 @@ static void catch_signals(int fd, uint32_t tid)
 static void usage(void)
 {
 	out("usage: omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state]\n"
-	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-e file] [-u file] [-i file] [-j seconds] [-k pid] [-h]\n"
+	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-e file] [-u file] [-i file] [-j seconds] [-k pid] [-x script] [-h]\n"
 	    "\n"
 	    "The OMCI responder: registers for redirect type 1 and answers the\n"
 	    "OLT, and serves the omcli and omcicli queues.\n"
@@ -115,6 +115,8 @@ static void usage(void)
 	    "  -j seconds  how long a reload waits for O5 (test only)\n"
 	    "  -k pid      the process an accepted OLT Reboot signals instead of\n"
 	    "              init (test only)\n"
+	    "  -x script   run this instead of /etc/scripts/identity.sh (test\n"
+	    "              only)\n"
 	    "  -f          start even if a live process holds redirect type 1\n"
 	    "  -h          this text; starts nothing\n");
 }
@@ -287,6 +289,10 @@ int main(int argc, char **argv)
 		/* -u file: the UNI port counters (the /proc/odi_sw_mib shape). */
 		else if (str_eq(argv[i], "-u") && i + 1 < argc) {
 			pm_eth_path = argv[++i];
+		}
+		/* -x file: the script instead of /etc/scripts/identity.sh. */
+		else if (str_eq(argv[i], "-x") && i + 1 < argc) {
+			goodline_script = argv[++i];
 		}
 		else if (str_eq(argv[i], "-m") && i + 1 < argc) {
 			bridge_mac_path = argv[++i];
@@ -541,6 +547,8 @@ int main(int argc, char **argv)
 		/* SIGHUP: reread the store (reload.c). Cheap when idle, and
 		 * never blocks, so the ping below keeps going. */
 		reload_poll();
+		/* Reaps identity.sh and starts the next run of it. */
+		goodline_poll();
 		/* Serving a queue is not idling; with no line side it is the
 		 * only thing that resets the -w count. */
 		if (cli_poll() || vq_poll())
@@ -617,6 +625,7 @@ int main(int argc, char **argv)
 					pm_tick();
 					follow_tick();
 					rereg_hold_write();
+					goodline_tick();
 				}
 				/* Every 15 s: a quarter of the 60 s deadline
 				 * odi_wdt.h/rcS register omcid with, so an
