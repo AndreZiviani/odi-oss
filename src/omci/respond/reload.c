@@ -672,6 +672,10 @@ static void do_reload(void)
 	}
 	cfg_snap_take(&cur);
 	mask = cfg_snap_diff(&rl.base, &cur);
+	/* An ignored value answers as an unset one, so the diff is silent. */
+	if (cur.report.capsBad && !rl.base.report.capsBad)
+		onu2g_caps_log();
+	rl.base.report.capsBad = cur.report.capsBad;
 	/* A serial number or password edited since the last run. */
 	fresh = (mask & CFGD_IDENTITY) != 0;
 	/* The last reload left the ONU deactivated (gponact failed, or there
@@ -731,6 +735,9 @@ static void do_reload(void)
 	aut_rebuild();
 	if (mask & (CFGD_FIXED_ME | CFGD_PRIVATE_ME))
 		fixed_me_log();
+	/* An ignored value was said above. */
+	if ((mask & (CFGD_ONU2G_CAPS | CFGD_SWITCH)) && !cur.report.capsBad)
+		onu2g_caps_log();
 	if ((mask & CFGD_IDENTITY) || retry) {
 		do_reregister(&old);
 		if (rl.phase == RL_IDLE)

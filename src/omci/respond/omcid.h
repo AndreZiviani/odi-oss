@@ -982,6 +982,11 @@ struct onu_vlan_cfg {
 #define REPORT_VID_LEN          4        /* class 256 attribute 1 */
 #define REPORT_OMCC_VER_MAX     255      /* class 257 attribute 2, one byte */
 #define REPORT_PRODUCT_CODE_MAX 65535    /* class 257 attribute 3, two bytes */
+/* OMCI_ONU2G_CAPS: the capability numbers of ONU2-G an owner may claim, in
+ * the order of onu_report.caps. They change what the OLT reads and nothing
+ * else. */
+#define ONU2G_NCAPS             5
+#define ONU2G_CAP_ATTRS         { 6, 7, 9, 11, 13 }
 struct onu_report {
 	char swVer[2][REPORT_SW_VER_LEN + 1];
 	int  swVerLen[2];                    /* -1 absent, 0 empty */
@@ -997,6 +1002,10 @@ struct onu_report {
 	int  vidLen;
 	int  omccVer;                        /* -1: absent, empty or not a number */
 	int  productCode;                    /* likewise */
+	/* OMCI_ONU2G_CAPS: -1 where not claimed. capsBad: the key is set and
+	 * was ignored whole. */
+	int  caps[ONU2G_NCAPS];
+	uint8_t capsBad;
 	uint8_t on;                          /* CFG_REPORT_SWITCH exists */
 	uint8_t loaded;
 };
@@ -1034,6 +1043,10 @@ const struct fixed_me *fixed_me_override(const struct omci_class *c,
 					 uint16_t inst, unsigned k);
 int fixed_me_overrides(uint16_t cls, unsigned k);
 void fixed_me_log(void);
+/* Says what OMCI_ONU2G_CAPS claims, or that it was ignored (cfgstore.c). */
+void onu2g_caps_log(void);
+/* The claim for ONU2-G attribute k, or -1 when the default answer stands. */
+int report_onu2g_cap(unsigned k);
 
 /* The MIB upload, built as the stock omci_app builds it (mibstore.c). A MIB
  * upload takes a snapshot -- every entity the ONU holds, each split over as
@@ -1107,7 +1120,8 @@ struct cfg_snap {
 #define CFGD_POTS_SLOT  (1u << 22)
 #define CFGD_VENDOR_ID  (1u << 26)
 #define CFGD_ETH_PORTS  (1u << 29)
-#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID | CFGD_ETH_PORTS)
+#define CFGD_ONU2G_CAPS (1u << 30)
+#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID | CFGD_ETH_PORTS | CFGD_ONU2G_CAPS)
 /* Rebuild class, like the VLAN keys: what the bridge rules are built from. */
 #define CFGD_CUSTOM_MCAST (1u << 23)
 #define CFGD_FWDOP        (1u << 24)

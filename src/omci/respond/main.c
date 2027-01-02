@@ -405,6 +405,7 @@ int main(int argc, char **argv)
 		out_fmt("phone: %d POTS port(s) in slot %d, the VoIP entities accepted (OMCI_POTS_PORTS)\n",
 			(long)pots_ports, (long)pots_slot);
 	fixed_me_log();
+	onu2g_caps_log();
 	reload_init();
 
 	/* Resume without re-registration (docs/BOOT.md): a respawned omcid

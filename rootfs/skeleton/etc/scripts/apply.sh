@@ -55,7 +55,8 @@
 #                            re-ranged;
 #                          - anything the OLT has to see again (GPON_SN, the
 #                            PLOAM password, the LOID keys, the identity keys
-#                            and switch, OMCI_UNKNOWN_ME_OK, OMCI_FIXED_ME,
+#                            and switch, OMCI_ONU2G_CAPS with the switch on,
+#                            OMCI_UNKNOWN_ME_OK, OMCI_FIXED_ME,
 #                            OMCI_PRIVATE_ME, OMCI_VEIP, OMCI_VEIP_SLOT_ID,
 #                            OMCI_ETH_PORTS, OMCI_POTS_PORTS,
 #                            OMCI_POTS_SLOT_ID, bit 64 of

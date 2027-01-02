@@ -1670,7 +1670,12 @@ uint16_t attr_value(const struct omci_class *c, uint16_t inst,
 		 * firmware's built-in default for that key (cfgstore.c). */
 		if (!report.loaded)
 			cfg_load_report();
-		if (k == 1)
+		int cap = report_onu2g_cap(k);
+
+		if (cap >= 0) {                         /* OMCI_ONU2G_CAPS */
+			for (uint16_t i = 0; i < n && i < 2; i++)
+				out[i] = (uint8_t)(cap >> (8 * (n - 1 - i)));
+		} else if (k == 1)
 			put_str(out, n, report.on && report.modelLen > 0
 				? report.model : (const char *)devid);
 		else if (k == 2)

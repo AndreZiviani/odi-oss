@@ -83,7 +83,8 @@ is still waiting after an omcid respawn that resumes its MIB:
 - **Anything the OLT must see again** changed (`GPON_SN`,
   `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`,
   `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
-  the ONU identity switch (`omci-identity.on`), `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`,
+  the ONU identity switch (`omci-identity.on`), `OMCI_ONU2G_CAPS` (with the switch
+  on), `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`,
   `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_ETH_PORTS`, `OMCI_POTS_PORTS`,
   `OMCI_POTS_SLOT_ID` with ports, `OMCI_VEIP_SLOT_ID`, bit 64 of `OMCI_CUSTOM_ME`): **INTERRUPTS INTERNET**. omcid itself writes
   `gpondeact`, clears its MIB as a MIB reset does, holds three seconds, gives
@@ -212,6 +213,7 @@ The UI's reboot confirmation says which slot it comes back on.
 | `OMCI_VEIP` | Create a VEIP | `0` creates no VEIP at all, so the ONU presents only its PPTP Ethernet UNI (cardholder and circuit pack `0x0101` and `0x0180`, PPTP Ethernet UNI `0x0101`): the VEIP, its UNI-G, the TR-069 server and the VEIP slot's cardholder and circuit pack (five entities) are not created, the MIB upload announces five fewer, and a Get of them is refused as an unknown instance. Anything else, or absent, creates the VEIP (in the slot `OMCI_VEIP_SLOT_ID` names). A separate odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below), and not a value of `OMCI_VEIP_SLOT_ID`: the stock firmware reads that key as a slot number only, so a `0` there would put its VEIP in slot 0 if the stick fell back to it. For an OLT that provisions a PPTP-only ONU; the OLT must not create bridge ports on a VEIP | omcid, at start and on SIGHUP (re-registers) | INTERRUPTS INTERNET |
 | `OMCI_PRIVATE_ME` | Vendor-private entities | `0` leaves out the three vendor-private managed entities the ONU creates for itself, ME 350, 370 and 373; they are then absent from the MIB upload and a Get of them is refused as an unknown entity, unless `OMCI_FIXED_ME` answers it. To change a value and keep the entities, use `OMCI_FIXED_ME` alone. Anything else, or absent, creates them, as the stock firmware always does (it has no key for it). The field sizes and values are not those of the stock firmware, which packs the three differently and fills ME 373 with a product text. Those of 350 and 373 follow the dump of an original Huawei ONU (odi-oss #552), with these limits: attribute 14 of ME 373 is not in it; attribute 3 of ME 350 defaults to 1, and the dump shows the 2 its OLT wrote; attributes 15 and 16 of ME 350 are not shown whole. ME 370 is not confirmed: that ONU counts 10 attributes in 31 bytes for it, omcid has 5 in 12. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below). Turn it off only for an OLT that rejects or mistrusts these entities | omcid, at start and on SIGHUP (re-registers) | INTERRUPTS INTERNET |
 | `OMCI_ETH_PORTS` | Ethernet ports reported (experimental) | `2`, `3` or `4`: the ONU tells the OLT it has that many Ethernet ports. The stick has one. It is for a line whose OLT is given the model of a 4-port ONT: some OLTs may compare the number of ports with the model. That is not proven, and this has not been tried against an OLT. Port 1 (`0x0101`) stays the real one. Ports 2 to N (`0x0102` to `0x0104`) carry nothing: each has its PPTP Ethernet UNI, UNI-G, ME 370 (when `OMCI_PRIVATE_ME` allows it) and eight downstream priority queues (`0x0010` up), and the cardholder and circuit pack of slot 1 count them. A port 2 to N always reads disabled, as port 1 does with no host link, and keeps a standing LAN loss of signal alarm. So an alarm reporting control the OLT sets on the cardholder of slot 1, which covers all its ports, never ends by itself, and the alarms of port 1 wait until the OLT turns it off, as on a 4-port ONT with unused ports. What the OLT creates or sets on those ports (bridge ports, VLAN tables, performance monitoring, multicast, locks) is accepted and read back, and none of it is programmed into the stick. Two settings are one for the whole switch and are taken from any bridge or multicast profile, even one only those ports use: the MAC ageing time of a bridge, and the extra multicast GEM ports a profile names. Their counters read 0. `1`, empty, absent or anything else: one port, as before. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below) | omcid, at start and on SIGHUP (re-registers) | INTERRUPTS INTERNET |
+| `OMCI_ONU2G_CAPS` | Capability numbers claimed (experimental) | Five numbers of ONU2-G that an owner can set to what the original ONT of the line reports. Off when empty or absent. Reported only while `omci-identity.on` exists. It changes what the OLT reads, not what the stick does ("`OMCI_ONU2G_CAPS`: claimed capability numbers" below). Odi-only key, kept in `/etc/config/odi.conf` | omcid, at start and on SIGHUP (re-registers) | INTERRUPTS INTERNET |
 | `OMCI_POTS_PORTS` | Phone (POTS) ports (experimental) | `1` or `2`: the ONU tells the OLT it has that many phone ports, so an OLT that offers voice can provision a SIP line on each (SIP over OMCI, G.988 clause 9.9), for the router behind the stick to register: the MIB upload gains a circuit pack of type POTS with its cardholder in a slot of its own (`OMCI_POTS_SLOT_ID`), one PPTP POTS UNI per port with its UNI-G and VoIP line status, and the VoIP config data, which offers SIP configured over OMCI only (an OLT that picks another method, which would fetch a file or talk to a server toward the fibre, reads the configuration state as failed). omcid then accepts, keeps and answers back everything the OLT creates and sets for the line (the SIP agent and user, the voice service, media and RTP profiles, the dial plan, the application profile and feature codes, the voice CTP, the voice PM entities); the SIP password and the subscriber's display name are kept out of the log and masked in `omcicli mib get` like the other credentials (docs/TOOLS.md). **The stick has no phone socket, places no call and registers nothing**, and says only that: a POTS UNI is enabled while the OLT leaves it unlocked (the port is provisioned, not working), its hook is on, a Test of it is refused (result 2), no voice alarm is ever raised, the PM counters stay 0, and the line status reads "port not configured" (13) until the OLT provisions a SIP line on the port and "config done" (14) once it has -- never "registered" or "in session", which only the router could say (with `OMCI_VOIP_LINE_REPORT` the router's own report may say so, below). Impedance, gains, holdover time and the like are stored and have no effect. Emergency calls: the stick provides none, and no battery holdover; what the router does is the router's. **The voice goes to the router, tagged as the OLT sets it**: a bridge port the OLT builds on the voice IP host is the host port, toward the router, not the stick's own CPU port as in the stock firmware. The voice IP host is the one a SIP agent names, through its TCP/UDP config data; any other IP host the OLT builds (for TR-069 management, say) keeps the stock mapping and gets no rule, so its VLAN never reaches the router. The voice VLAN the OLT names -- in the IP host's extended VLAN table (class 171), which tags the IP host's untagged frames, or in the VLAN filter of the voice GEM port (class 84) -- reaches the router tagged, with the tag kept downstream, and the router's SIP client sends it tagged with that VLAN; the priority the OLT assigns is set on the way up. A rule of the IP host that would match untagged frames, or tagged ones of any VLAN, is not installed, because on the host port those are every other service's frames (the data service's untagged handoff included), and omcid logs why; such an OLT plan carries no voice. The stick itself stays unreachable from the fibre: no rule names its CPU port, and the PON isolation still cuts it (docs/SWITCH.md, "PON port isolation"). An OLT told of a phone port may also start line tests, expect line status "registered", or provision the data service differently: not observed, which is why this is off by default. `0`, empty, absent or anything else: no phone port, the MIB upload is the stock one, the VoIP classes are unknown to the OLT ("unknown entity", result 4), as before omcid modelled them, and a bridge port on any IP host gets no rule at all. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below) | omcid, at start and on SIGHUP (re-registers) | INTERRUPTS INTERNET |
 | `OMCI_POTS_SLOT_ID` | Phone ports' slot (experimental) | The slot of the POTS circuit pack `OMCI_POTS_PORTS` creates, decimal, 2 to 254 and not 6, 128 or the VEIP's (`OMCI_VEIP_SLOT_ID`): the cardholder and circuit pack are `0x0100 \| slot`, the ports `slot << 8 \| port` (slot 9: `0x0109`, `0x0901` and `0x0902`). Unset, or a value that is not a free slot (logged and ignored), the first slot from 2 up that the ONU does not already use, 1 the Ethernet UNI, 128 the ANI, 6 and the VEIP's: slot 2 unless the VEIP is there. For an OLT whose voice profile expects the ports at a given slot. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below); no effect while `OMCI_POTS_PORTS` is 0 | omcid, at start and on SIGHUP (re-registers) | INTERRUPTS INTERNET |
 | `OMCI_VOIP_LINE_REPORT` | Router-reported SIP line status (experimental) | `1` lets the router behind the stick tell the stick what its SIP client really does, and the VoIP line status (ME 141, voice server status) of a line the OLT has provisioned follows it: 1 registered, 2 in session, 3 to 7 registration failed and 8 to 12 invite failed (each: ICMP error, TCP error, authentication, timeout, server fail code; G.988 9.9.11), 0 none. The router reports through the web UI (`POST /api/voip/status`, odi-ui `API.md`), which keeps the report in `/var/run/voip-line-status` (RAM, gone on a reboot): one line a port, the state word and the time it was received, no number, name, server or password. **Only fresh facts count**: a report older than 300 s, one from the future, an unreadable one, an unknown state word or a report for a port the stick does not advertise is ignored, and the line reads "config done" (14) as it does without the key; a port the OLT has not provisioned a line on stays "port not configured" (13) whatever the router says, and the router must report at least every few minutes (every 60 s is plenty) to keep a state standing. It changes nothing but this one attribute, only while `OMCI_POTS_PORTS` is on, and an OLT that read "registered" is told nothing more than the Get answers. Anything else, empty or absent: the report is not read at all and the line status is exactly as before. Odi-only key, kept in `/etc/config/odi.conf` (see "Odi-only keys" below); read at every Get, so a change needs neither a reload nor a re-registration | omcid, at every Get of ME 141 | LIVE (the next Get) |
@@ -241,7 +243,7 @@ The UI's reboot confirmation says which slot it comes back on.
 
 Odi-only keys. `ODI_OWN_LINE`, `SYSLOG_SERVER`, `NTP_SERVER`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`,
 `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`,
-`OMCI_ETH_PORTS`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `ODI_LASER_UNVERIFIED`,
+`OMCI_ETH_PORTS`, `OMCI_ONU2G_CAPS`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_VOIP_LINE_REPORT`, `OLT_SW_DOWNLOAD`, `OMCI_ACCEPT_REBOOT`, `OMCI_UNI_LOCK`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `OMCI_TCONT_ALLOC_UNSET`, `OMCI_GEM_US_RATE`, `ODI_LASER_UNVERIFIED`,
 `HOST_AUTONEG`, `HOST_SERDES`, `IGMP_SNOOPING`, `IGMP_PON_DROP`, `MLD_SNOOPING`, `GPON_DYING_GASP`, `GPON_KEEP_DISABLE`, `GPON_MCAST_DROP`, `SFP_HOST_DDM`, `HOST_PAUSE`, `SVLAN_TPID_8100`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`, `ODI_DEVICE_NAME` and `DNS_SERVERS` are the only
 keys this image has that the stock firmware never had, so they are not in `lastgood.xml` and
 `flash` (which edits keys already in the XML) could not save them. They live
@@ -939,6 +941,7 @@ has:
 | ONU2-G, Equipment id | the device id (`RTL9602C`) | `GPON_ONU_MODEL` |
 | ONU2-G, OMCC version | 0x80 | `OMCC_VER` |
 | ONU2-G, Vendor product code | 15, the stock firmware's default for the key | `OMCI_VENDOR_PRODUCT_CODE` |
+| ONU2-G, capability numbers (attributes 6, 7, 9, 11, 13) | 128, 16, 64, 0x7f, 0x3b | `OMCI_ONU2G_CAPS` |
 | ONU-G, Version (hardware version) | the device id (`RTL9602C`) | `ONU_HW_VERSION` |
 | ONU-G and Circuit pack, Vendor id | the first four characters of the serial number | `ONU_VENDOR_ID` |
 
@@ -996,6 +999,48 @@ Some OLTs drop an ONU whose version they do not expect. A ZTE OLT (odi-oss
 #559) sent Deactivate_ONU-ID about 10 s after every O5 while the stick
 reported `V1.0-220923`, and kept it in O5 once `OMCI_SW_VER1` was set to the
 `V1.1.6-240202` the stock firmware had reported from slot 1.
+
+### `OMCI_ONU2G_CAPS`: claimed capability numbers
+
+Experimental, and not tried against an OLT. Some OLTs may compare these
+numbers with the model the ONU claims. That is not proven. Use it to test
+that on a line that drops the stick, with the numbers the original ONT of the
+line reports.
+
+    flash set OMCI_ONU2G_CAPS "queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18"
+    apply.sh omci
+
+Each part is optional. Parts are separated by spaces or commas. A number is
+decimal, or hex with `0x` (up to four digits).
+
+| part | ONU2-G attribute | default | accepted |
+|---|---|---|---|
+| `queues` | 6, total priority queue number | 128 | 0 to 65535 |
+| `schedulers` | 7, total traffic scheduler number | 16 | 0 to 255 |
+| `gem` | 9, total GEM port-ID number | 64 | 0 to 65535 |
+| `connectivity` | 11, connectivity capability | 0x7f | 0 to 0xffff |
+| `qos` | 13, QoS configuration flexibility | 0x3b | 0 to 0xffff |
+
+A Get and the MIB upload answer the claimed numbers, in the baseline and the
+extended format. The value is reported only while the ONU identity switch is
+on, as for the other identity keys ("The OLT identity keys, and their switch"
+below). An unknown name, a name given twice, a number that does not fit, or a
+value of 128 characters or more turns the whole key off: omcid reports the
+defaults and logs one line. `omcli ident` shows what is stored and whether it
+is reported. A change re-registers the ONU.
+
+The stick itself does not change. It holds and accepts as many queues,
+schedulers, T-CONTs and GEM ports as without the key. Two things follow:
+
+- A larger number than the default claims something the stick does not have.
+  The OLT may then ask for it and be refused.
+- A smaller number does not shrink the rest of the MIB upload. The upload
+  still lists 128 upstream priority queues, 16 traffic schedulers and 16
+  T-CONTs, and the circuit pack of slot 128 still reports 16 T-CONT buffers,
+  128 priority queues and 16 traffic schedulers. The OLT sees more than ONU2-G
+  announces. What an OLT does with that is not known: it may ignore it, or
+  treat the ONU as faulty. An original ONT may report smaller numbers there
+  too, which this key does not change.
 
 ### Keeping the OLT's disable (`GPON_KEEP_DISABLE`)
 

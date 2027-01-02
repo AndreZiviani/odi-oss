@@ -5,6 +5,15 @@ listed here.
 
 ## Unreleased
 
+- OMCI, experimental, off by default: `OMCI_ONU2G_CAPS` sets the five
+  capability numbers of ONU2-G the OLT reads (priority queues, traffic
+  schedulers, GEM port-IDs, connectivity capability, QoS configuration
+  flexibility), for a line whose original ONT reports other values, for
+  example `queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18`. It
+  needs the ONU identity switch and re-registers. What the stick holds and
+  accepts does not change, and the rest of the MIB upload still lists the
+  real counts. Not tried against an OLT. See `docs/SETTINGS.md`.
+
 - OMCI, experimental: `OMCI_ETH_PORTS` (2 to 4, default 1) makes the ONU tell
   the OLT it has that many Ethernet ports, for a line whose OLT is given the
   model of a 4-port ONT. Not tried against an OLT. Ports 2 to 4 carry nothing:
