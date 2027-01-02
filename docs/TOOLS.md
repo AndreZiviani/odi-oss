@@ -1582,6 +1582,8 @@ in service.
     nv fallback [name]            read the OTHER copy, the one U-Boot falls back to
     nv commit [--force] slot      sw_commit=slot, mupgrade_en=0 and sw_tryactive=2 in BOTH copies, verified
     nv slotcheck slot             a PARTIAL check of kN and rN: uImage magic, CRCs and size, squashfs superblock
+    nv imgcheck slot kernel|rootfs
+                                  the same check on an image read from stdin, before it is written to that slot
 
 Reads and writes the redundant environment (mtd `env` and `env2`) with a
 CRC check and no vendor library. It is what arms and commits a trial boot:
@@ -1690,6 +1692,12 @@ partition, and a version 4.0 squashfs
 superblock (block size, `bytes_used` within the partition). It is not proof
 that the slot boots (`docs/FLASHING.md`, "Checking the other slot").
 `slot-state.sh` runs it on the other slot at every boot.
+
+`imgcheck` is what `fwu.sh` runs on a partition cut out of a whole-flash file
+(`docs/FLASHING.md`, "Putting one partition back from a whole-flash file").
+Exit 0 passes; exit 1 refuses, with the reason; exit 2 is a wrong argument or a
+partition `/proc/mtd` does not have. It reads all of stdin, and a root
+filesystem shorter than its own `bytes_used` is refused as cut.
 
 ### Slot state -- `/var/run/odi-slot`
 

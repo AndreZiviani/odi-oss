@@ -116,11 +116,14 @@ What the stick then has:
 
 What is lost for good: the identity, the host keys and ssh authorized keys,
 the web UI password and every setting of `odi.conf` (each falls back to its
-default when the file is missing). On some boards the stock firmware loads
+default when the file is missing). A web UI backup taken before (from
+v1.26.0, System > Backup & reset) brings back the settings, and the files you
+tick of it: the SSH host key, the sign-in keys, the identity snapshot and the
+calibration. It does not write the web password; set a new one. On some boards the stock firmware loads
 laser calibration from a file on this partition (`rtl-3320-backup.bin`, for
 one kind of laser driver), which this image does not read. The lab sticks
 have no such file. Run `ls /var/config` on the stock firmware to see if yours
-does, and keep a backup if so.
+does, and keep a backup if so: from v1.26.0 the web UI backup carries it.
 
 The recreation is logged once in the kernel log (`config-reseed:
 event=config_reseeded`) and recorded in `/etc/config/config-reseeded` until
@@ -511,6 +514,37 @@ What this way does not do:
   runs the trial once, with what the slot already holds. To see why it was
   refused, run the install from the shell.
 - It takes no backup. Back up the flash first ("Backing up the whole flash").
+
+## Putting one partition back from a whole-flash file
+
+From v1.26.0, the web UI (System > Firmware, *Put a partition back from a
+whole-flash file*) writes one firmware partition of a file made by *Download
+whole flash* back to the stick: the way to get the stock firmware, or an older
+image, again. **Not run on a stick yet**; host and qemu tested
+(`test/fwu_slot_image_test.sh`, `test/fwu_slot_stock_test.sh`, the latter with
+the stock `V1.0-220923` and `V1.1.4-250620` kernel and root filesystem).
+
+You choose which partition of the file to take; it always goes to the
+partition the stick is **not** running, whose content is lost. Only that kernel
+and root filesystem are sent: the bootloader, both environment copies and the
+config partition of the file are never written. The page cuts the pair out and
+sends it as a tar of `uImage` and `rootfs`; `fwu_starter.sh --slot-image` then
+runs the `fwu.sh` of the running image, so it is an ordinary write: the running
+partition, the committed one (in either environment copy) and one with a trial
+pending are refused, the board is checked, the root filesystem is written first
+and the kernel last, and both are read back. Such a file has no release
+checksums, so `nv imgcheck` also checks the uImage header and data CRC and the
+squashfs superblock and length before anything is erased. The files inside the
+root filesystem have no checksum of their own: a file damaged there is not
+detected, and the trial is what shows it.
+
+Nothing is armed or committed. Use **Try** afterwards. A trial of the **stock**
+firmware does not come back at the next reboot: a stock firmware that boots
+well writes `sw_commit` for its own partition. To start odi-oss again, from
+the stock shell, `nv setenv sw_tryactive <the odi-oss partition>` and reboot,
+while that partition has not been written since. If the partition you are
+about to replace holds the only stock firmware on the stick, writing it leaves
+the whole-flash file or a release tarball as the way back to stock.
 
 ## Trial-booting it
 

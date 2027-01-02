@@ -5,6 +5,17 @@ listed here.
 
 ## Unreleased
 
+- One firmware partition of a whole-flash file can be put back from the web UI
+  (System > Firmware), the stock firmware included. **Not run on a stick yet.**
+  The image now carries `/etc/scripts/fwu.sh`; `fwu_starter.sh --slot-image`
+  runs it on a tar of `uImage` and `rootfs` for the partition not running, with
+  every refusal of an ordinary write, and the new `nv imgcheck` checks both
+  before anything is erased. Nothing is armed or committed; the verb is
+  tested under qemu and the whole path on the host. Refs #743
+
+- Docs: what the web UI backup and restore do from v1.26.0, which carry the
+  other files of the config partition too. Refs #743
+
 - Test: the options the on-device scripts and the installer write out for
   busybox are now tried on the busybox we build (`make check-applet-options`),
   so one built without fails CI instead of on the stick. Options made at run

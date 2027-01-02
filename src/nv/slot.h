@@ -66,6 +66,7 @@ enum {
 	SLOT_R_VERSION,
 	SLOT_R_BLOCK,
 	SLOT_R_SIZE,
+	SLOT_R_CUT,                     /* a file shorter than its bytes_used */
 };
 
 struct slot_report {
@@ -84,6 +85,14 @@ int slot_check_kernel(const struct slot_src *k, uint8_t *buf, uint32_t buflen,
 int slot_check_rootfs(const struct slot_src *rf, struct slot_report *r);
 
 const char *slot_check_msg(int rc);
+
+/* The same two checks on an image that is about to be written: a kernel or a
+ * root filesystem read from a stream, src->size being the partition it is meant
+ * for. The whole stream is read. A stream that ends early is a failure here,
+ * not an unknown, and a root filesystem shorter than its own bytes_used was
+ * cut. */
+int slot_check_image(const struct slot_src *src, int is_kernel, uint8_t *buf,
+		     uint32_t buflen, struct slot_report *r);
 
 /* The value of key in a KEY=value file (slot-state.sh's /var/run/odi-slot),
  * NUL-terminated into out: 1 when the key is there, 0 when it is not or

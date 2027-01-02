@@ -194,6 +194,7 @@ test-host-1:
 	bash test/fwu_guard_test.sh
 	bash test/fwu_minimal_path_test.sh
 	bash test/fwu_write_order_test.sh
+	bash test/fwu_slot_image_test.sh
 	bash test/fwu_web_trial_test.sh
 	bash test/igmp_rows_test.sh
 	bash test/fwu_starter_test.sh
