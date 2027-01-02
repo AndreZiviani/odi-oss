@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=test/host-flock.sh
 . test/host-flock.sh
 SH=${SH:-sh}
-I=rootfs/skeleton/etc/scripts/identity.sh
+I=${I:-rootfs/skeleton/etc/scripts/identity.sh}
 F=rootfs/skeleton/etc/scripts/flash
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
@@ -53,7 +53,9 @@ XML
 	echo "image=odi-oss-test" > "$T/build"
 }
 export CS="$T/c/cs.xml" HS="$T/c/hs.xml" ODI_CONF="$T/c/odi.conf" SNAP="$T/c/identity.orig" \
-	TMPDIR_="$T/tmp" SAFE_FLAG="$T/safe-mode" BUILD="$T/build" OMCI_IDENTITY_ON="$T/omci-identity.on"
+	TMPDIR_="$T/tmp" SAFE_FLAG="$T/safe-mode" BUILD="$T/build" OMCI_IDENTITY_ON="$T/omci-identity.on" \
+	GOOD="$T/c/identity.good" CAND="$T/c/identity.candidate" BOOT_CAND="$T/c/identity.boot" \
+	TRIAL="$T/identity-trial.conf"
 id() { $SH "$I" "$@"; }
 # sed -i and stat -c are GNU: BSD sed wants a suffix argument and BSD stat
 # has no -c, so make test-host on macOS failed here. These work on both.
@@ -217,6 +219,126 @@ fl set GPON_SN TEST00000099 >/dev/null
 t "replace without --yes is refused"        "1:hs GPON_SN=TEST00000001" "$(id replace >/dev/null 2>&1; echo "$?:$(grep ' GPON_SN=' "$SNAP")")"
 t "replace --yes takes the current values"  "0:hs GPON_SN=TEST00000099" "$(id replace --yes >/dev/null 2>&1; echo "$?:$(grep ' GPON_SN=' "$SNAP")")"
 t "a bad verb is a usage error"             "2" "$(id nope >/dev/null 2>&1; echo $?)"
+
+# ---- the last known good settings: candidate, good, info
+line_keys() {   # line settings of a working line in the stock store
+	sedi 's|</Dir>|\t<Value Name="OMCC_VER" Value="128"/>\n\t\t<Value Name="VLAN_CFG_TYPE" Value="1"/>\n\t\t<Value Name="VLAN_MANU_MODE" Value="1"/>\n\t\t<Value Name="VLAN_MANU_TAG_VID" Value="100"/>\n\t\t<Value Name="VLAN_MANU_TAG_PRI" Value="0"/>\n\t</Dir>|' "$CS"
+}
+fresh; line_keys
+id snapshot >/dev/null
+rm -f "$CAND" "$GOOD"
+t "good with no note saves nothing"          "0:0" "$(id good >/dev/null 2>&1; echo "$?:$([ -e "$GOOD" ] && echo 1 || echo 0)")"
+id candidate
+t "candidate is mode 600"                    "-rw-------" "$(mode_of "$CAND")"
+t "candidate writes no file on flash"        "0" "$([ -e "$GOOD" ] && echo 1 || echo 0)"
+t "unconfirmed until the line has worked"    "confirmed=no" "$(id info | grep '^confirmed=')"
+# A key edited and not applied is not what the line worked with.
+fl set VLAN_MANU_TAG_VID 200 >/dev/null
+out=$(id good 2>&1); rc=$?
+t "good saves"                               "0:1" "$rc:$([ -e "$GOOD" ] && echo 1 || echo 0)"
+t "the good file is mode 600"                "-rw-------" "$(mode_of "$GOOD")"
+t "with what was applied, not what is stored" "cs VLAN_MANU_TAG_VID=100" "$(grep ' VLAN_MANU_TAG_VID=' "$GOOD")"
+t "and says confirmed"                       "confirmed=yes" "$(grep '^confirmed=' "$GOOD")"
+t "and the image"                            "image=odi-oss-test" "$(grep '^image=' "$GOOD")"
+t "identity.orig is left as it was"          "0" "$(grep -c -e VLAN -e confirmed= "$SNAP")"
+out=$(id info 2>&1)
+t "info: confirmed"                          "confirmed=yes" "$(printf '%s\n' "$out" | grep '^confirmed=')"
+t "info: names what differs"                 "differs=VLAN_MANU_TAG_VID" "$(printf '%s\n' "$out" | grep '^differs=')"
+t "info: four lines"                         "4" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+t "show keeps its 15 lines"                  "15" "$(id show | wc -l | tr -d ' ')"
+t "show takes the time of the good file"     "taken=$(sed -n 's/^saved=//p' "$GOOD")" "$(id show | grep '^taken=')"
+# One write per real change.
+sedi 's/^saved=.*/saved=MARK/' "$GOOD"
+id good >/dev/null 2>&1
+t "the same settings are not written again"  "saved=MARK" "$(grep '^saved=' "$GOOD")"
+id candidate
+id good >/dev/null 2>&1
+t "a changed, applied setting is"            "cs VLAN_MANU_TAG_VID=200:0" "$(grep ' VLAN_MANU_TAG_VID=' "$GOOD"):$(grep -c MARK "$GOOD")"
+# A key that applies with no reload is not saved until it held for one more window.
+fl set OMCI_UNI_LOCK 1 >/dev/null
+id good >/dev/null 2>&1
+t "a live key just changed waits"            "- OMCI_UNI_LOCK" "$(grep ' OMCI_UNI_LOCK' "$GOOD")"
+id good >/dev/null 2>&1
+t "and is saved the next time"               "odi OMCI_UNI_LOCK=1" "$(grep ' OMCI_UNI_LOCK' "$GOOD")"
+
+# Boot keys keep the value of the boot.
+fresh; line_keys
+id snapshot >/dev/null
+fl set ELAN_MAC_ADDR 02000000ffff >/dev/null
+id candidate; id good >/dev/null 2>&1
+t "a boot key saves the value of the boot"   "hs ELAN_MAC_ADDR=020000000001" "$(grep ' ELAN_MAC_ADDR=' "$GOOD")"
+
+# A value that holds the text of another key is not that key.
+fresh; line_keys
+fl set LOID 'a ELAN_MAC_ADDR=b' >/dev/null
+id snapshot >/dev/null
+fl set LOID newuser >/dev/null
+id candidate; id good >/dev/null 2>&1
+t "a value naming a boot key is not kept from the boot" "1" "$(grep -c '^[a-z]* LOID=newuser$' "$GOOD")"
+
+# No save on safe mode, during an identity trial, or from a broken store.
+fresh; line_keys
+id snapshot >/dev/null; id candidate
+touch "$SAFE_FLAG"; id good >/dev/null 2>&1
+t "safe mode saves nothing"                  "0" "$([ -e "$GOOD" ] && echo 1 || echo 0)"
+rm -f "$SAFE_FLAG"; : > "$TRIAL"; id good >/dev/null 2>&1
+t "a running trial saves nothing"            "0" "$([ -e "$GOOD" ] && echo 1 || echo 0)"
+id candidate
+t "and drops the note"                       "0" "$([ -e "$CAND" ] && echo 1 || echo 0)"
+rm -f "$TRIAL"; id candidate; rm "$HS"; id candidate
+t "a missing store drops the note"           "0" "$([ -e "$CAND" ] && echo 1 || echo 0)"
+
+# Restore from the good file: the switch first, each value to its store.
+fresh; line_keys
+printf 'ODI_OWN_LINE=1\nOMCC_VER=176\nVLAN_MANU_TAG_VID=300\n' >> "$ODI_CONF"
+: > "$OMCI_IDENTITY_ON"
+id snapshot >/dev/null; id candidate; id good >/dev/null 2>&1
+t "a line key is taken from odi.conf"        "odi VLAN_MANU_TAG_VID=300" "$(grep ' VLAN_MANU_TAG_VID=' "$GOOD")"
+t "the switch file is recorded"              "sw omci-identity.on=1" "$(grep ' omci-identity.on' "$GOOD")"
+cp "$CS" "$T/cs.orig"
+fl set ODI_OWN_LINE 0 >/dev/null
+fl set VLAN_MANU_TAG_VID 999 >/dev/null
+fl set VLAN_EAPOL_UNTAGGED 1 >/dev/null
+rm -f "$OMCI_IDENTITY_ON"
+out=$(id restore 2>&1); rc=$?
+t "restore from the good file"               "0" "$rc"
+t "the own line switch is back"              "ODI_OWN_LINE=1" "$(grep '^ODI_OWN_LINE=' "$ODI_CONF")"
+t "the own copy is back"                     "VLAN_MANU_TAG_VID=300" "$(get VLAN_MANU_TAG_VID)"
+t "the shared store got no value of ours"    "0" "$(grep -c -e 'Value="300"' -e 'Value="176"' "$CS")"
+t "a shared value read from cs goes to cs"   "1" "$(grep -c 'VLAN_MANU_TAG_VID" Value="999"' "$CS")"
+t "a key that was not set is removed"        "0" "$(grep -c '^VLAN_EAPOL_UNTAGGED=' "$ODI_CONF")"
+t "the identity switch is back"              "1" "$([ -e "$OMCI_IDENTITY_ON" ] && echo 1 || echo 0)"
+t "restore says what to apply"               "1" "$(printf '%s\n' "$out" | grep -c 'next: apply.sh omci')"
+
+# VLAN keys alone need no re-registration.
+fresh; line_keys
+id snapshot >/dev/null; id candidate; id good >/dev/null 2>&1
+fl set VLAN_MANU_TAG_VID 200 >/dev/null
+out=$(id restore 2>&1)
+t "a VLAN key alone: the ONU stays registered" "1:1" \
+	"$(get VLAN_MANU_TAG_VID | grep -c '=100$'):$(printf '%s\n' "$out" | grep -c 'stays registered')"
+
+# A file without a setting (an earlier image) keeps the current value.
+sedi '/ OMCC_VER=/d' "$GOOD"
+fl set OMCC_VER 176 >/dev/null
+out=$(id restore 2>&1); rc=$?
+t "a setting the file does not know is kept" "0:OMCC_VER=176" "$rc:$(get OMCC_VER)"
+printf 'cs OMCC_VER=128\ncs OMCC_VER=129\n' >> "$GOOD"
+t "a setting twice is refused"               "1" "$(id restore >/dev/null 2>&1; echo $?)"
+
+# A secret setting is never printed.
+fresh; line_keys
+printf 'OMCI_FIXED_ME=256:0:1:SECRETBYTES\n' >> "$ODI_CONF"
+id snapshot >/dev/null; id candidate
+out=$( { id good; fl set OMCI_FIXED_ME "" ; id info; id show; id restore; } 2>&1 )
+t "no output carries it"                     "0" "$(printf '%s\n' "$out" | grep -c SECRETBYTES)"
+
+# replace --yes: the current values, not confirmed.
+fresh; line_keys
+id snapshot >/dev/null; id candidate; id good >/dev/null 2>&1
+fl set GPON_SN TEST00000099 >/dev/null
+id replace --yes >/dev/null 2>&1
+t "replace drops the confirmed file"         "0:confirmed=no" "$([ -e "$GOOD" ] && echo 1 || echo 0):$(id info | grep '^confirmed=')"
 
 echo "identity: $pass passed, $fail failed"
 [ "$fail" = 0 ]

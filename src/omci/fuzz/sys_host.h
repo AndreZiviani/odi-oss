@@ -71,6 +71,10 @@ long sys_getpid(void);
 long sys_signal(int sig, void (*handler)(int));
 long sys_alarm(unsigned sec);
 long sys_kill(long pid, int sig);
+long sys_fork(void);
+long sys_execve(const char *path, const char *const *argv,
+		const char *const *envp);
+long sys_wait4(long pid, int *status, int options);
 long sys_getdents64(int fd, void *buf, unsigned n);
 long sys_rename(const char *from, const char *to);
 long sys_unlink(const char *path);
