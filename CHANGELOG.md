@@ -13,7 +13,8 @@ listed here.
   the first boot (`identity.orig`) counts, marked as not confirmed.
   `identity.sh restore` writes the saved values back and `identity.sh info`
   says whether they are confirmed. Nothing is restored by itself. The stick
-  cannot tell whether the router got internet. `identity.sh replace --yes`
+  cannot tell whether the router got internet, so a wrong VLAN value that
+  still passes traffic both ways is saved too. `identity.sh replace --yes`
   now also removes the confirmed file (`docs/SETTINGS.md`, "The identity
   snapshot"). A value that holds the text of another key is not taken for
   that key.

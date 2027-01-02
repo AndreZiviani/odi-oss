@@ -395,9 +395,9 @@ Details that bite:
   missing (display only; rcS reads the right file, so ranging was fine).
 - **The identity keys (`GPON_SN`, `GPON_PLOAM_PASSWD`, `ELAN_MAC_ADDR`,
   `GPON_ONU_MODEL`) need the UI's confirmation tick.** They cannot be
-  regenerated: take a backup first. The stick keeps one copy of its own,
-  taken at the first boot of an image that has it ("The identity snapshot"
-  below).
+  regenerated: take a backup first. The stick keeps copies of its own, one
+  taken at the first boot of an image that has it and one of the values the
+  line last worked with ("The identity snapshot" below).
 - **A key is cleared by saving it empty, where empty means something.** The
   UI takes an empty field for the odi-only keys that hold text (`SYSLOG_SERVER`,
   `NTP_SERVER`, `DNS_SERVERS`, `LAN_ROUTES`, `MGMT_VLAN`, `MGMT_VLAN_ADDR`,
@@ -2164,8 +2164,9 @@ way.
 
 **When the line counts as working.** The ONU has been in O5 with the OLT
 services programmed for 10 minutes, and GEM frames passed in both directions
-in that time. The 10 minutes start again whenever settings are applied, and
-whenever the ONU leaves O5. omcid then has `identity.sh` compare the values
+in that time. The 10 minutes start again whenever settings are applied,
+whenever the ONU leaves O5, and whenever the OLT services are gone (an OLT
+MIB reset). omcid then has `identity.sh` compare the values
 with the saved file, and asks again every 10 minutes while the line works.
 Flash is written only when a value changed, so a line that keeps working, or
 that drops and comes back, costs no write.
@@ -2188,7 +2189,10 @@ The `image=` line names the image.
 
 **The limit: the stick cannot tell whether the router got internet.** Frames
 in both directions show that the fibre side carries traffic, not that a
-session came up or that the VLAN the router uses is right.
+session came up or that the VLAN the router uses is right. So a wrong VLAN
+value that still lets frames pass both ways replaces the saved values 10
+minutes after it was applied: run `identity.sh restore` before that, or take
+the old value from a backup.
 
 **The identity keys** (both files): `GPON_SN`, `GPON_PLOAM_PASSWD`,
 `ELAN_MAC_ADDR`, `GPON_ONU_MODEL`, the four LOID keys, `ONU_HW_VERSION`,
