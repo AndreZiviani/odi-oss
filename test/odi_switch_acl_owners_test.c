@@ -134,6 +134,9 @@ static const struct {
 	/* 01:00:5e:7f:4d:01 from the PON, counted. */
 	{ 48, { { 0x10000, 0, 0, 0x01005e7f, 0x4d011001 }, { 0, 0, 0, 0xfeffa180, 0xb2feec06 },
 		{ 0, 0x008, 0 } }, 0x08 },
+	/* VID 20 from the UNI, counted. */
+	{ 64, { { 0x10000, 0x00140000, 0, 0, 0x00000401 }, { 0, 0x0feb0000, 0, 0, 0x0000f806 },
+		{ 0, 0x00c, 0 } }, 0x08 },
 };
 #define N_WANT	(sizeof(want) / sizeof(want[0]))
 
@@ -204,7 +207,26 @@ static int count_on(void)
 
 static int count_off(void)
 {
-	odi_sw_mc_count_release();
+	odi_sw_mc_count_release(0);
+	return 0;
+}
+
+static int tag_on(void)
+{
+	struct odi_sw_mc_count r;
+
+	memset(&r, 0, sizeof r);
+	r.op = ODI_SW_MCC_SET;
+	r.slot = ODI_SW_MCC_SLOTS;
+	r.port = ODI_SW_MCC_PORT_UNI;
+	r.match = ODI_SW_MCC_MATCH_CTAG;
+	r.dst = 20;
+	return odi_sw_mc_count_request(&r);
+}
+
+static int tag_off(void)
+{
+	odi_sw_mc_count_release(1);
 	return 0;
 }
 
@@ -237,6 +259,7 @@ static const struct {
 	{ "snooping", snoop_on, snoop_off, 2, 5 },
 	{ "discard", drop_on, drop_off, 6, 6 },
 	{ "counter", count_on, count_off, 7, 7 },
+	{ "tag counter", tag_on, tag_off, 8, 8 },
 };
 #define N_OWNERS (sizeof(owners) / sizeof(owners[0]))
 

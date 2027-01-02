@@ -289,7 +289,7 @@ const char *pm_eth_path = "/proc/odi_sw_mib";
 const char *pm_clock_path;               /* -t, test only */
 static int cur_view;                     /* Get current data in progress */
 
-static long pm_now(void)
+long pm_now(void)
 {
 	long s = 0, ns = 0;
 
