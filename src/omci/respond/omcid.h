@@ -560,6 +560,7 @@ void apply_mbpcd(const struct omci_class *c, uint16_t inst,
 void delete_mbpcd(const struct omci_class *c, uint16_t inst);
 void apply_ext_vlan_dscp(const struct omci_class *c, uint16_t inst,
 			 const struct mib_row *r, uint16_t mask);
+void apply_dscp_waiting(uint32_t type, uint16_t point);
 void apply_mapper_dscp(const struct omci_class *c, uint16_t inst,
 		       const struct mib_row *r, uint16_t mask);
 void apply_mbsp(const struct omci_class *c, uint16_t inst,
@@ -745,6 +746,9 @@ extern const char *pm_flows_path;
 extern const char *pm_clock_path;
 /* The monotonic clock in seconds, or what the -t file says (test only). */
 long pm_now(void);
+/* The GEM frames of all flows of /proc/odi_gpon/flows, each way; 0, or -1
+ * when the file cannot be read. */
+int pm_flow_totals(uint64_t *ds, uint64_t *us);
 extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
@@ -792,7 +796,11 @@ int pm_alarm_uni(uint16_t cls, uint16_t inst);
  * bitmaps, what the OLT last had of the ones ARC is holding back, the
  * sequence number of the next notification and the table a Get All Alarms in
  * progress reads from. */
-#define ALARM_ENT_MAX 16
+/* ALARM_ENT_BASE entities, and one more for each reported-only Ethernet port
+ * (OMCI_ETH_PORTS), so the room left for the PM alerts does not shrink. */
+#define ETH_PORTS_MAX  4
+#define ALARM_ENT_BASE 16
+#define ALARM_ENT_MAX  (ALARM_ENT_BASE + ETH_PORTS_MAX - 1)
 #define ALARM_BITMAP_BYTES 28
 struct alarm_rec {
 	uint16_t cls, inst;
@@ -807,6 +815,8 @@ struct alarm_state {
 };
 void alarm_state_get(struct alarm_state *s);
 void alarm_state_put(const struct alarm_state *s);
+/* Forget the alarms of Ethernet UNIs the ONU no longer creates. */
+void alarm_prune_uni(void);
 uint16_t alarm_get_all(int hide_arc);
 int alarm_get_next(uint16_t seq, uint8_t *body);
 void anig_signal_thresholds(int sf, int sd);
@@ -876,6 +886,20 @@ void reload_init(void);
 void reload_started(int resumed);
 void reload_on_hup(int sig);
 void reload_poll(void);
+
+/* Services programmed and in use. */
+unsigned services_in_use(void);
+
+/* ------------------------------------------------- goodline.c
+ *
+ * The last known good settings: identity.sh is told when the settings were
+ * applied (goodline_applied), when what was applied is not what the store
+ * holds (goodline_drop), and when the line has worked with them. */
+extern const char *goodline_script;      /* -x, test only */
+void goodline_applied(void);
+void goodline_drop(void);
+void goodline_poll(void);
+void goodline_tick(void);
 
 /* ------------------------------------------- re-registrations (rereg.c)
  *
@@ -975,6 +999,11 @@ struct onu_vlan_cfg {
 #define REPORT_VID_LEN          4        /* class 256 attribute 1 */
 #define REPORT_OMCC_VER_MAX     255      /* class 257 attribute 2, one byte */
 #define REPORT_PRODUCT_CODE_MAX 65535    /* class 257 attribute 3, two bytes */
+/* OMCI_ONU2G_CAPS: the capability numbers of ONU2-G an owner may claim, in
+ * the order of onu_report.caps. They change what the OLT reads and nothing
+ * else. */
+#define ONU2G_NCAPS             5
+#define ONU2G_CAP_ATTRS         { 6, 7, 9, 11, 13 }
 struct onu_report {
 	char swVer[2][REPORT_SW_VER_LEN + 1];
 	int  swVerLen[2];                    /* -1 absent, 0 empty */
@@ -990,6 +1019,10 @@ struct onu_report {
 	int  vidLen;
 	int  omccVer;                        /* -1: absent, empty or not a number */
 	int  productCode;                    /* likewise */
+	/* OMCI_ONU2G_CAPS: -1 where not claimed. capsBad: the key is set and
+	 * was ignored whole. */
+	int  caps[ONU2G_NCAPS];
+	uint8_t capsBad;
 	uint8_t on;                          /* CFG_REPORT_SWITCH exists */
 	uint8_t loaded;
 };
@@ -1027,6 +1060,10 @@ const struct fixed_me *fixed_me_override(const struct omci_class *c,
 					 uint16_t inst, unsigned k);
 int fixed_me_overrides(uint16_t cls, unsigned k);
 void fixed_me_log(void);
+/* Says what OMCI_ONU2G_CAPS claims, or that it was ignored (cfgstore.c). */
+void onu2g_caps_log(void);
+/* The claim for ONU2-G attribute k, or -1 when the default answer stands. */
+int report_onu2g_cap(unsigned k);
 
 /* The MIB upload, built as the stock omci_app builds it (mibstore.c). A MIB
  * upload takes a snapshot -- every entity the ONU holds, each split over as
@@ -1073,6 +1110,7 @@ struct cfg_snap {
 	int veip_on;
 	int custom_me;
 	int custom_mcast;
+	int eth_ports;
 	int pots_ports;
 	int pots_slot_key;
 	int pots_slot;
@@ -1098,7 +1136,9 @@ struct cfg_snap {
 #define CFGD_POTS_PORTS (1u << 21)
 #define CFGD_POTS_SLOT  (1u << 22)
 #define CFGD_VENDOR_ID  (1u << 26)
-#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID)
+#define CFGD_ETH_PORTS  (1u << 29)
+#define CFGD_ONU2G_CAPS (1u << 30)
+#define CFGD_IDENTITY   (0x0fffu | CFGD_FIXED_ME | CFGD_VEIP_SLOT | CFGD_PRIVATE_ME | CFGD_VEIP_ON | CFGD_CUSTOM_ME | CFGD_POTS_PORTS | CFGD_POTS_SLOT | CFGD_VENDOR_ID | CFGD_ETH_PORTS | CFGD_ONU2G_CAPS)
 /* Rebuild class, like the VLAN keys: what the bridge rules are built from. */
 #define CFGD_CUSTOM_MCAST (1u << 23)
 #define CFGD_FWDOP        (1u << 24)
@@ -1160,6 +1200,20 @@ extern int private_me;
  * cardholder and circuit pack are then left out. */
 extern int veip_on;
 void cfg_load_veip_on(void);
+/* OMCI_ETH_PORTS (odi.conf): how many Ethernet ports the ONU reports, 1 to
+ * ETH_PORTS_MAX (above), 1 when absent or out of range. Port 1 (instance 0x0101) is
+ * the one the stick has. Ports 2 to N, at 0x0100 | port, are reported only:
+ * what the OLT creates or sets on them is held and read back, and none of it
+ * reaches the driver. Their downstream queues are 8 each from
+ * ETH_FAKE_QUEUE up. */
+#define ETH_FAKE_QUEUE   0x0010
+extern int eth_ports;
+void cfg_load_eth_ports(void);
+int eth_fake_uni(uint16_t inst);
+int eth_fake_queue(uint16_t id);
+/* Whether an OLT row belongs to one of those ports. */
+int eth_fake_row(const struct mib_row *r);
+
 /* OMCI_POTS_PORTS (odi.conf): the phone ports, 0 to POTS_PORTS_MAX; 0 when
  * absent or anything else. While it is 0 the VoIP classes of the model
  * (voip_class(), mibstore.c) are unknown to the OLT, exactly as before the

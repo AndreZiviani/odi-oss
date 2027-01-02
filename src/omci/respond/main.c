@@ -77,7 +77,7 @@ static void catch_signals(int fd, uint32_t tid)
 static void usage(void)
 {
 	out("usage: omcid [-a] [-r] [-d] [-f] [-w units] [-c caps-hex] [-s state]\n"
-	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-e file] [-u file] [-i file] [-j seconds] [-k pid] [-h]\n"
+	    "             [-g file] [-o file] [-l file] [-m file] [-n file] [-p file] [-t file] [-e file] [-u file] [-i file] [-j seconds] [-k pid] [-x script] [-h]\n"
 	    "\n"
 	    "The OMCI responder: registers for redirect type 1 and answers the\n"
 	    "OLT, and serves the omcli and omcicli queues.\n"
@@ -115,6 +115,8 @@ static void usage(void)
 	    "  -j seconds  how long a reload waits for O5 (test only)\n"
 	    "  -k pid      the process an accepted OLT Reboot signals instead of\n"
 	    "              init (test only)\n"
+	    "  -x script   run this instead of /etc/scripts/identity.sh (test\n"
+	    "              only)\n"
 	    "  -f          start even if a live process holds redirect type 1\n"
 	    "  -h          this text; starts nothing\n");
 }
@@ -288,6 +290,10 @@ int main(int argc, char **argv)
 		else if (str_eq(argv[i], "-u") && i + 1 < argc) {
 			pm_eth_path = argv[++i];
 		}
+		/* -x file: the script instead of /etc/scripts/identity.sh. */
+		else if (str_eq(argv[i], "-x") && i + 1 < argc) {
+			goodline_script = argv[++i];
+		}
 		else if (str_eq(argv[i], "-m") && i + 1 < argc) {
 			bridge_mac_path = argv[++i];
 		}
@@ -386,6 +392,7 @@ int main(int argc, char **argv)
 	if (custom_mcast & CUSTOM_MCAST_DS_UNTAGGED)
 		out("multicast: downstream tag stripped whatever the OLT sets (OMCI_CUSTOM_MCAST bit 1)\n");
 	cfg_load_pots_ports();
+	cfg_load_eth_ports();
 	aut_rebuild();
 	if (omcc_ext_msg())
 		out_fmt("extended message set: accepted (OMCC_VER %d, device id 0x0b)\n",
@@ -397,6 +404,9 @@ int main(int argc, char **argv)
 		veip_slot_key >= 0 && veip_slot == VEIP_SLOT_DEFAULT && veip_slot_key != veip_slot
 		? " (OMCI_VEIP_SLOT_ID is set but OMCI_CUSTOM_ME bit 256 is not)" : "",
 		private_me ? "created" : "left out (OMCI_PRIVATE_ME=0)");
+	if (eth_ports > 1)
+		out_fmt("ethernet: %d ports reported, 2 to %d carry nothing (OMCI_ETH_PORTS, experimental)\n",
+			(long)eth_ports, (long)eth_ports);
 	if (pots_ports)
 		out_fmt("phone: %d POTS port(s) in slot %d, the VoIP entities accepted (OMCI_POTS_PORTS)\n",
 			(long)pots_ports, (long)pots_slot);
@@ -465,6 +475,9 @@ int main(int argc, char **argv)
 							   : "upstream QoS");
 		ev_start(respawn, resumed, why, st);
 	}
+	/* After the resume decision: a resumed omcid answers the claim in
+	 * force, not the one the store holds. */
+	onu2g_caps_log();
 
 	/* What an earlier omcid of this boot left in the switch: its bridge
 	 * connections, T-CONTs, queues and flows. This one starts with none of
@@ -541,6 +554,8 @@ int main(int argc, char **argv)
 		/* SIGHUP: reread the store (reload.c). Cheap when idle, and
 		 * never blocks, so the ping below keeps going. */
 		reload_poll();
+		/* Reaps identity.sh and starts the next run of it. */
+		goodline_poll();
 		/* Serving a queue is not idling; with no line side it is the
 		 * only thing that resets the -w count. */
 		if (cli_poll() || vq_poll())
@@ -617,6 +632,7 @@ int main(int argc, char **argv)
 					pm_tick();
 					follow_tick();
 					rereg_hold_write();
+					goodline_tick();
 				}
 				/* Every 15 s: a quarter of the 60 s deadline
 				 * odi_wdt.h/rcS register omcid with, so an

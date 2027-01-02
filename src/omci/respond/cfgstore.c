@@ -664,6 +664,9 @@ static void fwdop_load(const char *cs);
 static int eapol_load(void);
 static void vid_key_load(const char *key, uint16_t *out, uint8_t *bad);
 static int cfg_num_str(const char *s, int n, int max);
+static void onu2g_caps_load(const char *odi);
+static void onu2g_caps_print(void);
+static int onu2g_caps_any(void);
 
 void cfg_load_vlan_from(const char *cs)
 {
@@ -950,6 +953,13 @@ void cfg_show_identity(void)
 		out_fmt("prod code   %d%s\n", (long)report.productCode, report.on ? "" : " (not reported)");
 	else
 		out("prod code   (not in the store: the captured default)\n");
+	if (report.capsBad)
+		out("onu2g caps  (OMCI_ONU2G_CAPS ignored: not a valid list; the defaults)\n");
+	else if (onu2g_caps_any()) {
+		out("onu2g caps ");
+		onu2g_caps_print();
+		out_fmt("%s\n", report.on ? "" : " (not reported)");
+	}
 }
 
 /* The hardware version of the stock store, HW_HWVER, one line when it could
@@ -1071,6 +1081,7 @@ void cfg_load_report_from(const char *cs, const char *hs, const char *sw,
 			report.vidLen = -2;
 	for (int i = 0; i <= REPORT_VID_LEN; i++)
 		report.vid[i] = (report.vidLen > 0 && i < n) ? buf[i] : 0;
+	onu2g_caps_load(odi);
 	{
 		long fd = sys_open(sw, 0);
 
@@ -1213,6 +1224,24 @@ void cfg_load_private_me(void)
 
 	private_me = !(cfg_odi_get(CFG_ODI_PATH, "OMCI_PRIVATE_ME", v, sizeof v) == 1
 		       && v[0] == '0');
+}
+
+/* ------------------------------------------------ OMCI_ETH_PORTS
+ *
+ * odi.conf, odi-only, experimental: one digit, 2 to 4, is the number of
+ * Ethernet ports the ONU reports; anything else, an absent key included, is
+ * the one the stick has. A change re-registers: the entities the ONU creates
+ * change with it. */
+int eth_ports = 1;
+
+void cfg_load_eth_ports(void)
+{
+	char v[8];
+
+	eth_ports = 1;
+	if (cfg_odi_get(CFG_ODI_PATH, "OMCI_ETH_PORTS", v, sizeof v) == 1 &&
+	    v[0] >= '1' && v[0] <= '0' + ETH_PORTS_MAX)
+		eth_ports = v[0] - '0';
 }
 
 /* ------------------------------------------------ OMCI_POTS_PORTS
@@ -1360,6 +1389,119 @@ static int fixed_me_num(const char *v, int n, int maxdig, int hex_ok)
 		x = x * 10 + (v[i] - '0');
 	}
 	return x > 65535 ? -1 : x;
+}
+
+static int fixed_me_entry(const char *v, int n, struct fixed_me *e);
+
+/* ------------------------------------------------ OMCI_ONU2G_CAPS
+ *
+ * odi.conf, odi-only, experimental: name=number parts, separated by spaces or
+ * commas, each part optional:
+ *
+ *     OMCI_ONU2G_CAPS=queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18
+ *
+ * The number, decimal or 0x hex, is what Get and the MIB upload answer for
+ * that attribute of ONU2-G while the identity switch is on. It must fit the
+ * attribute. How many queues, schedulers and GEM ports the ONU has does not
+ * change. An unknown name, a name given twice, a number that does not fit or
+ * a line too long turns the whole key off. */
+static const struct { const char *name; uint8_t attr; uint16_t max; }
+onu2g_caps[ONU2G_NCAPS] = {
+	{ "queues", 6, 0xffff },
+	{ "schedulers", 7, 0xff },
+	{ "gem", 9, 0xffff },
+	{ "connectivity", 11, 0xffff },
+	{ "qos", 13, 0xffff },
+};
+
+/* One part, into caps[]; -1 when it is not one. */
+static int onu2g_cap_part(const char *v, int n, int *caps)
+{
+	int eq = 0, x;
+
+	while (eq < n && v[eq] != '=')
+		eq++;
+	if (eq == n)
+		return -1;
+	x = fixed_me_num(v + eq + 1, n - eq - 1, 5, 1);
+	for (int i = 0; x >= 0 && i < ONU2G_NCAPS; i++) {
+		int k = 0;
+
+		while (k < eq && onu2g_caps[i].name[k] == v[k])
+			k++;
+		if (k != eq || onu2g_caps[i].name[k])
+			continue;
+		if (caps[i] >= 0 || x > onu2g_caps[i].max)
+			return -1;
+		caps[i] = x;
+		return 0;
+	}
+	return -1;
+}
+
+static void onu2g_caps_load(const char *odi)
+{
+	char v[128];
+	int caps[ONU2G_NCAPS];
+	int n = cfg_odi_get(odi, "OMCI_ONU2G_CAPS", v, sizeof v);
+	int bad = n >= (int)sizeof v;
+
+	for (int i = 0; i < ONU2G_NCAPS; i++)
+		report.caps[i] = caps[i] = -1;
+	for (int i = 0, start = 0; !bad && n > 0 && i <= n; i++) {
+		if (i < n && v[i] != ' ' && v[i] != ',')
+			continue;
+		if (i > start && onu2g_cap_part(v + start, i - start, caps))
+			bad = 1;
+		start = i + 1;
+	}
+	for (int i = 0; !bad && i < ONU2G_NCAPS; i++)
+		report.caps[i] = caps[i];
+	report.capsBad = (uint8_t)bad;
+}
+
+int report_onu2g_cap(unsigned k)
+{
+	if (!report.loaded)
+		cfg_load_report();
+	if (!report.on)
+		return -1;
+	for (int i = 0; i < ONU2G_NCAPS; i++)
+		if (onu2g_caps[i].attr == k)
+			return report.caps[i];
+	return -1;
+}
+
+/* The claim as "name=number ..." on the current line. */
+static void onu2g_caps_print(void)
+{
+	for (int i = 0; i < ONU2G_NCAPS; i++)
+		if (report.caps[i] >= 0)
+			out_fmt(i < 3 ? " %s=%d" : " %s=0x%x", onu2g_caps[i].name,
+				(long)report.caps[i]);
+}
+
+static int onu2g_caps_any(void)
+{
+	for (int i = 0; i < ONU2G_NCAPS; i++)
+		if (report.caps[i] >= 0)
+			return 1;
+	return 0;
+}
+
+#define ONU2G_CAPS_IGNORED \
+	"OMCI_ONU2G_CAPS ignored: wants queues=, schedulers=, gem=, connectivity=, " \
+	"qos= with a number that fits the attribute, each at most once"
+
+void onu2g_caps_log(void)
+{
+	if (report.capsBad)
+		out(ONU2G_CAPS_IGNORED "; the defaults are reported\n");
+	else if (report.on && onu2g_caps_any()) {
+		out("ONU2-G capabilities claimed (OMCI_ONU2G_CAPS, experimental):");
+		onu2g_caps_print();
+		out(", the limits of the ONU are unchanged\n");
+	}
 }
 
 static int fixed_me_entry(const char *v, int n, struct fixed_me *e)
@@ -1695,6 +1837,7 @@ void cfg_load_values(void)
 	cfg_load_custom_me();
 	cfg_load_custom_mcast();
 	cfg_load_pots_ports();
+	cfg_load_eth_ports();
 }
 
 void cfg_load_all(void)
@@ -1716,6 +1859,7 @@ void cfg_snap_take(struct cfg_snap *s)
 	s->veip_on = veip_on;
 	s->custom_me = custom_me;
 	s->custom_mcast = custom_mcast;
+	s->eth_ports = eth_ports;
 	s->pots_ports = pots_ports;
 	s->pots_slot_key = pots_slot_key;
 	s->pots_slot = pots_slot;
@@ -1734,6 +1878,7 @@ void cfg_snap_restore_values(const struct cfg_snap *s)
 	veip_on = s->veip_on;
 	custom_me = s->custom_me;
 	custom_mcast = s->custom_mcast;
+	eth_ports = s->eth_ports;
 	pots_ports = s->pots_ports;
 	pots_slot_key = s->pots_slot_key;
 	pots_slot = s->pots_slot;
@@ -1791,6 +1936,9 @@ unsigned cfg_snap_diff(const struct cfg_snap *o, const struct cfg_snap *n)
 		if (!opt_same(o->report.vid, o->report.vidLen,
 			      n->report.vid, n->report.vidLen))
 			m |= CFGD_VENDOR_ID;
+		for (int i = 0; i < ONU2G_NCAPS; i++)
+			if (o->report.caps[i] != n->report.caps[i])
+				m |= CFGD_ONU2G_CAPS;
 	}
 	if (o->unknown_me_ok != n->unknown_me_ok)
 		m |= CFGD_UNKNOWN_ME;
@@ -1802,6 +1950,8 @@ unsigned cfg_snap_diff(const struct cfg_snap *o, const struct cfg_snap *n)
 		m |= CFGD_VEIP_ON;
 	if ((o->custom_me ^ n->custom_me) & CUSTOM_ME_ONU_CAPABILITY)
 		m |= CFGD_CUSTOM_ME;
+	if (o->eth_ports != n->eth_ports)
+		m |= CFGD_ETH_PORTS;
 	if (o->pots_ports != n->pots_ports)
 		m |= CFGD_POTS_PORTS;
 	/* The slot matters only while there are ports in it, before and after:
@@ -1868,6 +2018,7 @@ void cfg_diff_names(unsigned mask, char *out, int max)
 		{ CFGD_PRODUCT, "OMCI_VENDOR_PRODUCT_CODE" },
 		{ CFGD_HW_VER, "ONU_HW_VERSION" },
 		{ CFGD_VENDOR_ID, "ONU_VENDOR_ID" },
+		{ CFGD_ONU2G_CAPS, "OMCI_ONU2G_CAPS" },
 		{ CFGD_SWITCH, "omci-identity.on" },
 		{ CFGD_UNKNOWN_ME, "OMCI_UNKNOWN_ME_OK" },
 		{ CFGD_FIXED_ME, "OMCI_FIXED_ME" },
@@ -1875,6 +2026,7 @@ void cfg_diff_names(unsigned mask, char *out, int max)
 		{ CFGD_PRIVATE_ME, "OMCI_PRIVATE_ME" },
 		{ CFGD_VEIP_ON, "OMCI_VEIP" },
 		{ CFGD_CUSTOM_ME, "OMCI_CUSTOM_ME" },
+		{ CFGD_ETH_PORTS, "OMCI_ETH_PORTS" },
 		{ CFGD_POTS_PORTS, "OMCI_POTS_PORTS" },
 		{ CFGD_POTS_SLOT, "OMCI_POTS_SLOT_ID" },
 		{ CFGD_VLAN_TYPE, "VLAN_CFG_TYPE" },

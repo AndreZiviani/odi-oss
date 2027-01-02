@@ -5,6 +5,40 @@ listed here.
 
 ## Unreleased
 
+- OMCI, experimental, off by default: `OMCI_ONU2G_CAPS` sets the five
+  capability numbers of ONU2-G the OLT reads (priority queues, traffic
+  schedulers, GEM port-IDs, connectivity capability, QoS configuration
+  flexibility), for a line whose original ONT reports other values, for
+  example `queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18`. It
+  needs the ONU identity switch and re-registers. What the stick holds and
+  accepts does not change, and the rest of the MIB upload still lists the
+  real counts. Not tried against an OLT. See `docs/SETTINGS.md`.
+
+- OMCI, experimental: `OMCI_ETH_PORTS` (2 to 4, default 1) makes the ONU tell
+  the OLT it has that many Ethernet ports, for a line whose OLT is given the
+  model of a 4-port ONT. Tried on one line that does not need it. Ports 2 to 4
+  carry nothing: what the OLT sets on them is held and read back, and not
+  programmed (the MAC ageing time of any bridge still is). See `docs/SETTINGS.md`.
+  A DSCP map in a VLAN table that comes before its bridge port waits for it.
+  The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed.
+  A key changed while omcid is down leaves no alarm for ports it does not run.
+  Ports 2 to 4 always have an alarm, so an alarm reporting control on the
+  cardholder of their slot does not end by itself. Refs #552
+
+- The stick now keeps the last settings the line really worked with. After
+  10 minutes in O5 with services and traffic both ways, the identity and the
+  settings that can break the line (VLAN handling, OMCI options, the identity
+  switch) go to `/etc/config/identity.good`. Only values that were applied are
+  saved, and flash is written only when they change. Until then the copy of
+  the first boot (`identity.orig`) counts, marked as not confirmed.
+  `identity.sh restore` writes the saved values back and `identity.sh info`
+  says whether they are confirmed. Nothing is restored by itself. The stick
+  cannot tell whether the router got internet, so a wrong VLAN value that
+  still passes traffic both ways is saved too. `identity.sh replace --yes`
+  now also removes the confirmed file (`docs/SETTINGS.md`, "The identity
+  snapshot"). A value that holds the text of another key is not taken for
+  that key.
+
 - New, off by default: `ODI_OWN_LINE=1` gives this image its own copy of
   `OMCC_VER`, `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID` and
   `VLAN_MANU_TAG_PRI`, in `odi.conf`, so the stock firmware of the other slot

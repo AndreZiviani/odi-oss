@@ -43,7 +43,7 @@ source here; `/etc/odi-build` on the stick records which releases went in
 | `omcicap` | CLI: capture the OMCI channel | you | odi_omci netlink (takes type 1) | stdout | -- |
 | `nv` | CLI: the U-Boot environment | you, confd | mtd `env`, `env2` | stdout | -- |
 | `flash` | CLI: the config store | confd, you | `/var/config/lastgood*.xml` | stderr | -- |
-| `identity.sh` | CLI: the identity snapshot (`snapshot`, `show`, `restore`, `replace --yes`) | rcS (`snapshot`), you | `/var/config/identity.orig`, `/var/config/lastgood*.xml`, `odi.conf` | stdout, stderr | -- |
+| `identity.sh` | CLI: the saved identity and the settings the line last worked with (`show`, `info`, `restore`, `replace --yes`; below) | rcS (`snapshot`), omcid (`candidate`, `good`), identity-trial.sh (`candidate`), you | `/var/config/identity.orig`, `/var/config/identity.good`, `/var/config/lastgood*.xml`, `odi.conf` | stdout, stderr | -- |
 | `fwu.sh` | CLI: flash one slot | you, `fwu_starter.sh` (from the image tarball) | mtd `k0`/`r0` or `k1`/`r1` | stdout | -- |
 | `fwu_starter.sh` | CLI: write an uploaded tarball to the inactive slot | confd, you | runs `fwu.sh` from the tarball | `/tmp/fwu.log`, `/tmp/fwu.state` | -- |
 | `apply.sh` | CLI: apply saved settings without a reboot | confd, you | `network.sh addr`; SIGHUP to omcid | stdout | -- |
@@ -224,7 +224,8 @@ from `/etc/config/odi.conf`; all seven reported only while
 `/etc/config/omci-identity.on` exists), and
 `DUAL_MGMT_MODE` and the `OMCI_CUSTOM_*` masks for display only; and, from
 `/etc/config/odi.conf`, `OMCI_UNKNOWN_ME_OK` (its start-up line `unknown
-entities: ...` says which way) `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS` and `OMCI_POTS_SLOT_ID` (the start-up
+entities: ...` says which way) `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_ETH_PORTS`, `OMCI_ONU2G_CAPS` (a start-up
+line says what is claimed or that it was ignored), `OMCI_POTS_PORTS` and `OMCI_POTS_SLOT_ID` (the start-up
 line `phone: ... in slot ...` when on); the VEIP slot (`OMCI_VEIP_SLOT_ID`,
 with bit 256 of `OMCI_CUSTOM_ME`) and the private-entity switch are on the start-up line `VEIP in slot ...`. At every
 Start software download, Activate and Commit from the OLT it reads
@@ -304,7 +305,7 @@ switch off the report keys do not count) and does the least that applies:
 |---|---|---|
 | nothing | logs `event=reload changed=none` | untouched |
 | only `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `RTK_DEVINFO_SPECVER`, bit 1 of `OMCI_CUSTOM_MCAST` | tears the bridge connections down and builds them again from the MIB it holds, by the same `bdgconn_rebuild()` the first build uses | stays in O5, nothing re-ranged |
-| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the ONU identity switch (`omci-identity.on`), `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
+| `GPON_SN`, `GPON_PLOAM_PASSWD`, the LOID keys, `OMCI_SW_VER1/2`, `GPON_ONU_MODEL`, `OMCC_VER`, `OMCI_VENDOR_PRODUCT_CODE`, `ONU_HW_VERSION`, `ONU_VENDOR_ID`, the ONU identity switch (`omci-identity.on`), `OMCI_UNKNOWN_ME_OK`, `OMCI_FIXED_ME`, `OMCI_PRIVATE_ME`, `OMCI_VEIP`, `OMCI_ETH_PORTS`, `OMCI_ONU2G_CAPS` (with the switch on), `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID` (with ports), `OMCI_VEIP_SLOT_ID` (with `OMCI_CUSTOM_ME`), bit 64 of `OMCI_CUSTOM_ME` (with or without VLAN keys) | writes `gpondeact` to `/proc/odi_init`, clears its MIB as a MIB reset does (`event=mib_reset side=local`), holds three seconds, hands the driver the serial number (`gponsn`, only if it changed) and the password (`gponpw`), writes `gponact`, and waits for O5 and the services | deactivated and ranged again; the process is never restarted |
 
 The re-registration is a state machine advanced by the main loop, so no step
 sleeps: the CLI, the queues and the watchdog ping are served while the ONU is
@@ -2136,6 +2137,60 @@ the web UI reads the file:
 
 Nothing persists across a reboot: the state and the trial file are in
 `/var/run`, and the keys are written only by `confirm`.
+
+### `identity.sh` -- the settings the line last worked with
+
+What is saved and when is in `docs/SETTINGS.md`, "The identity snapshot".
+
+    /etc/scripts/identity.sh show            the 13 identity keys, saved against current
+    /etc/scripts/identity.sh info            confirmed or not, when saved, what else differs
+    /etc/scripts/identity.sh restore         write the saved values back
+    /etc/scripts/identity.sh replace --yes   take the current identity as the saved one
+    /etc/scripts/identity.sh snapshot        boot step: note the settings, first copy if none
+    /etc/scripts/identity.sh candidate       note the settings now applied (omcid)
+    /etc/scripts/identity.sh good            save the note, if it differs (omcid)
+
+`show`, `info` and `restore` read `identity.good` when it exists, else
+`identity.orig`. Without either they exit 1.
+
+`show` prints exactly 15 lines:
+
+    image=<version, or unknown>
+    taken=<UTC YYYY-MM-DDTHH:MM:SSZ, or unknown>
+    GPON_SN: <value> [<store>] <state>
+    ...                                      one line for each of the 13 keys
+
+`<store>` is `cs`, `hs` or `odi`. `<state>` is `same`, `differs` or
+`differs (now absent)`. A secret shows as `(hidden)` or `(empty)`. A key that
+was in no store shows as `KEY: (absent) same` or
+`KEY: (absent) differs (now in <store>)`. With `identity.good`, `taken=` is
+the time it was saved.
+
+`info` prints exactly 4 lines:
+
+    confirmed=<yes or no>
+    saved=<UTC YYYY-MM-DDTHH:MM:SSZ, or unknown>
+    image=<version, or unknown>
+    differs=<names, comma separated, or empty>
+
+`confirmed=yes` means the line has worked with the saved settings
+(`identity.good`). `differs` names the line settings other than the 13
+identity keys whose current value is not the saved one. It is always empty
+with `confirmed=no`, as `identity.orig` holds no settings. Names only, never
+values.
+
+`restore` prints one `identity: KEY: ...` line for each key it changes or
+cannot restore, then what to do next:
+
+    identity: next: apply.sh omci (re-registers with the OLT: interrupts internet)
+    identity: next: apply.sh omci (VLAN handling only, the ONU stays registered)
+    identity: next: reboot, ELAN_MAC_ADDR takes effect at boot
+    identity: next: reboot, SVLAN_TPID_8100 takes effect at boot
+    identity: next: reboot, ODI_LASER_UNVERIFIED takes effect at boot
+
+Only one of the two `apply.sh omci` lines appears. With nothing to change it
+says `identity: nothing to restore, the stores hold the snapshot values`. It
+exits 1 when a key could not be restored.
 
 ### `identity-trial.sh` -- the line identity, as a trial
 

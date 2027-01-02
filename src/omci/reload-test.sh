@@ -1098,6 +1098,17 @@ reload_is "OMCI_POTS_PORTS"                    identity OMCI_POTS_PORTS   reregi
 # shellcheck disable=SC2059
 printf "${ODIX}OMCI_POTS_PORTS=3\n" > "$ODI"
 reload_is "OMCI_POTS_PORTS out of range reads as 0, a change back" identity OMCI_POTS_PORTS reregister
+# OMCI_ETH_PORTS: 1 and out of range are what an absent key reads as; 2 to 4
+# change the entities the ONU creates, so it re-registers.
+# shellcheck disable=SC2059
+printf "${ODIX}OMCI_POTS_PORTS=0\nOMCI_ETH_PORTS=1\n" > "$ODI"
+reload_is "OMCI_ETH_PORTS=1 is the same as absent" none ""              none
+# shellcheck disable=SC2059
+printf "${ODIX}OMCI_POTS_PORTS=0\nOMCI_ETH_PORTS=4\n" > "$ODI"
+reload_is "OMCI_ETH_PORTS"                     identity OMCI_ETH_PORTS  reregister
+# shellcheck disable=SC2059
+printf "${ODIX}OMCI_POTS_PORTS=0\nOMCI_ETH_PORTS=9\n" > "$ODI"
+reload_is "OMCI_ETH_PORTS out of range reads as 1, a change back" identity OMCI_ETH_PORTS reregister
 # OMCI_POTS_SLOT_ID moves the phone ports, which the OLT has to see again;
 # with no ports it changes nothing.
 # shellcheck disable=SC2059

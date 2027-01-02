@@ -667,6 +667,178 @@ stop
 rm -f /tmp/omcid-ddm
 cat "$log.1" "$log" > "$log.2" && mv "$log.2" "$log"
 rm -f /var/config/lastgood.xml "$SW"
+# ------------------------------------------------ OMCI_ONU2G_CAPS (odi.conf)
+# The five capability numbers of ONU2-G an owner may claim: what a Get and the
+# MIB upload answer, baseline and extended, and nothing else. Attributes 6, 7,
+# 9, 11 and 13 (mask 06a8).
+ODI=/var/config/odi.conf
+DEF=0080100040007f003b
+CLAIM=0040020020007d0018
+ALL='queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18'
+T=0
+# gets: the five values in a baseline and in an extended Get.
+gets() {
+	T=$((T + 1))
+	inj "$(printf '%04x490a01010000%s%060d00000028%08d' $((0x3000 + T)) 06a8 0 0)"
+	_b=$(answer "$(printf '%04x' $((0x3000 + T)))" | cut -c23-40)
+	T=$((T + 1))
+	inj "$(printf '%04x490b01010000000206a8' $((0x3000 + T)))"
+	echo "$_b $(answer "$(printf '%04x' $((0x3000 + T)))" | cut -c35-52)"
+}
+# uploads: the ONU2-G record of attributes 6 to 14 in an extended upload and in
+# a baseline one, the uptime blanked, and the record count of the upload.
+uploads() {
+	T=$((T + 1))
+	inj "$(printf '%04x4d0b000200000000' $((0x3000 + T)))"
+	_cmds=$((0x$(answer "$(printf '%04x' $((0x3000 + T)))" | cut -c21-24)))
+	: > /tmp/caps-records
+	_i=0
+	while [ "$_i" -lt "$_cmds" ] && [ "$_i" -lt 40 ]; do
+		T=$((T + 1))
+		inj "$(printf '%04x4e0b000200000002%04x' $((0x3000 + T)) "$_i")"
+		_a=$(answer "$(printf '%04x' $((0x3000 + T)))")
+		records "$(printf '%s' "$_a" | cut -c21-$((20 + 2 * 0x$(printf '%s' "$_a" | cut -c17-20))))" \
+			>> /tmp/caps-records
+		_i=$((_i + 1))
+	done
+	_seq=$(($(grep -n '^0101000007fc' /tmp/caps-records | cut -d: -f1) - 1))
+	_ext=$(grep '^0101000007fc' /tmp/caps-records)
+	T=$((T + 1))
+	inj "$(printf '%04x4d0a00020000%064d00000028%08d' $((0x3000 + T)) 0 0)"
+	T=$((T + 1))
+	inj "$(printf '%04x4e0a00020000%04x%060d00000028%08d' $((0x3000 + T)) "$_seq" 0 0)"
+	_base=$(answer "$(printf '%04x' $((0x3000 + T)))" | cut -c17-80)
+	for _r in "$_ext" "$_base"; do
+		printf '%s ' "$(printf '%s' "$_r" | sed 's/^\(.\{24\}\).\{8\}/\1--------/' | cut -c1-46)"
+	done
+	echo "$(wc -l < /tmp/caps-records | tr -d ' ')"
+}
+REC_DEF=0101000007fc008010010040--------007f00003b0001
+REC_CLAIM=0101000007fc004002010020--------007d0000180001
+caps() { printf 'OMCI_ONU2G_CAPS=%s\n' "$1" > "$ODI"; }
+ignored() { grep -c 'OMCI_ONU2G_CAPS ignored' "$log"; }
+
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision "$ODI"
+omcc 176
+run
+check "caps unset: Get answers the defaults, both formats" "$(gets)" "$DEF $DEF"
+check "caps unset: the upload too, both formats" "$(uploads)" "$REC_DEF $REC_DEF 385"
+check "caps unset: nothing logged, nothing in omcli ident" \
+      "$(grep -c 'OMCI_ONU2G_CAPS' "$log")$($Q cli/build/omcli ident 2>&1 | grep -c '^onu2g')" "00"
+
+caps "$ALL"
+n=0
+kill -HUP "$pid"
+wait_count "$log" 'event=reload changed=identity' $((n += 1)) 10
+check "caps set: SIGHUP re-registers" \
+      "$(grep -c 'event=reload changed=identity action=reregister keys=OMCI_ONU2G_CAPS$' "$log")" "1"
+check "caps set: and says what is claimed" \
+      "$(grep -c 'claimed (OMCI_ONU2G_CAPS, experimental): queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18, the limits' "$log")" "1"
+check "caps set: Get answers them, both formats" "$(gets)" "$CLAIM $CLAIM"
+check "caps set: the upload too, both formats, with as many records" \
+      "$(uploads)" "$REC_CLAIM $REC_CLAIM 385"
+check "caps set: omcli ident shows them" \
+      "$($Q cli/build/omcli ident 2>&1 | grep '^onu2g')" \
+      "onu2g caps  queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18"
+
+# The limits stay: gem=1 and queues=0 claimed, two GEM ports are created and
+# the last upstream queue is still there.
+caps 'queues=0 gem=1'
+kill -HUP "$pid"
+wait_count "$log" 'event=reload changed=identity' $((n += 1)) 10
+inj 3f01440b010c0002000b02f0800103800100000000
+inj 3f02440b010c0003000b02f1800103800100000000
+check "claimed gem=1: a second GEM port CTP is still created" \
+      "$(answer 3f01 | cut -c17-22)$(answer 3f02 | cut -c17-22)" "000100000100"
+inj "$(printf '3f03490a0115807f8000%060d00000028%08d' 0 0)"
+check "claimed queues=0: upstream queue 0x807f still answers" \
+      "$(answer 3f03 | cut -c17-18)" "00"
+check "a part alone: only those two change" "$(gets)" \
+      "0000100001007f003b 0000100001007f003b"
+
+# Saved while omcid is down. A resumed omcid answers the claim the ONU was told
+# until the next apply, as for every identity key.
+o5() {
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -d -s 5 -c "$CAPS" -g /tmp/ext-gpon -l /tmp/ext-link > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+}
+get9() { inj "$(printf '%s490a01010000%s%060d00000028%08d' "$1" 06a8 0 0)"; answer "$1" | cut -c23-40; }
+stop
+rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+caps 'gem=32'
+o5
+inj 3f20440b010c0002000b02f0800103800100000000
+kill -9 "$pid"; wait "$pid" 2>/dev/null
+caps 'gem=8'
+o5
+check "resumed after a changed key: it did resume" \
+      "$(grep -c 'snapshot loaded, resuming without re-registration' "$log")" "1"
+check "resumed after a changed key: still the claim the OLT was told" "$(get9 3f21)" "0080100020007f003b"
+check "resumed after a changed key: omcli ident names it" \
+      "$($Q cli/build/omcli ident 2>&1 | grep '^not applied')" "not applied OMCI_ONU2G_CAPS (apply.sh omci)"
+check "resumed after a changed key: the start-up line says the claim in force" \
+      "$(grep 'capabilities claimed' "$log" | sed 's/.*experimental): \([^,]*\),.*/\1/')" "gem=32"
+caps 'gem=32,qos=24'
+stop
+rm -f /var/run/omcid-mib.snap
+run
+check "restart without a snapshot: the stored claim, commas and decimal" \
+      "$(gets)" "0080100020007f0018 0080100020007f0018"
+
+n=0
+for bad in 'queues=65536' 'schedulers=256' 'gem=' 'gem=x' 'gem=0x10000' 'gem' \
+	   'speed=1' 'gem=1 gem=2' 'gem=32 qos=0x' 'queue=64' 'queues=-1' \
+	   "$(printf 'gem=32 %0130d' 0)"; do
+	caps "$ALL"
+	kill -HUP "$pid"
+	wait_count "$log" 'event=reload_done' $((n += 1)) 10
+	before=$(ignored)
+	caps "$bad"
+	kill -HUP "$pid"
+	wait_count "$log" 'event=reload_done' $((n += 1)) 10
+	check "ignored whole, said once: $bad" "$(($(ignored) - before)) $(gets)" "1 $DEF $DEF"
+done
+
+# apply.sh omci-live defers a re-registration, and a bad value is one when a
+# claim is running: nothing says the defaults are reported until they are.
+caps "$ALL"
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' $((n += 1)) 10
+before=$(ignored)
+echo "live $pid" > /var/run/omcid-reregister.confirm
+caps 'gem=x'
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' $((n += 1)) 10
+check "bad value deferred: the claim is still answered, nothing said yet" \
+      "$(($(ignored) - before)) $(gets)" "0 $CLAIM $CLAIM"
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' $((n += 1)) 10
+check "bad value applied: the defaults, said once" \
+      "$(($(ignored) - before)) $(gets)" "1 $DEF $DEF"
+stop
+: > "$log"
+run
+check "ignored at start: one line" "$(ignored)" "1"
+
+rm -f "$SW"
+caps "$ALL"
+stop
+run
+# With the switch off the version is 0x80, so there is no extended format.
+inj "$(printf '3f10490a01010000%s%060d00000028%08d' 06a8 0 0)"
+check "switch off: the defaults" "$(answer 3f10 | cut -c23-40)" "$DEF"
+check "switch off: omcli ident says not reported" \
+      "$($Q cli/build/omcli ident 2>&1 | grep -c '^onu2g caps .*qos=0x18 (not reported)$')" "1"
+check "switch off: no claim logged" "$(grep -c 'capabilities claimed' "$log")" "0"
+caps 'gem=8'
+kill -HUP "$pid"
+wait_count "$log" 'event=reload_done' 1 10
+check "switch off: a changed claim is not a change" \
+      "$(grep -c 'event=reload changed=none action=none' "$log")" "1"
+stop
+rm -f "$ODI" /var/config/lastgood.xml
 [ "$fail" -eq 0 ] || keep_log "$log" ext-test.log
 if [ "$fail" -eq 0 ]; then echo "ext-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 suite_exit

@@ -1183,7 +1183,8 @@ uint32_t cli_ident(void)
 		show_not_applied(&live, CFGD_SN | CFGD_PLOAM | CFGD_LOID |
 				 CFGD_LOID_PWD | CFGD_SW_VER1 | CFGD_SW_VER2 |
 				 CFGD_MODEL | CFGD_OMCC_VER | CFGD_PRODUCT |
-				 CFGD_HW_VER | CFGD_VENDOR_ID | CFGD_SWITCH);
+				 CFGD_HW_VER | CFGD_VENDOR_ID | CFGD_ONU2G_CAPS |
+				 CFGD_SWITCH);
 		ident = live.ident;
 		report = live.report;
 	}
@@ -1295,6 +1296,9 @@ uint32_t cli_provision(void)
 		const struct omci_class *c;
 
 		if (!r->used || !(c = find_class(r->classId)))
+			continue;
+		/* The VLANs of a reported-only Ethernet port carry nothing. */
+		if (eth_fake_row(r))
 			continue;
 		if (r->classId == OMCI_ME_GEM_PORT_CTP) {
 			out_fmt("gem me=%u port=%u direction=%u tcont_me=%u "
