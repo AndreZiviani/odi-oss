@@ -8,11 +8,11 @@ listed here.
 - OMCI, experimental: `OMCI_ETH_PORTS` (2 to 4, default 1) makes the ONU tell
   the OLT it has that many Ethernet ports, for a line whose OLT is given the
   model of a 4-port ONT. Not tried against an OLT. Ports 2 to 4 carry nothing:
-  what the OLT sets on them is held and read back, and never programmed. See
-  `docs/SETTINGS.md`.
+  what the OLT sets on them is held and read back, and not programmed (the
+  MAC ageing time of any bridge still is). See `docs/SETTINGS.md`.
   A DSCP map in a VLAN table that comes before its bridge port waits for it.
   The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed.
-  A changed key does not leave alarms of the other count after a restart of omcid. Refs #552
+  A key changed while omcid is down leaves no alarm for ports it does not run. Refs #552
 
 - Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
   on the one described so far (`docs/SETTINGS.md`, "What the host reads from
