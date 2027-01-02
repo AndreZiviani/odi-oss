@@ -64,6 +64,9 @@ static void print(const struct odi_sw_mc_count *c)
 		}
 		out_char('/');
 		out_udec(prefix_len(c->mac_mask, 6));
+	} else if (c->match == ODI_SW_MCC_MATCH_CTAG) {
+		out(" match=ctag vid=");
+		out_udec(c->dst);
 	} else {
 		uint8_t m[4];
 
@@ -88,8 +91,8 @@ static int failed(int rc)
 {
 	switch (rc) {
 	case -22:
-		out("% refused: a slot is 0 to 15, a MAC prefix 1 to 48 bits,\n"
-		    "% an IPv4 prefix 1 to 32 bits\n");
+		out("% refused: a slot is 0 to 15 (16 to 23 can only be shown),\n"
+		    "% a MAC prefix 1 to 48 bits, an IPv4 prefix 1 to 32 bits\n");
 		break;
 	case -16:
 		out("% busy: the slot is in use, another process holds the counters,\n"

@@ -29,7 +29,7 @@
 #define SNAP_MAGIC1 'M'
 #define SNAP_MAGIC2 'S'
 #define SNAP_MAGIC3 '1'
-#define SNAP_VERSION 10   /* 2: the upstream state the driver holds (qos_prog_state()) and table attribute storage; 3: both; 4: rows of 96 bytes; 5: a wide row also carries the bytes past 96 (side pool); 6: a table pool of 255 rows; 7: the rebuilds pending (SNAP_PENDING_*); 8: the alarm state after the services; 9: room for 16 alarm entities, the PM ones; 10: the rate limiter slots (uni_rl_state()) */
+#define SNAP_VERSION 12   /* 2: the upstream state the driver holds (qos_prog_state()) and table attribute storage; 3: both; 4: rows of 96 bytes; 5: a wide row also carries the bytes past 96 (side pool); 6: a table pool of 255 rows; 7: the rebuilds pending (SNAP_PENDING_*); 8: the alarm state after the services; 9: room for 16 alarm entities, the PM ones; 10: the rate limiter slots (uni_rl_state()); 11: what the router was seen to send (struct follow_state); 12: what ARC holds back */
 
 /* The rebuilds a Create, Set or Delete marked and the main loop has not run
  * yet (conn_dirty, qos_dirty, qos_full): the MIB in the snapshot is ahead of
@@ -45,8 +45,8 @@
  * + one row's worst case (2+2+2+1+1+1+1+96 = 106) times every row (320:
  * 33920), + the bytes past 96 of every wide row (32 * 288: 9216), + the
  * fixed pools (tblpool 255 * 35, flow_us, flow_ds, bc_flow, tcont_map, the
- * rate limiter slots, the upstream state) + the service table worst case (256 * (2 + 160)) + the
- * alarm state (3 + 16 * 32) + the trailing crc32 (4): close to 100 KB.
+ * rate limiter slots, the followed VLANs, the upstream state) + the service table worst case (256 * (2 + 160)) + the
+ * alarm state (3 + 16 * 61 + 16 * 32) + the trailing crc32 (4): close to 100 KB.
  * Every row and 256 services in use at once never happens on this MIB (ISP1
  * holds 185 rows and a handful of services), but the buffer is sized for it
  * so a pathological session degrades to "truncated, next save catches up"
@@ -196,9 +196,11 @@ int snapshot_save(void)
 	 * backstop, not a path a session takes. */
 	const uint32_t fixed_tail = (uint32_t)sizeof(tblpool) +
 		(uint32_t)sizeof(flow_us) + (uint32_t)sizeof(flow_ds) +
-		4 /* bc_flow */ + (uint32_t)sizeof(tcont_map) + rlen + qlen +
+		4 /* bc_flow */ + (uint32_t)sizeof(tcont_map) + rlen +
+		(uint32_t)sizeof(follow) + qlen +
 		2 /* serv_count */ + 4 /* crc */ +
-		3 + 2 * ALARM_ENT_MAX * (4 + ALARM_BITMAP_BYTES);
+		3 + 2 * ALARM_ENT_MAX * (4 + ALARM_BITMAP_BYTES) +
+		ALARM_ENT_MAX * (1 + ALARM_BITMAP_BYTES);
 
 	put_u8(&p, SNAP_MAGIC0);
 	put_u8(&p, SNAP_MAGIC1);
@@ -243,6 +245,7 @@ int snapshot_save(void)
 	put_u32(&p, (uint32_t)bc_flow);
 	put_raw(&p, tcont_map, sizeof tcont_map);
 	put_raw(&p, rlstate, rlen);
+	put_raw(&p, &follow, sizeof follow);
 	put_raw(&p, qstate, qlen);
 
 	servs_at = p;
@@ -260,10 +263,11 @@ int snapshot_save(void)
 	}
 	put_u16(&servs_at, servs);
 
-	/* The alarm state: the sequence number, then the bitmaps the OLT was
-	 * told and the table of the Get All Alarms in progress, each as class,
-	 * instance and the 28-byte bitmap. At most 16 + 16 entries, so the
-	 * 2 * 16 * 32 + 3 bytes fit the room fixed_tail leaves for the crc and
+	/* The alarm state: the sequence number, then the bitmaps and the table
+	 * of the Get All Alarms in progress, each as class, instance and the
+	 * 28-byte bitmap; a bitmap is followed by whether ARC holds a change
+	 * of it back and the bitmap the OLT last had. At most 16 + 16 entries,
+	 * so these bytes fit the room fixed_tail leaves for the crc and
 	 * the buffer is sized for them (SNAP_BUF_MAX). */
 	{
 		static struct alarm_state as;
@@ -275,6 +279,8 @@ int snapshot_save(void)
 			put_u16(&p, as.alm[i].cls);
 			put_u16(&p, as.alm[i].inst);
 			put_raw(&p, as.alm[i].bits, ALARM_BITMAP_BYTES);
+			put_u8(&p, as.held[i]);
+			put_raw(&p, as.known[i], ALARM_BITMAP_BYTES);
 		}
 		put_u8(&p, as.nsnap);
 		for (unsigned i = 0; i < as.nsnap; i++) {
@@ -328,7 +334,7 @@ static int snap_whole(const uint8_t *p, const uint8_t *end, uint32_t rlen,
 		      uint32_t qlen)
 {
 	long fixed = (long)(sizeof(tblpool) + sizeof(flow_us) + sizeof(flow_ds) +
-			    4 + sizeof(tcont_map) + rlen + qlen + 2);
+			    4 + sizeof(tcont_map) + rlen + sizeof(follow) + qlen + 2);
 	const struct mib_tblent *pool;           /* bytes only: no alignment */
 	static const uint8_t *row[MIB_ROWS];     /* static: 1280 bytes */
 	uint8_t seen[(MIB_TBL_NODES + 7) / 8];
@@ -405,9 +411,9 @@ static int snap_whole(const uint8_t *p, const uint8_t *end, uint32_t rlen,
 		p++;                             /* sequence number */
 		nalm = get_u8(&p);
 		if (nalm > ALARM_ENT_MAX ||
-		    end - p < (long)nalm * (4 + ALARM_BITMAP_BYTES) + 1)
+		    end - p < (long)nalm * (5 + 2 * ALARM_BITMAP_BYTES) + 1)
 			return 0;
-		p += nalm * (4 + ALARM_BITMAP_BYTES);
+		p += nalm * (5 + 2 * ALARM_BITMAP_BYTES);
 		nsnap = get_u8(&p);
 		if (nsnap > ALARM_ENT_MAX || nsnap != alarms ||
 		    end - p != (long)nsnap * (4 + ALARM_BITMAP_BYTES))
@@ -462,7 +468,7 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 	 * shorter is not a snapshot this code wrote. */
 	if (n < 27 + 2 + (long)sizeof(tblpool) + (long)sizeof(flow_us) +
 		(long)sizeof(flow_ds) + 4 + (long)sizeof(tcont_map) +
-		(long)rlen + (long)qlen + 2 + 3 + 4)
+		(long)rlen + (long)sizeof(follow) + (long)qlen + 2 + 3 + 4)
 		return refuse(why, "bad_snapshot");
 
 	p = buf;
@@ -563,6 +569,7 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 		bc_flow = (int)get_u32(&p);
 		get_raw(&p, tcont_map, sizeof tcont_map);
 		get_raw(&p, rlstate, rlen);
+		get_raw(&p, &follow, sizeof follow);
 		get_raw(&p, qstate, qlen);
 
 		servs = get_u16(&p);
@@ -589,6 +596,8 @@ int snapshot_try_resume(uint32_t onu_state, const char **why)
 				as.alm[i].cls = get_u16(&p);
 				as.alm[i].inst = get_u16(&p);
 				get_raw(&p, as.alm[i].bits, ALARM_BITMAP_BYTES);
+				as.held[i] = get_u8(&p);
+				get_raw(&p, as.known[i], ALARM_BITMAP_BYTES);
 			}
 			as.nsnap = get_u8(&p);
 			for (unsigned i = 0; i < as.nsnap; i++) {

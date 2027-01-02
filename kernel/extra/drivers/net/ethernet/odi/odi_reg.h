@@ -142,7 +142,8 @@ struct odi_sw_mc_snoop {
 /* Multicast group counters (odi_switch_mc_count.h): the argument is struct
  * odi_sw_mc_count itself, 64 bytes. SET and DEL are the hold of the open
  * file that made the first SET: its close removes every
- * rule, and another file gets EBUSY until then. GET is open to any file.
+ * rule, and another file gets EBUSY until then. The tag slots (16 to 23) are a
+ * hold of their own. GET is open to any file.
  */
 
 #define ODI_SW_IOC_REG_GET	0xC0085301U	/* _IOWR('S', 1, struct odi_sw_reg) */

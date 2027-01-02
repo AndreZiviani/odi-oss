@@ -442,6 +442,14 @@ The PAUSE measurements and warning are in the `HOST_PAUSE` row of
 ["Settings this image reads"](../SETTINGS.md#settings-this-image-reads) and
 in ["Host port PAUSE"](../SWITCH.md#host-port-pause) in SWITCH.md.
 
+**High delay while a download runs.** Limit the download in the router,
+a little below your plan, best with CAKE or FQ-CoDel. The stick has no speed
+limit setting, on purpose: when it was tried, a download limit in the stick
+still lost the excess and a low one added delay, and an upload limit could slow
+a single upload far below it. A router can queue the excess and share
+the line fairly
+(["Why there is no speed limit setting"](../SWITCH.md#why-there-is-no-speed-limit-setting)).
+
 ## Cannot reach the web UI
 
 **What it means.** The stick answers only on the side of your router,

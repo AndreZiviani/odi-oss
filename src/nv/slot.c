@@ -107,6 +107,46 @@ int slot_check_rootfs(const struct slot_src *rf, struct slot_report *r)
 	return SLOT_OK;
 }
 
+/* A stream that counts what went by. */
+struct counted {
+	const struct slot_src *src;
+	uint32_t n;
+};
+
+static long counted_read(void *ctx, uint8_t *buf, uint32_t n)
+{
+	struct counted *c = ctx;
+	long r = c->src->read(c->src->ctx, buf, n);
+
+	if (r > 0)
+		c->n += (uint32_t)r;
+	return r;
+}
+
+int slot_check_image(const struct slot_src *src, int is_kernel, uint8_t *buf,
+		     uint32_t buflen, struct slot_report *r)
+{
+	struct counted c = { src, 0 };
+	struct slot_src s = { &c, counted_read, src->size };
+	long n;
+	int rc;
+
+	rc = is_kernel ? slot_check_kernel(&s, buf, buflen, r)
+		       : slot_check_rootfs(&s, r);
+	if (rc == SLOT_K_READ)
+		return SLOT_K_DCRC;
+	if (rc == SLOT_R_READ)
+		return SLOT_R_SHORT;
+	/* The rest, so that the writer of a pipe sees all of it taken. */
+	while ((n = counted_read(&c, buf, buflen)) > 0)
+		;
+	if (n < 0)
+		return is_kernel ? SLOT_K_READ : SLOT_R_READ;
+	if (rc == SLOT_OK && !is_kernel && c.n < r->rootfs_size)
+		return SLOT_R_CUT;
+	return rc;
+}
+
 const char *slot_check_msg(int rc)
 {
 	switch (rc) {
@@ -123,6 +163,7 @@ const char *slot_check_msg(int rc)
 	case SLOT_R_VERSION: return "rootfs: squashfs superblock is not version 4.0";
 	case SLOT_R_BLOCK:   return "rootfs: squashfs block size does not match its block_log";
 	case SLOT_R_SIZE:    return "rootfs: squashfs bytes_used does not fit the partition";
+	case SLOT_R_CUT:     return "rootfs: shorter than its squashfs bytes_used (cut)";
 	}
 	return "unknown result";
 }
