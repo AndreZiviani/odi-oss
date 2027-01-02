@@ -340,6 +340,15 @@ fl set GPON_SN TEST00000099 >/dev/null
 id replace --yes >/dev/null 2>&1
 t "replace drops the confirmed file"         "0:confirmed=no" "$([ -e "$GOOD" ] && echo 1 || echo 0):$(id info | grep '^confirmed=')"
 
+# A value with spaces and equals signs comes back whole.
+fresh; line_keys
+caps="queues=64 schedulers=2 gem=32 connectivity=0x7d qos=0x18"
+fl set OMCI_ONU2G_CAPS "$caps" >/dev/null
+id snapshot >/dev/null; id candidate; id good >/dev/null 2>&1
+fl set OMCI_ONU2G_CAPS "queues=1" >/dev/null
+id restore >/dev/null 2>&1
+t "the capability numbers come back whole"   "OMCI_ONU2G_CAPS=$caps" "$(get OMCI_ONU2G_CAPS)"
+
 # Every odi-only OMCI key of the flash tool belongs to the saved settings, so a
 # new key cannot be forgotten here. Left out on purpose: what the OLT may ask
 # of the stick (download, reboot) and the phone line report.

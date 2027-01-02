@@ -2253,7 +2253,7 @@ the old value from a backup.
 | `omci-identity.on` (the switch file) | decides whether the OLT sees the identity keys above |
 | `OMCC_VER`, `OMCI_SW_VER1/2`, `OMCI_VENDOR_PRODUCT_CODE` | what the ONU reports; an OLT may refuse another value |
 | `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID`, `VLAN_MANU_TAG_PRI`, `VLAN_EAPOL_UNTAGGED`, `VLAN_MANU_OUTER_VID`, `OMCI_MCAST_VID`, `OMCI_CUSTOM_MCAST`, `RTK_DEVINFO_SPECVER`, `SVLAN_TPID_8100` | VLAN handling |
-| `OMCI_CUSTOM_ME`, `OMCI_VEIP_SLOT_ID`, `OMCI_VEIP`, `OMCI_PRIVATE_ME`, `OMCI_FIXED_ME`, `OMCI_UNKNOWN_ME_OK`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_ETH_PORTS` | the entities the OLT finds, which decide how it provisions |
+| `OMCI_CUSTOM_ME`, `OMCI_VEIP_SLOT_ID`, `OMCI_VEIP`, `OMCI_PRIVATE_ME`, `OMCI_FIXED_ME`, `OMCI_UNKNOWN_ME_OK`, `OMCI_POTS_PORTS`, `OMCI_POTS_SLOT_ID`, `OMCI_ETH_PORTS`, `OMCI_ONU2G_CAPS` | the entities the OLT finds, which decide how it provisions |
 | `OMCI_UNI_LOCK`, `OMCI_GEM_US_RATE`, `OMCI_TCONT_ALLOC_UNSET` | can shut the UNI port, limit the upstream, or change which T-CONT the OLT picks |
 | `ODI_LASER_UNVERIFIED` | without it the laser of such a board stays off |
 
