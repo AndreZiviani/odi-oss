@@ -5,6 +5,9 @@ listed here.
 
 ## Unreleased
 
+- Docs: the web UI of v1.26.0 can download the whole flash as one file (System, Backup & reset), the same bytes as the
+  `ssh` recipe in `docs/FLASHING.md`; the md5 check is still done over `ssh`. Refs #743
+
 - Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
   on the one described so far (`docs/SETTINGS.md`, "What the host reads from
   the module"). Refs #758
