@@ -425,6 +425,46 @@ check "key changed while down: no alarm for the ports it does not run with" \
 omcid_stop "$pid"
 rm -f /var/config/odi.conf
 
+# The ARC of a cardholder covers its slot and ends only when nothing there has
+# an alarm. At 2 ports one alarm stands for good, so it does not end by itself,
+# and the alarms of port 1 wait until the OLT turns it off. At 1 port with a
+# link it ends at once (interval 0).
+for ports in 1 2; do
+	rm -f /var/run/omcid-mib.snap /var/run/omcid-resume-decision
+	printf 'OMCI_ETH_PORTS=%s\n' "$ports" > /var/config/odi.conf
+	gpon 5
+	printf '1\n' > /tmp/alarms-link
+	log=/tmp/omcid-alarms-arc$ports.log
+	: > "$log"
+	$Q respond/build/omcid-drvtrace -a -d -c "$CAPS" -g /tmp/alarms-gpon -l /tmp/alarms-link > "$log" 2>&1 &
+	pid=$!
+	omcid_up "$log"
+	[ "$ports" = 1 ] || need "$log" '^=> 0000100a000b0102' 10
+	sleep 2
+	send 0240 48 0005 0101 "01800100"
+	check "ETH_PORTS=$ports: ARC set on the cardholder" "$(answer 0240 | cut -c1-2)" "00"
+	if [ "$ports" = 1 ]; then
+		need "$log" "^$(avc 0005 0101 0100 00)" 10
+		check "ETH_PORTS=1: the cardholder ARC ends by itself" \
+		      "$(count "$(avc 0005 0101 0100 00)")" "1"
+	else
+		sleep 3
+		check "ETH_PORTS=2: the cardholder ARC does not end by itself" \
+		      "$(count "$(avc 0005 0101 0100 00)")" "0"
+		printf '0\n' > /tmp/alarms-link
+		need "$log" "^$(avc 000b 0101 0400 01)" 10
+		sleep 2
+		check "ETH_PORTS=2: and the LAN-LOS of port 1 is withheld" \
+		      "$(count "$(alarm 000b 0101 80 01)")$(count '=> 0000100a000b010180')" "00"
+		send 0241 48 0005 0101 "01000000"
+		need "$log" '^=> 0000100a000b010180' 10
+		check "ETH_PORTS=2: sent when the OLT turns ARC off" \
+		      "$(count '=> 0000100a000b010180')" "1"
+	fi
+	omcid_stop "$pid"
+	rm -f /var/config/odi.conf
+done
+
 [ "$fail" -eq 0 ] || keep_log "$log" alarms-test.log
 if [ "$fail" -eq 0 ]; then echo "alarms-test.sh: all checks passed"; else echo "FAILED ($fail)"; fi
 exit "$fail"

@@ -12,7 +12,9 @@ listed here.
   MAC ageing time of any bridge still is). See `docs/SETTINGS.md`.
   A DSCP map in a VLAN table that comes before its bridge port waits for it.
   The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed.
-  A key changed while omcid is down leaves no alarm for ports it does not run. Refs #552
+  A key changed while omcid is down leaves no alarm for ports it does not run.
+  Ports 2 to 4 always have an alarm, so an alarm reporting control on the
+  cardholder of their slot does not end by itself. Refs #552
 
 - New, off by default: `ODI_OWN_LINE=1` gives this image its own copy of
   `OMCC_VER`, `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID` and
