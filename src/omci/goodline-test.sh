@@ -75,6 +75,7 @@ seen() { : > "$CALLS"; }
 cat > /tmp/gl-script <<X
 #!/bin/sh
 echo "\$1" >> $CALLS
+[ "\$1" != candidate ] || : > /var/run/identity.candidate
 [ ! -f /tmp/gl-slow ] || sleep 8
 X
 chmod +x /tmp/gl-script
@@ -93,11 +94,12 @@ hup() {
 	_n=$(grep -c 'event=reload_done' "$log")
 	kill -HUP "$pid"
 	wait_for "$log" 'event=reload_done' 20 $((_n + 1))
-	sleep 1
+	sleep 2.5
 }
 
 serial ODIT00000001
 store 11
+: > /tmp/gl-init
 gpon 5
 flows 10 10
 clock 1000
@@ -108,6 +110,9 @@ flows 20 20
 at 1700
 check "no services: nothing saved" "" "$(calls)"
 
+# The clock is set before the services come: the 600 s start at 2000 whenever
+# the first pass after them runs.
+clock 2000
 $Q cli/build/omcli --inject-file "$FIX/omci-session-isp1.txt" > /tmp/gl-inject.txt 2>&1
 wait_for "$log" 'bridge connections rebuilt' 20
 seen
@@ -185,6 +190,19 @@ seen
 start_omcid -r -s 1
 sleep 2
 check "registering afresh: noted" "candidate" "$(calls)"
+omcid_stop "$pid"
+
+# A serial number the driver does not take: what was noted is not what the ONU
+# runs, and it goes. The first reload re-registers with it, the second finds
+# it still not applied.
+start_omcid -r -s 1 -j 3
+sleep 2
+serial BAD
+hup
+: > /var/run/identity.candidate
+hup
+check "the reload says the serial is not applied" "1" "$(grep -c 'result=sn_not_applied' "$log")"
+check "a serial not applied: the note is dropped" "0" "$([ -e /var/run/identity.candidate ] && echo 1 || echo 0)"
 omcid_stop "$pid"
 
 suite_exit
