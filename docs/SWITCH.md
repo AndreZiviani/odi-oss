@@ -591,6 +591,8 @@ chip:
   management off, so a refusal fails open. The rate unit of the driver
   (8 kbit/s) is the register's, so the kbit/s are divided by 8 and a rate
   that is not a multiple is rounded down.
+- The ingress meter and the egress shaper of port 0 were measured, see [Why
+  there is no speed limit setting](#why-there-is-no-speed-limit-setting).
 - A MIB reset (cmd 0) puts back, on the ports whose limits were set, the boot
   state; the stock stack puts the learning limit back to a global default on
   a bridge port delete, which omcid does not recover, so the reset is where
@@ -626,6 +628,33 @@ chip:
   share profile 0 at 16368, so a per-UNI limit would move the CPU's), 54 and
   55 (MAC filters, ACL rules; omcid does not send them), 56 (S-VLAN TPID, not
   sent) and 71 (UNI QoS, not sent).
+
+### Why there is no speed limit setting
+
+A rate limit set by the owner of the stick, on the registers of cmd 67, was
+built, measured and left out. Measured on the ISP2 test stick, 2027-01-01,
+with `HOST_PAUSE` off, one TCP transfer at a time and one run per limit:
+
+| direction | limit, Mbit/s | result, Mbit/s |
+|---|---|---|
+| download (egress shaper) | none | 737 and 804 left port 0 (two runs) |
+| | 500 / 200 / 50 | 490 / 182 / 51 left port 0 |
+| upload (ingress meter) | none | 44 |
+| | 100 / 50 / 10 | 12 / 7 / 7 |
+
+- **Download.** The shaper holds the rate. The excess is still dropped in the
+  stick, as it comes in from the PON port (`dot1dTpPortInDiscards` of port 2,
+  a counter that also moved without a limit), so the drop only moves. The worst
+  ping was about 20 ms idle, 56 ms at 200 and 181 ms at 50. Port 0 held about
+  550 buffer pages at most, with a limit and without one, so where the added
+  delay builds up is not known.
+- **Upload.** The meter drops frames (`etherStatsDropEvents` of port 0, no
+  PAUSE frame sent), and a single TCP upload got much less than a limit of
+  100 or 50. Each run was one upload of 20 MB to a distant server; the round
+  trip time was not measured, and a nearer server was not tried.
+
+A router can queue the excess and share the line fairly, so the limit belongs
+there. A rate the OLT sets is still applied (cmd 67).
 
 ### Storm control
 
@@ -1251,7 +1280,7 @@ read has measured.
 | a row that discards every untagged frame (outer and inner priority 15, no EtherType, RemoveTags 3; the VID and TPID of the tag that is not there are not read; [odi-oss #669](https://github.com/AndreZiviani/odi-oss/issues/669)) | done, by building no rule for untagged frames. It is not an ACL discard: the ACL reads VID 0 where there is no tag, so its row would take the priority-tagged frames too. What the table and the class 84 plan leave to other frames is unchanged: a forward-all becomes `tagged`, which compares a C-tag, as below. An entry for the untagged frames of one EtherType keeps them, as beside an entry that tags the rest. An entry that tags the untagged frames with the same filter refuses the table. Nothing else brings them back: the class 78 tag is not read beside an applied table (the discard of a VEIP yields to it, [below](#a-table-each-for-the-uni-and-the-veip)), `VLAN_EAPOL_UNTAGGED` has no rule to follow and builds none, every other GEM port of the bridge gets the same plan, and frames for the stick itself (its address, the management VLAN) go to the CPU port and never to the PON. Downstream no row of the table takes untagged frames; one of a port with no table does, the forward-all of a multicast GEM port among them. The log says once that untagged frames are discarded | no row matches them, so they have no stream and are dropped ([facts](#extended-vlan-rules) above); **not run on a stick with a table from an OLT** |
 | default rules: single-tag pass (or none) | done: the tagged frames the table does not name get the pass rule of the class 84 plan; when an entry for untagged frames names no EtherType that rule is `tagged`, which compares a C-tag, never forward-all: a forward-all (and the untagged row it gets on a mapper that splits the priorities) goes in after the table rules, in the bottom region, and would rank ahead of the table rule for the untagged frames whose EtherType no entry names (REST) (`test/odi_switch_bdgconn_extvlan_test.c`). When every entry for untagged frames names an EtherType there is no such rule and it stays forward-all: the EtherType rows sit in the second layout, ahead of it, and the untagged frames of the other EtherTypes pass as they come, as the G.988 default rule passes them | the bottom region fills down, so of two rows there the later wins |
 | default rules: double-tag discard, or a default that adds or removes a tag | discard ignored (not enforced); the other refused | |
-| downstream, DsMode 0 | done, the inverse: a tag the rule added is removed, one it removed is put back with the filter VID and priority, one it replaced is replaced back; a rule that merged frames (a filter that did not name the VID) has no downstream rule; neither has a rule for priority-tagged frames (C-VID 0) when another rule of the port has the same downstream match, since the first one sent is the one applied and it would give the frames back with a VID 0 tag (odi-oss #560). An entry that sets the priority is undone at that priority, and one entry of each VID at every other one too ([below](#downstream-priorities-of-a-table)) | |
+| downstream, DsMode 0 | done, the inverse: a tag the rule added is removed, one it removed is put back with the filter VID and priority, one it replaced is replaced back; a rule that merged frames (a filter that did not name the VID) has no downstream rule; neither has a rule for priority-tagged frames (C-VID 0) when another rule of the port has the same downstream match, since the first one sent is the one applied and it would give the frames back with a VID 0 tag (odi-oss #560). An entry that sets the priority is undone at that priority, and one entry of each VID at every other one too; where a table also passes that VID from the router, the tag follows the router ([below](#downstream-priorities-of-a-table)) | |
 | DsMode 1 | no downstream rule (forwarded unchanged) | |
 | DsMode 2, 3, 4 | done: the inverse on VID and priority, VID, or priority only | |
 | DsMode 5, 6, 7 | as 2, 3, 4, and logged that what they discard is forwarded | no drop action |
@@ -1373,13 +1402,9 @@ front of any other tag). It is left out only when the table also has a row that
 passes a frame tagged with the VLAN it adds, at any priority, and no single-tag
 rule behind it. So a router that tags that VLAN itself keeps its upstream, and
 the frames of the row go to the default rule. Downstream both the untagged row
-and the passing row lead to that VLAN, and the priority decides
-([Downstream priorities of a table](#downstream-priorities-of-a-table)): at the
-priority the untagged row sets the tag is removed, at any other it stays, and
-the passing row names the VID at any priority, so no second downstream row is
-added. A router that sends untagged loses what comes back at another priority,
-and one that tags the VLAN loses what comes back at that one. **Not run on a
-line.** Without that row (#586) the table is
+and the passing row lead to that VLAN, so the tag follows the router
+([When the table does not say who tags](#when-the-table-does-not-say-who-tags)).
+Without that row (#586) the table is
 refused, since its discards would take every frame a router tags. When every entry is left out or refused, nothing is applied and the line
 stays transparent.
 
@@ -1410,7 +1435,8 @@ frame has still decides, whatever went in first. `omcli conn` lists it after the
 There is no such row, and the table is built as it was, when
 
 - an entry keeps the priority of the frame, or takes it from the DSCP: its own
-  row already matches the VID at any priority;
+  row already matches the VID at any priority (when that entry passes the VID
+  as it is, the next section applies);
 - the entry keeps the VID and the table passes tagged frames: a frame at
   another priority passes as it comes, by the class 84 plan;
 - DsMode is not 0;
@@ -1424,6 +1450,87 @@ There is no such row, and the table is built as it was, when
 - an IP host lane has rules from its own class 171 table.
 
 Not run on a stick with a table from an OLT.
+
+#### When the table does not say who tags
+
+Some tables have both of these, with DsMode 0: an entry that adds a VLAN to
+untagged frames, and one that takes frames with that VLAN, at any priority, and
+leaves the tag as it is (odi-oss #738). Undone as the first says, a frame of the
+VLAN loses its tag on the way to the router; as the second says, it keeps it.
+Going by the priority (the first entry at the one it sets, the second at the
+others) fails a router of either kind: with the rows of #738 on a stick and a
+router that sends untagged, a ping was answered while the replies came at the
+priority of the table, and lost whole at another.
+
+So the tag follows the router (`ev_follow()` in `apply_bridge.c`, `follow.c`):
+
+| what the router does | VLAN X on its way down |
+|---|---|
+| nothing tagged X seen: the start | the tag comes off, at every priority |
+| it sent a frame tagged X | the tag stays, at every priority |
+| its link goes down | the start again |
+| 5 minutes with untagged frames from it and none tagged X | the start again |
+
+Tagged wins: a router that tags often sends a few untagged frames too. So on a
+port with both kinds at once, an untagged router and a switch that lets its own
+VLAN X through, say, the untagged router loses its replies; the manual tag
+(`VLAN_MANU_MODE` 1) takes the tag off whatever the port sends. A router
+that sends nothing changes nothing. The 5 minutes are for a router set up anew
+behind a switch, where the link stays up, and for the host port modes that force
+the port (`2500basex`, `hisgmii`, `sgmii`): `host_link`, which omcid reads, is
+always 1 there, so an unplugged router is not seen. A router that tags, and is quiet but
+for an untagged frame now and then, looks the same; its next tagged frame puts
+the tag back, and each time the wait doubles, up to 2 hours 40 minutes, until the
+link goes down. A rebuild of the rules keeps the answer while the table still
+leaves it open, and forgets it when it does not.
+
+There is one downstream row for X on each GEM port, which names the VID and no
+priority, in place of the rows of the entries. Its match is the same for both
+answers, so a change rewrites the action of that row in place and nothing else
+(`test/odi_switch_bdgconn_extvlan_test.c`, `src/omci/follow-test.sh`). Upstream
+nothing changes: both kinds of frame are taken at all times.
+
+The switch counts the tagged frames ([Counters of tagged
+frames](#counters-of-tagged-frames)) and omcid looks once a second, only while a
+VLAN is followed. So the first tagged frame of a router is seen within about a
+second, and what came down before that had no tag. If the counters cannot be had, the last
+answer stays (the start, when there was none), the log says so once, and they are
+tried again every minute. `omcli services` has a `follow` line for each VLAN (`docs/TOOLS.md`,
+"Installed VLAN rules"), the log a line for each change. A respawned omcid that
+resumes has the answer from its snapshot.
+
+Which entries count, and what goes with them:
+
+- The two entries have to be in one table, and not that of an IP host. An entry
+  for untagged frames that names an EtherType counts as the first, but for one
+  that names EAPOL alone: there the data is what the router tags. When the UNI
+  and the VEIP have a table each, the entries of the other table for the same VLAN
+  go with them: one answer for both, since they are one port.
+- An entry that adds X to priority-tagged frames, or passes X at one priority,
+  goes with them too: it has no downstream row of its own. Its frames come back
+  as the router sends the rest.
+- Each VLAN is followed for itself, up to four. A table with more has the others
+  built by the priority, as above.
+- The EAPOL rows are not touched. They are for VID 0 and untagged frames.
+
+A VLAN is not followed, and its rows are what they were, when
+
+- another entry leads to X (VLAN 5 to X, say), or an entry is for one priority of
+  every VID: one row would hide the other;
+- an IP host lane has a rule for X;
+- a class 84 filter goes by priority alone or names X with a priority, or a list
+  that names X is on a port whose 802.1p mapper gives a GEM port one priority
+  alone while tagged frames pass: the same reason as above;
+- DsMode is not 0: the OLT says what to do.
+
+The row names no GEM port, so multicast of X goes by it too: the tag control of
+the multicast profile leaves a VLAN that a unicast rule names to that rule.
+
+Run on a stick, with the rows of #738 injected on a line whose OLT sends no such
+table: a router that sends untagged lost no reply at the priority of the table
+or at another; one frame tagged X turned the row round within 2 s, and the
+replies then reached the router port tagged, until the tag came off again after
+301 s of untagged frames alone. **Not run:** a line whose OLT sends such a table.
 
 #### A table each for the UNI and the VEIP
 
@@ -2170,6 +2277,18 @@ bit 17 the sync), `register get 0x180 1` and `register get 0x1b4 1`, `cat
 /sys/module/odi_switch/parameters/host_forced`, and `host-serdes.sh
 status`.
 
+**The automatic search** (`HOST_SERDES=auto`, `docs/SETTINGS.md`, "Host
+port SerDes mode"; host-tested only) runs the sequences above and no other.
+Its three candidates are 2500BASE-X as above, and Fiber 1G with
+`host_forced` = `N` and `host_autoneg` = `Y` or `N`. For each try the two
+parameters are written first and the whole sequence after them, so the lane
+is parked (step 2) and latched (step 12) with the negotiation bit in place.
+Signals: bit 17 of 0x214 for 2500BASE-X, `host_link` for negotiated Fiber
+1G, both for Fiber 1G with no negotiation (what `PORT_ABILITY` reports for a
+forced PCS with no host is not measured), and `ifInOctets` of
+`/proc/odi_sw_mib` for frames. An OLT lock of the UNI is read from
+`PORT_FORCE_SELECT(0)` bit 4 set with `PORT_FORCE_ABILITY(0)` bit 4 clear.
+
 ### Status registers for a link problem
 
 Read them with `register get <address> 1` in `diag`; never write them by
@@ -2509,17 +2628,44 @@ What is still not known:
   at `diag l2-table get all`, `diag mib dump counter port all` (ports 0 and 2)
   and `/proc/odi_omci` (`igmp_delivered`, `igmp_dropped`).
 
+### Counters of tagged frames
+
+The same module counts the frames the router sends with one VLAN tag, or with
+none, for the class 171 tables that do not say who tags ([When the table does not
+say who tags](#when-the-table-does-not-say-who-tags)). Slots 16 to 23 are entries
+64 to 71 and log counters 16 to 23, on the UNI port only. A rule compares the VID
+of the C-tag (slot 6 of template 1, bits 11:0); VID 0 is a frame with no C-tag or
+a priority tag.
+
+They are above every rule that decides something (the management VLAN, the
+snooping copy, the discards), and their action only counts. Where two rules match
+a frame and only the lower one acts, it is the counter that loses. So it is not
+needed to know which it is: no counter can keep another rule from its frames. What
+a lower rule takes may then be missed in the count (the IGMP of the snooping
+copy, a discard), and none of those is what a router sends most.
+
+Their holder is another open file than that of the group counters: omcid holds
+these, igmpd those, and each close takes out only its own. Template 1 goes back
+to its boot words with the last rule of the two. That a rule on the UNI with
+the log class counts and decides nothing was measured with the group counters,
+and so was the C-tag field: count-only rules on it, in another template, took
+every frame of their VLAN and no untagged one (the ACL row of the table under
+[Extended VLAN rules](#extended-vlan-rules)). A rule of these slots is checked in
+`test/odi_switch_mc_count_test.c`, and on a stick both kinds counted: the
+untagged frames of the router, and one frame tagged with the VLAN as one.
+
 ### Multicast group counters
 
 `odi_switch_mc_count.c` (`ODI_SW_IOC_MC_COUNT`; `diag mc-count` by hand)
-counts what enters a port to one destination: igmpd meters each group it
+counts what enters a port to one destination (and, in slots of its own, [frames
+with a tag](#counters-of-tagged-frames)): igmpd meters each group it
 holds with one, on the PON ingress, in bytes, for the lost groups of ME 309,
 its alarm 0 and the bandwidth of ME 311 (`docs/TOOLS.md`, `igmpd`).
 
 | | |
 |---|---|
-| entries | 48 to 63, one rule a slot (64 to 79 kept for more); above the extended VLAN discards (16 to 47) |
-| template | 1: slots 0 to 2 the destination MAC (codes 0x01, 0x02, 0x03, bits 15:0 first), 3 the EtherType, 4 and 5 the IPv4 destination (0x12, 0x13); 6 and 7 nothing. The module-load replay writes codes into template 1, but no rule uses it (the tables are emptied at boot and the replayed rule is entry 1 on template 3); its words are saved with the first rule and put back with the last |
+| entries | 48 to 63, one rule a slot; above the extended VLAN discards (16 to 47) |
+| template | 1: slots 0 to 2 the destination MAC (codes 0x01, 0x02, 0x03, bits 15:0 first), 3 the EtherType, 4 and 5 the IPv4 destination (0x12, 0x13), 6 the C-tag (0x09); 7 nothing. The module-load replay writes codes into template 1, but no rule uses it (the tables are emptied at boot and the replayed rule is entry 1 on template 3); its words are saved with the first rule and put back with the last |
 | counters | slot n counts in log counter n, so the slots own pairs 0 to 7 of `LOG_TYPE`; slots 2k and 2k + 1 share a unit |
 | action | the log class alone (class word 0x08): a frame is forwarded exactly as without the rule |
 | match | a MAC under a mask (igmpd: the group MAC, whole), or EtherType 0x0800 and an IPv4 prefix |
@@ -2530,8 +2676,9 @@ The ACL map, then: entry 1 and template 3 the module-load replay, entries 6
 and 7 and template 0 the management VLAN ([The management
 VLAN](#the-management-vlan)), entry 8 and template 6 the snooping copy
 (entries 9 to 11 and template 2 its MLD rules), entries 16 to 47 and template 5 the
-extended VLAN discards, entries 48 to 63, template 1 and log counters 0 to 15 these. Entries 64 to
-95, template 4 and log counters 16 to 31 are free.
+extended VLAN discards, entries 48 to 63, template 1 and log counters 0 to 15 these,
+entries 64 to 71 and log counters 16 to 23 (template 1 too) the tagged frames. Entries 72 to
+95, template 4 and log counters 24 to 31 are free.
 `test/odi_switch_mc_count_test.c` checks each rule by what
 it matches, its action by bit and the folded total.
 
@@ -2812,7 +2959,7 @@ provisioning drives writes entries 0 to 7 or template 0: cmd 51 writes the
 classifier rows, VLAN rows 2 to 4094 (the management one too, see [The VLAN
 row](#the-vlan-row)), the egress tag modes and the discards
 (16 to 47, template 5); snooping writes 8 to 11 and templates 6 and 2, the
-group counters 48 to 63 and template 1.
+counters 48 to 71 and template 1.
 The boot empties the ACL tables (the platform step) and replays entry 1;
 `odi_switch_boot_init()` then writes the management rules again from the
 parameter, which `network.sh` set before, so they are in before omcid

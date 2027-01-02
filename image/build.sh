@@ -145,6 +145,9 @@ echo "  $n applets"
 
 say "applying the skeleton"
 cp -a "$ROOT/rootfs/skeleton/." "$STAGE/"
+# The flasher, for fwu_starter.sh --slot-image: the same file the release
+# tarball carries.
+install -m 755 "$ROOT/image/fwu.sh" "$STAGE/etc/scripts/fwu.sh"
 chmod 755 "$STAGE"/etc/init.d/* "$STAGE"/etc/scripts/*
 
 # The register replay tables: built from their text in tools/regtrace/tables/

@@ -1,6 +1,6 @@
 From: Andre Ziviani <andrepziviani@gmail.com>
 Date: Thu, 24 Sep 2026 14:38:20 -0300
-Subject: [PATCH] MIPS: r3k: probe the Lexra RLX5281
+Subject: [PATCH] MIPS: r3k: probe the Lexra RLX5281, flush its whole TLB
 
 The RLX5281 is an R3000-class core: CP0 Status keeps a KU/IE stack,
 exceptions return with rfe, EntryHi holds a 6-bit ASID at bit 6. The
@@ -11,6 +11,13 @@ probe: the core reports PRId 0x0000dc02 (legacy company, implementation
 NULL and the BUG_ON after the switch fires before trap_init(). Add the
 case. No MIPS_CPU_3K_CACHE: the Lexra caches are not R3000 isolated-cache
 caches, and the board installs its own cache code.
+
+local_flush_tlb_all() starts at entry 8, which is right where the Random
+register never picks 0 to 7, as on an R3000. That has not been
+established for this core, and if it does pick them, a user translation
+there would outlive an ASID rollover. Flush from 0. This is a
+precaution: no crash was ever tied to it. tlb_init() already starts at
+0, and nothing here adds a wired entry.
 
 ---
 --- a/arch/mips/kernel/cpu-r3k-probe.c
@@ -28,3 +35,15 @@ caches, and the board installs its own cache code.
  	}
  
  	BUG_ON(!__cpu_name[cpu]);
+--- a/arch/mips/mm/tlb-r3k.c
++++ b/arch/mips/mm/tlb-r3k.c
+@@ -60,7 +60,8 @@ void local_flush_tlb_all(void)
+ 	printk("[tlball]");
+ #endif
+ 	local_irq_save(flags);
+-	local_flush_tlb_from(8);
++	/* Not from 8: Random of this core is not known to skip 0 to 7. */
++	local_flush_tlb_from(0);
+ 	local_irq_restore(flags);
+ }
+ 

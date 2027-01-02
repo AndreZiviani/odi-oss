@@ -69,9 +69,12 @@ static long odi_sw_ioctl_cmd(struct file *f, unsigned int cmd, void __user *argp
  */
 static struct file *odi_sw_snoop_owner;
 
-/* The open file that holds the multicast group counters
+/* The open files that hold the multicast group counters and the tag counters
  * (odi_switch_mc_count.h), if any, under odi_switch_lock too. */
-static struct file *odi_sw_mcc_owner;
+static struct file *odi_sw_mcc_owner[ODI_SW_MCC_HOLDS];
+static const char *const odi_sw_mcc_name[ODI_SW_MCC_HOLDS] = {
+	"multicast group counter", "VLAN tag counter",
+};
 
 /* Every command but DDM_GET runs under odi_switch_lock (odi_switch.c), so
  * a register or MIB read never lands in the middle of a table sequence
@@ -100,6 +103,8 @@ static long odi_sw_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
  */
 static int odi_sw_release(struct inode *inode, struct file *f)
 {
+	uint32_t h;
+
 	(void)inode;
 	mutex_lock(&odi_switch_lock);
 	if (odi_sw_snoop_owner == f) {
@@ -107,10 +112,12 @@ static int odi_sw_release(struct inode *inode, struct file *f)
 		odi_sw_snoop_owner = NULL;
 		pr_info(DRV_NAME ": snooping lease released\n");
 	}
-	if (odi_sw_mcc_owner == f) {
-		odi_sw_mc_count_release();
-		odi_sw_mcc_owner = NULL;
-		pr_info(DRV_NAME ": multicast group counters removed\n");
+	for (h = 0; h < ODI_SW_MCC_HOLDS; h++) {
+		if (odi_sw_mcc_owner[h] != f)
+			continue;
+		odi_sw_mc_count_release(h);
+		odi_sw_mcc_owner[h] = NULL;
+		pr_info(DRV_NAME ": %ss removed\n", odi_sw_mcc_name[h]);
 	}
 	mutex_unlock(&odi_switch_lock);
 	return 0;
@@ -277,24 +284,26 @@ static long odi_sw_ioctl_cmd(struct file *f, unsigned int cmd, void __user *argp
 	}
 	case ODI_SW_IOC_MC_COUNT: {
 		struct odi_sw_mc_count mc;
+		uint32_t h;
 		int rc;
 
 		if (copy_from_user(&mc, argp, sizeof(mc)))
 			return -EFAULT;
+		h = odi_sw_mc_count_hold(mc.slot);
 		/* Reading is open to anyone; installing and removing belong
 		 * to the file that installed first, until it closes. */
-		if (mc.op != ODI_SW_MCC_GET && odi_sw_mcc_owner && odi_sw_mcc_owner != f)
+		if (mc.op != ODI_SW_MCC_GET && odi_sw_mcc_owner[h] && odi_sw_mcc_owner[h] != f)
 			return -EBUSY;
 		rc = odi_sw_mc_count_request(&mc);
 		if (rc)
 			return rc;
-		if (mc.op == ODI_SW_MCC_SET && !odi_sw_mcc_owner) {
-			odi_sw_mcc_owner = f;
-			pr_info(DRV_NAME ": multicast group counter installed, held by pid %d\n",
-				task_pid_nr(current));
+		if (mc.op == ODI_SW_MCC_SET && !odi_sw_mcc_owner[h]) {
+			odi_sw_mcc_owner[h] = f;
+			pr_info(DRV_NAME ": %s installed, held by pid %d\n",
+				odi_sw_mcc_name[h], task_pid_nr(current));
 		}
-		if (!odi_sw_mc_count_active())
-			odi_sw_mcc_owner = NULL;
+		if (!odi_sw_mc_count_active(h))
+			odi_sw_mcc_owner[h] = NULL;
 		if (copy_to_user(argp, &mc, sizeof(mc)))
 			return -EFAULT;
 		return 0;

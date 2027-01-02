@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * Counting rules for one multicast destination each, entering the PON or
- * the UNI port (odi_switch_mc_count.h says what they are for and why they
+ * the UNI port, or for one C-tag VLAN ID entering the UNI
+ * (odi_switch_mc_count.h says what they are for and why they
  * may do no more than count).
  *
  * The rule layout is odi_switch_mcast.c's. The action is the log class alone,
  * measured counting while the frames went on as before (docs/SWITCH.md,
- * "Measured ACL rules"). Template 1 is laid out for both kinds of match:
+ * "Measured ACL rules"). Template 1 is laid out for every kind of match:
  *
  *   slot 0  destination MAC bits 15:0   (field code 0x01)
  *   slot 1  destination MAC bits 31:16  (0x02)
@@ -15,7 +16,8 @@
  *   slot 3  EtherType                   (0x07)
  *   slot 4  IPv4 destination bits 15:0  (0x12)
  *   slot 5  IPv4 destination bits 31:16 (0x13)
- *   slots 6, 7 compare nothing
+ *   slot 6  C-tag                       (0x09: VLAN ID in bits 11:0)
+ *   slot 7  compares nothing
  *
  * The three MAC codes are another open implementation's reading ("a MAC
  * address takes three consecutive codes"); that the first holds the low
@@ -23,7 +25,7 @@
  * measured on a stick by the UNI windows of count-proof.sh. A MAC rule
  * compares the three MAC slots alone, so a tagged frame, an IPv6 one and an IPv4 one to
  * the same MAC are all counted; an IPv4 rule compares the EtherType and
- * the address.
+ * the address, and a tag rule the C-tag alone.
  */
 #ifdef __KERNEL__
 #include <linux/string.h>
@@ -50,7 +52,9 @@ struct mcc_slot {
 	uint64_t total;		/* what the rule counted since it went in */
 };
 
-static struct mcc_slot slots[ODI_SW_MCC_SLOTS];
+#define MCC_NSLOTS	(ODI_SW_MCC_SLOTS + ODI_SW_MCC_TAG_SLOTS)
+
+static struct mcc_slot slots[MCC_NSLOTS];
 static uint32_t nused;
 static uint32_t saved_tmpl[2];
 
@@ -82,6 +86,8 @@ static void mcc_log_unit(uint32_t counter, uint32_t bytes)
 #define MCC_FIELD_DMAC2		0x03U
 #define MCC_FIELD_DST_LO	0x12U
 #define MCC_FIELD_DST_HI	0x13U
+/* The C-tag as the switch reads it: VLAN ID in bits 11:0, 0 without a tag. */
+#define MCC_FIELD_CTAG		0x09U
 #define MCC_TMPL_FIRST		(8U * ODI_SW_MCC_TEMPLATE)
 #define MCC_TMPL_WORD(n)	(ODI_SW_ACL_TMPL_FIELD_OFF + 4U * ((n) / 4U))
 #define MCC_TMPL_SHIFT(n)	(7U * ((n) % 4U))
@@ -103,7 +109,8 @@ static void mcc_template_set(void)
 		      (ODI_SW_ACL_FIELD_ETHERTYPE << MCC_TMPL_SHIFT(3U)));
 	odi_reg_write(w1, (saved_tmpl[1] & ~0x0fffffffU) |
 		      (MCC_FIELD_DST_LO << MCC_TMPL_SHIFT(0U)) |
-		      (MCC_FIELD_DST_HI << MCC_TMPL_SHIFT(1U)));
+		      (MCC_FIELD_DST_HI << MCC_TMPL_SHIFT(1U)) |
+		      (MCC_FIELD_CTAG << MCC_TMPL_SHIFT(2U)));
 }
 
 static void mcc_template_restore(void)
@@ -115,6 +122,7 @@ static void mcc_template_restore(void)
 /* ---- the rule --------------------------------------------------------------- */
 
 #define MCC_ETHERTYPE_IPV4	0x0800U
+#define MCC_VID_MASK		0x0fffU
 #define MCC_ACT_LOG_COUNTER	1U
 #define MCC_ACT_EN_LOG		0x08U
 
@@ -132,6 +140,8 @@ static void mcc_rule(const struct mcc_slot *s, uint32_t counter, struct odi_sw_a
 		odi_sw_acl_rule_slot(r, 0U, be16(s->mac + 4), be16(s->mac_mask + 4));
 		odi_sw_acl_rule_slot(r, 1U, be16(s->mac + 2), be16(s->mac_mask + 2));
 		odi_sw_acl_rule_slot(r, 2U, be16(s->mac), be16(s->mac_mask));
+	} else if (s->match == ODI_SW_MCC_MATCH_CTAG) {
+		odi_sw_acl_rule_slot(r, 6U, s->dst, s->dst_mask);
 	} else {
 		odi_sw_acl_rule_slot(r, 3U, MCC_ETHERTYPE_IPV4, 0xffffU);
 		odi_sw_acl_rule_slot(r, 4U, s->dst, s->dst_mask);
@@ -223,6 +233,9 @@ static int mcc_check(const struct odi_sw_mc_count *r)
 		return MCC_EINVAL;
 	if (r->bytes > 1U)
 		return MCC_EINVAL;
+	if (odi_sw_mc_count_hold(r->slot))
+		return r->match == ODI_SW_MCC_MATCH_CTAG && r->dst < MCC_VID_MASK &&
+		       r->port == ODI_SW_MCC_PORT_UNI ? 0 : MCC_EINVAL;
 	if (r->match == ODI_SW_MCC_MATCH_MAC)
 		return mcc_mac_any(r->mac_mask) ? 0 : MCC_EINVAL;
 	if (r->match == ODI_SW_MCC_MATCH_IPV4)
@@ -261,10 +274,10 @@ int odi_sw_mc_count_request(struct odi_sw_mc_count *r)
 	int rc;
 
 	if (r->op == ODI_SW_MCC_DEL && r->slot == ODI_SW_MCC_ALL) {
-		odi_sw_mc_count_release();
+		odi_sw_mc_count_release(0);
 		return 0;
 	}
-	if (r->slot >= ODI_SW_MCC_SLOTS)
+	if (r->slot >= MCC_NSLOTS)
 		return MCC_EINVAL;
 	n = r->slot;
 	s = &slots[n];
@@ -295,7 +308,8 @@ int odi_sw_mc_count_request(struct odi_sw_mc_count *r)
 		s->mac_mask[i] = r->match == ODI_SW_MCC_MATCH_MAC ? r->mac_mask[i] : 0;
 		s->mac[i] = r->mac[i] & s->mac_mask[i];
 	}
-	s->dst_mask = r->match == ODI_SW_MCC_MATCH_IPV4 ? r->dst_mask : 0;
+	s->dst_mask = r->match == ODI_SW_MCC_MATCH_IPV4 ? r->dst_mask :
+		      r->match == ODI_SW_MCC_MATCH_CTAG ? MCC_VID_MASK : 0;
 	s->dst = r->dst & s->dst_mask;
 	rc = mcc_install(n, s);
 	if (rc)
@@ -304,15 +318,21 @@ int odi_sw_mc_count_request(struct odi_sw_mc_count *r)
 	return 0;
 }
 
-int odi_sw_mc_count_active(void)
-{
-	return nused != 0;
-}
-
-void odi_sw_mc_count_release(void)
+int odi_sw_mc_count_active(uint32_t hold)
 {
 	uint32_t n;
 
-	for (n = 0; n < ODI_SW_MCC_SLOTS; n++)
-		mcc_remove(n);
+	for (n = 0; n < MCC_NSLOTS; n++)
+		if (slots[n].used && odi_sw_mc_count_hold(n) == hold)
+			return 1;
+	return 0;
+}
+
+void odi_sw_mc_count_release(uint32_t hold)
+{
+	uint32_t n;
+
+	for (n = 0; n < MCC_NSLOTS; n++)
+		if (odi_sw_mc_count_hold(n) == hold)
+			mcc_remove(n);
 }

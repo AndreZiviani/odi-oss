@@ -37,12 +37,12 @@ independent implementation built straight into the kernel; there is no proprieta
 kernel module in this image at all. `docs/KERNEL.md` has the CPU, board and
 driver detail.
 
-**Cheap to carry forward.** The port touches 19 lines in 6 mainline files
-(`tools/kernel-footprint.sh`): the CPU probe case, the board's System type
-entry, and the Kconfig and Makefile lines that reach our overlay. Every
-other line is a file of our own in `kernel/extra/`, copied over the tree.
-The CPU is built as mainline's own `CPU_R3000`, so no core exception, TLB
-or context-switch code is patched.
+**Cheap to carry forward.** The port touches 22 lines in 7 mainline files
+(`tools/kernel-footprint.sh`): the CPU probe case, a TLB flush that starts
+at entry 0, the board's System type entry, and the Kconfig and Makefile
+lines that reach our overlay. Every other line is a file of our own in
+`kernel/extra/`, copied over the tree. The CPU is built as mainline's own
+`CPU_R3000`, so no core exception or context-switch code is patched.
 
 **No trust in what the hardware was left doing.** The loader leaves the
 NIC's receive DMA running into memory the kernel then hands out; our board

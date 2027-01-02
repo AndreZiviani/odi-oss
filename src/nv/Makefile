@@ -104,6 +104,8 @@ test:
 	 $(BUILD)/test_guard
 	@$(RUN) make IN_CONTAINER=1 $(BUILD)/flock_probe >/dev/null
 	@$(RUN) sh -c 'qemu-mips-static $(BUILD)/flock_probe'
+	@python3 test/imgcheck_images.py $(BUILD)/img
+	@$(RUN) sh -c 'make -s IN_CONTAINER=1 $(BIN) >/dev/null && sh test/imgcheck_test.sh'
 
 clean:
 	rm -rf $(BUILD)

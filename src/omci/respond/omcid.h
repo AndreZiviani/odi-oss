@@ -743,6 +743,8 @@ void alarm_tick(void);
 extern const char *pm_counters_path;
 extern const char *pm_flows_path;
 extern const char *pm_clock_path;
+/* The monotonic clock in seconds, or what the -t file says (test only). */
+long pm_now(void);
 extern const char *pm_eth_path;
 int pm_class(uint16_t cls);
 void pm_create(uint16_t cls, uint16_t inst);
@@ -751,6 +753,28 @@ void pm_resume(void);
 void pm_mib_reset(void);
 void pm_sync_time(unsigned hh, unsigned mm, unsigned ss);
 void pm_tick(void);
+
+/* follow.c: whether the router tags its frames, for the VLANs of a class 171
+ * table that takes both kinds. A rebuild names the VLANs it follows between
+ * follow_plan_begin() and follow_plan_end() and asks follow_tagged(); a
+ * change of the answer runs a rebuild of its own (follow_tick()). */
+#define FOLLOW_MAX 4
+struct follow_vid {
+	uint16_t vid;           /* 0: free */
+	uint16_t limit;         /* seconds without a tagged frame it is believed for */
+	uint8_t tagged;         /* a tagged frame came from the router */
+};
+struct follow_state {
+	struct follow_vid v[FOLLOW_MAX];
+};
+extern struct follow_state follow;
+extern const char *follow_count_path;
+void follow_plan_begin(void);
+int follow_plan_vid(int vid);
+void follow_plan_end(void);
+int follow_tagged(int vid);
+void follow_tick(void);
+void follow_show(void);
 void pm_view(int current);
 int pm_attr(uint16_t cls, uint16_t inst, unsigned k, uint8_t *out, uint16_t n);
 void alarm_mib_reset(void);
@@ -762,9 +786,12 @@ void alarm_mib_reset(void);
 void alarm_pm_set(uint16_t cls, uint16_t inst, unsigned num, int on);
 void alarm_pm_clear(uint16_t cls, uint16_t inst);
 void alarm_pm_forget(uint16_t cls, uint16_t inst);
+/* The PPTP Ethernet UNI an Ethernet PM entity counts, -1 for none (pm.c). */
+int pm_alarm_uni(uint16_t cls, uint16_t inst);
 /* The alarm state a respawned omcid takes over with the MIB snapshot: the
- * bitmaps the OLT was told, the sequence number of the next notification and
- * the table a Get All Alarms in progress reads from. */
+ * bitmaps, what the OLT last had of the ones ARC is holding back, the
+ * sequence number of the next notification and the table a Get All Alarms in
+ * progress reads from. */
 #define ALARM_ENT_MAX 16
 #define ALARM_BITMAP_BYTES 28
 struct alarm_rec {
@@ -775,10 +802,12 @@ struct alarm_state {
 	uint8_t seq;
 	uint8_t nalm, nsnap;
 	struct alarm_rec alm[ALARM_ENT_MAX], snap[ALARM_ENT_MAX];
+	uint8_t held[ALARM_ENT_MAX];             /* per alm[] entry */
+	uint8_t known[ALARM_ENT_MAX][ALARM_BITMAP_BYTES];
 };
 void alarm_state_get(struct alarm_state *s);
 void alarm_state_put(const struct alarm_state *s);
-uint16_t alarm_get_all(void);
+uint16_t alarm_get_all(int hide_arc);
 int alarm_get_next(uint16_t seq, uint8_t *body);
 void anig_signal_thresholds(int sf, int sd);
 extern unsigned long notify_sent;

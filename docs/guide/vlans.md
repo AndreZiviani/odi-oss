@@ -99,6 +99,13 @@ If your router also tags some frames, the stick does not stop them. They can
 pass unchanged when the OLT allows their VLAN, and the OLT's rules may drop
 the others.
 
+Some OLTs send rules that take both: untagged frames, which get the VLAN, and
+frames your router already tagged with that VLAN. Then the stick does what your
+router does. Frames come back without the tag, until your router sends one with
+the tag; from then on they come back with it. You set nothing for this. When you
+change the router from tagged to untagged, restart the stick, or wait: it goes
+back by itself after some minutes, as long as the router sends no tagged frame.
+
 If the OLT sends no tagging rule, the stick adds no tag. Then the router must
 tag, if the line needs a tag at all.
 
@@ -244,6 +251,9 @@ open an issue with the diagnostics bundle
 The reference for all three modes is
 ["VLAN handling"](../SETTINGS.md#vlan-handling-the-stick-tags-or-the-router-does)
 in SETTINGS.md.
+
+Other users may have the same provider as you: see the
+[provider notes](providers.md).
 
 ## Reaching the stick on a VLAN of its own
 
