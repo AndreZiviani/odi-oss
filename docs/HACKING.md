@@ -78,7 +78,7 @@ activates the GPON MAC once `omcid` has registered.
 | `Makefile` | the whole build and the gates; `make help` | `lint:` and `test-host:` |
 | `toolchain/` | which toolchain images the build uses: `images.env` (the digest pins) and `image.sh` (pulls them). gcc 16.2.0, binutils 2.47 and uClibc-ng 1.0.59 for this CPU are built in the odi-toolchain repository, not here | [`toolchain/README.md`](../toolchain/README.md) |
 | `kernel/618/fetch.sh`, `mainline/` | fetches and GPG-verifies linux-6.18.71; `mainline/` is the pristine tree (gitignored) | |
-| `kernel/618/patches/` | **only** edits to files mainline already has: 19 lines in 6 files today (`tools/kernel-footprint.sh`) | [`docs/KERNEL.md`](KERNEL.md) "Patches and the overlay" |
+| `kernel/618/patches/` | **only** edits to files mainline already has: 22 lines in 7 files today (`tools/kernel-footprint.sh`) | [`docs/KERNEL.md`](KERNEL.md) "Patches and the overlay" |
 | `kernel/618/debug/` | debug-only mainline edits, applied with `CRUMBS_CORE=1` | |
 | `kernel/618/config` | the seed config, completed by `olddefconfig`; every line has its reason | "The config" in KERNEL.md |
 | `kernel/extra/` | every file of our own, at its path in the kernel tree: board, cache, irqchip, timer, SPI NOR, `drivers/net/ethernet/odi/` | [`kernel/extra/README.md`](../kernel/extra/README.md), the odi driver `README.md` |

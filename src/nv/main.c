@@ -12,6 +12,7 @@
  *     nv fallback [parameter_name]
  *     nv commit [--force] slot
  *     nv slotcheck slot
+ *     nv imgcheck slot kernel|rootfs < file
  *
  * It matters more than its size: `sw_tryactive` and `sw_commit` are set
  * through it, and those are the one-shot safe-boot mechanism this project
@@ -31,6 +32,11 @@
  * result slot-state.sh recorded for the other slot is a failure: after a
  * commit it is the only way back, and only through a trial someone arms by
  * hand.
+ *
+ * `imgcheck slot kernel|rootfs` makes the same checks on an image read from
+ * stdin, before it is written to kN or rN: fwu.sh runs it for a partition cut
+ * out of a whole-flash file, which has no release checksums. Exit 0 passes,
+ * anything else is a refusal.
  *
  *
  * getenv is verified against the vendor's own nv on a stick, byte for byte.
@@ -569,6 +575,39 @@ static int slotcheck(const char *arg)
 	return res;
 }
 
+static int imgcheck(const char *arg, const char *part)
+{
+	int slot = str_eq(arg, "0") ? 0 : str_eq(arg, "1") ? 1 : -1;
+	int is_kernel = str_eq(part, "kernel");
+	char name[3] = { is_kernel ? 'k' : 'r', (char)('0' + slot), 0 };
+	struct slot_report r;
+	struct slot_src src;
+	struct mtd_part m;
+	struct mtd_fd f = { 0 };
+	int rc;
+
+	if (slot < 0 || (!is_kernel && !str_eq(part, "rootfs"))) {
+		out("nv: imgcheck takes 0 or 1, then kernel or rootfs\n");
+		return 2;
+	}
+	if (!mtd_find(name, &m)) {
+		out_fmt("nv: imgcheck: no partition %s\n", name);
+		return 2;
+	}
+	r.kernel_size = r.rootfs_size = 0;
+	src.ctx = &f;
+	src.read = mtd_fd_read;
+	src.size = m.size;
+	rc = slot_check_image(&src, is_kernel, slot_buf, sizeof slot_buf, &r);
+	if (rc == SLOT_OK) {
+		out_fmt("nv: imgcheck: the %s is whole (%d bytes)\n", part,
+			(long)(is_kernel ? r.kernel_size : r.rootfs_size));
+		return 0;
+	}
+	out_fmt("nv: imgcheck: REFUSED, %s\n", slot_check_msg(rc));
+	return 1;
+}
+
 /* After a commit, the slot it left behind. Nothing boots that slot again
  * unless someone arms a trial of it, so a broken one is no way back. Only a
  * warning, and only AFTER the writes and the "nv: commit <slot>:" line,
@@ -617,6 +656,7 @@ static void usage(void)
 	    "       nv fallback [parameter_name]\n"
 	    "       nv commit [--force] slot\n"
 	    "       nv slotcheck slot\n"
+	    "       nv imgcheck slot kernel|rootfs < file\n"
 	    "  commit refuses while /etc/config/confirm-arp exists (each boot would wait\n"
 	    "  for an ARP reply, and a committed slot has no trial to fall back to);\n"
 	    "  --force (or -f) commits anyway\n"
@@ -662,6 +702,13 @@ int main(int argc, char **argv)
 			return 2;
 		}
 		return slotcheck(argv[2]);
+	}
+	if (str_eq(argv[1], "imgcheck")) {
+		if (argc != 4) {
+			usage();
+			return 2;
+		}
+		return imgcheck(argv[2], argv[3]);
 	}
 	if (str_eq(argv[1], "setenv")) {
 		int prc = nv_setenv_parse(argc - 2, argv + 2, &sa);

@@ -14,6 +14,120 @@ listed here.
   The DSCP map of an 802.1p mapper on ports 2 to 4 is not programmed.
   A key changed while omcid is down leaves no alarm for ports it does not run. Refs #552
 
+- New, off by default: `ODI_OWN_LINE=1` gives this image its own copy of
+  `OMCC_VER`, `VLAN_CFG_TYPE`, `VLAN_MANU_MODE`, `VLAN_MANU_TAG_VID` and
+  `VLAN_MANU_TAG_PRI`, in `odi.conf`, so the stock firmware of the other slot
+  keeps its values. For a line where the two need different values, such as a
+  stock firmware that fails with the OMCI version this one reports. Turning it
+  on changes no value. Turning it off removes the copy and the shared values
+  apply again. Set it with `flash set ODI_OWN_LINE 1`, or with the switch on
+  Config, VLAN of the web UI release that has it (`docs/SETTINGS.md`, "Own
+  line settings"). An `odi.conf`
+  with CR LF line ends is read the same way by `flash` and omcid, and the
+  switch and the copies are written at the top of the file, inside the part
+  omcid reads. A `flash set` with a bad value or an unknown stock key still
+  says so at once, also while another write holds the lock. While `odi.conf`
+  cannot be read, `get` and `set` of the five keys fail, on or off. Refs #552
+
+- Each loss and return of the link to the router is now written to the kernel
+  log (`odi_switch: host port link down`, `... up`), in every host mode, Fiber
+  1G included, which logged nothing before. A flapping link is counted: six
+  lines, then at most one every ten minutes. The lost and found lines of the
+  2.5G and SGMII modes are limited to six in each window of ten minutes.
+
+- The log of a crash now survives a second reboot and a power cycle. When the
+  previous boot ended in a watchdog reset (not the expiry of a trial), a panic
+  or an oops, its log is saved compressed (at most 4 KB) on the config partition, once for a series of
+  crashes, and only with 64 KB or more free. A normal boot writes nothing. The
+  diagnostics bundle holds it as `crash_log.txt`, masked like the other logs,
+  and MAC addresses are masked already in the saved file.
+
+- Docs: a new guide page, [provider notes from users](docs/guide/providers.md),
+  with the settings users reported working, by provider, with the date, the
+  firmware version and the thread.
+
+- Bug report form: new optional fields for what the stick is plugged into, how
+  the router sends traffic, whether the provider's own unit works on the line,
+  and what changed before the fault. The diagnostics bundle cannot show these.
+
+- Guides: "Monitoring without Prometheus" shows how to watch the stick with
+  Uptime Kuma, Home Assistant or Telegraf. The examples were run in
+  containers against a sample of the metrics, not against a stick.
+
+- Guides: "Reach the stick from your network" gives short steps for OPNsense,
+  pfSense, MikroTik, OpenWrt, UniFi and a Linux or Proxmox host, with how to
+  check them, receive the log and run two sticks. Only the Linux commands were
+  run, on simulated networks; the page says so. The OpenWrt commands
+  reload the network; they do not restart it. The page
+  warns that applying a change can drop the connection for a moment,
+  and that several routers ship with the address of the stick. An
+  existing Linux interface line is kept, not replaced.
+
+- One firmware partition of a whole-flash file can be put back from the web UI
+  (System > Firmware), the stock firmware included. **Not run on a stick yet.**
+  The image now carries `/etc/scripts/fwu.sh`; `fwu_starter.sh --slot-image`
+  runs it on a tar of `uImage` and `rootfs` for the partition not running, with
+  every refusal of an ordinary write, and the new `nv imgcheck` checks both
+  before anything is erased. Nothing is armed or committed; the verb is
+  tested under qemu and the whole path on the host. Refs #743
+
+- Docs: what the web UI backup and restore do from v1.26.0, which carry the
+  other files of the config partition too. Refs #743
+
+- Test: the options the on-device scripts and the installer write out for
+  busybox are now tried on the busybox we build (`make check-applet-options`),
+  so one built without fails CI instead of on the stick. Options made at run
+  time are not tried, and a few applets take anything. What the installer
+  passes on the stock firmware is held to a list (`image/stock-options.txt`).
+
+- Test: the attributes of every class of the OMCI model that a Get or Set can
+  name, and that fit the frame, are now written and read back through omcid, in
+  baseline and extended frames: a Create, Sets of
+  zero, all ones and a pattern, Sets and Gets of several attributes at once,
+  table rows, and refused Sets of read-only and
+  missing attributes, which must leave the value unchanged
+  (`make test-omci-roundtrip`, a CI job of its own).
+
+- Host port: `HOST_SERDES=auto` (experimental, opt-in, **not yet run on a
+  stick**). The stick searches 2500BASE-X, Fiber 1G and Fiber 1G with no
+  negotiation, keeps the first with a link and frames from the host, and
+  searches again when the link stays down, for as long as it runs. A link
+  that brings no frame is kept and searched again after 60 s, then less
+  often; a counter that cannot be read counts as no frame. `hisgmii` and `sgmii` stay manual. It can be tried with
+  `host-serdes.sh try auto`; a safe mode after short boots removes it. The
+  default and the other values do not change.
+
+- Kernel: a flush of the whole TLB now clears all 64 entries, not entries 8
+  to 63. Mainline leaves 0 to 7 out because an R3000 never fills them at
+  random; that has not been established for this CPU, and a translation left
+  there would serve a later process. A precaution: no crash was ever tied to
+  it. The kernel patches now edit 22 lines in 7 mainline files.
+
+- OMCI: alarm reporting control (ARC) now follows G.988 A.1.4.3 and A.1.4.2.
+  ARC ends only after the entity has had no alarm for its interval (it was a
+  timer from the moment ARC was set), and an alarm that stands or comes back
+  starts the time again. A change withheld under ARC is sent when ARC ends,
+  if it differs from what the OLT last had (it was dropped). The ARC of a
+  port also covers the threshold alerts of its performance monitoring, and
+  the ARC of a cardholder everything in its slot. *Get all alarms* with
+  retrieval mode 1 leaves out what is under ARC (the mode was ignored). An
+  OLT that sets neither sees no change. None of the OLT sessions recorded in
+  the tests does.
+
+- Install from the upload page of the stock web UI: it now starts one trial
+  boot instead of committing the new image. Run on a stick through the page of
+  `V1.0-220923`; the shell install stays the documented way. `fwu.sh` tells
+  that page by the stock `nv` and the upload names `/tmp/rtktmp` and `/tmp/img`
+  that the stock `V1.0-220923`, `V1.1.4-250620` and `V1.1.6-240202` firmwares
+  hold, refuses before the erase unless both environment copies name the
+  running slot, arms `sw_tryactive` after the write and exits 1 on purpose, so
+  the stock firmware leaves `sw_commit` alone. Open the web UI and press
+  **Commit to this image** to keep it. Installs from a shell and updates from
+  this image are unchanged. See `docs/FLASHING.md`, "From the stock web page".
+
+- Docs: the web UI of v1.26.0 can download the whole flash as one file (System, Backup & reset), the same bytes as the
+  `ssh` recipe in `docs/FLASHING.md`; the md5 check is still done over `ssh`. Refs #743
+
 - Docs: on a second Luleey LL-XS2510 the router reads live diagnostics, unlike
   on the one described so far (`docs/SETTINGS.md`, "What the host reads from
   the module"). Refs #758

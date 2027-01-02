@@ -2235,6 +2235,11 @@ it is the link of HiSGMII with this sequence only. In SGMII it read
 ("SGMII", above). The boot
 watch and the keeper read it in all three modes, twice a second apart.
 
+**The link in the log.** `odi_hostlink.c` reads that link once a second,
+`host_link` while the port is not forced and bit 17 of 0x214 while it is,
+and logs each loss and return (`odi_switch: host port link ...`,
+`docs/TOOLS.md`). It reads two words and writes nothing.
+
 `odi_switch.host_forced` (bool, default `N`, 0644), `odi_sw_host_forced_apply()`
 in `odi_switch_port.c`: written `Y`, it writes the forced value, then the
 select, then the PAUSE policy again (which owns the `TX_PAUSE` bit of both
@@ -2271,6 +2276,18 @@ To see it on a stick: `register get 0x214 1` in `diag` (bits 4:0 the mode,
 bit 17 the sync), `register get 0x180 1` and `register get 0x1b4 1`, `cat
 /sys/module/odi_switch/parameters/host_forced`, and `host-serdes.sh
 status`.
+
+**The automatic search** (`HOST_SERDES=auto`, `docs/SETTINGS.md`, "Host
+port SerDes mode"; host-tested only) runs the sequences above and no other.
+Its three candidates are 2500BASE-X as above, and Fiber 1G with
+`host_forced` = `N` and `host_autoneg` = `Y` or `N`. For each try the two
+parameters are written first and the whole sequence after them, so the lane
+is parked (step 2) and latched (step 12) with the negotiation bit in place.
+Signals: bit 17 of 0x214 for 2500BASE-X, `host_link` for negotiated Fiber
+1G, both for Fiber 1G with no negotiation (what `PORT_ABILITY` reports for a
+forced PCS with no host is not measured), and `ifInOctets` of
+`/proc/odi_sw_mib` for frames. An OLT lock of the UNI is read from
+`PORT_FORCE_SELECT(0)` bit 4 set with `PORT_FORCE_ABILITY(0)` bit 4 clear.
 
 ### Status registers for a link problem
 

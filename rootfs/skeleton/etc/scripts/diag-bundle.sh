@@ -15,7 +15,8 @@
 # is 1. Busybox only.
 #
 # What goes in, under odi-diag/ in the archive: the previous boot ramlog
-# (/proc/odi_ramlog_prev), /var/log/*, dmesg, the syslog ring (logread:
+# (/proc/odi_ramlog_prev), the log of the last crash saved on the config
+# partition (crash_log.txt, crash-log.sh), /var/log/*, dmesg, the syslog ring (logread:
 # the event= lines omcid sends only to syslog), /etc/odi-build, /etc/version,
 # the readable /proc/odi_wdt files, the host-link state (host-link.txt),
 # uptime, /proc/meminfo, /proc/mounts, /proc/cmdline, the board facts
@@ -86,7 +87,8 @@
 # of a server URL, to the scrub above, as it does the config store secrets.
 # When that list cannot be had (omcid does not answer omcli state, or the
 # list times out) and OMCI_POTS_PORTS allows phone lines, the free-text
-# logs (log/, syslog.txt, dmesg.txt, ramlog_prev.txt) and the pcap are
+# logs (log/, syslog.txt, dmesg.txt, ramlog_prev.txt, crash_log.txt) and the
+# pcap are
 # withheld rather than shipped without it, and MANIFEST.txt and README.md
 # say so; the rest of the bundle is written. With phone lines off there
 # are no SIP credentials to scrub, and the bundle is whole.
@@ -131,6 +133,11 @@ STEP_TIMEOUT_S=${STEP_TIMEOUT_S:-5}
 HOST_AUTONEG_SH=${HOST_AUTONEG_SH:-/etc/scripts/host-autoneg.sh}
 SAFE_MODE_SH=${SAFE_MODE_SH:-/etc/scripts/safe-mode.sh}
 HOST_SERDES_SH=${HOST_SERDES_SH:-/etc/scripts/host-serdes.sh}
+# crash-log.sh, next to this script too.
+case $0 in
+*/*) CRASH_LOG_SH=${CRASH_LOG_SH:-${0%/*}/crash-log.sh} ;;
+*) CRASH_LOG_SH=${CRASH_LOG_SH:-/etc/scripts/crash-log.sh} ;;
+esac
 METRICS_TIMEOUT_S=${METRICS_TIMEOUT_S:-10}
 LOG_FILE_MAX=${LOG_FILE_MAX:-262144}
 LOG_TOTAL_MAX=${LOG_TOTAL_MAX:-1048576}
@@ -329,17 +336,18 @@ grab() {
 } > "$b/MANIFEST.txt"
 
 # The scrub finds whole values, so a line cut in the middle of one would go out
-# with the rest of it. The previous boot ramlog has two: page A ends where it
-# is full, from 3984 bytes on (when page B did not wrap, it has that line
-# whole), and page B begins anywhere once it wrapped. Both are left out. The
-# last line of a page A that is not full is whole, and stays.
-RAMLOG_AWK='/^---- page A: / { a = ($5 >= 3984) }
-	/^---- page B: last / { if (have && !a) print l; print; have = a = 0; skip = ($5 != $7); next }
-	skip { skip = 0; next }
-	have { print l }
-	{ l = $0; have = 1 }
-	END { if (have && !a) print l }'
-grab ramlog_prev.txt "$RAMLOG_PREV" awk "$RAMLOG_AWK"
+# with the rest of it. The previous boot ramlog has two such places, one per
+# page: crash-log.sh lines leaves both lines out.
+grab ramlog_prev.txt "$RAMLOG_PREV" sh "$CRASH_LOG_SH" lines
+# The log of the last series of crashes, from the config partition, cut lines
+# already left out. A file that does not unpack whole is withheld: a line cut
+# there could hold half a value.
+if [ -f "$CONFIG_DIR/crash-log.gz" ]; then
+	step crash_log.txt gzip -dc "$CONFIG_DIR/crash-log.gz" ||
+		withhold crash_log.txt "crash-log.gz did not unpack"
+else
+	manifest - - "crash_log.txt (absent)"
+fi
 step dmesg.txt dmesg
 step syslog.txt logread
 grab odi-build.txt /etc/odi-build
@@ -909,7 +917,7 @@ if [ "$sip_list" = missing ]; then
 		for x in "$b"/log/*; do
 			[ -f "$x" ] && withhold "log/${x##*/}" "$sip_why"
 		done
-		for x in syslog.txt dmesg.txt ramlog_prev.txt; do
+		for x in syslog.txt dmesg.txt ramlog_prev.txt crash_log.txt; do
 			[ -f "$b/$x" ] && withhold "$x" "$sip_why"
 		done
 		;;
@@ -1316,7 +1324,8 @@ readme() {
 	| OMCI: what the OLT provisioned, MIB resets | pon/omcli_*.txt, syslog.txt (event=mib_reset, event=unknown_me) |
 	| optics: power, temperature, laser driver | pon/diag.txt (transceiver lines), module/ |
 	| the previous boot, a watchdog reset | ramlog_prev.txt, odi_wdt_*.txt, nv.txt |
-	| the host link to the router | host-link.txt |
+	| a crash from more than one boot ago | crash_log.txt |
+	| the host link to the router, and when it dropped | host-link.txt; dmesg.txt and syslog.txt, the host port link lines |
 	| the board: flash layout, CPU, pin setup, stock calibration files | mtd.txt, cpuinfo.txt, board-regs.txt, board-files.txt, cmdline.txt, module/ |
 	| the classifier row the last packet hit | pon/diag.txt, the 0x00016000 lines, one sample each, two words. Measured on one line: a rule in row 128 showed as 0x180 in the first word (bits 7:0 the row), a rule in row 65 as 0x1ff with 0x41 (65) in the low byte of the second. 0x1ff alone does not mean that no rule matched: only 0x1ff with a second word of 0 went with a dropped frame |
 	| fibre up but no service: does the OLT talk to the stick | SUMMARY.txt, omci frames; pon/diag.txt, the 0x000329b8 lines: OMCI frames dropped, sent, received, bytes sent, bytes received, CRC errors |

@@ -586,6 +586,23 @@ void cfg_load_identity(void)
 	cfg_load_identity_from(CFG_CS, CFG_HS);
 }
 
+/* ------------------------------------------------ own line settings
+ *
+ * The store is shared with the stock firmware of the other slot. With
+ * ODI_OWN_LINE=1 in odi.conf, flash keeps a copy of the line keys (OMCC_VER
+ * and the VLAN_CFG_TYPE and VLAN_MANU_* ones) in odi.conf, and that copy is
+ * the one read, as flash get reads it: a line of the key, empty or not, wins
+ * over the XML; a key with no line falls back to the XML. Returns the length
+ * as cfg_odi_get() does, or -1 for the XML. */
+static int cfg_own_get(const char *odi, const char *key, char *out, int max)
+{
+	char on[4];
+
+	if (cfg_odi_get(odi, "ODI_OWN_LINE", on, sizeof on) != 1 || on[0] != '1')
+		return -1;
+	return cfg_odi_get(odi, key, out, max);
+}
+
 /* -------------------------------------------------------- the manual VLAN
  *
  * The VLAN a service carries is NOT in class 171. Both our sticks keep it in
@@ -606,12 +623,15 @@ void cfg_load_identity(void)
  * `mode` is reported separately from the VID so a caller can tell "manual mode
  * is off" from "manual mode is on and the VID happens to be 0".
  */
+/* A line key as a number: the own copy when there is one, else the XML. */
 static int cfg_num(const char *path, const char *key, int missing)
 {
 	char buf[16];
-	int n = cfg_get(path, key, buf, sizeof buf);
+	int n = cfg_own_get(CFG_ODI_PATH, key, buf, sizeof buf);
 	int v = 0, i = 0;
 
+	if (n < 0)
+		n = cfg_get(path, key, buf, sizeof buf);
 	if (n <= 0)
 		return missing;
 	for (; buf[i] >= '0' && buf[i] <= '9'; i++)
@@ -1025,7 +1045,9 @@ void cfg_load_report_from(const char *cs, const char *hs, const char *sw,
 	}
 	report.modelLen = cfg_get_either(hs, cs, "GPON_ONU_MODEL",
 					 report.model, sizeof report.model);
-	n = cfg_get_either(cs, hs, "OMCC_VER", buf, sizeof buf);
+	n = cfg_own_get(odi, "OMCC_VER", buf, sizeof buf);
+	if (n < 0)
+		n = cfg_get_either(cs, hs, "OMCC_VER", buf, sizeof buf);
 	report.omccVer = cfg_num_str(buf, n, REPORT_OMCC_VER_MAX);
 	n = cfg_get_either(cs, hs, "OMCI_VENDOR_PRODUCT_CODE", buf, sizeof buf);
 	report.productCode = cfg_num_str(buf, n, REPORT_PRODUCT_CODE_MAX);

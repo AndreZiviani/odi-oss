@@ -171,6 +171,13 @@ static inline uint32_t ODI_SW_HOST_FIBER_CTRL_AUTONEG_RESTART_SET(uint32_t reg, 
 	return (reg & ~(0x1U << 9)) | ((val & 0x1U) << 9);
 }
 
+/* HOST_SERDES_MODE: 0x000214 -- the host SerDes lane; bit 17 reads set
+ * while it is in sync with the host (docs/SWITCH.md, "The link a mode can
+ * see"). host-serdes.sh writes the mode in it, through diag.
+ */
+#define ODI_SW_HOST_SERDES_MODE_OFF	0x214U
+#define ODI_SW_HOST_SERDES_MODE_LINK_OK	(1U << 17)
+
 /* ---- Frame length, IGMP and MLD control */
 
 /* PORT_MAX_FRAME_SEL: 0x011008, one word per port -- which max-length

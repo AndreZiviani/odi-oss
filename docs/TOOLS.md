@@ -260,8 +260,27 @@ laser that was off, raises none. G.988 clause 7.2 asks for such a hold in the
 ONU and leaves the times to it. The other alarms are told in the second they are
 seen: signal fail and degrade, the host link down, a lost multicast group and
 the threshold crossing alerts. The limits are the OLT's, or the defaults of
-the stock firmware. Get All Alarms answers what was told, so a condition
-still in its hold is not in it.
+the stock firmware. Get All Alarms answers the alarms as they stand, so a
+condition still in its hold is not in it.
+
+**Alarm reporting control** (ARC, G.988 A.1.4.3). The OLT can turn ARC on for
+the ANI-G, the Ethernet port (PPTP) or a cardholder, with an interval in
+minutes. It covers the entity and what depends on it: for the Ethernet port
+also the threshold crossing alerts of the PM entities that count it, for a
+cardholder everything in its slot. A multicast profile is under no ARC. While
+ARC is on, nothing it covers is sent, but the alarms are still kept. Get All
+Alarms lists them with alarm retrieval mode 0 and leaves them out with mode 1
+(G.988 A.1.4.2). ARC ends when the OLT turns it off, or by itself once all it
+covers has had no alarm for the interval: an alarm that stands or comes back
+starts the time again, 0 ends it at the first second without one and 255
+never. A measured alarm stays for its 300 s clear hold, so ARC ends that much
+later too. When ARC ends by itself an AVC says so. Then every bitmap that
+differs from what the OLT last had, by a notification or by an upload it read,
+is sent: a standing alarm, or a clear. The time without alarms starts again
+after a respawn of `omcid`, outside O5 and on a MIB reset.
+
+The stock firmware ignores the retrieval mode, and ends ARC with a single
+timer from the moment it is set. Here we follow G.988.
 
 It logs every OMCI frame in and out (`<-` / `->` lines) and every driver
 call to `/var/log/omcid.log`, about 1.7 MB a day on a busy OLT before the
@@ -1563,6 +1582,8 @@ in service.
     nv fallback [name]            read the OTHER copy, the one U-Boot falls back to
     nv commit [--force] slot      sw_commit=slot, mupgrade_en=0 and sw_tryactive=2 in BOTH copies, verified
     nv slotcheck slot             a PARTIAL check of kN and rN: uImage magic, CRCs and size, squashfs superblock
+    nv imgcheck slot kernel|rootfs
+                                  the same check on an image read from stdin, before it is written to that slot
 
 Reads and writes the redundant environment (mtd `env` and `env2`) with a
 CRC check and no vendor library. It is what arms and commits a trial boot:
@@ -1672,6 +1693,12 @@ superblock (block size, `bytes_used` within the partition). It is not proof
 that the slot boots (`docs/FLASHING.md`, "Checking the other slot").
 `slot-state.sh` runs it on the other slot at every boot.
 
+`imgcheck` is what `fwu.sh` runs on a partition cut out of a whole-flash file
+(`docs/FLASHING.md`, "Putting one partition back from a whole-flash file").
+Exit 0 passes; exit 1 refuses, with the reason; exit 2 is a wrong argument or a
+partition `/proc/mtd` does not have. It reads all of stdin, and a root
+filesystem shorter than its own `bytes_used` is refused as cut.
+
 ### Slot state -- `/var/run/odi-slot`
 
 `/etc/scripts/slot-state.sh` writes it at every boot (an `/etc/inittab`
@@ -1766,7 +1793,10 @@ anything, streams them out of the tarball, and never touches the config
 partition. It needs only `tar`, `sed`, `cksum`, `md5sum` and `cmp` (no `cut`,
 which some stock images lack, so the first flash can run on stock firmware)
 and names a missing one before touching anything. It writes `sw_version<slot>`
-to the U-Boot environment only with `FWU_RECORD_VERSION=1`. `docs/FLASHING.md` is the procedure.
+to the U-Boot environment only with `FWU_RECORD_VERSION=1`. Run by the upload
+page of the stock web UI (from v1.26.0), it also arms
+`sw_tryactive` and exits 1 on purpose (`docs/FLASHING.md`, "From the stock web
+page"). `docs/FLASHING.md` is the procedure.
 
 ### `fwu_starter.sh` -- the same, from the web UI
 
@@ -1926,7 +1956,7 @@ bundle (`host-link.txt`):
 |---|---|
 | `setting` | `on` or `off`: `HOST_AUTONEG` as this boot read it, or as a confirm stored it |
 | `running` | `on` or `off`: what the host port runs now in Fiber 1G. While `host-serdes.sh` owns the port (below) the file keeps what this script runs in Fiber 1G, the value the port gets back there; `status` prints the bit the kernel holds instead |
-| `owner` (`status` only) | `host-autoneg`, or `host-serdes` while a `HOST_SERDES` mode other than `fiber1g` runs, or a `host-serdes.sh` trial, reapply or boot watch does: that script sets the bit then, and this one applies nothing |
+| `owner` (`status` only) | `host-autoneg`, or `host-serdes` while `HOST_SERDES=auto` searches, a `HOST_SERDES` mode other than `fiber1g` runs, or a `host-serdes.sh` trial, reapply or boot watch does: that script sets the bit then, and this one applies nothing |
 | `owner_message` (`status` only, with `owner=host-serdes`) | which link mode owns the bit, and that `HOST_AUTONEG` applies in Fiber 1G |
 | `phase` | `steady`, `watch` (the boot watch is deciding) or `trial` |
 | `fallback` | `1` while the port runs auto-negotiation with the key off because the forced link did not come up this boot |
@@ -1956,7 +1986,7 @@ A boot with the key unset logs nothing and writes nothing.
 
 ### `host-serdes.sh` -- the host SerDes mode
 
-    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii [SECONDS]
+    /etc/scripts/host-serdes.sh try fiber1g|2500basex|hisgmii|sgmii|auto [SECONDS]
                                                      a trial, 120 s by default (10 to 600)
     /etc/scripts/host-serdes.sh confirm              keep it: stores HOST_SERDES
     /etc/scripts/host-serdes.sh revert               end the trial now
@@ -1976,7 +2006,8 @@ interface the web UI is to use (through `/api/hostlink`, as for
 `boot` runs from `network.sh`, before the MAC and the bridge: it reads every
 register of the mode and writes nothing when they already hold it, applies
 the whole sequence otherwise, and in every mode but Fiber 1G starts the boot watch,
-detached. `try` answers at once and switches one second later, detached,
+detached (with `auto` it applies the first candidate and starts the keeper,
+which searches). `try` answers at once and switches one second later, detached,
 so the answer leaves before the link changes; the trial reverts by itself
 at the end of its window unless `confirm` (over ssh, so over the link being
 tried) stores the key first. `confirm` reads the key back and fails,
@@ -2003,12 +2034,14 @@ diagnostics bundle (`host-link.txt`):
 
 | key | value |
 |---|---|
-| `setting` | `fiber1g`, `2500basex`, `hisgmii` or `sgmii`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
+| `setting` | `fiber1g`, `2500basex`, `hisgmii`, `sgmii` or `auto`: `HOST_SERDES` as this boot read it, or as a confirm stored it |
 | `running` | the mode the host SerDes runs now; `unmanaged` with `sds.off` or without `diag`, `unknown` when the registers could not be read (nothing written) or, in `status`, with no state file |
 | `phase` | `steady`, `watch` (the boot watch of a mode other than `fiber1g` is deciding), `trial` or `reapply` |
 | `fallback` | `1` while the port runs Fiber 1G with the key at another mode because only Fiber 1G linked this boot, or nothing linked in either mode |
 | `trial_mode`, `trial_deadline` | the mode on trial and the uptime, in seconds, at which it reverts |
 | `watch_until` | the uptime by which the boot watch ends at the latest |
+| `seek` (`search` in `status`) | with `auto`: `searching`, `settled` (link and frames from the host) or `quiet` (link, no frame yet); `pending` for the second before a trial out of `auto` is applied |
+| `cand` (`candidate` in `status`) | with `auto`: the candidate applied, `2500basex`, `fiber1g-an` or `fiber1g-forced`; `running` holds the mode (`2500basex` or `fiber1g`) |
 | `event`, `event_uptime`, `message` | the last event, below |
 | `uptime` (`status` only) | the uptime, in seconds |
 | `autoneg` (`status` only) | `on`, `off` or `unknown`: `odi_switch.host_autoneg` now |
@@ -2025,6 +2058,7 @@ klogd), at notice:
 | event | when |
 |---|---|
 | `applied` | a boot applied 2500basex, hisgmii or sgmii and started the boot watch |
+| `auto_search`, `auto_link`, `auto_quiet`, `auto_lost` | with `auto`: the search started (at boot, or again on a quiet link); a link with frames was found; a link with no frames was kept; the link stayed down and the search started again. `host-serdes.sh` logs no event for the single tries; the kernel still logs its own line for each parameter it is given, on every try |
 | `serdes_link` | the boot watch saw the SerDes sync; no fallback |
 | `serdes_lost`, `serdes_back` | the keeper (after a sync of the boot watch or a confirmed `2500basex`, `hisgmii` or `sgmii` trial): the sync was lost and the lane is re-latched every 5 s; the sync is back |
 | `watch_switch` | no link for 30 s; the watch switches mode |
@@ -2035,7 +2069,7 @@ klogd), at notice:
 | `trial_started`, `trial_expired`, `trial_reverted`, `trial_confirmed`, `trial_failed` | a trial and how it ended |
 | `revert_unverified` | a trial ended, and the sequence of the mode before it did not read back or its port side could not be written |
 | `reapply_started`, `reapplied`, `reapply_failed` | a reapply, and whether the registers read back after it |
-| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the four modes, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
+| `bad_value`, `no_kernel`, `apply_failed`, `apply_unverified` | a key that is none of the modes, a kernel without `host_forced` (both: the port runs Fiber 1G), a register or parameter that could not be read or written, a sequence that did not read back (the boot carries on in the mode) |
 | `sds_off`, `no_diag` | `/etc/config/sds.off` or no `diag`: nothing written to the host port |
 
 A boot in Fiber 1G logs nothing; its messages (`SerDes already Fiber 1G`,
@@ -2769,6 +2803,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | line | level | when |
 |---|---|---|
 | `odi_gpon: event=onu_state from=O5 to=O2 in_state_s=3605.120 cause=deactivate_onu_id side=olt onu_id=0` | notice when leaving O5 or entering O7, else info | every ONU state change: the state left, how long it lasted, and why |
+| `odi_switch: host port link down (up for 3605 s before)`, `... up (down for 4 s before)` | notice | the link to the router was lost or came back, in every host mode. Not an `event=` line: `grep "host port link"`. The kernel reads it once a second: the port link in Fiber 1G, bit 17 of 0x214 (the lane in sync) in the forced modes. A loss takes two readings a second apart and a return three, so a shorter break may not be logged. A flapping link is counted: six lines, then at most one every ten minutes, `... up, 14 changes since the last line`, which gives the state at that moment. A single change that had to wait says `since N s ago` |
 | `odi_gpon: event=ranging eqd_bits=... protection=... preassigned=... preassigned_delay=... multframe=... inframe=... onu_id=1` | info | once per O4 to O5 transition: what the Ranging_Time decoded to and the delay written |
 | `odi_gpon: event=los state=on onu_state=O5` | notice | the downstream LOS bit set, with the state the loss found; sampled at every GPON interrupt and every 100 ms while the ONU is activated, so a fibre pull shows within 100 ms even with no interrupt. The `event=onu_state` line of what it does to the state follows it (`cause=los`) |
 | `odi_gpon: event=los state=off lasted_s=42.310 onu_state=O1` | info | the LOS bit clear again |
@@ -2786,7 +2821,7 @@ the same line goes to `/var/log/omcid.log` among the frames around it.
 | `omcid: event=uni_lock inst=257 port=0 action=applied effect=host_link_down_until_unlock` | warning (`applied`), notice | the OLT locked or unlocked an Ethernet UNI (ME 11 AdministrativeState), once per change of the port's state. `action=ignored`: a lock answered and stored, the port kept up (the default, `OMCI_UNI_LOCK` not `1`). `action=applied`: `OMCI_UNI_LOCK=1`, the host link goes down now and with it the web UI, ssh, syslog and metrics; sent before the port is touched, so it is the last line a host sees. `action=unlocked`: the OLT unlocked it. `action=cleared` (`inst=0`): a MIB reset or an omcid start unlocked a port a lock had taken down (docs/SETTINGS.md) |
 | `omcid: event=mgmt_vlan vid=2 action=suspended reason=olt_service_uses_vid` | warning (`suspended`), notice (`resumed`) | the management VLAN (`MGMT_VLAN`) asked for is a VID of a service the OLT provisions, found when omcid rebuilt the bridge connections and told the switch driver the VIDs (`odi_switch.service_vids`): the driver keeps the VLAN out and the service wins, nothing stored changes. `action=resumed`: the OLT stopped using the VID and the VLAN is back. Once per change; docs/SWITCH.md, "A VLAN the OLT uses" |
 | `omcid: event=unsupported class=298 cmd=59 what=rate_limiter` | notice | the OLT provisioned something omcid sends to the driver and the kernel refuses as not implemented (`class` is the managed entity, `cmd` the driver command, `what` names the request: `rate_limiter`, `uni_max_frame_size`, `uni_loopback`, `tod_info`, `gem_block_length`; the rate limiter is carried out for the UNI port, so its line means the OLT asked for a limit the switch cannot give, on the PON or CPU port or in a slot or class it has none of, and `dscp_pbit_map` is no longer refused by the kernel of this image). The OLT was answered success and nothing changed in the hardware; the line is sent once per class and command for the life of omcid, not per Set. What each one means is in docs/SWITCH.md, "OLT requests the hardware path does not carry out" |
-| `omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised` | notice | omcid sent the OLT an ANI-G alarm made from a measurement: `alarm` is `low_rx_power`, `high_rx_power`, `low_tx_power`, `high_tx_power` or `laser_bias`, `state` is `raised` or `cleared`. An alarm is raised after 3 s and cleared after 300 s ("`omcid` -- the OMCI stack"), so a value at its limit makes two lines in 5 minutes at most; after a MIB reset a standing alarm is sent, and logged, again. One the OLT silenced with ARC has its line only when a later alarm message, which carries the whole bitmap, tells the OLT of it |
+| `omcid: event=alarm class=263 inst=32769 alarm=high_tx_power state=raised` | notice | omcid sent the OLT an ANI-G alarm made from a measurement: `alarm` is `low_rx_power`, `high_rx_power`, `low_tx_power`, `high_tx_power` or `laser_bias`, `state` is `raised` or `cleared`. An alarm is raised after 3 s and cleared after 300 s ("`omcid` -- the OMCI stack"), so a value at its limit makes two lines in 5 minutes at most; after a MIB reset a standing alarm is sent, and logged, again. While the ANI-G is under ARC there is no line: it comes with the message sent when ARC ends, and there is none for an alarm that the OLT read with Get All Alarms meanwhile or that came and went |
 | `omcid: event=snapshot_fail rows=161` | notice | omcid could not write its MIB snapshot (`/var/run/omcid-mib.snap`: a full tmpfs, a failed write or rename); `rows` is the MIB rows held. The previous snapshot is removed with it, so a respawn re-registers instead of resuming from an older MIB than the OLT was told about |
 | `omcid: event=sw_image op=download_start inst=1 size=2621440 window=32 result=ok` | notice | a software download step from the OLT: `op=download_start` (the image size and sections per window), `download_end` (`sections=N`, the sections accepted, and `crc=ok` or `bad`), `activate`, `commit`. `result` is `ok`; `not_supported` with `OLT_SW_DOWNLOAD=reject`; `refused_active` (a download to the image that is active or committed), `refused_invalid` (activate or commit of an image that is not valid), `crc_error`, `size_mismatch`, `short` or `no_download` otherwise. Accepted or not, the image is discarded and nothing is flashed (docs/SETTINGS.md, "Software download from the OLT") |
 | `omcid: event=unknown_me class=351 op=create mt=4` | notice | the first request this boot for a managed entity class omcid has no model for, per class and operation (`op` is `create`, `set`, `get`, `delete`, `get_next` or `test`; `mt` the message type); answered "unknown entity" unless `OMCI_UNKNOWN_ME_OK=1` (docs/SETTINGS.md) |

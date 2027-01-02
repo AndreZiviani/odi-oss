@@ -145,6 +145,10 @@ has "$T/s2" "optics         : rx -22.92 dBm, tx 2.29 dBm, 42.4 C, bias 14.35 mA,
 	"the optical alarms sent to the OLT, raised ones counted"
 cp "$T/syslog.keep" "$D/syslog.txt"
 has "$out" "previous boot  : ended by wdt_userland  (ramlog_prev.txt)" "the previous boot reason"
+printf 'previous boot: boot=3 slot=1 build=v1.16.0 crumb=userland/3 reason=panic\n' > "$D/crash_log.txt"
+sh "$S" "$D" > "$out.crash" 2>&1
+has "$out.crash" "saved crash    : a boot that ended by panic, kept across reboots  (crash_log.txt)" "the saved crash"
+rm -f "$D/crash_log.txt"
 has "$out" "boot count     : boot=1 short_before=0 limit=5 wdt_before=0 wdt_limit=3 prev=wdt_userland uptime=5  (dmesg.txt)" "the boot count line"
 has "$out" "failed steps   : module/a0.txt (rc 1)  (MANIFEST.txt)" "failed steps: a number other than 0, not a dash"
 grep -q '^SAFE MODE' "$out" && no "no safe-mode line on a normal boot" "$(cat "$out")" || ok "no safe-mode line on a normal boot"
