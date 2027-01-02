@@ -405,7 +405,6 @@ int main(int argc, char **argv)
 		out_fmt("phone: %d POTS port(s) in slot %d, the VoIP entities accepted (OMCI_POTS_PORTS)\n",
 			(long)pots_ports, (long)pots_slot);
 	fixed_me_log();
-	onu2g_caps_log();
 	reload_init();
 
 	/* Resume without re-registration (docs/BOOT.md): a respawned omcid
@@ -470,6 +469,9 @@ int main(int argc, char **argv)
 							   : "upstream QoS");
 		ev_start(respawn, resumed, why, st);
 	}
+	/* After the resume decision: a resumed omcid answers the claim in
+	 * force, not the one the store holds. */
+	onu2g_caps_log();
 
 	/* What an earlier omcid of this boot left in the switch: its bridge
 	 * connections, T-CONTs, queues and flows. This one starts with none of

@@ -778,6 +778,8 @@ check "resumed after a changed key: it did resume" \
 check "resumed after a changed key: still the claim the OLT was told" "$(get9 3f21)" "0080100020007f003b"
 check "resumed after a changed key: omcli ident names it" \
       "$($Q cli/build/omcli ident 2>&1 | grep '^not applied')" "not applied OMCI_ONU2G_CAPS (apply.sh omci)"
+check "resumed after a changed key: the start-up line says the claim in force" \
+      "$(grep 'capabilities claimed' "$log" | sed 's/.*experimental): \([^,]*\),.*/\1/')" "gem=32"
 caps 'gem=32,qos=24'
 stop
 rm -f /var/run/omcid-mib.snap
