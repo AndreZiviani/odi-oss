@@ -5,6 +5,12 @@ listed here.
 
 ## Unreleased
 
+- Kernel: a flush of the whole TLB now clears all 64 entries, not entries 8
+  to 63. Mainline leaves 0 to 7 out because an R3000 never fills them at
+  random; that has not been established for this CPU, and a translation left
+  there would serve a later process. A precaution: no crash was ever tied to
+  it. The kernel patches now edit 22 lines in 7 mainline files.
+
 - OMCI: alarm reporting control (ARC) now follows G.988 A.1.4.3 and A.1.4.2.
   ARC ends only after the entity has had no alarm for its interval (it was a
   timer from the moment ARC was set), and an alarm that stands or comes back

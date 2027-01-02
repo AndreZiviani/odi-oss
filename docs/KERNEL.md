@@ -42,7 +42,8 @@ already has must be re-applied, and re-read, against new code. So:
 - `kernel/618/patches/` holds only edits to files mainline already has:
   the hooks that make the overlay reachable (Kconfig entries and
   `source` lines, Makefile `obj-` lines) and the few core changes the CPU
-  needs. `0001` is the RLX5281 PRId probe case, `0002` the board's
+  needs. `0001` is the RLX5281 PRId probe case and the TLB flush from
+  entry 0 ("The CPU"), `0002` the board's
   System type entry, its Kconfig `source` and the `Kbuild.platforms` line, `0004` the SPI NOR driver's Makefile line and
   `0005` the two lines that reach our driver directory. The numbers are
   stable names; gaps are patches that no longer exist.
@@ -107,7 +108,7 @@ implementation: it keeps CP0 `Status` as a KU/IE stack, returns from
 exceptions with `rfe`, and uses a 6-bit ASID. The kernel is built as
 plain `CONFIG_CPU_R3000` (the board selects `SYS_HAS_CPU_R3000`), so
 mainline's own R3000 branches supply that exception model, the TLB code
-and the context switch; no core file is edited for it. `objdump -d
+and the context switch; the one line changed in them is below. `objdump -d
 vmlinux | grep -cw eret` must print 0. Its caches are driven
 through a Lexra CP0 register (CCTL) and are board code:
 `arch/mips/rtl8686/cache.c`, installed from `plat_mem_setup()`, before
@@ -211,6 +212,18 @@ the probe sets are what the core has: a TLB of 64 entries, R3000-style
 caches, no FPU. It does not call `__cpu_has_fpu()`, which toggles CP0
 `Status` CU1 and reads it back, a sequence never tried on this core;
 `cpu_has_fpu` is 0 at compile time anyway.
+
+`local_flush_tlb_all()`, which runs on every rollover of the 64 ASIDs,
+starts at entry 8 in mainline (`arch/mips/mm/tlb-r3k.c`), because the
+Random register of an R3000 never picks entries 0 to 7, which are left for
+wired translations. That this holds on the RLX5281 has not been
+established; if it does pick them, a translation there would survive the
+rollover and serve a later process with the same ASID. `patches/0001`
+makes the flush start at 0, as `tlb_init()` already does, at the cost of
+eight more indexed writes per flush. It is a precaution: no crash was ever
+tied to it. Nothing in this build calls `add_wired_entry()`, whose entries
+the flush would now clear. The other flush functions find an entry with
+`tlbp`, whatever its index.
 
 ### Atomics, no thread pointer, and the empty first KiB
 
@@ -1016,7 +1029,7 @@ instruction the RLX5281 does not implement (`packages/isa-audit.sh`,
 not in the rootfs, so check it by hand after a kernel change:
 
     packages/isa-audit.sh build/kernel-618/vmlinux    # must find nothing
-    tools/kernel-footprint.sh                         # 19 lines, 6 mainline files today
+    tools/kernel-footprint.sh                         # 22 lines, 7 mainline files today
 
 and, with the toolchain's `mips-linux-uclibc-objdump -d` on that
 `vmlinux`, count `eret` and `tne`: both must be 0 (the first proves the
